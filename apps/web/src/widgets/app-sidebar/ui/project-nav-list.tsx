@@ -79,7 +79,10 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
             const href = routes.project(workspaceSlug, project.key);
             return (
               <NavItem key={project.id} href={href} active={pathname === href}>
-                {project.name}
+                {/* A name can be 80 characters without a space: one line, the rest in the title. */}
+                <span className="truncate" title={project.name}>
+                  {project.name}
+                </span>
               </NavItem>
             );
           })}

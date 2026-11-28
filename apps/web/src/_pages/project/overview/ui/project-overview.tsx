@@ -71,14 +71,19 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
   return (
     <main className={columnClass}>
       <div className="flex flex-col gap-2">
-        <Typography as="h1" size="h3">
+        {/* Name and description are free text: a long word must wrap, not widen the page. */}
+        <Typography as="h1" size="h3" className="wrap-anywhere">
           {project.data.name}
         </Typography>
         <Typography size="caption" color="text-secondary">
           В пространстве {workspace.data?.name ?? workspaceSlug} · Ключ {project.data.key}
         </Typography>
       </div>
-      <Typography as="p" color={project.data.description ? undefined : 'text-secondary'}>
+      <Typography
+        as="p"
+        color={project.data.description ? undefined : 'text-secondary'}
+        className="wrap-anywhere whitespace-pre-wrap"
+      >
         {project.data.description || 'Описания нет'}
       </Typography>
     </main>

@@ -23,7 +23,7 @@ export function NavItem({ href, active, disabled, children, badge }: NavItemProp
   const className = cn(navItemClass, active && 'bg-brand-subtle text-brand-text');
   const content = (
     <>
-      <span className="flex flex-1 items-center gap-2">{children}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
       {badge}
     </>
   );

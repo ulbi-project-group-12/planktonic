@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
@@ -193,6 +193,19 @@ describe('project section', () => {
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
     expect(await screen.findByRole('link', { name: 'Back Online' })).toBeInTheDocument();
+  });
+
+  it('keeps a long project name on one line with the full name in the title', async () => {
+    const name = 'Оченьдлинноеназваниепроектабезпробелов'.repeat(2);
+    await postWorkspace({ name: 'Long Team', slug: 'long-team' });
+    await postProject('long-team', { name, key: 'LONG' });
+    params = { workspaceSlug: 'long-team' };
+    renderWithApi(<AppSidebar />);
+
+    const link = await screen.findByRole('link', { name });
+    const label = within(link).getByText(name);
+    expect(label).toHaveClass('truncate');
+    expect(label).toHaveAttribute('title', name);
   });
 
   it('keeps the disabled stubs while no workspace is selected', async () => {
