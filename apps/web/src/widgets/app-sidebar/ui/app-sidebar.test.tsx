@@ -195,6 +195,18 @@ describe('project section', () => {
     expect(await screen.findByRole('link', { name: 'Back Online' })).toBeInTheDocument();
   });
 
+  it('shows the disabled stub, not a retry, when the workspace is not found', async () => {
+    params = { workspaceSlug: 'no-such-team' };
+    renderWithApi(<AppSidebar />);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('status', { name: 'Загружаем проекты' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('Проекты').closest('[aria-disabled]')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
+  });
+
   it('keeps a long project name on one line with the full name in the title', async () => {
     const name = 'Оченьдлинноеназваниепроектабезпробелов'.repeat(2);
     await postWorkspace({ name: 'Long Team', slug: 'long-team' });

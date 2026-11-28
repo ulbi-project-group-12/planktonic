@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Plus } from 'lucide-react';
+import { FolderKanban, Plus } from 'lucide-react';
 import { useProjects } from '@/entities/project';
 import { useWorkspace } from '@/entities/workspace';
+import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { Button, Skeleton, Tooltip } from '@/shared/ui';
@@ -31,6 +32,17 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
   const workspace = useWorkspace(workspaceSlug);
   const items = projects.data ?? [];
   const canCreate = workspace.data?.canCreateProject === true;
+
+  // No such workspace, or it is closed to the caller: the page itself shows the 404. The same
+  // stub as without a workspace — "could not load, retry" would offer a retry that cannot work.
+  if (hasApiStatus(projects.error, 404)) {
+    return (
+      <NavItem disabled>
+        <FolderKanban className="size-4" />
+        Проекты
+      </NavItem>
+    );
+  }
 
   return (
     <section aria-label="Проекты пространства" className="flex flex-col gap-1">
