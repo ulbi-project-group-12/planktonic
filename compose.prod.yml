@@ -16,7 +16,7 @@
 #   local run.
 # - Published ports: Traefik's HTTP entrypoint only. Postgres, Redis and S3 sit on the `data`
 #   network, which has no route to the outside; Traefik's ping and metrics entrypoint (8082) and
-#   the api's future /metrics port are reachable only from inside the networks.
+#   the api's /metrics port (default 9464) are reachable only from inside the networks.
 # - Secrets have no defaults: a missing variable stops `up` with its name.
 # - Third-party images are the newest tag of their line that is at least 14 days old, pinned by
 #   the multi-arch index digest (same rule as compose.yaml).
@@ -141,6 +141,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB}
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
       API_BEHIND_TRAEFIK: 'true'
+      # Prometheus scrapes this listener inside the `metrics` network; the port is not published.
+      API_METRICS_PORT: ${API_METRICS_PORT:-9464}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}
       # S3_* (endpoint http://seaweedfs:8333) join here with the files feature in Phase 7.

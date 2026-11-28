@@ -15,6 +15,13 @@ export const envSchema = z.object({
   // Interface the api binds to. Loopback by default, so `pnpm dev` is not reachable from the
   // LAN; the image sets 0.0.0.0 because a container must listen on every interface.
   API_HOST: z.preprocess(emptyAsUnset, z.string().trim().min(1).default('127.0.0.1')),
+  // Separate metrics listener: Prometheus scrapes it inside the Docker networks. Loopback by
+  // default locally; the image binds 0.0.0.0, and neither compose file publishes the port.
+  API_METRICS_PORT: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(65535).default(9464),
+  ),
+  API_METRICS_HOST: z.preprocess(emptyAsUnset, z.string().trim().min(1).default('127.0.0.1')),
   // Enable only when the API is reachable through exactly one trusted reverse proxy.
   API_BEHIND_TRAEFIK: z.preprocess(emptyAsUnset, z.enum(['true', 'false']).optional()),
   // Required: the app has no database default. Only postgres:// and postgresql:// URLs pass.
@@ -42,9 +49,16 @@ const distinctTokenSecrets = envSchema.refine(
   { path: ['JWT_REFRESH_SECRET'], message: 'must differ from JWT_ACCESS_SECRET' },
 );
 
+// Two listeners of one process cannot share a port: without this the api dies at startup with
+// EADDRINUSE on its own port, which reads as if another program held it.
+const distinctListenerPorts = distinctTokenSecrets.refine(
+  (env) => env.API_METRICS_PORT !== env.API_PORT,
+  { path: ['API_METRICS_PORT'], message: 'must differ from API_PORT' },
+);
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = distinctTokenSecrets.safeParse(raw);
+  const result = distinctListenerPorts.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,

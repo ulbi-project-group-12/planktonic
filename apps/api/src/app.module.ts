@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { mayReadEnvFile, ROOT_ENV_FILE } from './core/config/env-file.js';
 import { validateEnv } from './core/config/env.js';
 import { InstanceModule } from './core/instance/instance.module.js';
+import { MetricsModule } from './core/metrics/metrics.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -26,6 +27,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
       ignoreEnvFile: !mayReadEnvFile(),
     }),
     InstanceModule,
+    MetricsModule,
     PrismaModule,
     AuthModule,
     HealthModule,

@@ -21,6 +21,8 @@ describe('validateEnv', () => {
       NODE_ENV: 'development',
       API_PORT: 3001,
       API_HOST: '127.0.0.1',
+      API_METRICS_PORT: 9464,
+      API_METRICS_HOST: '127.0.0.1',
       DATABASE_URL,
       REDIS_URL,
       REALTIME_DEBUG: false,
@@ -29,11 +31,21 @@ describe('validateEnv', () => {
 
   it('treats empty values as unset, as .env.example documents', () => {
     expect(
-      validateEnv({ NODE_ENV: '', API_PORT: '', API_HOST: '', DATABASE_URL, REDIS_URL }),
+      validateEnv({
+        NODE_ENV: '',
+        API_PORT: '',
+        API_HOST: '',
+        API_METRICS_PORT: '',
+        API_METRICS_HOST: '',
+        DATABASE_URL,
+        REDIS_URL,
+      }),
     ).toEqual({
       NODE_ENV: 'development',
       API_PORT: 3001,
       API_HOST: '127.0.0.1',
+      API_METRICS_PORT: 9464,
+      API_METRICS_HOST: '127.0.0.1',
       DATABASE_URL,
       REDIS_URL,
       REALTIME_DEBUG: false,
@@ -62,6 +74,43 @@ describe('validateEnv', () => {
       expect(message).not.toContain(value);
     },
   );
+
+  it('coerces API_METRICS_PORT to a number', () => {
+    expect(
+      validateEnv({ API_METRICS_PORT: '9465', DATABASE_URL, REDIS_URL }).API_METRICS_PORT,
+    ).toBe(9465);
+  });
+
+  it.each(['99999x', '-12345', '99999'])(
+    'rejects API_METRICS_PORT %s, naming the variable but not the value',
+    (value) => {
+      const message = errorOf({ API_METRICS_PORT: value, DATABASE_URL, REDIS_URL });
+      expect(message).toContain('API_METRICS_PORT');
+      expect(message).not.toContain(value);
+    },
+  );
+
+  it.each([
+    { API_PORT: '9464' },
+    { API_METRICS_PORT: '3001' },
+    { API_PORT: '4000', API_METRICS_PORT: '4000' },
+  ])('rejects one port for both listeners: %o', (ports) => {
+    expect(errorOf({ ...ports, DATABASE_URL, REDIS_URL })).toContain(
+      'API_METRICS_PORT: must differ from API_PORT',
+    );
+  });
+
+  it('takes API_METRICS_HOST from the environment', () => {
+    expect(
+      validateEnv({ API_METRICS_HOST: '0.0.0.0', DATABASE_URL, REDIS_URL }).API_METRICS_HOST,
+    ).toBe('0.0.0.0');
+  });
+
+  it('rejects a blank API_METRICS_HOST, naming the variable', () => {
+    expect(errorOf({ API_METRICS_HOST: '   ', DATABASE_URL, REDIS_URL })).toContain(
+      'API_METRICS_HOST',
+    );
+  });
 
   it('rejects an unknown NODE_ENV, naming the variable but not the value', () => {
     const message = errorOf({ NODE_ENV: 'staging', DATABASE_URL, REDIS_URL });

@@ -51,11 +51,10 @@ services:
   api:
     networks:
       - metrics
-    # UL-173: once the api serves /metrics on its internal port, these two labels make every
-    # replica a target. Until then Prometheus discovers the replicas and does not scrape them.
-    # labels:
-    #   - prometheus.job=api
-    #   - prometheus.port=<internal metrics port>
+    # Every replica is a separate target on the internal metrics listener of compose.prod.yml.
+    labels:
+      - prometheus.job=api
+      - prometheus.port=${API_METRICS_PORT:-9464}
 
   prometheus:
     <<: *defaults

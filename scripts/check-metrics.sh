@@ -7,17 +7,16 @@
 #
 # It exits 0 only when all of these hold:
 #   1. Every scrape target is UP, and each job in EXPECTED_JOBS has at least one target.
-#   2. Prometheus found EXPECTED_API_REPLICAS api containers by itself, through Docker service
-#      discovery on the `metrics` network. Until the api serves /metrics (UL-173) the replicas
-#      are discovered but not scraped; once they are targets, step 1 also requires them UP.
+#   2. Prometheus scrapes EXPECTED_API_REPLICAS api replicas as separate targets of job `api`;
+#      Docker service discovery found them on the `metrics` network.
 #   3. cAdvisor reports containers, not only the host: it measured the memory of at least
 #      EXPECTED_API_REPLICAS api containers in the last two minutes. Its target is UP even when it cannot read the
 #      container runtime, so step 1 does not cover this.
-#   4. Prometheus and the exporters are not reachable from outside: no published port, no host
-#      network, no Traefik router.
+#   4. Prometheus, the exporters and the api metrics listener are not reachable from outside:
+#      no published port or host network; the api Traefik router still points at port 3001.
 #
 # Environment:
-#   EXPECTED_JOBS          jobs that must have a target (default "prometheus node cadvisor traefik")
+#   EXPECTED_JOBS          jobs that must have a target (default "prometheus node cadvisor traefik api")
 #   EXPECTED_API_REPLICAS  number of api replicas (default 2)
 #   PRIVATE_SERVICES       services checked in step 4 (default "prometheus node-exporter cadvisor")
 #   WAIT_SECONDS           how long to wait for steps 1 to 3 to hold (default 90; 0 = one look).
@@ -27,7 +26,7 @@
 set -euo pipefail
 
 PROJECT="${1:-${COMPOSE_PROJECT_NAME:-app-prod}}"
-EXPECTED_JOBS="${EXPECTED_JOBS:-prometheus node cadvisor traefik}"
+EXPECTED_JOBS="${EXPECTED_JOBS:-prometheus node cadvisor traefik api}"
 EXPECTED_API_REPLICAS="${EXPECTED_API_REPLICAS:-2}"
 PRIVATE_SERVICES="${PRIVATE_SERVICES:-prometheus node-exporter cadvisor}"
 WAIT_SECONDS="${WAIT_SECONDS:-90}"
@@ -131,9 +130,10 @@ cadvisor_containers() {
   echo "${count:-0}"
 }
 
-# api replicas Prometheus knows about: scraped targets of the job `api` plus discovered ones.
+# api replicas Prometheus actively scrapes. Dropped discovery entries are diagnostics only:
+# counting them here would pass a replica that has no metrics listener.
 api_replicas() {
-  { awk '$2 == "api" { print $3 }' "$work/targets"; cat "$work/discovered"; } | sort -u
+  awk '$2 == "api" { print $3 }' "$work/targets" | sort -u
 }
 
 # True when steps 1 to 3 hold for the current snapshot.
@@ -184,21 +184,20 @@ for job in $EXPECTED_JOBS; do
   fi
 done
 
-# --- 2. both api replicas found by service discovery ---
-echo "2. api replicas found by service discovery"
+# --- 2. both api replicas are separate scrape targets ---
+echo "2. api replicas scraped by Prometheus"
 api_replicas > "$work/replicas"
 while read -r name; do
-  if awk -v name="$name" '$2 == "api" && $3 == name { found = 1 } END { exit !found }' "$work/targets"; then
-    echo "        ${name}: scraped"
-  else
-    echo "        ${name}: discovered, not scraped (no metrics port yet, UL-173)"
-  fi
+  echo "        ${name}: scraped"
 done < "$work/replicas"
+comm -23 <(sort -u "$work/discovered") "$work/replicas" | while read -r name; do
+  echo "        ${name}: discovered, not scraped"
+done
 replicas=$(grep -c . "$work/replicas" || true)
 if [[ "$replicas" -eq "$EXPECTED_API_REPLICAS" ]]; then
-  pass "Prometheus sees ${replicas} api replicas"
+  pass "Prometheus scrapes ${replicas} api replicas"
 else
-  fail "Prometheus sees ${replicas} api replicas, expected ${EXPECTED_API_REPLICAS}"
+  fail "Prometheus scrapes ${replicas} api replicas, expected ${EXPECTED_API_REPLICAS}"
 fi
 
 # --- 3. cAdvisor reports containers ---
@@ -234,6 +233,30 @@ for service in $PRIVATE_SERVICES; do
       pass "${service}: no published port, no host network, no Traefik router"
     fi
   done
+done
+
+# The api deliberately has a Traefik router for port 3001, so it cannot join PRIVATE_SERVICES.
+# Prove instead that no port is published and that the router cannot point at the metrics port.
+for id in $(containers api); do
+  # "<published ports>|<network mode>|<Traefik service port>|<Prometheus scrape port label>"
+  facts=$(docker inspect --format \
+    '{{range $port, $bindings := .NetworkSettings.Ports}}{{if $bindings}}{{$port}} {{end}}{{end}}|{{.HostConfig.NetworkMode}}|{{index .Config.Labels "traefik.http.services.api.loadbalancer.server.port"}}|{{index .Config.Labels "prometheus.port"}}' "$id")
+  IFS='|' read -r ports mode traefik_port metrics_port <<< "$facts"
+  name=$(docker inspect --format '{{.Name}}' "$id")
+  name=${name#/}
+  if [[ -n "$ports" ]]; then
+    fail "${name}: publishes ${ports}"
+  elif [[ "$mode" == host ]]; then
+    fail "${name}: runs on the host network"
+  elif [[ -z "$metrics_port" ]]; then
+    fail "${name}: has no prometheus.port label"
+  elif [[ "$traefik_port" == "$metrics_port" ]]; then
+    fail "${name}: Traefik routes to the metrics port ${metrics_port}"
+  elif [[ "$traefik_port" != "3001" ]]; then
+    fail "${name}: Traefik routes to unexpected port ${traefik_port:-<missing>}"
+  else
+    pass "${name}: metrics port is internal and Traefik routes only to port 3001"
+  fi
 done
 
 if [[ "$failures" -eq 0 ]]; then
