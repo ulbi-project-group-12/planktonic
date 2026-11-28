@@ -173,10 +173,10 @@ the root `.env` (the api and the Prisma CLI only in development, never under `NO
 never go into `.env.example` or the repository, and CI/CD reads them from GitHub secrets. Compose
 uses the same values as its defaults, so the services also start without a `.env`.
 
-The Docker API receives `API_HOST=0.0.0.0`, `API_PORT=3001` and a `DATABASE_URL` built from the
-`POSTGRES_*` credentials with the internal address `postgres:5432`. It does not use the host's
-`DATABASE_URL` or `API_PORT` from `.env`. Host development and Prisma CLI commands use the
-loopback connection below.
+The Docker API receives `API_HOST=0.0.0.0`, `API_METRICS_HOST=0.0.0.0`, `API_PORT=3001` and a
+`DATABASE_URL` built from the `POSTGRES_*` credentials with the internal address
+`postgres:5432`. It does not use the host's `DATABASE_URL` or `API_PORT` from `.env`. Host
+development and Prisma CLI commands use the loopback connection below.
 
 | Variable               | Purpose                                                               | Local example value                                     | Read by                                    |
 | ---------------------- | --------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------ |
@@ -186,6 +186,8 @@ loopback connection below.
 | `PRODUCT_SLUG`         | Slug override (URLs, image names)                                     | empty                                                   | reserved (no local reader yet)             |
 | `API_PORT`             | Port the api listens on                                               | `3001`                                                  | `@app/api`                                 |
 | `API_HOST`             | Interface the api binds to (the api image sets `0.0.0.0`)             | empty (`127.0.0.1`, loopback only)                      | `@app/api`                                 |
+| `API_METRICS_PORT`     | Port of the separate Prometheus metrics listener                      | `9464`                                                  | `@app/api`                                 |
+| `API_METRICS_HOST`     | Metrics interface to bind (the api image sets `0.0.0.0`)              | empty (`127.0.0.1`, loopback only)                      | `@app/api`                                 |
 | `API_BEHIND_TRAEFIK`   | Trust one reverse proxy's `X-Forwarded-For` for the login limit       | empty (`false`)                                         | `@app/api`; compose sets `true`            |
 | `TRAEFIK_PORT`         | Host HTTP port for Traefik                                            | `58080`                                                 | compose `traefik`                          |
 | `POSTGRES_DB`          | Database created on the first start                                   | `app`                                                   | compose `postgres`                         |

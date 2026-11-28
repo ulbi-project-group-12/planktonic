@@ -24,12 +24,14 @@ everything else goes to web. A request for any other host name gets 404.
 
 - **Published:** Traefik's HTTP entrypoint only, on `HTTP_BIND:HTTP_PORT` (`127.0.0.1:58180` by
   default; the server sets `0.0.0.0` and `80`). TLS on 443 arrives with UL-163.
-- **Not published:** Postgres 5432, Redis 6379, SeaweedFS 8333/8888/9333, the api 3001, the web
-  3000, and Traefik's internal entrypoint 8082 (`/ping` and its Prometheus `/metrics`).
+- **Not published:** Postgres 5432, Redis 6379, SeaweedFS 8333/8888/9333, the api 3001 and its
+  metrics listener 9464, the web 3000, and Traefik's internal entrypoint 8082 (`/ping` and its
+  Prometheus `/metrics`).
 - **`data` network** is `internal`: containers on it have no route to or from the outside. The
   api joins both networks; Postgres, Redis and S3 join only `data`.
-- The api's future `/metrics` port (prom-client) must stay off the Traefik routers: Prometheus
-  scrapes it and Traefik's 8082 from inside the networks (see "Metrics").
+- The api serves `/metrics` on port 9464 by default through a listener separate from its public
+  port 3001. Traefik still routes only to port 3001; Prometheus scrapes 9464 and Traefik's 8082
+  from inside the networks (see "Metrics").
 - Traefik only reads containers of its own compose project (a constraint on the
   `com.docker.compose.project` label), so two stacks on one host never route to each other.
 
@@ -187,12 +189,12 @@ files (the server needs that file too).
 | `node`         | `node-exporter` | The host: CPU, memory, disks, filesystems, load.            |
 | `cadvisor`     | `cadvisor`      | Every container: CPU, memory, network, disk I/O, OOM kills. |
 | `traefik`      | `traefik`       | Requests per router and service (entrypoint 8082).          |
+| `api`          | `api`           | Node.js runtime and HTTP durations of every api replica.    |
 
 - **Discovery.** Prometheus lists this project's containers through the Docker API and scrapes
   those labelled `prometheus.job` and `prometheus.port` (optionally `prometheus.path`). A new
-  replica is found within 15 s. The api replicas are found already but have no metrics port;
-  UL-173 adds the two labels to the `api` service in the overlay and every replica becomes a
-  target.
+  replica is found within 15 s. The overlay labels every api replica with `prometheus.job=api`
+  and `prometheus.port=${API_METRICS_PORT:-9464}`, so replicas appear as separate targets.
 - **Labels.** Every series has `service` (the compose service) and `instance` (the container
   name, e.g. `app-prod-api-2`); logs will use the same two (UL-170). cAdvisor series name the
   container they describe in `name`, `compose_service` and `compose_project`; a container
@@ -207,8 +209,10 @@ files (the server needs that file too).
   server itself can still reach the containers' addresses; the tunnel below relies on it.
 
 `scripts/check-metrics.sh` asks Prometheus from inside its container and exits 0 only when
-every target is UP, `EXPECTED_API_REPLICAS` (default 2) api replicas are discovered, cAdvisor
-reports those containers, and the three services publish nothing. Exit codes are those of the sticky check.
+every target is UP, `EXPECTED_API_REPLICAS` (default 2) api replicas are scraped as separate
+`api` targets, cAdvisor reports those containers, and neither the three observability services
+nor the api publishes a port. For api it also checks that the Traefik service still points at
+port 3001, not the metrics port. Exit codes are those of the sticky check.
 
 To look at Prometheus:
 
