@@ -237,3 +237,163 @@ it('does not share the resend limit between sessions', async () => {
   const response = await postResend('session-three');
   expect(response.status).toBe(200);
 });
+
+// Project mocks mirror the UL-146 contract: the list is a bare array and the create right
+// comes from the workspace details (role/canCreateProject). State is in memory for the whole
+// test file (and localStorage across handler resets), so each test owns a slug.
+const MEMBER_HEADERS = { authorization: 'Bearer msw-member-token' };
+
+function getProjects(slug: string, headers?: HeadersInit): Promise<Response> {
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/projects`, { headers });
+}
+
+function getProject(slug: string, key: string): Promise<Response> {
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/projects/${key}`);
+}
+
+function postProject(slug: string, body: unknown, headers?: HeadersInit): Promise<Response> {
+  const mergedHeaders = new Headers(headers);
+  mergedHeaders.set('content-type', 'application/json');
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/projects`, {
+    method: 'POST',
+    headers: mergedHeaders,
+    body: JSON.stringify(body),
+  });
+}
+
+it('lists no projects of a fresh workspace and allows creating them', async () => {
+  await postWorkspace({ name: 'Project Team Empty', slug: 'proj-empty' });
+
+  const response = await getProjects('proj-empty');
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual([]);
+});
+
+it('creates a project, returns it in the list and by key', async () => {
+  await postWorkspace({ name: 'Project Team One', slug: 'proj-one' });
+  const created = await postProject('proj-one', {
+    name: '  Web Site  ',
+    key: 'WEB',
+    description: '  Marketing site ',
+  });
+  expect(created.status).toBe(201);
+  const project: unknown = await created.json();
+  expect(project).toMatchObject({ name: 'Web Site', key: 'WEB', description: 'Marketing site' });
+  // The mock records workspaceSlug internally; it must not leak into the response.
+  expect(project).not.toHaveProperty('workspaceSlug');
+  expect(project).not.toHaveProperty('role');
+
+  const list = await getProjects('proj-one');
+  expect(await list.json()).toEqual([project]);
+
+  const byKey = await getProject('proj-one', 'WEB');
+  expect(byKey.status).toBe(200);
+  expect(await byKey.json()).toEqual(project);
+});
+
+it('answers 409 with a key issue when the key is taken in that workspace', async () => {
+  await postWorkspace({ name: 'Project Team Two', slug: 'proj-two' });
+  await postProject('proj-two', { name: 'Web', key: 'WEB' });
+  const conflict = await postProject('proj-two', { name: 'Other Web', key: 'WEB' });
+
+  expect(conflict.status).toBe(409);
+  expect(await conflict.json()).toMatchObject({
+    statusCode: 409,
+    issues: [{ path: 'key' }],
+  });
+});
+
+it('allows the same key in a different workspace', async () => {
+  await postWorkspace({ name: 'Project Team Three', slug: 'proj-three' });
+  const created = await postProject('proj-three', { name: 'Web', key: 'WEB' });
+  expect(created.status).toBe(201);
+});
+
+it('answers 404 when creating a project in a workspace that does not exist', async () => {
+  const response = await postProject('proj-missing', { name: 'Web', key: 'WEB' });
+  expect(response.status).toBe(404);
+});
+
+it('answers 400 with field issues the contract can point at', async () => {
+  await postWorkspace({ name: 'Project Team Four', slug: 'proj-four' });
+
+  const badKey = await postProject('proj-four', { name: 'Web', key: 'web' });
+  expect(badKey.status).toBe(400);
+  expect(await badKey.json()).toMatchObject({ statusCode: 400, issues: [{ path: 'key' }] });
+
+  const noName = await postProject('proj-four', { name: '   ', key: 'WEB' });
+  expect(noName.status).toBe(400);
+  expect(await noName.json()).toMatchObject({ statusCode: 400, issues: [{ path: 'name' }] });
+});
+
+it('answers 400 above the contract limits (name 80, description 1000)', async () => {
+  await postWorkspace({ name: 'Project Team Limits', slug: 'proj-limits' });
+
+  const longName = await postProject('proj-limits', { name: 'n'.repeat(81), key: 'WEB' });
+  expect(longName.status).toBe(400);
+  expect(await longName.json()).toMatchObject({ statusCode: 400, issues: [{ path: 'name' }] });
+
+  const longDesc = await postProject('proj-limits', {
+    name: 'Web',
+    key: 'WEB',
+    description: 'd'.repeat(1001),
+  });
+  expect(longDesc.status).toBe(400);
+  expect(await longDesc.json()).toMatchObject({
+    statusCode: 400,
+    issues: [{ path: 'description' }],
+  });
+});
+
+it('answers 404 for an unknown project key and for an unknown workspace', async () => {
+  await postWorkspace({ name: 'Project Team Five', slug: 'proj-five' });
+  await postProject('proj-five', { name: 'Web', key: 'WEB' });
+
+  expect((await getProject('proj-five', 'APP')).status).toBe(404);
+  expect((await getProjects('proj-missing')).status).toBe(404);
+  expect((await getProject('proj-missing', 'WEB')).status).toBe(404);
+});
+
+it('keeps the list readable for a member but reports canCreateProject and forbids POST', async () => {
+  await postWorkspace({ name: 'Project Team Member', slug: 'proj-member' });
+  await postProject('proj-member', { name: 'Web', key: 'WEB' });
+
+  // The list is the same for any authenticated caller; the right lives in workspace details.
+  const list = await getProjects('proj-member', MEMBER_HEADERS);
+  expect(await list.json()).toMatchObject([{ key: 'WEB' }]);
+
+  const details = await fetch('http://api.example.invalid/api/workspaces/proj-member', {
+    headers: MEMBER_HEADERS,
+  });
+  expect(await details.json()).toMatchObject({ role: 'MEMBER', canCreateProject: false });
+
+  const denied = await postProject('proj-member', { name: 'Web2', key: 'WEB2' }, MEMBER_HEADERS);
+  expect(denied.status).toBe(403);
+});
+
+it('stores an empty description as an empty string', async () => {
+  await postWorkspace({ name: 'Project Team Six', slug: 'proj-six' });
+  const created = await postProject('proj-six', { name: 'App', key: 'APP', description: '' });
+  expect(await created.json()).toMatchObject({ description: '' });
+
+  const absent = await postProject('proj-six', { name: 'Api', key: 'API' });
+  expect(await absent.json()).toMatchObject({ description: '' });
+});
+
+it('keeps projects usable across a fresh handler set (a new page load)', async () => {
+  await postWorkspace({ name: 'Project Team Seven', slug: 'proj-seven' });
+  await postProject('proj-seven', { name: 'Web', key: 'WEB' });
+
+  // A full page load starts mocks from scratch; the project must survive it.
+  server.resetHandlers(...createApiHandlers());
+  try {
+    const project = await getProject('proj-seven', 'WEB');
+    expect(project.status).toBe(200);
+    expect(await project.json()).toMatchObject({ name: 'Web', key: 'WEB' });
+
+    const list = await getProjects('proj-seven');
+    expect(await list.json()).toMatchObject([{ key: 'WEB' }]);
+  } finally {
+    server.resetHandlers(...createApiHandlers());
+  }
+});

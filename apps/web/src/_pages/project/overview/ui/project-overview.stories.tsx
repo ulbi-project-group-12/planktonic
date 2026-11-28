@@ -1,0 +1,98 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { HttpResponse, delay, http } from 'msw';
+import type { RequestHandler } from 'msw';
+import { startApiMocks } from '@/shared/api-mocks';
+import { ProjectOverview } from './project-overview';
+
+const meta = {
+  title: 'pages/ProjectOverview',
+  component: ProjectOverview,
+  args: { workspaceSlug: 'alpha-team', projectKey: 'WEB' },
+  parameters: {
+    layout: 'fullscreen',
+    nextjs: {
+      appDirectory: true,
+      navigation: {
+        pathname: '/workspaces/alpha-team/projects/WEB',
+        segments: [
+          ['workspaceSlug', 'alpha-team'],
+          ['projectKey', 'WEB'],
+        ],
+      },
+    },
+  },
+} satisfies Meta<typeof ProjectOverview>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const withApiMocks = (...handlers: RequestHandler[]): NonNullable<Story['loaders']> => [
+  async () => {
+    await startApiMocks({
+      workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+      handlers,
+    });
+    return {};
+  },
+];
+
+const workspaceDetailsHandler = http.get('*/api/workspaces/alpha-team', () =>
+  HttpResponse.json({
+    id: 'ws-alpha',
+    name: 'Alpha Team',
+    slug: 'alpha-team',
+    role: 'OWNER',
+    canCreateProject: true,
+  }),
+);
+
+const projectHandler = (project: { id: string; name: string; key: string; description: string }) =>
+  http.get('*/api/workspaces/alpha-team/projects/WEB', () => HttpResponse.json(project));
+
+const webProject = {
+  id: 'p1',
+  name: 'Веб приложение',
+  key: 'WEB',
+  description: 'Веб-клиент мессенджера: каналы, задачи и канбан.',
+};
+
+export const Default: Story = {
+  loaders: withApiMocks(workspaceDetailsHandler, projectHandler(webProject)),
+};
+
+export const NoDescription: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    projectHandler({ ...webProject, description: '' }),
+  ),
+};
+
+export const Loading: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    http.get('*/api/workspaces/alpha-team/projects/WEB', async () => {
+      await delay('infinite');
+    }),
+  ),
+};
+
+export const NotFound: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    http.get('*/api/workspaces/alpha-team/projects/WEB', () =>
+      HttpResponse.json(
+        { statusCode: 404, message: 'Project not found', error: 'Not Found' },
+        { status: 404 },
+      ),
+    ),
+  ),
+};
+
+export const ServerError: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    http.get('*/api/workspaces/alpha-team/projects/WEB', () =>
+      HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+    ),
+  ),
+};

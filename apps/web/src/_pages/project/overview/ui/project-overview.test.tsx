@@ -1,0 +1,161 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { server } from '@/shared/api-mocks-node';
+import { ensureSessionHandlers, sessionStore } from '@/shared/api';
+import { renderWithApi } from '@/shared/lib/testing';
+import { ProjectOverview } from './project-overview';
+import { ProjectOverviewPage } from './project-overview-page';
+
+const SLUG = 'proj-view';
+const KEY = 'WEB';
+
+const notFoundMock = vi.fn(() => {
+  throw new Error('NEXT_NOT_FOUND');
+});
+
+vi.mock('next/navigation', () => ({
+  notFound: () => notFoundMock(),
+}));
+
+function postWorkspace(body: unknown): Promise<Response> {
+  return fetch('http://api.example.invalid/api/workspaces', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function postProject(key: string, body: Record<string, unknown>): Promise<Response> {
+  return fetch(`http://api.example.invalid/api/workspaces/${SLUG}/projects`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key, ...body }),
+  });
+}
+
+async function seedWorkspace() {
+  await postWorkspace({ name: 'Alpha Team', slug: SLUG });
+}
+
+// The mock map persists across tests: each case seeds its own key, a second POST under
+// the same key is a 409 and would leave the previous description.
+async function seedProject(key = KEY, description = 'Веб-клиент мессенджера') {
+  await postProject(key, { name: 'Веб приложение', description });
+}
+
+const overview = (key = KEY) => <ProjectOverview workspaceSlug={SLUG} projectKey={key} />;
+
+describe('ProjectOverview', () => {
+  beforeEach(async () => {
+    notFoundMock.mockClear();
+    sessionStore.setState({ accessToken: undefined });
+    await seedWorkspace();
+  });
+
+  it('shows a skeleton while the project loads', async () => {
+    ensureSessionHandlers();
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/projects/${KEY}`, async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return HttpResponse.json({
+          id: 'p1',
+          name: 'Веб приложение',
+          key: KEY,
+          description: '',
+        });
+      }),
+    );
+
+    renderWithApi(overview());
+    expect(screen.getByRole('status', { name: 'Загружаем проект' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Веб приложение' })).toBeInTheDocument();
+  });
+
+  it('renders the name, workspace subtitle, key and description', async () => {
+    ensureSessionHandlers();
+    await seedProject(KEY);
+
+    renderWithApi(overview());
+
+    expect(await screen.findByRole('heading', { name: 'Веб приложение' })).toBeInTheDocument();
+    expect(await screen.findByText(`В пространстве Alpha Team · Ключ ${KEY}`)).toBeInTheDocument();
+    expect(screen.getByText('Веб-клиент мессенджера')).toBeInTheDocument();
+  });
+
+  it('shows the muted placeholder when the description is empty', async () => {
+    ensureSessionHandlers();
+    await seedProject('NOD', '');
+
+    renderWithApi(overview('NOD'));
+
+    expect(await screen.findByText('Описания нет')).toBeInTheDocument();
+  });
+
+  it('offers a way back to the workspace on 404', async () => {
+    ensureSessionHandlers();
+
+    renderWithApi(overview('GONE'));
+
+    expect(await screen.findByRole('heading', { name: 'Проект не найден' })).toBeInTheDocument();
+    const back = screen.getByRole('link', { name: 'К пространству' });
+    expect(back).toHaveAttribute('href', `/workspaces/${SLUG}`);
+  });
+
+  it('offers a retry on other errors', async () => {
+    ensureSessionHandlers();
+    const user = userEvent.setup();
+    let fail = true;
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/projects/${KEY}`, () =>
+        fail
+          ? HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 })
+          : HttpResponse.json({ id: 'p1', name: 'Веб приложение', key: KEY, description: '' }),
+      ),
+    );
+
+    renderWithApi(overview());
+
+    expect(
+      await screen.findByRole('heading', { name: 'Не удалось загрузить проект' }),
+    ).toBeInTheDocument();
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+
+    expect(await screen.findByRole('heading', { name: 'Веб приложение' })).toBeInTheDocument();
+  });
+});
+
+describe('ProjectOverviewPage', () => {
+  beforeEach(() => {
+    notFoundMock.mockClear();
+  });
+
+  it('calls notFound for a lowercase project key', async () => {
+    await expect(
+      ProjectOverviewPage({
+        params: Promise.resolve({ workspaceSlug: SLUG, projectKey: 'web' }),
+      }),
+    ).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(notFoundMock).toHaveBeenCalledOnce();
+  });
+
+  it('calls notFound for a key that does not match the pattern', async () => {
+    await expect(
+      ProjectOverviewPage({
+        params: Promise.resolve({ workspaceSlug: SLUG, projectKey: '1WEB' }),
+      }),
+    ).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(notFoundMock).toHaveBeenCalledOnce();
+  });
+
+  it('renders the overview for a valid key', async () => {
+    const element = await ProjectOverviewPage({
+      params: Promise.resolve({ workspaceSlug: SLUG, projectKey: KEY }),
+    });
+    expect(notFoundMock).not.toHaveBeenCalled();
+    expect(element.type).toBe(ProjectOverview);
+  });
+});

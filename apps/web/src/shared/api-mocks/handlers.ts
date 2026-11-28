@@ -2,6 +2,7 @@ import {
   type AuthSession,
   CreateInviteRequestSchema,
   CreateWorkspaceRequestSchema,
+  CreateProjectRequestSchema,
   type InviteRole,
   UpdateMeRequestSchema,
 } from '@app/contracts';
@@ -154,6 +155,7 @@ function unavailableMockInvite(invite: MockInvite | undefined) {
  */
 const WORKSPACES_KEY = 'api-mocks.workspaces';
 const INVITES_KEY = 'api-mocks.invites';
+const PROJECTS_KEY = 'api-mocks.projects';
 
 function loadMap<V>(key: string): Map<string, V> {
   if (typeof localStorage === 'undefined') return new Map();
@@ -173,16 +175,19 @@ function saveMap<V>(key: string, map: Map<string, V>): void {
   }
 }
 
-function createWorkspaceHandlers() {
-  const workspaces = loadMap<MockWorkspace>(WORKSPACES_KEY);
+function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
   const invites = loadMap<MockInvite>(INVITES_KEY);
 
   return [
     http.get('*/api/workspaces', () => HttpResponse.json([...workspaces.values()])),
-    http.get<{ slug: string }>('*/api/workspaces/:slug', ({ params }) => {
+    http.get<{ slug: string }>('*/api/workspaces/:slug', ({ params, request }) => {
       const workspace = workspaces.get(params.slug);
       if (workspace)
-        return HttpResponse.json({ ...workspace, role: 'OWNER', canCreateProject: true });
+        return HttpResponse.json({
+          ...workspace,
+          role: isMember(request) ? 'MEMBER' : 'OWNER',
+          canCreateProject: !isMember(request),
+        });
       return HttpResponse.json(
         { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
         { status: 404 },
@@ -255,6 +260,126 @@ function createWorkspaceHandlers() {
       saveMap(INVITES_KEY, invites);
       return HttpResponse.json({ workspaceSlug: invite.workspaceSlug, outcome: 'joined' });
     }),
+  ];
+}
+
+interface MockProject {
+  id: string;
+  workspaceSlug: string;
+  name: string;
+  key: string;
+  description: string;
+}
+
+/**
+ * Project mocks mirror the UL-146 contract: the list is a bare Project[] array and the
+ * "may the caller create?" flag is `canCreateProject` on the workspace details response,
+ * not on this list. The mock decides the role by session: requests bearing
+ * `Bearer msw-member-token` act as a workspace MEMBER (like the resend cooldown keys),
+ * everything else as OWNER — a real per-workspace membership check is the api's job.
+ * `description` follows the contract: a trimmed string, absent → ''.
+ */
+const MEMBER_BEARER = 'Bearer msw-member-token';
+
+function isMember(request: Request): boolean {
+  return request.headers.get('authorization') === MEMBER_BEARER;
+}
+
+/** The public project shape — MockProject's internal workspaceSlug never leaves the mock. */
+function toProjectResponse(project: MockProject) {
+  return {
+    id: project.id,
+    name: project.name,
+    key: project.key,
+    description: project.description,
+  };
+}
+
+function createProjectHandlers(workspaces: Map<string, MockWorkspace>) {
+  const projects = loadMap<MockProject>(PROJECTS_KEY);
+  const projectId = (slug: string, key: string) => `${slug}#${key}`;
+
+  const workspaceNotFound = () =>
+    HttpResponse.json(
+      { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
+      { status: 404 },
+    );
+
+  return [
+    http.get<{ slug: string }>('*/api/workspaces/:slug/projects', ({ params }) => {
+      const workspace = workspaces.get(params.slug);
+      if (!workspace) return workspaceNotFound();
+      const items = [...projects.values()]
+        .filter((project) => project.workspaceSlug === params.slug)
+        .map(toProjectResponse);
+      return HttpResponse.json(items);
+    }),
+    http.post<{ slug: string }>('*/api/workspaces/:slug/projects', async ({ params, request }) => {
+      const parsed = CreateProjectRequestSchema.safeParse(await request.json());
+      if (!parsed.success) {
+        return HttpResponse.json(
+          {
+            statusCode: 400,
+            message: 'Validation failed',
+            issues: parsed.error.issues.map((issue) => ({
+              path: issue.path.join('.'),
+              message: issue.message,
+            })),
+          },
+          { status: 400 },
+        );
+      }
+      const workspace = workspaces.get(params.slug);
+      if (!workspace) return workspaceNotFound();
+      if (isMember(request)) {
+        return HttpResponse.json(
+          {
+            statusCode: 403,
+            message: 'You cannot create projects in this workspace',
+            error: 'Forbidden',
+          },
+          { status: 403 },
+        );
+      }
+      const { name, key } = parsed.data;
+      if (projects.has(projectId(params.slug, key))) {
+        // Same shape as the workspace-slug conflict: issues carry the field.
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            message: `Project key "${key}" is already taken`,
+            error: 'Conflict',
+            issues: [{ path: 'key', message: 'This key is already taken' }],
+          },
+          { status: 409 },
+        );
+      }
+      const project: MockProject = {
+        id: crypto.randomUUID(),
+        workspaceSlug: params.slug,
+        name,
+        key,
+        description: parsed.data.description,
+      };
+      projects.set(projectId(params.slug, key), project);
+      saveMap(PROJECTS_KEY, projects);
+      return HttpResponse.json(toProjectResponse(project), { status: 201 });
+    }),
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key',
+      ({ params }) => {
+        const workspace = workspaces.get(params.slug);
+        if (!workspace) return workspaceNotFound();
+        const project = projects.get(projectId(params.slug, params.key));
+        if (!project) {
+          return HttpResponse.json(
+            { statusCode: 404, message: 'Project not found', error: 'Not Found' },
+            { status: 404 },
+          );
+        }
+        return HttpResponse.json(toProjectResponse(project));
+      },
+    ),
   ];
 }
 
@@ -342,6 +467,7 @@ export function createApiHandlers() {
   // A copy per handler set (like the workspace list): a PATCH in one test or story must not
   // rename the user for every set created after it.
   const user = { ...currentUser };
+  const workspaces = loadMap<MockWorkspace>(WORKSPACES_KEY);
   return [
     getAuthLoginMockHandler({ accessToken: 'msw-access-token' }),
     http.post('*/api/auth/refresh', () =>
@@ -364,7 +490,8 @@ export function createApiHandlers() {
     getHealthReadyMockHandler(),
     getMessagesCreateMockHandler(),
     getMessagesListMockHandler(),
-    ...createWorkspaceHandlers(),
+    ...createWorkspaceHandlers(workspaces),
+    ...createProjectHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
     ...createUserHandlers(user),

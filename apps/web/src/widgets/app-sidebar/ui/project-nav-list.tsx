@@ -1,0 +1,108 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { FolderKanban, Plus } from 'lucide-react';
+import { useProjects } from '@/entities/project';
+import { useWorkspace } from '@/entities/workspace';
+import { hasApiStatus } from '@/shared/api';
+import { routes } from '@/shared/config';
+import { cn } from '@/shared/lib';
+import { Button, Skeleton, Tooltip } from '@/shared/ui';
+import { NavItem } from './nav-item';
+
+const sectionCaptionClass = cn(
+  'flex items-center justify-between px-3 pb-1 pt-2',
+  'text-caption font-bold uppercase tracking-wider text-fg-muted',
+);
+
+interface ProjectNavListProps {
+  workspaceSlug: string;
+}
+
+/**
+ * The «ПРОЕКТЫ» section of the app sidebar (mockup screen.shell): a caption header, one nav
+ * item per project of the current workspace, and a quiet "+" in the header when the api says
+ * the caller may create one — `canCreateProject` comes from the workspace details, the
+ * ADR-0002 matrix stays on the backend. Channel nesting under each project is UL-178's job.
+ */
+export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
+  const pathname = usePathname();
+  const projects = useProjects(workspaceSlug);
+  const workspace = useWorkspace(workspaceSlug);
+  const items = projects.data ?? [];
+  const canCreate = workspace.data?.canCreateProject === true;
+
+  // No such workspace, or it is closed to the caller: the page itself shows the 404. The same
+  // stub as without a workspace — "could not load, retry" would offer a retry that cannot work.
+  if (hasApiStatus(projects.error, 404)) {
+    return (
+      <NavItem disabled>
+        <FolderKanban className="size-4" />
+        Проекты
+      </NavItem>
+    );
+  }
+
+  return (
+    <section aria-label="Проекты пространства" className="flex flex-col gap-1">
+      <div className={sectionCaptionClass}>
+        <h2 className="text-inherit">Проекты</h2>
+        {canCreate ? (
+          <Tooltip content="Создать проект" side="right">
+            <Link
+              href={routes.projectCreate(workspaceSlug)}
+              aria-label="Создать проект"
+              className={cn(
+                'flex size-6 items-center justify-center rounded-button text-fg-muted outline-none',
+                'hover:bg-sunken hover:text-fg-primary',
+                'focus-visible:ring-3 focus-visible:ring-brand-primary/40',
+              )}
+            >
+              <Plus className="size-4" />
+            </Link>
+          </Tooltip>
+        ) : null}
+      </div>
+
+      {projects.isPending ? (
+        <div className="flex flex-col gap-1 px-1" role="status" aria-label="Загружаем проекты">
+          <Skeleton className="h-9 rounded-button" />
+          <Skeleton className="h-9 rounded-button" />
+        </div>
+      ) : projects.isError ? (
+        <div className="px-3 py-1">
+          <p role="alert" className="text-caption text-fg-muted">
+            Не удалось загрузить проекты.
+          </p>
+          <Button
+            type="button"
+            variant="subtle"
+            size="s"
+            className="mt-1"
+            onClick={() => void projects.refetch()}
+          >
+            Повторить
+          </Button>
+        </div>
+      ) : (
+        <nav aria-label="Проекты" className="flex flex-col gap-1">
+          {items.map((project) => {
+            const href = routes.project(workspaceSlug, project.key);
+            return (
+              <NavItem key={project.id} href={href} active={pathname === href}>
+                {/* A name can be 80 characters without a space: one line, the rest in the title. */}
+                <span className="truncate" title={project.name}>
+                  {project.name}
+                </span>
+              </NavItem>
+            );
+          })}
+          {items.length === 0 ? (
+            <p className="px-3 py-1 text-caption text-fg-muted">Пока нет проектов</p>
+          ) : null}
+        </nav>
+      )}
+    </section>
+  );
+}

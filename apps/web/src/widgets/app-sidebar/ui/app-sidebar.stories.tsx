@@ -28,32 +28,111 @@ const workspaces = [
   { id: '2', name: 'Beta Crew', slug: 'beta-crew' },
 ];
 
-export const Default: Story = {
-  loaders: withApiMocks(
-    http.get('*/api/workspaces', ({ request }) => {
-      const url = new URL(request.url);
-      const q = url.searchParams.get('q')?.trim().toLowerCase() ?? '';
-      return HttpResponse.json(
-        workspaces.filter(
-          (workspace) =>
-            workspace.name.toLowerCase().includes(q) || workspace.slug.toLowerCase().includes(q),
-        ),
-      );
+const workspaceListHandler = http.get('*/api/workspaces', ({ request }) => {
+  const url = new URL(request.url);
+  const q = url.searchParams.get('q')?.trim().toLowerCase() ?? '';
+  return HttpResponse.json(
+    workspaces.filter(
+      (workspace) =>
+        workspace.name.toLowerCase().includes(q) || workspace.slug.toLowerCase().includes(q),
+    ),
+  );
+});
+
+interface ProjectStub {
+  id: string;
+  name: string;
+  key: string;
+  description: string;
+}
+
+const projectListHandler = (items: ProjectStub[]) =>
+  http.get('*/api/workspaces/:slug/projects', () => HttpResponse.json(items));
+
+/** The create right comes from the workspace details, not the project list (UL-146). */
+const workspaceDetailsHandler = (canCreateProject: boolean) =>
+  http.get('*/api/workspaces/:slug', ({ params }) =>
+    HttpResponse.json({
+      id: 'ws-alpha',
+      name: 'Alpha Team',
+      slug: params.slug,
+      role: canCreateProject ? 'OWNER' : 'MEMBER',
+      canCreateProject,
     }),
-  ),
+  );
+
+const projects: ProjectStub[] = [
+  { id: 'p1', name: 'Веб-приложение', key: 'WEB', description: '' },
+  { id: 'p2', name: 'Мобильное приложение', key: 'MOB', description: '' },
+];
+
+/** The sidebar shows the projects section only inside a workspace route. */
+const inWorkspace = (pathname = '/workspaces/alpha-team'): NonNullable<Story['parameters']> => ({
+  nextjs: {
+    appDirectory: true,
+    navigation: { pathname, segments: [['workspaceSlug', 'alpha-team']] },
+  },
+});
+
+export const Default: Story = {
+  loaders: withApiMocks(workspaceListHandler),
+  // Outside a workspace route, but still inside the app router: without parameters.nextjs the
+  // real useParams() has no context and returns null.
+  parameters: { nextjs: { appDirectory: true, navigation: { pathname: '/' } } },
 };
 
 export const WithCurrentWorkspace: Story = {
   loaders: withApiMocks(
-    http.get('*/api/workspaces', ({ request }) => {
-      const url = new URL(request.url);
-      const q = url.searchParams.get('q')?.trim().toLowerCase() ?? '';
-      return HttpResponse.json(
-        workspaces.filter(
-          (workspace) =>
-            workspace.name.toLowerCase().includes(q) || workspace.slug.toLowerCase().includes(q),
-        ),
-      );
-    }),
+    workspaceListHandler,
+    workspaceDetailsHandler(true),
+    projectListHandler(projects),
   ),
+  parameters: inWorkspace(),
+};
+
+export const WithProjects: Story = {
+  loaders: withApiMocks(
+    workspaceListHandler,
+    workspaceDetailsHandler(true),
+    projectListHandler(projects),
+  ),
+  parameters: inWorkspace(),
+};
+
+export const ActiveProject: Story = {
+  loaders: withApiMocks(
+    workspaceListHandler,
+    workspaceDetailsHandler(true),
+    projectListHandler(projects),
+  ),
+  parameters: inWorkspace('/workspaces/alpha-team/projects/WEB'),
+};
+
+export const EmptyProjects: Story = {
+  loaders: withApiMocks(
+    workspaceListHandler,
+    workspaceDetailsHandler(true),
+    projectListHandler([]),
+  ),
+  parameters: inWorkspace(),
+};
+
+export const NoCreateRight: Story = {
+  loaders: withApiMocks(
+    workspaceListHandler,
+    workspaceDetailsHandler(false),
+    projectListHandler(projects),
+  ),
+  parameters: inWorkspace(),
+};
+
+export const ProjectsError: Story = {
+  loaders: withApiMocks(
+    workspaceListHandler,
+    workspaceDetailsHandler(true),
+    http.get('*/api/workspaces/:slug/projects', () =>
+      HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+    ),
+  ),
+  parameters: inWorkspace(),
 };

@@ -1,21 +1,18 @@
-import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
-import { Typography } from '@/shared/ui/typography';
+import { notFound } from 'next/navigation';
+import { ProjectKey } from '@app/contracts';
+import { ProjectOverview } from './project-overview';
 
 interface ProjectOverviewPageProps {
   params: Promise<{ workspaceSlug: string; projectKey: string }>;
 }
 
+/**
+ * Project page (UL-219). The key segment must be a valid ProjectKey — no case
+ * normalization: `projects/web` is a 404, not `projects/WEB`. The workspace slug is
+ * already validated by the workspace layout upstream.
+ */
 export async function ProjectOverviewPage({ params }: ProjectOverviewPageProps) {
   const { workspaceSlug, projectKey } = await params;
-
-  return (
-    <main className="mx-auto flex min-h-[calc(100svh-4rem)] max-w-2xl flex-col justify-center gap-4 p-8">
-      <Typography as="h1" size="h3">
-        Скоро здесь будет страница проекта {PRODUCT_DISPLAY_NAME}
-      </Typography>
-      <Typography as="p" color="text-secondary">
-        workspaceSlug = {workspaceSlug}, projectKey = {projectKey}
-      </Typography>
-    </main>
-  );
+  if (!ProjectKey.safeParse(projectKey).success) notFound();
+  return <ProjectOverview workspaceSlug={workspaceSlug} projectKey={projectKey} />;
 }
