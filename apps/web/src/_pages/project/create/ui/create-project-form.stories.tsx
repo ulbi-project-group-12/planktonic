@@ -56,7 +56,23 @@ const workspaceDetailsHandler = (canCreateProject: boolean) =>
   );
 
 export const Default: Story = {
-  loaders: withApiMocks(workspaceDetailsHandler(true)),
+  loaders: withApiMocks(
+    workspaceDetailsHandler(true),
+    // The base mock knows no `alpha-team` on an empty localStorage and would answer 404:
+    // the story's own create succeeds whatever the browser has stored.
+    http.post('*/api/workspaces/:slug/projects', async ({ request }) => {
+      const body = (await request.json()) as { name: string; key: string; description?: string };
+      return HttpResponse.json(
+        {
+          id: '019ab3c0-0000-7000-8000-000000000001',
+          name: body.name,
+          key: body.key,
+          description: body.description ?? '',
+        },
+        { status: 201 },
+      );
+    }),
+  ),
 };
 
 export const NoCreateRight: Story = {
