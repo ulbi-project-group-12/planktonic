@@ -140,12 +140,25 @@ export class WorkspaceRepository {
     }
   }
 
+  /**
+   * Projects by name the way a Russian reader expects a list: case-insensitive, in the ICU
+   * Russian collation (Cyrillic, then Latin, "ё" next to "е") whatever locale the database
+   * was created with; the key, unique in a workspace, breaks ties. Prisma's `orderBy` can
+   * express neither the case folding nor the collation, hence the raw query.
+   */
   listProjects(workspaceId: string, memberId?: string) {
-    return this.prisma.project.findMany({
-      where: { workspaceId, ...(memberId ? { members: { some: { userId: memberId } } } : {}) },
-      select: projectSelect,
-      orderBy: { key: 'asc' },
-    });
+    const visibleToMember = memberId
+      ? Prisma.sql`AND EXISTS (
+          SELECT 1 FROM project_members
+          WHERE project_members.project_id = projects.id
+            AND project_members.user_id = ${memberId}::uuid
+        )`
+      : Prisma.empty;
+    return this.prisma.$queryRaw<{ id: string; name: string; key: string; description: string }[]>`
+      SELECT id, name, key, description FROM projects
+      WHERE workspace_id = ${workspaceId}::uuid ${visibleToMember}
+      ORDER BY lower(name COLLATE "ru-x-icu"), key
+    `;
   }
 
   findProjectByKey(workspaceId: string, key: string) {

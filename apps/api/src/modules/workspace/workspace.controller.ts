@@ -144,7 +144,12 @@ export class WorkspaceController {
 
   @Get(':slug/projects')
   @RequireAccess({ kind: 'authenticated' })
-  @ApiOperation({ summary: 'List accessible workspace projects', operationId: 'Project_list' })
+  @ApiOperation({
+    summary: 'List accessible workspace projects',
+    description:
+      'Ordered by name, case-insensitively in the Russian collation (Cyrillic before Latin), then by key.',
+    operationId: 'Project_list',
+  })
   @ApiZodResponse(200, 'Projects', ListProjectsResponseSchema)
   @ApiZodResponse(400, 'Invalid workspace slug', ValidationErrorResponse)
   @ApiZodResponse(

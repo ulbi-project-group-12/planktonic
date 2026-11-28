@@ -295,6 +295,16 @@ function toProjectResponse(project: MockProject) {
   };
 }
 
+// The api's list order (Project_list): by name, case-insensitively, Cyrillic before Latin,
+// then by key. `sensitivity: 'accent'` ignores case but keeps "е" and "ё" apart.
+const projectNameCollator = new Intl.Collator('ru', { sensitivity: 'accent' });
+
+function byNameThenKey(a: MockProject, b: MockProject): number {
+  return (
+    projectNameCollator.compare(a.name, b.name) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+  );
+}
+
 function createProjectHandlers(workspaces: Map<string, MockWorkspace>) {
   const projects = loadMap<MockProject>(PROJECTS_KEY);
   const projectId = (slug: string, key: string) => `${slug}#${key}`;
@@ -311,6 +321,7 @@ function createProjectHandlers(workspaces: Map<string, MockWorkspace>) {
       if (!workspace) return workspaceNotFound();
       const items = [...projects.values()]
         .filter((project) => project.workspaceSlug === params.slug)
+        .sort(byNameThenKey)
         .map(toProjectResponse);
       return HttpResponse.json(items);
     }),

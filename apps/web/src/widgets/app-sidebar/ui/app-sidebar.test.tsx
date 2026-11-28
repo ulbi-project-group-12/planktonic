@@ -165,15 +165,39 @@ describe('project section', () => {
     expect(screen.queryByRole('link', { name: 'Создать проект' })).not.toBeInTheDocument();
   });
 
-  it('shows only the empty caption when there are no projects and no right to create', async () => {
+  it('tells a caller without the create right that they were not added to a project yet', async () => {
     await postWorkspace({ name: 'Empty Team', slug: 'empty-team' });
     ensureSessionHandlers();
     sessionStore.setState({ accessToken: 'msw-member-token' });
     params = { workspaceSlug: 'empty-team' };
     renderWithApi(<AppSidebar />);
 
-    expect(await screen.findByText('Пока нет проектов')).toBeInTheDocument();
+    expect(await screen.findByText('Вас пока не добавили ни в один проект')).toBeInTheDocument();
+    expect(screen.queryByText('Пока нет проектов')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Создать проект' })).not.toBeInTheDocument();
+  });
+
+  it('keeps "no projects yet" for a caller who may create one', async () => {
+    await postWorkspace({ name: 'Empty Owner Team', slug: 'empty-owner-team' });
+    params = { workspaceSlug: 'empty-owner-team' };
+    renderWithApi(<AppSidebar />);
+
+    expect(await screen.findByText('Пока нет проектов')).toBeInTheDocument();
+    expect(screen.queryByText('Вас пока не добавили ни в один проект')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Создать проект' })).toBeInTheDocument();
+  });
+
+  it('lists the projects in the order the api returns them: by name, not by key', async () => {
+    await postWorkspace({ name: 'Order Team', slug: 'order-team' });
+    await postProject('order-team', { name: 'Яблоко', key: 'AA' });
+    await postProject('order-team', { name: 'beta', key: 'BB' });
+    await postProject('order-team', { name: 'Альфа', key: 'CC' });
+    params = { workspaceSlug: 'order-team' };
+    renderWithApi(<AppSidebar />);
+
+    await screen.findByRole('link', { name: 'Альфа' });
+    const links = within(screen.getByRole('navigation', { name: 'Проекты' })).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual(['Альфа', 'Яблоко', 'beta']);
   });
 
   it('shows the error and retries the request', async () => {

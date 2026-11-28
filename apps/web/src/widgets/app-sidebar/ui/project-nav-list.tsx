@@ -32,6 +32,16 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
   const workspace = useWorkspace(workspaceSlug);
   const items = projects.data ?? [];
   const canCreate = workspace.data?.canCreateProject === true;
+  // A caller who may not create projects sees only the ones they were added to: for them an
+  // empty list means "not added yet", not "the workspace has none". Which of the two it is
+  // comes with the workspace details; until they arrive no caption is shown, so the text
+  // does not change under the reader's eyes.
+  const emptyCaption =
+    workspace.data?.canCreateProject === false
+      ? 'Вас пока не добавили ни в один проект'
+      : workspace.isPending
+        ? undefined
+        : 'Пока нет проектов';
 
   // No such workspace, or it is closed to the caller: the page itself shows the 404. The same
   // stub as without a workspace — "could not load, retry" would offer a retry that cannot work.
@@ -98,8 +108,8 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
               </NavItem>
             );
           })}
-          {items.length === 0 ? (
-            <p className="px-3 py-1 text-caption text-fg-muted">Пока нет проектов</p>
+          {items.length === 0 && emptyCaption ? (
+            <p className="px-3 py-1 text-caption text-fg-muted">{emptyCaption}</p>
           ) : null}
         </nav>
       )}

@@ -125,6 +125,41 @@ it('lists and opens only projects visible to the current workspace member', asyn
   expect((await get(member.id, '/MISSING')).status).toBe(404);
 });
 
+it('lists projects by name, ignoring case, Cyrillic before Latin, then by key', async () => {
+  const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
+  // Keys are in the reverse of the expected name order, so ordering by key would fail.
+  const projects = [
+    { key: 'ZA', name: 'alpha' },
+    { key: 'YB', name: 'Beta' },
+    { key: 'XC', name: 'charlie' },
+    { key: 'WD', name: 'Ёлка' },
+    { key: 'VE', name: 'ежи' },
+    { key: 'UF', name: 'Жук' },
+    // The same name up to case: the key decides.
+    { key: 'SAME2', name: 'Same' },
+    { key: 'SAME1', name: 'same' },
+  ];
+  await stand.prisma.project.createMany({
+    data: projects.map((project) => ({ ...project, workspaceId: workspace.id })),
+  });
+
+  const app = stand.apps[0]!;
+  const response = await fetch(`${await app.getUrl()}/api/workspaces/${workspace.slug}/projects`, {
+    headers: { authorization: await authorization(app, DEFAULT_AUTHOR_ID) },
+  });
+  expect(response.status).toBe(200);
+  expect(ListProjectsResponseSchema.parse(await response.json()).map(({ name }) => name)).toEqual([
+    'ежи',
+    'Ёлка',
+    'Жук',
+    'alpha',
+    'Beta',
+    'charlie',
+    'same',
+    'Same',
+  ]);
+});
+
 describe('project refusals', () => {
   const otherSlug = 'other-team';
 

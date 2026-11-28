@@ -291,6 +291,35 @@ it('creates a project, returns it in the list and by key', async () => {
   expect(await byKey.json()).toEqual(project);
 });
 
+it('lists projects by name like the api: case-insensitive, Cyrillic first, then by key', async () => {
+  await postWorkspace({ name: 'Project Team Sorted', slug: 'proj-sorted' });
+  // Created in key order, which is the reverse of the name order.
+  for (const [key, name] of [
+    ['SAME1', 'same'],
+    ['SAME2', 'Same'],
+    ['UF', 'Жук'],
+    ['VE', 'ежи'],
+    ['WD', 'Ёлка'],
+    ['XC', 'charlie'],
+    ['YB', 'Beta'],
+    ['ZA', 'alpha'],
+  ]) {
+    await postProject('proj-sorted', { name, key });
+  }
+
+  const list = (await (await getProjects('proj-sorted')).json()) as { name: string }[];
+  expect(list.map(({ name }) => name)).toEqual([
+    'ежи',
+    'Ёлка',
+    'Жук',
+    'alpha',
+    'Beta',
+    'charlie',
+    'same',
+    'Same',
+  ]);
+});
+
 it('answers 409 with a key issue when the key is taken in that workspace', async () => {
   await postWorkspace({ name: 'Project Team Two', slug: 'proj-two' });
   await postProject('proj-two', { name: 'Web', key: 'WEB' });
