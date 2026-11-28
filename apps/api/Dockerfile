@@ -39,8 +39,9 @@ FROM node:26.13.0-alpine3.24@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d64
 ARG APP_VERSION=dev
 ARG PRODUCT_NAME
 # The api defaults both listeners to loopback (API_HOST, API_METRICS_HOST); a container must
-# listen on every interface so Traefik and Prometheus can reach them.
-ENV NODE_ENV=production API_HOST=0.0.0.0 API_METRICS_HOST=0.0.0.0 APP_VERSION=$APP_VERSION PRODUCT_NAME=$PRODUCT_NAME
+# listen on every interface so Traefik and Prometheus can reach them. The metrics listener is
+# off by default in the api and on in the image: a container has its own ports to bind.
+ENV NODE_ENV=production API_HOST=0.0.0.0 API_METRICS_ENABLED=true API_METRICS_HOST=0.0.0.0 APP_VERSION=$APP_VERSION PRODUCT_NAME=$PRODUCT_NAME
 WORKDIR /app
 # Code stays root-owned: the runtime user can read it but not rewrite it. If the app ever
 # needs a writable directory, create that one explicitly and chown only it.
