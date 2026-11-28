@@ -6,7 +6,17 @@ import { AppHeader } from './app-header';
 const meta = {
   title: 'widgets/AppHeader',
   component: AppHeader,
-  parameters: { layout: 'fullscreen' },
+  parameters: {
+    layout: 'fullscreen',
+    // CompactWorkspaceSwitcher reads the slug via useParams(): no router context → null params.
+    nextjs: {
+      appDirectory: true,
+      navigation: {
+        pathname: '/workspaces/alpha-team',
+        segments: [['workspaceSlug', 'alpha-team']],
+      },
+    },
+  },
 } satisfies Meta<typeof AppHeader>;
 
 export default meta;

@@ -1,17 +1,42 @@
-import { fireEvent, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { HttpResponse, http } from 'msw';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { server } from '@/shared/api-mocks-node';
+import { ensureSessionHandlers, sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { AppSidebar } from './app-sidebar';
 
 let pathname = '/workspaces';
+let params: { workspaceSlug?: string } = { workspaceSlug: undefined };
 
 const push = vi.fn();
 
 vi.mock('next/navigation', () => ({
   usePathname: () => pathname,
-  useParams: () => ({ workspaceSlug: undefined }),
+  useParams: () => params,
   useRouter: () => ({ push }),
 }));
+
+function postWorkspace(body: unknown): Promise<Response> {
+  return fetch('http://api.example.invalid/api/workspaces', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function postProject(slug: string, body: unknown): Promise<Response> {
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/projects`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+afterEach(() => {
+  params = { workspaceSlug: undefined };
+  sessionStore.setState({ accessToken: undefined });
+});
 
 describe('AppSidebar', () => {
   it('renders the workspace switcher and navigation', () => {
@@ -94,5 +119,115 @@ describe('AppSidebar', () => {
     rerender(<AppSidebar width={400} onWidthChange={onWidthChange} />);
     fireEvent.keyDown(handle, { key: 'ArrowRight' });
     expect(onWidthChange).toHaveBeenLastCalledWith(400);
+  });
+});
+
+describe('project section', () => {
+  it('lists the workspace projects and marks the active one', async () => {
+    await postWorkspace({ name: 'Nav Team', slug: 'nav-team' });
+    await postProject('nav-team', { name: 'Web App', key: 'WEB' });
+    await postProject('nav-team', { name: 'Mobile', key: 'MOB' });
+    params = { workspaceSlug: 'nav-team' };
+    pathname = '/workspaces/nav-team/projects/WEB';
+    renderWithApi(<AppSidebar />);
+
+    const webLink = await screen.findByRole('link', { name: 'Web App' });
+    expect(webLink).toHaveAttribute('href', '/workspaces/nav-team/projects/WEB');
+    expect(webLink).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Mobile' })).toHaveAttribute(
+      'href',
+      '/workspaces/nav-team/projects/MOB',
+    );
+    expect(screen.getByRole('link', { name: 'Mobile' })).not.toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('shows the create link when the api allows project creation', async () => {
+    await postWorkspace({ name: 'Nav Team', slug: 'nav-team' });
+    params = { workspaceSlug: 'nav-team' };
+    renderWithApi(<AppSidebar />);
+
+    const createLink = await screen.findByRole('link', { name: 'Создать проект' });
+    expect(createLink).toHaveAttribute('href', '/workspaces/nav-team/projects/create');
+  });
+
+  it('hides the create link for a caller without the project.create right', async () => {
+    await postWorkspace({ name: 'Member Team', slug: 'member-team' });
+    await postProject('member-team', { name: 'Only Project', key: 'ONLY' });
+    ensureSessionHandlers();
+    sessionStore.setState({ accessToken: 'msw-member-token' });
+    params = { workspaceSlug: 'member-team' };
+    renderWithApi(<AppSidebar />);
+
+    expect(await screen.findByRole('link', { name: 'Only Project' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Создать проект' })).not.toBeInTheDocument();
+  });
+
+  it('shows only the empty caption when there are no projects and no right to create', async () => {
+    await postWorkspace({ name: 'Empty Team', slug: 'empty-team' });
+    ensureSessionHandlers();
+    sessionStore.setState({ accessToken: 'msw-member-token' });
+    params = { workspaceSlug: 'empty-team' };
+    renderWithApi(<AppSidebar />);
+
+    expect(await screen.findByText('Пока нет проектов')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Создать проект' })).not.toBeInTheDocument();
+  });
+
+  it('shows the error and retries the request', async () => {
+    await postWorkspace({ name: 'Err Team', slug: 'err-team' });
+    await postProject('err-team', { name: 'Back Online', key: 'BO' });
+    let fail = true;
+    server.use(
+      http.get('/api/workspaces/err-team/projects', () =>
+        fail ? HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }) : undefined,
+      ),
+    );
+    params = { workspaceSlug: 'err-team' };
+    renderWithApi(<AppSidebar />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить проекты');
+
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByRole('link', { name: 'Back Online' })).toBeInTheDocument();
+  });
+
+  it('shows the disabled stub, not a retry, when the workspace is not found', async () => {
+    params = { workspaceSlug: 'no-such-team' };
+    renderWithApi(<AppSidebar />);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('status', { name: 'Загружаем проекты' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('Проекты').closest('[aria-disabled]')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
+  });
+
+  it('keeps a long project name on one line with the full name in the title', async () => {
+    const name = 'Оченьдлинноеназваниепроектабезпробелов'.repeat(2);
+    await postWorkspace({ name: 'Long Team', slug: 'long-team' });
+    await postProject('long-team', { name, key: 'LONG' });
+    params = { workspaceSlug: 'long-team' };
+    renderWithApi(<AppSidebar />);
+
+    const link = await screen.findByRole('link', { name });
+    const label = within(link).getByText(name);
+    expect(label).toHaveClass('truncate');
+    expect(label).toHaveAttribute('title', name);
+  });
+
+  it('keeps the disabled stubs while no workspace is selected', async () => {
+    params = { workspaceSlug: undefined };
+    pathname = '/workspaces';
+    renderWithApi(<AppSidebar />);
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('region', { name: 'Проекты пространства' }),
+      ).not.toBeInTheDocument();
+    });
   });
 });
