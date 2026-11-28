@@ -111,6 +111,11 @@ export class AccessService {
     }
   }
 
+  /** The `project.create` row of the matrix for a role already read under a row lock. */
+  canCreateProject(role: WsRole | null): boolean {
+    return role !== null && workspaceRoles['project.create'].some((allowed) => allowed === role);
+  }
+
   canRemoveWorkspaceMember(actorRole: WsRole | null, targetRole: WsRole | undefined): boolean {
     return (
       actorRole !== null &&

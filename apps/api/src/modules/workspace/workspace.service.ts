@@ -218,8 +218,14 @@ export class WorkspaceService {
       throw new ForbiddenException('Project creation forbidden');
     }
 
-    const project = await this.repository.createProjectWithAdmin(workspace.id, input, userId);
+    const project = await this.repository.createProjectWithAdmin(
+      workspace.id,
+      input,
+      userId,
+      (role) => this.access.canCreateProject(role),
+    );
     if (project === undefined) throw new NotFoundException('Workspace not found');
+    if (project === 'forbidden') throw new ForbiddenException('Project creation forbidden');
     if (!project) {
       const response: ProjectKeyConflictResponse = {
         statusCode: 409,

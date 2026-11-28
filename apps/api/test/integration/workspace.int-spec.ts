@@ -445,6 +445,47 @@ it('blocks project creation when the creator is removed after the permission che
   }
 });
 
+it('blocks project creation when the creator is demoted after the permission check', async () => {
+  const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
+  const admin = await stand.prisma.user.create({
+    data: { name: 'Demoted admin', email: 'demoted-admin@users.invalid', passwordHash: '!' },
+  });
+  await stand.prisma.workspaceMember.create({
+    data: { workspaceId: workspace.id, userId: admin.id, role: WsRole.ADMIN },
+  });
+
+  const app = stand.apps[0]!;
+  const base = `${await app.getUrl()}/api/workspaces/${workspace.slug}`;
+  const repository = app.get(WorkspaceRepository);
+  const createProject = repository.createProjectWithAdmin.bind(repository);
+  const pendingCreate = vi
+    .spyOn(repository, 'createProjectWithAdmin')
+    .mockImplementationOnce(async (...args) => {
+      // Covers removal followed by a new MEMBER invite as well: the row then holds MEMBER.
+      const demotion = await fetch(`${base}/members/${admin.id}/role`, {
+        method: 'PATCH',
+        headers: { authorization: authorization(app), 'content-type': 'application/json' },
+        body: JSON.stringify({ role: WsRole.MEMBER }),
+      });
+      expect(demotion.status).toBe(200);
+      return createProject(...args);
+    });
+
+  try {
+    const response = await fetch(`${base}/projects`, {
+      method: 'POST',
+      headers: { authorization: authorization(app, admin.id), 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Website', key: 'WEB' }),
+    });
+    expect(pendingCreate).toHaveBeenCalledOnce();
+    expect(response.status).toBe(403);
+    expect(await stand.prisma.project.count({ where: { workspaceId: workspace.id } })).toBe(0);
+    expect(await stand.prisma.projectMember.count({ where: { userId: admin.id } })).toBe(0);
+  } finally {
+    pendingCreate.mockRestore();
+  }
+});
+
 it('lets an admin remove a member and protects admins and the owner from that admin', async () => {
   const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
   const users = await stand.prisma.user.createManyAndReturn({

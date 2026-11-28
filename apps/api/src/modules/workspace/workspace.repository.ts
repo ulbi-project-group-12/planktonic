@@ -103,15 +103,19 @@ export class WorkspaceRepository {
     workspaceId: string,
     { name, key, description }: CreateProjectRequest,
     userId: string,
+    canCreate: (role: WsRole) => boolean,
   ) {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const membership = await tx.$queryRaw<{ user_id: string }[]>`
-          SELECT user_id FROM workspace_members
+        const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
+          SELECT role FROM workspace_members
           WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
           FOR UPDATE
         `;
-        if (membership.length === 0) return undefined;
+        if (!membership) return undefined;
+        // The role is re-read under the lock: the creator may have been demoted, or removed and
+        // re-invited with a lower role, since the service checked `project.create`.
+        if (!canCreate(membership.role)) return 'forbidden' as const;
 
         return tx.project.create({
           data: {

@@ -73,6 +73,15 @@ describe('AccessService', () => {
     ).resolves.toBe(expected);
   });
 
+  it('decides project creation from the given role alone, for the check under the row lock', () => {
+    expect([OWNER, ADMIN, MEMBER, null].map((role) => service.canCreateProject(role))).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
   it('decides a removal from the given roles alone, for the check under the row lock', () => {
     const allowed = [OWNER, ADMIN, MEMBER, null].flatMap((actorRole) =>
       [OWNER, ADMIN, MEMBER, undefined]
