@@ -84,8 +84,9 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
         if (attempt !== attemptRef.current) return;
         if (hasApiStatus(error, 409)) {
           // The fields stay editable during the request: "taken" is about the key that
-          // was sent, so it is not shown next to one the user has typed since.
-          if (getValues('key') === values.key) {
+          // was sent, so it is not shown next to one the user has typed since. The schema
+          // trims what is sent, the field keeps its spaces: compare trimmed.
+          if (getValues('key').trim() === values.key) {
             setError(
               'key',
               { message: 'Этот ключ уже занят — придумайте другой' },
@@ -210,9 +211,9 @@ function mapIssuesToFields(
   for (const issue of getApiIssues(error)) {
     if (issue.path !== 'name' && issue.path !== 'key' && issue.path !== 'description') continue;
     recognised = true;
-    // `sent.name` and `sent.description` are trimmed by the schema, the fields are not.
+    // Every sent value is trimmed by the schema, the fields are not.
     const field = issue.path;
-    const current = field === 'key' ? getValues('key') : getValues(field)?.toString().trim();
+    const current = getValues(field)?.trim();
     if (current === sent[field]) setError(field, { message: issue.message });
   }
   return recognised;

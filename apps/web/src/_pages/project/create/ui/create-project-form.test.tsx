@@ -139,6 +139,37 @@ describe('CreateProjectForm', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it('marks a key typed with a space around it when the api answers 409', async () => {
+    let posted: unknown;
+    server.use(
+      http.post('/api/workspaces/:slug/projects', async ({ request }) => {
+        posted = await request.json();
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            message: 'Project key is already in use',
+            error: 'Conflict',
+            issues: [{ path: 'key', message: 'This key is already taken' }],
+          },
+          { status: 409 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+
+    await user.type(nameField(), 'Веб приложение');
+    await user.clear(keyField());
+    // The schema trims the key before it is sent; the field still holds the space.
+    await user.type(keyField(), 'WEB ');
+    await user.click(submitButton());
+
+    await waitFor(() => {
+      expect(posted).toMatchObject({ key: 'WEB' });
+      expect(keyField()).toHaveAccessibleDescription('Этот ключ уже занят — придумайте другой');
+    });
+  });
+
   it('puts 400 issues under the matching fields', async () => {
     server.use(
       http.post('/api/workspaces/:slug/projects', () =>
