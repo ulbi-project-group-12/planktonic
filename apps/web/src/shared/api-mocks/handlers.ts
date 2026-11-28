@@ -1,4 +1,4 @@
-import { type AuthSession, CreateWorkspaceRequestSchema } from '@app/contracts';
+import { type AuthSession, CreateWorkspaceRequestSchema, ProjectKey } from '@app/contracts';
 import { HttpResponse, http } from 'msw';
 import { z } from 'zod';
 import {
@@ -128,6 +128,7 @@ interface MockInvite {
  */
 const WORKSPACES_KEY = 'api-mocks.workspaces';
 const INVITES_KEY = 'api-mocks.invites';
+const PROJECTS_KEY = 'api-mocks.projects';
 
 function loadMap<V>(key: string): Map<string, V> {
   if (typeof localStorage === 'undefined') return new Map();
@@ -147,8 +148,7 @@ function saveMap<V>(key: string, map: Map<string, V>): void {
   }
 }
 
-function createWorkspaceHandlers() {
-  const workspaces = loadMap<MockWorkspace>(WORKSPACES_KEY);
+function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
   const invites = loadMap<MockInvite>(INVITES_KEY);
 
   return [
@@ -242,6 +242,148 @@ function createWorkspaceHandlers() {
   ];
 }
 
+interface MockProject {
+  id: string;
+  workspaceSlug: string;
+  name: string;
+  key: string;
+  description: string | null;
+}
+
+/**
+ * Project requests and responses live here until UL-146 lands the real contract and the
+ * OpenAPI schema gains the endpoints — then Orval regenerates the handlers and this block
+ * goes. UL-219 builds the screens against it, so the schema stays in the mock.
+ *
+ * Temporary contract:
+ *   GET  /api/workspaces/:slug/projects        → { items: Project[], canCreate }
+ *   POST /api/workspaces/:slug/projects        → 201 Project | 400 issues | 403 | 404 | 409 key
+ *   GET  /api/workspaces/:slug/projects/:key   → Project | 404
+ *
+ * `canCreate` answers the screen's question "show the create button?" so the client never
+ * reimplements the ADR-0002 matrix ('project.create' is OWNER/ADMIN on the api side). The mock
+ * decides it by session: requests bearing `Bearer msw-member-token` act as a workspace MEMBER
+ * (like the resend cooldown keys), everything else as OWNER — a real per-workspace membership
+ * role arrives with UL-146/UL-151. `description` is normalized once: absent or empty → null.
+ */
+const MEMBER_BEARER = 'Bearer msw-member-token';
+const PROJECT_NAME_MAX_LENGTH = 80;
+const PROJECT_DESCRIPTION_MAX_LENGTH = 500;
+
+const CreateProjectRequest = z.object({
+  name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH),
+  key: ProjectKey,
+  // The stored shape is `string | null`: absent and empty collapse to the same "no description".
+  description: z
+    .string()
+    .trim()
+    .max(PROJECT_DESCRIPTION_MAX_LENGTH)
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? null : value)),
+});
+
+function isMember(request: Request): boolean {
+  return request.headers.get('authorization') === MEMBER_BEARER;
+}
+
+/** The public project shape — MockProject's internal workspaceSlug never leaves the mock. */
+function toProjectResponse(project: MockProject) {
+  return {
+    id: project.id,
+    name: project.name,
+    key: project.key,
+    description: project.description,
+  };
+}
+
+function createProjectHandlers(workspaces: Map<string, MockWorkspace>) {
+  const projects = loadMap<MockProject>(PROJECTS_KEY);
+  const projectId = (slug: string, key: string) => `${slug}#${key}`;
+
+  const workspaceNotFound = () =>
+    HttpResponse.json(
+      { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
+      { status: 404 },
+    );
+
+  return [
+    http.get<{ slug: string }>('*/api/workspaces/:slug/projects', ({ params, request }) => {
+      const workspace = workspaces.get(params.slug);
+      if (!workspace) return workspaceNotFound();
+      const items = [...projects.values()]
+        .filter((project) => project.workspaceSlug === params.slug)
+        .map(toProjectResponse);
+      return HttpResponse.json({ items, canCreate: !isMember(request) });
+    }),
+    http.post<{ slug: string }>('*/api/workspaces/:slug/projects', async ({ params, request }) => {
+      const parsed = CreateProjectRequest.safeParse(await request.json());
+      if (!parsed.success) {
+        return HttpResponse.json(
+          {
+            statusCode: 400,
+            message: 'Validation failed',
+            issues: parsed.error.issues.map((issue) => ({
+              path: issue.path.join('.'),
+              message: issue.message,
+            })),
+          },
+          { status: 400 },
+        );
+      }
+      const workspace = workspaces.get(params.slug);
+      if (!workspace) return workspaceNotFound();
+      if (isMember(request)) {
+        return HttpResponse.json(
+          {
+            statusCode: 403,
+            message: 'You cannot create projects in this workspace',
+            error: 'Forbidden',
+          },
+          { status: 403 },
+        );
+      }
+      const { name, key } = parsed.data;
+      if (projects.has(projectId(params.slug, key))) {
+        // Same shape as the workspace-slug conflict: issues carry the field.
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            message: `Project key "${key}" is already taken`,
+            error: 'Conflict',
+            issues: [{ path: 'key', message: 'This key is already taken' }],
+          },
+          { status: 409 },
+        );
+      }
+      const project: MockProject = {
+        id: crypto.randomUUID(),
+        workspaceSlug: params.slug,
+        name,
+        key,
+        description: parsed.data.description,
+      };
+      projects.set(projectId(params.slug, key), project);
+      saveMap(PROJECTS_KEY, projects);
+      return HttpResponse.json(toProjectResponse(project), { status: 201 });
+    }),
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key',
+      ({ params }) => {
+        const workspace = workspaces.get(params.slug);
+        if (!workspace) return workspaceNotFound();
+        const project = projects.get(projectId(params.slug, params.key));
+        if (!project) {
+          return HttpResponse.json(
+            { statusCode: 404, message: 'Project not found', error: 'Not Found' },
+            { status: 404 },
+          );
+        }
+        return HttpResponse.json(toProjectResponse(project));
+      },
+    ),
+  ];
+}
+
 /**
  * Auth sessions live here until UL-157 lands the real contracts and the OpenAPI schema gains
  * GET/DELETE /api/auth/sessions — then Orval regenerates the handlers and this block goes.
@@ -323,6 +465,7 @@ function createAuthSessionHandlers() {
  * are fixed here; the rest come from the generated faker factories.
  */
 export function createApiHandlers() {
+  const workspaces = loadMap<MockWorkspace>(WORKSPACES_KEY);
   return [
     getAuthLoginMockHandler({ accessToken: 'msw-access-token' }),
     http.post('*/api/auth/refresh', () =>
@@ -345,7 +488,8 @@ export function createApiHandlers() {
     getHealthReadyMockHandler(),
     getMessagesCreateMockHandler(),
     getMessagesListMockHandler(),
-    ...createWorkspaceHandlers(),
+    ...createWorkspaceHandlers(workspaces),
+    ...createProjectHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
   ];

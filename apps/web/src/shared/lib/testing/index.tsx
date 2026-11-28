@@ -4,6 +4,7 @@ import { render } from '@testing-library/react';
 import type { RenderOptions, RenderResult } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { createQueryClient } from '../../api';
+import { TooltipProvider } from '../../ui/tooltip';
 
 export interface RenderWithApiOptions extends Omit<RenderOptions, 'wrapper'> {
   /** A client prepared by the test, for example with `setQueryData`. Default: a fresh one. */
@@ -20,7 +21,9 @@ export function renderWithApi(
   { queryClient = createQueryClient({ retry: false }), ...options }: RenderWithApiOptions = {},
 ): RenderResult & { queryClient: QueryClient } {
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>{children}</TooltipProvider>
+    </QueryClientProvider>
   );
   return Object.assign(render(ui, { ...options, wrapper }), { queryClient });
 }

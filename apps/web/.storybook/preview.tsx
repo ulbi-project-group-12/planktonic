@@ -4,12 +4,15 @@ import type { Decorator, Preview } from '@storybook/nextjs-vite';
 // Tailwind 4 + the design tokens: the same globals the root layout loads.
 import '../src/_app/styles/globals.css';
 import { createQueryClient } from '../src/shared/api';
+import { TooltipProvider } from '../src/shared/ui/tooltip';
 
 const ApiDecorator: Decorator = (Story) => {
   const [client] = useState(() => createQueryClient({ retry: false }));
   return (
     <QueryClientProvider client={client}>
-      <Story />
+      <TooltipProvider>
+        <Story />
+      </TooltipProvider>
     </QueryClientProvider>
   );
 };
