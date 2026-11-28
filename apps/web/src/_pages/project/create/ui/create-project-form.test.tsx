@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { getProjectListQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { ensureSessionHandlers, sessionStore } from '@/shared/api';
@@ -47,7 +48,7 @@ describe('CreateProjectForm', () => {
     expect(
       screen.getByText(/Ключ \(например, PL\) используется в номерах задач: PL-42/),
     ).toBeInTheDocument();
-    expect(nameField()).toHaveAttribute('placeholder', 'Planktonic App');
+    expect(nameField()).toHaveAttribute('placeholder', `${PRODUCT_DISPLAY_NAME} App`);
     expect(keyField()).toHaveAttribute('placeholder', 'PL');
     expect(descriptionField()).toHaveAttribute('placeholder', 'О чём этот проект');
   });

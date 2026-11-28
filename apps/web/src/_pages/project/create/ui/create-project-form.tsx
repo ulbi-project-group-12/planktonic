@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type UseFormGetValues, type UseFormSetError } from 'react-hook-form';
+import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { useCreateProject } from '@/entities/project';
 import { useWorkspace } from '@/entities/workspace';
 import { getApiIssues, hasApiStatus, isApiError } from '@/shared/api';
@@ -157,7 +158,7 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
       <form onSubmit={onSubmit} noValidate className="flex w-full flex-col gap-5">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[324px_120px]">
           <Field label="Название" error={errors.name?.message}>
-            <Input placeholder="Planktonic App" autoFocus {...register('name')} />
+            <Input placeholder={`${PRODUCT_DISPLAY_NAME} App`} autoFocus {...register('name')} />
           </Field>
           <Field label="Ключ" error={errors.key?.message}>
             <Input
