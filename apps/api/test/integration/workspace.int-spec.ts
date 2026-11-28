@@ -750,6 +750,198 @@ describe('workspace members', () => {
     expect(await roleOf(users('Member'))).toBe(WsRole.ADMIN);
     expect(await roleOf(owner)).toBe(WsRole.OWNER);
   });
+
+  describe('removal', () => {
+    const owner = DEFAULT_AUTHOR_ID;
+
+    async function setupRemoval(roles: Readonly<Record<string, WsRole | null>>) {
+      const context = await setupMembers(roles);
+      const remove = (actorId: string | null, targetId: string) =>
+        fetch(`${context.base}/${targetId}`, {
+          method: 'DELETE',
+          headers: actorId ? { authorization: authorization(context.app, actorId) } : {},
+        });
+      const memberIds = async (workspaceId = context.workspace.id) =>
+        (await stand.prisma.workspaceMember.findMany({ where: { workspaceId } }))
+          .map(({ userId }) => userId)
+          .sort();
+      return { ...context, remove, memberIds };
+    }
+
+    it('refuses every removal the access matrix does not allow and removes nobody', async () => {
+      const { users, remove, memberIds } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+        Peer: WsRole.ADMIN,
+        Member: WsRole.MEMBER,
+        Other: WsRole.MEMBER,
+        Gone: WsRole.ADMIN,
+        Outsider: null,
+      });
+      const before = await memberIds();
+      await stand.prisma.user.update({
+        where: { id: users('Gone') },
+        data: { deactivatedAt: new Date() },
+      });
+
+      // No session: an anonymous caller and a deactivated admin stop at authentication.
+      expect((await remove(null, users('Member'))).status).toBe(401);
+      expect((await remove(users('Gone'), users('Member'))).status).toBe(401);
+
+      // A stranger gets the same answer for a member, a non-member and themselves.
+      const hidden = await Promise.all([
+        remove(users('Outsider'), users('Member')),
+        remove(users('Outsider'), owner),
+        remove(users('Outsider'), users('Outsider')),
+        remove(users('Outsider'), randomUUID()),
+      ]);
+      expect(hidden.map(({ status }) => status)).toEqual([404, 404, 404, 404]);
+      const bodies = await Promise.all(hidden.map((response) => response.json()));
+      expect(new Set(bodies.map((body) => JSON.stringify(body))).size).toBe(1);
+
+      // A regular member removes nobody, themselves included: leaving is a separate action.
+      for (const target of [users('Other'), users('Admin'), owner, users('Member')]) {
+        expect((await remove(users('Member'), target)).status).toBe(403);
+      }
+      // An admin removes neither a fellow admin, nor the owner, nor themselves.
+      for (const target of [users('Peer'), owner, users('Admin')]) {
+        expect((await remove(users('Admin'), target)).status).toBe(403);
+      }
+      // The owner cannot be removed by anyone, the owner included.
+      expect((await remove(owner, owner)).status).toBe(403);
+
+      expect((await remove(owner, 'not-a-uuid')).status).toBe(400);
+      expect(await memberIds()).toEqual(before);
+    });
+
+    it('returns 404 for a target outside this workspace and leaves other workspaces alone', async () => {
+      const { users, remove, memberIds } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+        Foreign: null,
+        Gone: WsRole.MEMBER,
+      });
+      // The fixture owner is only a member of the second workspace, where Foreign is an admin.
+      const other = await stand.prisma.workspace.create({
+        data: {
+          name: 'Other team',
+          slug: 'other-team',
+          members: {
+            create: [
+              { userId: users('Foreign'), role: WsRole.ADMIN },
+              { userId: owner, role: WsRole.MEMBER },
+            ],
+          },
+        },
+      });
+      await stand.prisma.user.update({
+        where: { id: users('Gone') },
+        data: { deactivatedAt: new Date() },
+      });
+      const before = await memberIds();
+
+      for (const actor of [owner, users('Admin')]) {
+        expect((await remove(actor, users('Foreign'))).status).toBe(404);
+        expect((await remove(actor, randomUUID())).status).toBe(404);
+        // A deactivated member is not listed and cannot be addressed either.
+        expect((await remove(actor, users('Gone'))).status).toBe(404);
+      }
+
+      expect(await memberIds()).toEqual(before);
+      expect(await memberIds(other.id)).toEqual([users('Foreign'), owner].sort());
+    });
+
+    it('lets the owner remove an admin and a member, whatever the letter case of the ID', async () => {
+      const { workspace, users, remove, memberIds } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+        Member: WsRole.MEMBER,
+      });
+
+      expect((await remove(owner, users('Admin').toUpperCase())).status).toBe(204);
+      expect((await remove(owner, users('Member'))).status).toBe(204);
+      // A second attempt finds no member any more.
+      expect((await remove(owner, users('Member'))).status).toBe(404);
+
+      expect(await memberIds()).toEqual([owner]);
+      expect(
+        await stand.prisma.workspaceMember.count({
+          where: { workspaceId: workspace.id, role: WsRole.OWNER },
+        }),
+      ).toBe(1);
+      // Only the membership goes: the account stays.
+      expect(await stand.prisma.user.count({ where: { id: users('Admin') } })).toBe(1);
+    });
+
+    it('removes a member once when two removals race and never answers with a server error', async () => {
+      const { users, remove, memberIds } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+        Member: WsRole.MEMBER,
+      });
+
+      const statuses = (
+        await Promise.all([remove(owner, users('Member')), remove(users('Admin'), users('Member'))])
+      ).map((response) => response.status);
+
+      // The loser either waited for the row lock (409) or arrived after the delete (404).
+      expect(statuses.filter((status) => status === 204)).toHaveLength(1);
+      expect(statuses.filter((status) => status === 404 || status === 409)).toHaveLength(1);
+      expect(await memberIds()).toEqual([owner, users('Admin')].sort());
+    });
+
+    it('removes an admin whose own removal of a member is in flight, without a deadlock', async () => {
+      const { users, remove, memberIds } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+        Member: WsRole.MEMBER,
+      });
+
+      const [ownerRemoval, adminRemoval] = await Promise.all([
+        remove(owner, users('Admin')),
+        remove(users('Admin'), users('Member')),
+      ]);
+
+      expect(ownerRemoval.status).toBe(204);
+      // The admin either finished first (204) or had lost the membership by the time of the
+      // check: before the transaction (404) or inside it, under the row lock (403).
+      expect([204, 403, 404]).toContain(adminRemoval.status);
+      const expected = adminRemoval.status === 204 ? [owner] : [owner, users('Member')].sort();
+      expect(await memberIds()).toEqual(expected);
+    });
+
+    it('lets a removed member come back by a new invite as a plain member without old projects', async () => {
+      const { workspace, users, app, base, remove, roleOf } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+      });
+      const project = await stand.prisma.project.create({
+        data: {
+          workspaceId: workspace.id,
+          key: 'WEB',
+          name: 'Website',
+          members: { create: { userId: users('Admin'), role: ProjectRole.ADMIN } },
+        },
+      });
+      expect((await remove(owner, users('Admin'))).status).toBe(204);
+
+      const api = base.slice(0, base.indexOf('/workspaces/'));
+      const invite = await fetch(`${api}/workspaces/${workspace.slug}/invites`, {
+        method: 'POST',
+        headers: { ...json, authorization: authorization(app) },
+        body: JSON.stringify({ role: WsRole.MEMBER }),
+      });
+      expect(invite.status).toBe(201);
+      const { token } = CreateInviteResponseSchema.parse(await invite.json());
+      const accepted = await fetch(`${api}/invites/${token}/accept`, {
+        method: 'POST',
+        headers: { authorization: authorization(app, users('Admin')) },
+      });
+      expect(accepted.status).toBeLessThan(300);
+
+      // The role comes from the new invite; the old project membership is not restored.
+      expect(await roleOf(users('Admin'))).toBe(WsRole.MEMBER);
+      expect(await stand.prisma.projectMember.count({ where: { projectId: project.id } })).toBe(0);
+      const projects = await fetch(`${api}/workspaces/${workspace.slug}/projects`, {
+        headers: { authorization: authorization(app, users('Admin')) },
+      });
+      expect(await projects.json()).toEqual([]);
+    });
+  });
 });
 
 it('returns 403 when a regular member tries to create an invitation', async () => {
