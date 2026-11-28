@@ -294,6 +294,40 @@ describe('CreateProjectForm', () => {
     expect(push).not.toHaveBeenCalledWith('/workspaces/proj-form/projects/VP');
   });
 
+  it('does not navigate when the answer arrives after the form is left another way', async () => {
+    let answered = false;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post('/api/workspaces/:slug/projects', async () => {
+        await pending;
+        answered = true;
+        return HttpResponse.json(
+          { id: 'p-1', name: 'Веб приложение', key: 'VP', description: '' },
+          { status: 201 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    const { unmount } = renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+
+    await user.type(nameField(), 'Веб приложение');
+    await user.click(submitButton());
+    // A link in the header, the browser's back button: the page is replaced, no «Отмена».
+    unmount();
+    release();
+
+    await waitFor(() => {
+      expect(answered).toBe(true);
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it('disables the submit button while the request runs', async () => {
     let release!: (value: Response) => void;
     const pending = new Promise<Response>((resolve) => {

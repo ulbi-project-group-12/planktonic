@@ -64,6 +64,13 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
   const leaveAttempt = () => {
     attemptRef.current += 1;
   };
+  // Leaving by any other way (the header, the browser's back) is the same: the form is gone.
+  useEffect(
+    () => () => {
+      attemptRef.current += 1;
+    },
+    [],
+  );
 
   // The button is disabled only after the render that follows the first submit; a second
   // submit before it (double click, Enter held down) would send the same project twice.
