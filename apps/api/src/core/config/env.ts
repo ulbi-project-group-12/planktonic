@@ -49,9 +49,16 @@ const distinctTokenSecrets = envSchema.refine(
   { path: ['JWT_REFRESH_SECRET'], message: 'must differ from JWT_ACCESS_SECRET' },
 );
 
+// Two listeners of one process cannot share a port: without this the api dies at startup with
+// EADDRINUSE on its own port, which reads as if another program held it.
+const distinctListenerPorts = distinctTokenSecrets.refine(
+  (env) => env.API_METRICS_PORT !== env.API_PORT,
+  { path: ['API_METRICS_PORT'], message: 'must differ from API_PORT' },
+);
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = distinctTokenSecrets.safeParse(raw);
+  const result = distinctListenerPorts.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,

@@ -90,6 +90,16 @@ describe('validateEnv', () => {
     },
   );
 
+  it.each([
+    { API_PORT: '9464' },
+    { API_METRICS_PORT: '3001' },
+    { API_PORT: '4000', API_METRICS_PORT: '4000' },
+  ])('rejects one port for both listeners: %o', (ports) => {
+    expect(errorOf({ ...ports, DATABASE_URL, REDIS_URL })).toContain(
+      'API_METRICS_PORT: must differ from API_PORT',
+    );
+  });
+
   it('takes API_METRICS_HOST from the environment', () => {
     expect(
       validateEnv({ API_METRICS_HOST: '0.0.0.0', DATABASE_URL, REDIS_URL }).API_METRICS_HOST,
