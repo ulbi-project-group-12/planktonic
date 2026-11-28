@@ -1802,6 +1802,7 @@ export const getProjectListUrl = (slug: string) => {
 };
 
 /**
+ * Ordered by name, case-insensitively in the Russian collation (Cyrillic before Latin), then by key.
  * @summary List accessible workspace projects
  */
 export const projectList = async (
@@ -1848,7 +1849,10 @@ export const getProjectListQueryOptions = <
 export type ProjectListQueryResult = NonNullable<Awaited<ReturnType<typeof projectList>>>;
 export type ProjectListQueryError = ErrorType<ProjectList400 | ProjectList401 | ProjectList404>;
 
-/** @summary List accessible workspace projects */
+/**
+ * Ordered by name, case-insensitively in the Russian collation (Cyrillic before Latin), then by key.
+ * @summary List accessible workspace projects
+ */
 export function useProjectList<
   TData = Awaited<ReturnType<typeof projectList>>,
   TError = ErrorType<ProjectList400 | ProjectList401 | ProjectList404>,
@@ -1868,7 +1872,10 @@ export function useProjectList<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List accessible workspace projects */
+/**
+ * Ordered by name, case-insensitively in the Russian collation (Cyrillic before Latin), then by key.
+ * @summary List accessible workspace projects
+ */
 export function useProjectList<
   TData = Awaited<ReturnType<typeof projectList>>,
   TError = ErrorType<ProjectList400 | ProjectList401 | ProjectList404>,
@@ -1888,7 +1895,10 @@ export function useProjectList<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List accessible workspace projects */
+/**
+ * Ordered by name, case-insensitively in the Russian collation (Cyrillic before Latin), then by key.
+ * @summary List accessible workspace projects
+ */
 export function useProjectList<
   TData = Awaited<ReturnType<typeof projectList>>,
   TError = ErrorType<ProjectList400 | ProjectList401 | ProjectList404>,
@@ -1900,7 +1910,10 @@ export function useProjectList<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List accessible workspace projects */
+/**
+ * Ordered by name, case-insensitively in the Russian collation (Cyrillic before Latin), then by key.
+ * @summary List accessible workspace projects
+ */
 export function useProjectList<
   TData = Awaited<ReturnType<typeof projectList>>,
   TError = ErrorType<ProjectList400 | ProjectList401 | ProjectList404>,
