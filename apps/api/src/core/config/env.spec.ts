@@ -21,6 +21,7 @@ describe('validateEnv', () => {
       NODE_ENV: 'development',
       API_PORT: 3001,
       API_HOST: '127.0.0.1',
+      API_METRICS_ENABLED: false,
       API_METRICS_PORT: 9464,
       API_METRICS_HOST: '127.0.0.1',
       DATABASE_URL,
@@ -35,6 +36,7 @@ describe('validateEnv', () => {
         NODE_ENV: '',
         API_PORT: '',
         API_HOST: '',
+        API_METRICS_ENABLED: '',
         API_METRICS_PORT: '',
         API_METRICS_HOST: '',
         DATABASE_URL,
@@ -44,6 +46,7 @@ describe('validateEnv', () => {
       NODE_ENV: 'development',
       API_PORT: 3001,
       API_HOST: '127.0.0.1',
+      API_METRICS_ENABLED: false,
       API_METRICS_PORT: 9464,
       API_METRICS_HOST: '127.0.0.1',
       DATABASE_URL,
@@ -90,13 +93,49 @@ describe('validateEnv', () => {
     },
   );
 
-  it.each([
+  const samePorts = [
     { API_PORT: '9464' },
     { API_METRICS_PORT: '3001' },
     { API_PORT: '4000', API_METRICS_PORT: '4000' },
-  ])('rejects one port for both listeners: %o', (ports) => {
-    expect(errorOf({ ...ports, DATABASE_URL, REDIS_URL })).toContain(
+  ];
+
+  it.each(samePorts)('rejects one port for both listeners when metrics are on: %o', (ports) => {
+    expect(errorOf({ ...ports, API_METRICS_ENABLED: 'true', DATABASE_URL, REDIS_URL })).toContain(
       'API_METRICS_PORT: must differ from API_PORT',
+    );
+  });
+
+  it.each(samePorts.flatMap((ports) => [ports, { ...ports, API_METRICS_ENABLED: 'false' }]))(
+    'accepts one port for both settings while metrics are off: %o',
+    (env) => {
+      expect(validateEnv({ ...env, DATABASE_URL, REDIS_URL }).API_METRICS_ENABLED).toBe(false);
+    },
+  );
+
+  it.each([
+    ['true', true],
+    ['false', false],
+  ])('parses API_METRICS_ENABLED %s', (value, expected) => {
+    expect(
+      validateEnv({ API_METRICS_ENABLED: value, DATABASE_URL, REDIS_URL }).API_METRICS_ENABLED,
+    ).toBe(expected);
+  });
+
+  // Strict: only the two words. `1`, `yes` or another case would otherwise switch metrics off
+  // in silence on a server that meant to switch them on.
+  it.each(['yes', 'TRUE', 'enabled-please'])(
+    'rejects API_METRICS_ENABLED %s, naming the variable but not the value',
+    (value) => {
+      const message = errorOf({ API_METRICS_ENABLED: value, DATABASE_URL, REDIS_URL });
+      expect(message).toContain('API_METRICS_ENABLED');
+      expect(message).not.toContain(value);
+    },
+  );
+
+  // Too short for the leak check above: the rule message itself contains these characters.
+  it.each(['1', '0', 'on'])('rejects API_METRICS_ENABLED %s', (value) => {
+    expect(errorOf({ API_METRICS_ENABLED: value, DATABASE_URL, REDIS_URL })).toContain(
+      'API_METRICS_ENABLED',
     );
   });
 

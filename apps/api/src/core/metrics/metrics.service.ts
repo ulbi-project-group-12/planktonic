@@ -15,7 +15,15 @@ export class MetricsService {
     registers: [this.registry],
   });
 
-  constructor() {
+  private collectingDefaults = false;
+
+  /**
+   * Starts the default Node.js metrics (event loop delay, GC, memory). Not in the constructor:
+   * with the metrics listener off nobody reads them, so nothing is collected.
+   */
+  collectDefaults(): void {
+    if (this.collectingDefaults) return;
+    this.collectingDefaults = true;
     collectDefaultMetrics({ register: this.registry });
   }
 

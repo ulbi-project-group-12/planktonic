@@ -23,7 +23,9 @@ describe('MetricsServer', () => {
   });
 
   async function listen() {
-    const started = new MetricsServer(new MetricsService());
+    const metricsService = new MetricsService();
+    metricsService.collectDefaults();
+    const started = new MetricsServer(metricsService);
     server = started;
     await started.listen(0, '127.0.0.1');
     const url = started.url();
