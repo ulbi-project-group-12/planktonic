@@ -1,6 +1,16 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { MetricsService } from './metrics.service.js';
+
+/** URL of a bound listener; a wildcard address becomes loopback and IPv6 gets its brackets. */
+export function listenerUrl(address: Pick<AddressInfo, 'address' | 'family' | 'port'>): string {
+  let host = address.address;
+  if (host === '0.0.0.0') host = '127.0.0.1';
+  else if (host === '::') host = '[::1]';
+  else if (address.family === 'IPv6') host = `[${host}]`;
+  return `http://${host}:${String(address.port)}`;
+}
 
 /** Separate internal HTTP listener for Prometheus. Never routed through the Nest API server. */
 @Injectable()
@@ -34,9 +44,7 @@ export class MetricsServer implements OnApplicationShutdown {
   url(): string | undefined {
     const address = this.server?.address();
     if (!address || typeof address === 'string') return undefined;
-    const host =
-      address.address === '::' || address.address === '0.0.0.0' ? '127.0.0.1' : address.address;
-    return `http://${host}:${String(address.port)}`;
+    return listenerUrl(address);
   }
 
   async close(): Promise<void> {
