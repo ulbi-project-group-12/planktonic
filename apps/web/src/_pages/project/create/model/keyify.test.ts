@@ -13,8 +13,13 @@ describe('keyify', () => {
     expect(keyify('Суперпроектмегаплатформа')).toBe('SUPERPROEK');
   });
 
-  it('keeps a one-letter name valid', () => {
-    expect(keyify('А')).toBe('A');
+  it('suggests nothing when the key would be shorter than two characters', () => {
+    expect(keyify('А')).toBe('');
+    expect(keyify('x')).toBe('');
+    expect(keyify('1С Б')).toBe('');
+    // Two characters is the shortest key the contract accepts.
+    expect(keyify('Аб')).toBe('AB');
+    expect(keyify('А Б')).toBe('AB');
   });
 
   it('transliterates cyrillic before splitting', () => {

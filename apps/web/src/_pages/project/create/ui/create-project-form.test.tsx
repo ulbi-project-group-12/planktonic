@@ -67,6 +67,31 @@ describe('CreateProjectForm', () => {
     expect(keyField()).toHaveValue('CUSTOM');
   });
 
+  it('suggests no key while the name gives less than two characters', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+
+    await user.type(nameField(), 'В');
+    // "V" alone fails the key pattern: nothing is offered instead of an invalid key.
+    expect(keyField()).toHaveValue('');
+    await user.type(nameField(), 'е');
+    expect(keyField()).toHaveValue('VE');
+    // Deleting back to one letter withdraws the suggestion again.
+    await user.type(nameField(), '{Backspace}');
+    expect(keyField()).toHaveValue('');
+  });
+
+  it('keeps a hand-typed key when the suggestion becomes empty', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+
+    await user.type(nameField(), 'Ве');
+    await user.clear(keyField());
+    await user.type(keyField(), 'MINE');
+    await user.type(nameField(), '{Backspace}');
+    expect(keyField()).toHaveValue('MINE');
+  });
+
   it('does not restart the suggestion after the field is cleared by hand', async () => {
     const user = userEvent.setup();
     renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
