@@ -1,12 +1,35 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiNoContentResponse, ApiOperation } from '@nestjs/swagger';
 import {
+  type ChangeWorkspaceMemberRoleRequest,
+  ChangeWorkspaceMemberRoleRequestSchema,
+  type CreateInviteRequest,
+  CreateInviteRequestSchema,
+  type CreateInviteResponse,
+  CreateInviteResponseSchema,
+  type CreateProjectRequest,
+  CreateProjectRequestSchema,
   type CreateWorkspaceRequest,
   CreateWorkspaceRequestSchema,
   HttpErrorResponse,
+  type ListProjectsResponse,
+  ListProjectsResponseSchema,
+  type ListWorkspaceMembersResponse,
+  ListWorkspaceMembersResponseSchema,
   type ListWorkspacesResponse,
   ListWorkspacesResponseSchema,
+  ProjectKeyConflictResponseSchema,
+  type ProjectKeyParams,
+  ProjectKeyParamsSchema,
+  type ProjectResponse,
+  ProjectResponseSchema,
   ValidationErrorResponse,
+  type WorkspaceDetailsResponse,
+  WorkspaceDetailsResponseSchema,
+  type WorkspaceMember,
+  type WorkspaceMemberParams,
+  WorkspaceMemberParamsSchema,
+  WorkspaceMemberSchema,
   type WorkspaceResponse,
   WorkspaceResponseSchema,
   WorkspaceSlugConflictResponseSchema,
@@ -40,7 +63,7 @@ export class WorkspaceController {
   @Get(':slug')
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Get a workspace by slug', operationId: 'Workspace_getBySlug' })
-  @ApiZodResponse(200, 'Workspace', WorkspaceResponseSchema)
+  @ApiZodResponse(200, 'Workspace', WorkspaceDetailsResponseSchema)
   @ApiZodResponse(400, 'Invalid workspace slug', ValidationErrorResponse)
   @ApiZodResponse(
     401,
@@ -51,8 +74,149 @@ export class WorkspaceController {
   getBySlug(
     @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<WorkspaceResponse> {
+  ): Promise<WorkspaceDetailsResponse> {
     return this.workspaceService.getBySlugForUser(slug, user.id);
+  }
+
+  @Get(':slug/members')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'List workspace members', operationId: 'Workspace_listMembers' })
+  @ApiZodResponse(200, 'Workspace members', ListWorkspaceMembersResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, message: true }),
+  )
+  @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
+  listMembers(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListWorkspaceMembersResponse> {
+    return this.workspaceService.listMembers(slug, user.id);
+  }
+
+  @Delete(':slug/members/:userId')
+  @HttpCode(204)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Remove a workspace member', operationId: 'Workspace_removeMember' })
+  @ApiNoContentResponse({ description: 'Member removed' })
+  @ApiZodResponse(400, 'Invalid workspace slug or user ID', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Member removal forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace or member not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'Workspace membership changed concurrently', HttpErrorResponse)
+  removeMember(
+    @Param({ schema: WorkspaceMemberParamsSchema }) { slug, userId }: WorkspaceMemberParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<void> {
+    return this.workspaceService.removeMember(slug, user.id, userId);
+  }
+
+  @Patch(':slug/members/:userId/role')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Change a workspace member role',
+    operationId: 'Workspace_changeMemberRole',
+  })
+  @ApiZodResponse(200, 'Updated member', WorkspaceMemberSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug, user ID or role', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Role change forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace or member not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'Member role changed concurrently', HttpErrorResponse)
+  changeMemberRole(
+    @Param({ schema: WorkspaceMemberParamsSchema }) { slug, userId }: WorkspaceMemberParams,
+    @Body({ schema: ChangeWorkspaceMemberRoleRequestSchema })
+    { role }: ChangeWorkspaceMemberRoleRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<WorkspaceMember> {
+    return this.workspaceService.changeMemberRole(slug, user.id, userId, role);
+  }
+
+  @Get(':slug/projects')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'List accessible workspace projects', operationId: 'Project_list' })
+  @ApiZodResponse(200, 'Projects', ListProjectsResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, message: true }),
+  )
+  @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
+  listProjects(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListProjectsResponse> {
+    return this.workspaceService.listProjects(slug, user.id);
+  }
+
+  @Get(':slug/projects/:key')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Get a workspace project by key', operationId: 'Project_getByKey' })
+  @ApiZodResponse(200, 'Project', ProjectResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, message: true }),
+  )
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  getProject(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ProjectResponse> {
+    return this.workspaceService.getProject(slug, key, user.id);
+  }
+
+  @Post(':slug/projects')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Create a project in a workspace', operationId: 'Project_create' })
+  @ApiZodResponse(201, 'Project created', ProjectResponseSchema)
+  @ApiZodResponse(400, 'Invalid project fields or workspace slug', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Project creation forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'Project key is already in use', ProjectKeyConflictResponseSchema)
+  createProject(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @Body({ schema: CreateProjectRequestSchema }) body: CreateProjectRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ProjectResponse> {
+    return this.workspaceService.createProject(slug, body, user.id);
+  }
+
+  @Post(':slug/invites')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Create a workspace invitation', operationId: 'Invite_create' })
+  @ApiZodResponse(201, 'Invitation created', CreateInviteResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or invitation role', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Invitation creation forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
+  createInvite(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @Body({ schema: CreateInviteRequestSchema }) { role }: CreateInviteRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<CreateInviteResponse> {
+    return this.workspaceService.createInvite(slug, user.id, role);
   }
 
   @Post()

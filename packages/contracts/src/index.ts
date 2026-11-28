@@ -1,6 +1,21 @@
 export { TICKET_KEY_PATTERN, TicketKey } from './ticket-key.js';
 export { ChannelId } from './channel.js';
-export { PROJECT_KEY_PATTERN, ProjectKey } from './project.js';
+export {
+  type CreateProjectRequest,
+  CreateProjectRequestSchema,
+  type ListProjectsResponse,
+  ListProjectsResponseSchema,
+  PROJECT_DESCRIPTION_MAX_LENGTH,
+  PROJECT_KEY_PATTERN,
+  PROJECT_NAME_MAX_LENGTH,
+  ProjectKey,
+  type ProjectKeyConflictResponse,
+  ProjectKeyConflictResponseSchema,
+  type ProjectKeyParams,
+  ProjectKeyParamsSchema,
+  type ProjectResponse,
+  ProjectResponseSchema,
+} from './project.js';
 export {
   type CreateWorkspaceRequest,
   CreateWorkspaceRequestSchema,
@@ -9,14 +24,48 @@ export {
   RESERVED_WORKSPACE_SLUGS,
   WORKSPACE_NAME_MAX_LENGTH,
   WORKSPACE_SLUG_PATTERN,
+  type WorkspaceDetailsResponse,
+  WorkspaceDetailsResponseSchema,
   type WorkspaceResponse,
   WorkspaceResponseSchema,
+  type WorkspaceRole,
+  WorkspaceRoleSchema,
   WorkspaceSlug,
   type WorkspaceSlugConflictResponse,
   WorkspaceSlugConflictResponseSchema,
   type WorkspaceSlugParams,
   WorkspaceSlugParamsSchema,
 } from './workspace.js';
+export {
+  type ChangeWorkspaceMemberRoleRequest,
+  ChangeWorkspaceMemberRoleRequestSchema,
+  type ListWorkspaceMembersResponse,
+  ListWorkspaceMembersResponseSchema,
+  type WorkspaceMember,
+  type WorkspaceMemberParams,
+  WorkspaceMemberParamsSchema,
+  WorkspaceMemberSchema,
+} from './workspace-member.js';
+export {
+  type AcceptInviteOutcome,
+  AcceptInviteOutcomeSchema,
+  type AcceptInviteResponse,
+  AcceptInviteResponseSchema,
+  type CreateInviteRequest,
+  CreateInviteRequestSchema,
+  type CreateInviteResponse,
+  CreateInviteResponseSchema,
+  type GetInviteResponse,
+  GetInviteResponseSchema,
+  type InviteGoneResponse,
+  InviteGoneResponseSchema,
+  type InviteNotFoundResponse,
+  InviteNotFoundResponseSchema,
+  type InviteRole,
+  InviteRoleSchema,
+  type InviteTokenParams,
+  InviteTokenParamsSchema,
+} from './invite.js';
 export {
   ChannelMessagesParams,
   ClientMsgId,
@@ -57,6 +106,12 @@ export {
   LoginResponseSchema,
   LoginRateLimitResponseSchema,
 } from './auth/login.js';
+export {
+  type RefreshResponse,
+  RefreshResponseSchema,
+  RefreshUnauthorizedResponseSchema,
+  RefreshUnavailableResponseSchema,
+} from './auth/refresh.js';
 export { type MeResponse, MeResponseSchema } from './auth/me.js';
 export { type LogoutResponse, LogoutResponseSchema } from './auth/logout.js';
 export {
@@ -78,3 +133,12 @@ export {
   type RegisterResponse,
   RegisterResponseSchema,
 } from './auth/register.js';
+export {
+  TIME_ZONE_MAX_LENGTH,
+  TimeZone,
+  type UpdateMeRequest,
+  UpdateMeRequestSchema,
+  USER_NAME_MAX_LENGTH,
+  USER_NAME_MIN_LENGTH,
+  UserName,
+} from './user.js';

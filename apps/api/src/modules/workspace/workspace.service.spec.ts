@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CreateWorkspaceRequestSchema, WorkspaceSlugConflictResponseSchema } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
@@ -12,12 +12,35 @@ function setup() {
   const createWithOwner = vi.fn<WorkspaceRepository['createWithOwner']>();
   const findAllForUser = vi.fn<WorkspaceRepository['findAllForUser']>();
   const findBySlug = vi.fn<WorkspaceRepository['findBySlug']>();
+  const getWorkspaceRole = vi.fn<AccessService['getWorkspaceRole']>();
   const can = vi.fn<AccessService['can']>();
+  const listMembers = vi.fn<WorkspaceRepository['listMembers']>();
+  const changeMemberRole = vi.fn<WorkspaceRepository['changeMemberRole']>();
+  const removeMember = vi.fn<WorkspaceRepository['removeMember']>();
+  const canRemoveWorkspaceMember = vi.fn<AccessService['canRemoveWorkspaceMember']>();
   const service = new WorkspaceService(
-    { createWithOwner, findAllForUser, findBySlug } as unknown as WorkspaceRepository,
-    { can } as unknown as AccessService,
+    {
+      createWithOwner,
+      findAllForUser,
+      findBySlug,
+      listMembers,
+      changeMemberRole,
+      removeMember,
+    } as unknown as WorkspaceRepository,
+    { can, getWorkspaceRole, canRemoveWorkspaceMember } as unknown as AccessService,
   );
-  return { service, createWithOwner, findAllForUser, findBySlug, can };
+  return {
+    service,
+    createWithOwner,
+    findAllForUser,
+    findBySlug,
+    listMembers,
+    changeMemberRole,
+    removeMember,
+    canRemoveWorkspaceMember,
+    can,
+    getWorkspaceRole,
+  };
 }
 
 describe('WorkspaceService.listForUser', () => {
@@ -42,27 +65,37 @@ describe('WorkspaceService.getBySlugForUser', () => {
   const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
 
   it('resolves the slug and delegates access for the workspace ID', async () => {
-    const { service, findBySlug, can } = setup();
+    const { service, findBySlug, can, getWorkspaceRole } = setup();
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('OWNER');
 
-    await expect(service.getBySlugForUser(input.slug, userId)).resolves.toEqual(workspace);
+    await expect(service.getBySlugForUser(input.slug, userId)).resolves.toEqual({
+      ...workspace,
+      role: 'OWNER',
+      canCreateProject: true,
+    });
     expect(findBySlug).toHaveBeenCalledExactlyOnceWith(input.slug);
-    expect(can).toHaveBeenCalledExactlyOnceWith({ id: userId }, 'workspace.read', {
+    expect(can).toHaveBeenNthCalledWith(1, { id: userId }, 'workspace.read', {
       workspaceId: workspace.id,
     });
+    expect(can).toHaveBeenNthCalledWith(2, { id: userId }, 'project.create', {
+      workspaceId: workspace.id,
+    });
+    expect(getWorkspaceRole).toHaveBeenCalledExactlyOnceWith({ id: userId }, workspace.id);
   });
 
   it.each([workspace, null])(
     'returns the same 404 for a hidden or absent workspace',
     async (found) => {
-      const { service, findBySlug, can } = setup();
+      const { service, findBySlug, can, getWorkspaceRole } = setup();
       findBySlug.mockResolvedValue(found);
       can.mockResolvedValue(false);
 
       await expect(service.getBySlugForUser(input.slug, userId)).rejects.toThrow(
         new NotFoundException('Workspace not found'),
       );
+      expect(getWorkspaceRole).not.toHaveBeenCalled();
     },
   );
 });
@@ -97,5 +130,208 @@ describe('WorkspaceService.create', () => {
     createWithOwner.mockRejectedValue(failure);
 
     await expect(service.create(input, userId)).rejects.toBe(failure);
+  });
+});
+
+describe('WorkspaceService.listMembers', () => {
+  const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
+  const memberId = '019a8f00-0000-7000-8000-000000000005';
+
+  it('checks workspace.member.list and returns only the ID, name and role of each member', async () => {
+    const { service, findBySlug, can, listMembers } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    listMembers.mockResolvedValue([{ userId: memberId, role: 'ADMIN', user: { name: 'Ada' } }]);
+
+    await expect(service.listMembers(input.slug, userId)).resolves.toEqual([
+      { userId: memberId, name: 'Ada', role: 'ADMIN' },
+    ]);
+    expect(can).toHaveBeenCalledExactlyOnceWith({ id: userId }, 'workspace.member.list', {
+      workspaceId: workspace.id,
+    });
+    expect(listMembers).toHaveBeenCalledExactlyOnceWith(workspace.id);
+  });
+
+  it.each([workspace, null])(
+    'returns the same 404 for a hidden or absent workspace',
+    async (found) => {
+      const { service, findBySlug, can, listMembers } = setup();
+      findBySlug.mockResolvedValue(found);
+      can.mockResolvedValue(false);
+
+      await expect(service.listMembers(input.slug, userId)).rejects.toThrow(
+        new NotFoundException('Workspace not found'),
+      );
+      expect(listMembers).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('WorkspaceService.removeMember', () => {
+  const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
+  const targetId = '019a8f00-0000-7000-8000-000000000005';
+
+  it('authorizes with the target role, then removes from the role it checked', async () => {
+    const { service, findBySlug, can, getWorkspaceRole, removeMember, canRemoveWorkspaceMember } =
+      setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('ADMIN');
+    removeMember.mockResolvedValue('removed');
+
+    await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
+    expect(getWorkspaceRole).toHaveBeenCalledExactlyOnceWith({ id: targetId }, workspace.id);
+    expect(can).toHaveBeenLastCalledWith({ id: userId }, 'workspace.member.remove', {
+      workspaceId: workspace.id,
+      targetRole: 'ADMIN',
+    });
+    expect(removeMember).toHaveBeenCalledExactlyOnceWith(
+      workspace.id,
+      targetId,
+      'ADMIN',
+      userId,
+      expect.any(Function),
+    );
+
+    // The repository re-checks the actor under the row lock with the same target role.
+    const recheck = removeMember.mock.calls[0]![4];
+    canRemoveWorkspaceMember.mockReturnValue(false);
+    expect(recheck('ADMIN')).toBe(false);
+    expect(canRemoveWorkspaceMember).toHaveBeenCalledExactlyOnceWith('ADMIN', 'ADMIN');
+  });
+
+  it.each([workspace, null])(
+    'returns 404 before looking at the target when the workspace is hidden or absent',
+    async (found) => {
+      const { service, findBySlug, can, getWorkspaceRole, removeMember } = setup();
+      findBySlug.mockResolvedValue(found);
+      can.mockResolvedValue(false);
+
+      await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow(
+        new NotFoundException('Workspace not found'),
+      );
+      expect(getWorkspaceRole).not.toHaveBeenCalled();
+      expect(removeMember).not.toHaveBeenCalled();
+    },
+  );
+
+  it('returns 404 when the target is not an active member of this workspace', async () => {
+    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue(null);
+
+    await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow(
+      new NotFoundException('Workspace member not found'),
+    );
+    expect(removeMember).not.toHaveBeenCalled();
+  });
+
+  it('returns 403 without writing when the access matrix refuses the removal', async () => {
+    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockImplementation((_user, permission) => Promise.resolve(permission === 'workspace.read'));
+    getWorkspaceRole.mockResolvedValue('OWNER');
+
+    await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow(
+      new ForbiddenException('Member removal forbidden'),
+    );
+    expect(removeMember).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['forbidden', new ForbiddenException('Member removal forbidden')],
+    ['conflict', new ConflictException('Workspace membership changed concurrently')],
+  ] as const)('maps the %s outcome of the locked re-check to its error', async (outcome, error) => {
+    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    removeMember.mockResolvedValue(outcome);
+
+    await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow(error);
+  });
+});
+
+describe('WorkspaceService.changeMemberRole', () => {
+  const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
+  const targetId = '019a8f00-0000-7000-8000-000000000005';
+  const updated = { userId: targetId, role: 'ADMIN' as const, user: { name: 'Ada' } };
+
+  it('authorizes with the current and requested roles, then updates from the role it checked', async () => {
+    const { service, findBySlug, can, getWorkspaceRole, changeMemberRole } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    changeMemberRole.mockResolvedValue(updated);
+
+    await expect(service.changeMemberRole(input.slug, userId, targetId, 'ADMIN')).resolves.toEqual({
+      userId: targetId,
+      name: 'Ada',
+      role: 'ADMIN',
+    });
+    expect(getWorkspaceRole).toHaveBeenCalledExactlyOnceWith({ id: targetId }, workspace.id);
+    expect(can).toHaveBeenLastCalledWith({ id: userId }, 'workspace.member.role.change', {
+      workspaceId: workspace.id,
+      targetRole: 'MEMBER',
+      newRole: 'ADMIN',
+    });
+    expect(changeMemberRole).toHaveBeenCalledExactlyOnceWith(
+      workspace.id,
+      targetId,
+      'MEMBER',
+      'ADMIN',
+    );
+  });
+
+  it.each([workspace, null])(
+    'returns 404 before looking at the target when the workspace is hidden or absent',
+    async (found) => {
+      const { service, findBySlug, can, getWorkspaceRole, changeMemberRole } = setup();
+      findBySlug.mockResolvedValue(found);
+      can.mockResolvedValue(false);
+
+      await expect(service.changeMemberRole(input.slug, userId, targetId, 'ADMIN')).rejects.toThrow(
+        new NotFoundException('Workspace not found'),
+      );
+      expect(getWorkspaceRole).not.toHaveBeenCalled();
+      expect(changeMemberRole).not.toHaveBeenCalled();
+    },
+  );
+
+  it('returns 404 when the target is not an active member of this workspace', async () => {
+    const { service, findBySlug, can, getWorkspaceRole, changeMemberRole } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue(null);
+
+    await expect(service.changeMemberRole(input.slug, userId, targetId, 'ADMIN')).rejects.toThrow(
+      new NotFoundException('Workspace member not found'),
+    );
+    expect(changeMemberRole).not.toHaveBeenCalled();
+  });
+
+  it('returns 403 without writing when the access matrix refuses the change', async () => {
+    const { service, findBySlug, can, getWorkspaceRole, changeMemberRole } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockImplementation((_user, permission) => Promise.resolve(permission === 'workspace.read'));
+    getWorkspaceRole.mockResolvedValue('OWNER');
+
+    await expect(service.changeMemberRole(input.slug, userId, targetId, 'ADMIN')).rejects.toThrow(
+      new ForbiddenException('Role change forbidden'),
+    );
+    expect(changeMemberRole).not.toHaveBeenCalled();
+  });
+
+  it('returns 409 when the role changed between the check and the update', async () => {
+    const { service, findBySlug, can, getWorkspaceRole, changeMemberRole } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    changeMemberRole.mockResolvedValue(undefined);
+
+    await expect(service.changeMemberRole(input.slug, userId, targetId, 'ADMIN')).rejects.toThrow(
+      new ConflictException('Workspace member changed concurrently'),
+    );
   });
 });

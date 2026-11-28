@@ -10,6 +10,9 @@ model User {
 
   messages             Message[]
   workspaceMemberships WorkspaceMember[]
+  createdInvites       Invite[]
+  projectMemberships   ProjectMember[]
+  sessions             Session[]
 
   @@map("users")
 }
