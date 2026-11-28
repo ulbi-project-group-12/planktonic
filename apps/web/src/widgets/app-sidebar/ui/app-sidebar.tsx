@@ -8,7 +8,7 @@ import { ProjectNavList } from './project-nav-list';
 import { WorkspaceSwitcher } from './workspace-switcher';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
-import { Badge, Separator } from '@/shared/ui';
+import { Separator } from '@/shared/ui';
 
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 400;
@@ -94,7 +94,7 @@ export function AppSidebar({
 
         {workspaceSlug ? (
           <>
-            <NavItem disabled badge={<Badge variant="danger" count={0} />}>
+            <NavItem disabled>
               <Inbox className="size-4" />
               Непрочитанное
             </NavItem>

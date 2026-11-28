@@ -2,8 +2,8 @@ import {
   type AuthSession,
   CreateInviteRequestSchema,
   CreateWorkspaceRequestSchema,
+  CreateProjectRequestSchema,
   type InviteRole,
-  ProjectKey,
   UpdateMeRequestSchema,
 } from '@app/contracts';
 import { HttpResponse, http } from 'msw';
@@ -180,10 +180,14 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
 
   return [
     http.get('*/api/workspaces', () => HttpResponse.json([...workspaces.values()])),
-    http.get<{ slug: string }>('*/api/workspaces/:slug', ({ params }) => {
+    http.get<{ slug: string }>('*/api/workspaces/:slug', ({ params, request }) => {
       const workspace = workspaces.get(params.slug);
       if (workspace)
-        return HttpResponse.json({ ...workspace, role: 'OWNER', canCreateProject: true });
+        return HttpResponse.json({
+          ...workspace,
+          role: isMember(request) ? 'MEMBER' : 'OWNER',
+          canCreateProject: !isMember(request),
+        });
       return HttpResponse.json(
         { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
         { status: 404 },
@@ -264,40 +268,18 @@ interface MockProject {
   workspaceSlug: string;
   name: string;
   key: string;
-  description: string | null;
+  description: string;
 }
 
 /**
- * Project requests and responses live here until UL-146 lands the real contract and the
- * OpenAPI schema gains the endpoints — then Orval regenerates the handlers and this block
- * goes. UL-219 builds the screens against it, so the schema stays in the mock.
- *
- * Temporary contract:
- *   GET  /api/workspaces/:slug/projects        → { items: Project[], canCreate }
- *   POST /api/workspaces/:slug/projects        → 201 Project | 400 issues | 403 | 404 | 409 key
- *   GET  /api/workspaces/:slug/projects/:key   → Project | 404
- *
- * `canCreate` answers the screen's question "show the create button?" so the client never
- * reimplements the ADR-0002 matrix ('project.create' is OWNER/ADMIN on the api side). The mock
- * decides it by session: requests bearing `Bearer msw-member-token` act as a workspace MEMBER
- * (like the resend cooldown keys), everything else as OWNER — a real per-workspace membership
- * role arrives with UL-146/UL-151. `description` is normalized once: absent or empty → null.
+ * Project mocks mirror the UL-146 contract: the list is a bare Project[] array and the
+ * "may the caller create?" flag is `canCreateProject` on the workspace details response,
+ * not on this list. The mock decides the role by session: requests bearing
+ * `Bearer msw-member-token` act as a workspace MEMBER (like the resend cooldown keys),
+ * everything else as OWNER — a real per-workspace membership check is the api's job.
+ * `description` follows the contract: a trimmed string, absent → ''.
  */
 const MEMBER_BEARER = 'Bearer msw-member-token';
-const PROJECT_NAME_MAX_LENGTH = 80;
-const PROJECT_DESCRIPTION_MAX_LENGTH = 500;
-
-const CreateProjectRequest = z.object({
-  name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH),
-  key: ProjectKey,
-  // The stored shape is `string | null`: absent and empty collapse to the same "no description".
-  description: z
-    .string()
-    .trim()
-    .max(PROJECT_DESCRIPTION_MAX_LENGTH)
-    .optional()
-    .transform((value) => (value === undefined || value === '' ? null : value)),
-});
 
 function isMember(request: Request): boolean {
   return request.headers.get('authorization') === MEMBER_BEARER;
@@ -324,16 +306,16 @@ function createProjectHandlers(workspaces: Map<string, MockWorkspace>) {
     );
 
   return [
-    http.get<{ slug: string }>('*/api/workspaces/:slug/projects', ({ params, request }) => {
+    http.get<{ slug: string }>('*/api/workspaces/:slug/projects', ({ params }) => {
       const workspace = workspaces.get(params.slug);
       if (!workspace) return workspaceNotFound();
       const items = [...projects.values()]
         .filter((project) => project.workspaceSlug === params.slug)
         .map(toProjectResponse);
-      return HttpResponse.json({ items, canCreate: !isMember(request) });
+      return HttpResponse.json(items);
     }),
     http.post<{ slug: string }>('*/api/workspaces/:slug/projects', async ({ params, request }) => {
-      const parsed = CreateProjectRequest.safeParse(await request.json());
+      const parsed = CreateProjectRequestSchema.safeParse(await request.json());
       if (!parsed.success) {
         return HttpResponse.json(
           {

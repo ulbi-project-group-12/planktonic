@@ -238,8 +238,9 @@ it('does not share the resend limit between sessions', async () => {
   expect(response.status).toBe(200);
 });
 
-// Project operations live in the mock until UL-146 ships the contract: state is in memory for
-// the whole test file (and localStorage across handler resets), so each test owns a slug.
+// Project mocks mirror the UL-146 contract: the list is a bare array and the create right
+// comes from the workspace details (role/canCreateProject). State is in memory for the whole
+// test file (and localStorage across handler resets), so each test owns a slug.
 const MEMBER_HEADERS = { authorization: 'Bearer msw-member-token' };
 
 function getProjects(slug: string, headers?: HeadersInit): Promise<Response> {
@@ -265,7 +266,7 @@ it('lists no projects of a fresh workspace and allows creating them', async () =
 
   const response = await getProjects('proj-empty');
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ items: [], canCreate: true });
+  expect(await response.json()).toEqual([]);
 });
 
 it('creates a project, returns it in the list and by key', async () => {
@@ -283,7 +284,7 @@ it('creates a project, returns it in the list and by key', async () => {
   expect(project).not.toHaveProperty('role');
 
   const list = await getProjects('proj-one');
-  expect(await list.json()).toEqual({ items: [project], canCreate: true });
+  expect(await list.json()).toEqual([project]);
 
   const byKey = await getProject('proj-one', 'WEB');
   expect(byKey.status).toBe(200);
@@ -325,6 +326,25 @@ it('answers 400 with field issues the contract can point at', async () => {
   expect(await noName.json()).toMatchObject({ statusCode: 400, issues: [{ path: 'name' }] });
 });
 
+it('answers 400 above the contract limits (name 80, description 1000)', async () => {
+  await postWorkspace({ name: 'Project Team Limits', slug: 'proj-limits' });
+
+  const longName = await postProject('proj-limits', { name: 'n'.repeat(81), key: 'WEB' });
+  expect(longName.status).toBe(400);
+  expect(await longName.json()).toMatchObject({ statusCode: 400, issues: [{ path: 'name' }] });
+
+  const longDesc = await postProject('proj-limits', {
+    name: 'Web',
+    key: 'WEB',
+    description: 'd'.repeat(1001),
+  });
+  expect(longDesc.status).toBe(400);
+  expect(await longDesc.json()).toMatchObject({
+    statusCode: 400,
+    issues: [{ path: 'description' }],
+  });
+});
+
 it('answers 404 for an unknown project key and for an unknown workspace', async () => {
   await postWorkspace({ name: 'Project Team Five', slug: 'proj-five' });
   await postProject('proj-five', { name: 'Web', key: 'WEB' });
@@ -334,20 +354,30 @@ it('answers 404 for an unknown project key and for an unknown workspace', async 
   expect((await getProject('proj-missing', 'WEB')).status).toBe(404);
 });
 
-it('hides the right to create from a member and forbids the creation', async () => {
+it('keeps the list readable for a member but reports canCreateProject and forbids POST', async () => {
   await postWorkspace({ name: 'Project Team Member', slug: 'proj-member' });
+  await postProject('proj-member', { name: 'Web', key: 'WEB' });
 
+  // The list is the same for any authenticated caller; the right lives in workspace details.
   const list = await getProjects('proj-member', MEMBER_HEADERS);
-  expect(await list.json()).toEqual({ items: [], canCreate: false });
+  expect(await list.json()).toMatchObject([{ key: 'WEB' }]);
 
-  const denied = await postProject('proj-member', { name: 'Web', key: 'WEB' }, MEMBER_HEADERS);
+  const details = await fetch('http://api.example.invalid/api/workspaces/proj-member', {
+    headers: MEMBER_HEADERS,
+  });
+  expect(await details.json()).toMatchObject({ role: 'MEMBER', canCreateProject: false });
+
+  const denied = await postProject('proj-member', { name: 'Web2', key: 'WEB2' }, MEMBER_HEADERS);
   expect(denied.status).toBe(403);
 });
 
-it('stores an empty description as null', async () => {
+it('stores an empty description as an empty string', async () => {
   await postWorkspace({ name: 'Project Team Six', slug: 'proj-six' });
   const created = await postProject('proj-six', { name: 'App', key: 'APP', description: '' });
-  expect(await created.json()).toMatchObject({ description: null });
+  expect(await created.json()).toMatchObject({ description: '' });
+
+  const absent = await postProject('proj-six', { name: 'Api', key: 'API' });
+  expect(await absent.json()).toMatchObject({ description: '' });
 });
 
 it('keeps projects usable across a fresh handler set (a new page load)', async () => {
@@ -362,7 +392,7 @@ it('keeps projects usable across a fresh handler set (a new page load)', async (
     expect(await project.json()).toMatchObject({ name: 'Web', key: 'WEB' });
 
     const list = await getProjects('proj-seven');
-    expect(await list.json()).toMatchObject({ items: [{ key: 'WEB' }] });
+    expect(await list.json()).toMatchObject([{ key: 'WEB' }]);
   } finally {
     server.resetHandlers(...createApiHandlers());
   }

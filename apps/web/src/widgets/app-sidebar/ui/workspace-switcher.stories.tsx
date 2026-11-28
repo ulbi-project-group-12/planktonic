@@ -7,7 +7,17 @@ import { WorkspaceSwitcher } from './workspace-switcher';
 const meta = {
   title: 'widgets/AppSidebar/WorkspaceSwitcher',
   component: WorkspaceSwitcher,
-  parameters: { layout: 'centered' },
+  parameters: {
+    layout: 'centered',
+    // The switcher reads the current slug via useParams(): no router context → null params.
+    nextjs: {
+      appDirectory: true,
+      navigation: {
+        pathname: '/workspaces/alpha-team',
+        segments: [['workspaceSlug', 'alpha-team']],
+      },
+    },
+  },
 } satisfies Meta<typeof WorkspaceSwitcher>;
 
 export default meta;

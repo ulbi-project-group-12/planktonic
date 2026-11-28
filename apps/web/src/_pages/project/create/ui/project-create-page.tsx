@@ -1,21 +1,21 @@
-import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
-import { Typography } from '@/shared/ui/typography';
+import { CreateProjectForm } from './create-project-form';
 
 interface ProjectCreatePageProps {
   params: Promise<{ workspaceSlug: string }>;
 }
 
+/**
+ * Create-project page (mockup screen.proj.create): a centred 520px card column.
+ * The workspace slug is already validated by the workspace layout (WorkspaceSlug + access).
+ */
 export async function ProjectCreatePage({ params }: ProjectCreatePageProps) {
   const { workspaceSlug } = await params;
 
   return (
-    <main className="mx-auto flex min-h-[calc(100svh-4rem)] max-w-2xl flex-col justify-center gap-4 p-8">
-      <Typography as="h1" size="h3">
-        Скоро здесь будет создание проекта {PRODUCT_DISPLAY_NAME}
-      </Typography>
-      <Typography as="p" color="text-secondary">
-        workspaceSlug = {workspaceSlug}
-      </Typography>
+    <main className="flex min-h-[calc(100svh-4rem)] w-full flex-col items-center justify-center bg-app p-4">
+      <div className="flex w-[520px] max-w-full flex-col gap-6 rounded-2xl border border-line bg-surface p-8">
+        <CreateProjectForm workspaceSlug={workspaceSlug} />
+      </div>
     </main>
   );
 }

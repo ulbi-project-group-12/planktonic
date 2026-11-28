@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { useProjects } from '@/entities/project';
+import { useWorkspace } from '@/entities/workspace';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { Button, Skeleton, Tooltip } from '@/shared/ui';
@@ -21,14 +22,15 @@ interface ProjectNavListProps {
 /**
  * The «ПРОЕКТЫ» section of the app sidebar (mockup screen.shell): a caption header, one nav
  * item per project of the current workspace, and a quiet "+" in the header when the api says
- * the caller may create one (`canCreate` — the matrix stays on the backend). Channel nesting
- * under each project is UL-178's job.
+ * the caller may create one — `canCreateProject` comes from the workspace details, the
+ * ADR-0002 matrix stays on the backend. Channel nesting under each project is UL-178's job.
  */
 export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
   const pathname = usePathname();
   const projects = useProjects(workspaceSlug);
-  const items = projects.data?.items ?? [];
-  const canCreate = projects.data?.canCreate === true;
+  const workspace = useWorkspace(workspaceSlug);
+  const items = projects.data ?? [];
+  const canCreate = workspace.data?.canCreateProject === true;
 
   return (
     <section aria-label="Проекты пространства" className="flex flex-col gap-1">
@@ -65,7 +67,7 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
             type="button"
             variant="subtle"
             size="s"
-            className="mt-1 px-0"
+            className="mt-1"
             onClick={() => void projects.refetch()}
           >
             Повторить
