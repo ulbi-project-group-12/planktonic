@@ -145,6 +145,21 @@ describe('LoginService browser detection', () => {
     ['Chrome', 'Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36', 'Chrome 131'],
     ['Firefox', 'Mozilla/5.0 Firefox/133.0', 'Firefox 133'],
     ['Safari', 'Mozilla/5.0 Safari/17.0', 'Safari 17'],
+    [
+      'desktop Safari',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
+      'Safari 17',
+    ],
+    [
+      'Chrome on iOS',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1',
+      'Chrome 131',
+    ],
+    [
+      'Firefox on iOS',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15',
+      'Firefox 133',
+    ],
   ])('records %s without falling back to Chrome', async (_name, userAgent, browser) => {
     const { service, findActiveByEmail, createSession, signAsync } = await setup();
     findActiveByEmail.mockResolvedValue({

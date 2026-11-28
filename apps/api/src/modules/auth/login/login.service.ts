@@ -105,14 +105,21 @@ export class LoginService {
     if (!userAgent) return { browser: null, os: null };
 
     const browserMatch =
-      /(Edg|OPR|YaBrowser)\/(\d+)/i.exec(userAgent) ??
+      /(Edg|OPR|YaBrowser|CriOS|FxiOS)\/(\d+)/i.exec(userAgent) ??
       /(Chrome|Firefox|Safari|Edge|Opera)\/(\d+)/i.exec(userAgent);
-    const [, browserName = '', browserMajor = ''] = browserMatch ?? [];
+    const [, browserName = '', matchedMajor = ''] = browserMatch ?? [];
     const browserAliases: Record<string, string> = {
       edg: 'Edge',
       opr: 'Opera',
       yabrowser: 'YaBrowser',
+      crios: 'Chrome',
+      fxios: 'Firefox',
     };
+    // Safari names its release in `Version/17.4`; the number after `Safari/` is the WebKit build.
+    const browserMajor =
+      browserName.toLowerCase() === 'safari'
+        ? (/Version\/(\d+)/i.exec(userAgent)?.[1] ?? matchedMajor)
+        : matchedMajor;
     const browser = browserName
       ? `${browserAliases[browserName.toLowerCase()] ?? browserName} ${browserMajor}`
       : null;
