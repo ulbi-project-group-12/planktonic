@@ -36,9 +36,15 @@ export const envSchema = z.object({
 
 export type Env = z.output<typeof envSchema>;
 
+// One shared secret would let a 7-day refresh token pass as an access token and the reverse.
+const distinctTokenSecrets = envSchema.refine(
+  (env) => env.JWT_ACCESS_SECRET === undefined || env.JWT_ACCESS_SECRET !== env.JWT_REFRESH_SECRET,
+  { path: ['JWT_REFRESH_SECRET'], message: 'must differ from JWT_ACCESS_SECRET' },
+);
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = envSchema.safeParse(raw);
+  const result = distinctTokenSecrets.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,
