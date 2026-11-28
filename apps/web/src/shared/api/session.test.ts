@@ -302,28 +302,24 @@ it('ignores a pending restore after sign-out and does not start another restore'
   });
 });
 
-it('discards a refresh started during sign-out and stays signed out until sign-in', async () => {
+it('sends no refresh once sign-out has started and stays signed out until sign-in', async () => {
   const logout = Promise.withResolvers<Response>();
-  const refresh = Promise.withResolvers<Response>();
   const fetcher = vi
     .spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ accessToken: 'old-token' }))
     .mockReturnValueOnce(logout.promise)
-    .mockReturnValueOnce(refresh.promise)
     .mockResolvedValueOnce(Response.json({ accessToken: 'new-token' }));
 
   await signIn(credentials);
   const signingOut = signOut();
-  const refreshing = refreshAccessToken();
+  await expect(refreshAccessToken()).resolves.toBe('rejected');
   logout.resolve(Response.json({}));
   await signingOut;
 
-  refresh.resolve(Response.json({ accessToken: 'stale-token' }));
-  await expect(refreshing).resolves.toBe('unavailable');
   // SessionGate consumes the flag used for navigation.
   sessionStore.setState({ signedOut: false });
   await expect(refreshAccessToken()).resolves.toBe('unavailable');
-  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(fetcher).toHaveBeenCalledTimes(2);
   expect(sessionStore.getState().accessToken).toBeUndefined();
 
   await signIn(credentials);
@@ -664,4 +660,46 @@ it('uses the same cross-tab lock for signIn and refresh', async () => {
 
   expect(request).toHaveBeenCalledTimes(2);
   expect(request.mock.calls[0]?.[0]).toBe(request.mock.calls[1]?.[0]);
+});
+
+it('ends the local session when a sign-in started during a pending sign-out is rejected', async () => {
+  const logout = Promise.withResolvers<Response>();
+  vi.spyOn(globalThis, 'fetch')
+    .mockReturnValueOnce(logout.promise)
+    .mockResolvedValueOnce(Response.json({ message: 'Unauthorized' }, { status: 401 }));
+  sessionStore.setState({ accessToken: 'old-token', restoreStatus: 'done', signedOut: false });
+
+  const signingOut = signOut();
+  const signingIn = signIn({ email: 'new@example.com', password: 'wrong-password' });
+  logout.resolve(Response.json({}));
+
+  await signingOut;
+  await expect(signingIn).rejects.toMatchObject({ status: 401 });
+  expect(sessionStore.getState()).toMatchObject({ accessToken: undefined, restoreStatus: 'done' });
+});
+
+it('does not refresh a tab whose browser was signed out in another tab', async () => {
+  const fetcher = vi.spyOn(globalThis, 'fetch');
+  sessionStore.setState({ accessToken: 'old-token', restoreStatus: 'done', signedOut: false });
+  // Another tab pressed the sign-out button: the marker is shared, this tab's memory is not.
+  localStorage.setItem(SIGNED_OUT_FLAG_KEY, 'other-tab-sign-out');
+
+  await expect(refreshAccessToken()).resolves.toBe('rejected');
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('drops a refresh answer that arrives after another tab signed out', async () => {
+  const refresh = Promise.withResolvers<Response>();
+  vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(refresh.promise);
+  sessionStore.setState({ accessToken: 'old-token', restoreStatus: 'done', signedOut: false });
+
+  const refreshing = refreshAccessToken();
+  await vi.waitFor(() => {
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+  localStorage.setItem(SIGNED_OUT_FLAG_KEY, 'other-tab-sign-out');
+  refresh.resolve(Response.json({ accessToken: 'fresh-token' }));
+
+  await expect(refreshing).resolves.toBe('rejected');
+  expect(sessionStore.getState().accessToken).toBe('old-token');
 });

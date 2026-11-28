@@ -106,6 +106,10 @@ function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
 export async function refreshAccessToken(): Promise<RefreshResult> {
   const { accessToken, restoreStatus } = sessionStore.getState();
   if (restoreStatus === 'done' && accessToken === undefined) return 'unavailable';
+  // The sign-out button was pressed in this browser, maybe in another tab. Until the server ends
+  // the session itself, the refresh cookie still works, so a tab that kept its token must not
+  // use it to stay signed in.
+  if (hasSignedOutFlag()) return 'rejected';
 
   const generation = getSessionGeneration();
   if (refreshPromise && refreshPromiseGeneration === generation) return refreshPromise;
@@ -118,6 +122,8 @@ export async function refreshAccessToken(): Promise<RefreshResult> {
       );
       // signIn/signOut happened while the refresh was in flight: do not touch the new session.
       if (getSessionGeneration() !== generation) return 'unavailable';
+      // Another tab signed out while this refresh was in flight.
+      if (hasSignedOutFlag()) return 'rejected';
       sessionStore.setState({ accessToken });
       return 'refreshed';
     } catch (error) {
@@ -199,7 +205,12 @@ export async function signIn(credentials: LoginRequest): Promise<void> {
       if (hasNewerSignedOutFlag(signedOutFlag)) {
         sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });
       } else if (getSessionGeneration() === generation) {
-        sessionStore.setState({ restoreStatus: 'done' });
+        // A sign-out that was still in flight when this sign-in began skipped its own cleanup
+        // (the generation had moved on), so the token it meant to drop is dropped here.
+        sessionStore.setState({
+          restoreStatus: 'done',
+          ...(signedOutFlag !== null ? { accessToken: undefined } : {}),
+        });
       }
       throw error;
     }
