@@ -1,10 +1,15 @@
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { MetricsServer } from '../src/core/metrics/metrics.server.js';
 import { configureMetrics } from '../src/core/metrics/metrics.setup.js';
+
+// Hoisted above the imports: ConfigModule validates the environment when AppModule is imported.
+vi.hoisted(() => {
+  process.env.API_METRICS_ENABLED = 'true';
+});
 
 let app: INestApplication;
 let apiUrl: string;
@@ -20,7 +25,7 @@ function metricCount(labels: { method: string; route: string; status: string }):
 beforeAll(async () => {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = configureApp(moduleRef.createNestApplication({ logger: false }));
-  await configureMetrics(app, { port: 0, host: '127.0.0.1' });
+  expect(await configureMetrics(app, { port: 0, host: '127.0.0.1' })).toBe(true);
   await app.listen(0, '127.0.0.1');
 
   apiUrl = await app.getUrl();

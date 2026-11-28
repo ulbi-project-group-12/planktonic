@@ -96,19 +96,20 @@ A database health ping goes controller → service → an indicator in `src/core
 `src/core/config/env.ts` validates the environment with zod at startup. A failure names the
 variable and the rule, never the value, and the process exits 1.
 
-| Variable             | Rule                                                   | Default       |
-| -------------------- | ------------------------------------------------------ | ------------- |
-| `NODE_ENV`           | `development`, `test` or `production`                  | `development` |
-| `API_PORT`           | integer 1–65535                                        | `3001`        |
-| `API_HOST`           | interface to bind; image: `0.0.0.0`                    | `127.0.0.1`   |
-| `API_METRICS_PORT`   | integer 1–65535, not equal to `API_PORT`               | `9464`        |
-| `API_METRICS_HOST`   | metrics interface to bind; image: `0.0.0.0`            | `127.0.0.1`   |
-| `API_BEHIND_TRAEFIK` | `true` or `false`: trust one proxy's `X-Forwarded-For` | `false`       |
-| `DATABASE_URL`       | `postgres://` or `postgresql://` URL                   | required      |
-| `REDIS_URL`          | Redis connection URL (`redis://` or `rediss://`)       | required      |
-| `JWT_ACCESS_SECRET`  | at least 32 characters, signs access tokens            | required      |
-| `JWT_REFRESH_SECRET` | at least 32 characters, not the access secret          | required      |
-| `REALTIME_DEBUG`     | `true` or `false`: diagnostic room and ping endpoint   | `false`       |
+| Variable              | Rule                                                   | Default       |
+| --------------------- | ------------------------------------------------------ | ------------- |
+| `NODE_ENV`            | `development`, `test` or `production`                  | `development` |
+| `API_PORT`            | integer 1–65535                                        | `3001`        |
+| `API_HOST`            | interface to bind; image: `0.0.0.0`                    | `127.0.0.1`   |
+| `API_METRICS_ENABLED` | `true` or `false`: metrics listener; image: `true`     | `false`       |
+| `API_METRICS_PORT`    | integer 1–65535; not `API_PORT` while metrics are on   | `9464`        |
+| `API_METRICS_HOST`    | metrics interface to bind; image: `0.0.0.0`            | `127.0.0.1`   |
+| `API_BEHIND_TRAEFIK`  | `true` or `false`: trust one proxy's `X-Forwarded-For` | `false`       |
+| `DATABASE_URL`        | `postgres://` or `postgresql://` URL                   | required      |
+| `REDIS_URL`           | Redis connection URL (`redis://` or `rediss://`)       | required      |
+| `JWT_ACCESS_SECRET`   | at least 32 characters, signs access tokens            | required      |
+| `JWT_REFRESH_SECRET`  | at least 32 characters, not the access secret          | required      |
+| `REALTIME_DEBUG`      | `true` or `false`: diagnostic room and ping endpoint   | `false`       |
 
 An empty value counts as unset. In development the api reads the repo-root `.env` only, found from
 the module's location rather than the current directory, so it works however the api is started.
@@ -168,12 +169,19 @@ duplicate is still connecting to an unreachable Redis.
 
 ## Metrics
 
-The process runs a second, deliberately tiny HTTP listener on
+Metrics are off by default: with `API_METRICS_ENABLED` unset or `false` the api binds only its
+public port, measures nothing and ignores `API_METRICS_PORT`, so `pnpm dev`, a second checkout
+or a quick `node dist/main.js` never collide on the metrics port. The Docker image sets
+`API_METRICS_ENABLED=true` and `compose.prod.yml` repeats it. To see metrics in host
+development, start the api with `API_METRICS_ENABLED=true`.
+
+With `API_METRICS_ENABLED=true` the process runs a second, deliberately tiny HTTP listener on
 `API_METRICS_HOST:API_METRICS_PORT` (`http://127.0.0.1:9464/metrics` in host development).
 It serves only `GET /metrics` in the Prometheus text format. It is not a Nest route: the global
 `/api` prefix, authentication, validation pipes and OpenAPI do not apply, and the public api port
 never exposes it. `API_METRICS_PORT` must differ from `API_PORT`; the api refuses to start
-otherwise. The Docker image binds the listener to `0.0.0.0`; no compose file publishes the port
+otherwise, and it also stops with `EADDRINUSE` when another process holds the metrics port.
+The Docker image binds the listener to `0.0.0.0`; no compose file publishes the port
 and no Traefik router points at it, so it has no address outside the Docker networks.
 Prometheus scrapes it over the internal `metrics` network. Inside those networks it is not
 protected: every container that shares a network with the api (Traefik and the web app

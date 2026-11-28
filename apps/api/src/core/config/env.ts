@@ -15,7 +15,16 @@ export const envSchema = z.object({
   // Interface the api binds to. Loopback by default, so `pnpm dev` is not reachable from the
   // LAN; the image sets 0.0.0.0 because a container must listen on every interface.
   API_HOST: z.preprocess(emptyAsUnset, z.string().trim().min(1).default('127.0.0.1')),
-  // Separate metrics listener: Prometheus scrapes it inside the Docker networks. Loopback by
+  // Switch of the separate metrics listener. Off by default, so a plain local api binds one port
+  // and a second api on the same machine cannot collide on the metrics port. The image sets true.
+  API_METRICS_ENABLED: z.preprocess(
+    emptyAsUnset,
+    z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+  ),
+  // The metrics listener itself: Prometheus scrapes it inside the Docker networks. Loopback by
   // default locally; the image binds 0.0.0.0, and neither compose file publishes the port.
   API_METRICS_PORT: z.preprocess(
     emptyAsUnset,
@@ -50,9 +59,10 @@ const distinctTokenSecrets = envSchema.refine(
 );
 
 // Two listeners of one process cannot share a port: without this the api dies at startup with
-// EADDRINUSE on its own port, which reads as if another program held it.
+// EADDRINUSE on its own port, which reads as if another program held it. With the metrics
+// listener off there is one listener, so the metrics port is not checked.
 const distinctListenerPorts = distinctTokenSecrets.refine(
-  (env) => env.API_METRICS_PORT !== env.API_PORT,
+  (env) => !env.API_METRICS_ENABLED || env.API_METRICS_PORT !== env.API_PORT,
   { path: ['API_METRICS_PORT'], message: 'must differ from API_PORT' },
 );
 

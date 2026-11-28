@@ -142,6 +142,8 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
       API_BEHIND_TRAEFIK: 'true'
       # Prometheus scrapes this listener inside the `metrics` network; the port is not published.
+      # Explicitly on: the api itself defaults to off, and the observability overlay needs it.
+      API_METRICS_ENABLED: ${API_METRICS_ENABLED:-true}
       API_METRICS_PORT: ${API_METRICS_PORT:-9464}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}

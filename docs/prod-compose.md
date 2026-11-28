@@ -31,7 +31,8 @@ everything else goes to web. A request for any other host name gets 404.
   api joins both networks; Postgres, Redis and S3 join only `data`.
 - The api serves `/metrics` on port 9464 by default through a listener separate from its public
   port 3001. Traefik still routes only to port 3001; Prometheus scrapes 9464 and Traefik's 8082
-  from inside the networks (see "Metrics").
+  from inside the networks (see "Metrics"). The listener exists because `compose.prod.yml` sets
+  `API_METRICS_ENABLED` to `true` (the api's own default is `false`).
 - Traefik only reads containers of its own compose project (a constraint on the
   `com.docker.compose.project` label), so two stacks on one host never route to each other.
 
@@ -181,7 +182,10 @@ scripts/check-metrics.sh        # project name as the argument, default app-prod
 ```
 
 It needs `DOCKER_GID` in the env file and `infra/prometheus/prometheus.yml` next to the compose
-files (the server needs that file too).
+files (the server needs that file too). Leave `API_METRICS_ENABLED` at `true` (the default of
+`compose.prod.yml`): with `false` the api replicas have no metrics listener, their targets are
+down and `scripts/check-metrics.sh` fails. Without the overlay `false` is safe and saves the
+listener.
 
 | Target (`job`) | Service         | What it measures                                            |
 | -------------- | --------------- | ----------------------------------------------------------- |
