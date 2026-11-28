@@ -22,6 +22,7 @@ export const envSchema = z.object({
   // Required: Socket.IO crosses replicas through the Redis Streams adapter.
   REDIS_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^rediss?$/ })),
   JWT_ACCESS_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
+  JWT_REFRESH_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(
@@ -35,9 +36,15 @@ export const envSchema = z.object({
 
 export type Env = z.output<typeof envSchema>;
 
+// One shared secret would let a 7-day refresh token pass as an access token and the reverse.
+const distinctTokenSecrets = envSchema.refine(
+  (env) => env.JWT_ACCESS_SECRET === undefined || env.JWT_ACCESS_SECRET !== env.JWT_REFRESH_SECRET,
+  { path: ['JWT_REFRESH_SECRET'], message: 'must differ from JWT_ACCESS_SECRET' },
+);
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = envSchema.safeParse(raw);
+  const result = distinctTokenSecrets.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,
