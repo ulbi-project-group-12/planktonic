@@ -35,7 +35,10 @@ describe('POST /api/workspaces/:slug/projects', () => {
     const app = stand.apps[0]!;
     return fetch(`${await app.getUrl()}/api/workspaces/${request.slug}/projects`, {
       method: 'POST',
-      headers: { authorization: authorization(app, userId), 'content-type': 'application/json' },
+      headers: {
+        authorization: await authorization(app, userId),
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ name: 'Website', key: 'WEB' }),
     });
   }
@@ -97,8 +100,8 @@ it('lists and opens only projects visible to the current workspace member', asyn
 
   const app = stand.apps[0]!;
   const url = `${await app.getUrl()}/api/workspaces/${workspace.slug}/projects`;
-  const get = (userId: string, path = '') =>
-    fetch(`${url}${path}`, { headers: { authorization: authorization(app, userId) } });
+  const get = async (userId: string, path = '') =>
+    fetch(`${url}${path}`, { headers: { authorization: await authorization(app, userId) } });
   const ownerList = await get(DEFAULT_AUTHOR_ID);
   expect(ownerList.status).toBe(200);
   expect(ListProjectsResponseSchema.parse(await ownerList.json()).map(({ key }) => key)).toEqual([
@@ -135,7 +138,7 @@ describe('project refusals', () => {
     return fetch(url, {
       method: 'body' in init ? 'POST' : 'GET',
       headers: {
-        ...(userId ? { authorization: authorization(app, userId) } : {}),
+        ...(userId ? { authorization: await authorization(app, userId) } : {}),
         ...('body' in init ? { 'content-type': 'application/json' } : {}),
       },
       ...('body' in init ? { body: JSON.stringify(init.body) } : {}),
@@ -290,7 +293,7 @@ it('preserves existing roles and consumes an invite for only one concurrent join
   const base = `${await app.getUrl()}/api`;
   const created = await fetch(`${base}/workspaces/${workspace.slug}/invites`, {
     method: 'POST',
-    headers: { authorization: authorization(app), 'content-type': 'application/json' },
+    headers: { authorization: await authorization(app), 'content-type': 'application/json' },
     body: JSON.stringify({ role: 'ADMIN' }),
   });
   expect(created.status).toBe(201);
@@ -298,10 +301,10 @@ it('preserves existing roles and consumes an invite for only one concurrent join
   expect(await stand.prisma.invite.findFirstOrThrow()).toMatchObject({
     tokenHash: createHash('sha256').update(token).digest('hex'),
   });
-  const accept = (userId: string) =>
+  const accept = async (userId: string) =>
     fetch(`${base}/invites/${token}/accept`, {
       method: 'POST',
-      headers: { authorization: authorization(app, userId) },
+      headers: { authorization: await authorization(app, userId) },
     });
 
   const alreadyMember = await accept(DEFAULT_AUTHOR_ID);
@@ -319,9 +322,9 @@ it('preserves existing roles and consumes an invite for only one concurrent join
       passwordHash: '!',
     })),
   });
-  const preview = () =>
+  const preview = async () =>
     fetch(`${base}/invites/${token}`, {
-      headers: { authorization: authorization(app, users[0]!.id) },
+      headers: { authorization: await authorization(app, users[0]!.id) },
     });
   const details = await preview();
   expect(details.status).toBe(200);
@@ -355,6 +358,204 @@ it('preserves existing roles and consumes an invite for only one concurrent join
   expect(await consumed.json()).toMatchObject({ code: 'invite_consumed' });
 });
 
+it('revokes workspace access immediately and removes only that workspace’s project memberships', async () => {
+  const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
+  const otherWorkspace = WorkspaceResponseSchema.parse(
+    await (await createWorkspace({ name: 'Other team', slug: 'other-team' })).json(),
+  );
+  const member = await stand.prisma.user.create({
+    data: { name: 'Member', email: 'removed-member@users.invalid', passwordHash: '!' },
+  });
+  await stand.prisma.workspaceMember.createMany({
+    data: [workspace.id, otherWorkspace.id].map((workspaceId) => ({
+      workspaceId,
+      userId: member.id,
+      role: WsRole.MEMBER,
+    })),
+  });
+  const createProject = (workspaceId: string) =>
+    stand.prisma.project.create({
+      data: {
+        workspaceId,
+        name: 'Website',
+        key: 'WEB',
+        members: { create: { userId: member.id, role: ProjectRole.MEMBER } },
+      },
+    });
+  const project = await createProject(workspace.id);
+  const otherProject = await createProject(otherWorkspace.id);
+
+  const app = stand.apps[0]!;
+  const base = `${await app.getUrl()}/api/workspaces`;
+  const memberHeaders = { authorization: await authorization(app, member.id) };
+  const readWorkspace = (slug: string) => fetch(`${base}/${slug}`, { headers: memberHeaders });
+  expect((await readWorkspace(workspace.slug)).status).toBe(200);
+
+  const removal = await fetch(`${base}/${workspace.slug}/members/${member.id}`, {
+    method: 'DELETE',
+    headers: { authorization: await authorization(app) },
+  });
+  expect(removal.status).toBe(204);
+  expect((await readWorkspace(workspace.slug)).status).toBe(404);
+  expect((await readWorkspace(otherWorkspace.slug)).status).toBe(200);
+  expect(await removal.text()).toBe('');
+
+  expect(await stand.prisma.workspaceMember.findMany({ where: { userId: member.id } })).toEqual([
+    { workspaceId: otherWorkspace.id, userId: member.id, role: WsRole.MEMBER },
+  ]);
+  expect(await stand.prisma.projectMember.findMany({ where: { userId: member.id } })).toEqual([
+    { projectId: otherProject.id, userId: member.id, role: ProjectRole.MEMBER },
+  ]);
+  expect(await stand.prisma.project.findUnique({ where: { id: project.id } })).not.toBeNull();
+});
+
+it('blocks project creation when the creator is removed after the permission check', async () => {
+  const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
+  const admin = await stand.prisma.user.create({
+    data: { name: 'Removed admin', email: 'removed-admin@users.invalid', passwordHash: '!' },
+  });
+  await stand.prisma.workspaceMember.create({
+    data: { workspaceId: workspace.id, userId: admin.id, role: WsRole.ADMIN },
+  });
+
+  const app = stand.apps[0]!;
+  const base = `${await app.getUrl()}/api/workspaces/${workspace.slug}`;
+  const repository = app.get(WorkspaceRepository);
+  const createProject = repository.createProjectWithAdmin.bind(repository);
+  const pendingCreate = vi
+    .spyOn(repository, 'createProjectWithAdmin')
+    .mockImplementationOnce(async (...args) => {
+      const removal = await fetch(`${base}/members/${admin.id}`, {
+        method: 'DELETE',
+        headers: { authorization: await authorization(app) },
+      });
+      expect(removal.status).toBe(204);
+      return createProject(...args);
+    });
+
+  try {
+    const response = await fetch(`${base}/projects`, {
+      method: 'POST',
+      headers: {
+        authorization: await authorization(app, admin.id),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'Website', key: 'WEB' }),
+    });
+    expect(pendingCreate).toHaveBeenCalledOnce();
+    expect(response.status).toBe(404);
+    expect(await stand.prisma.project.count({ where: { workspaceId: workspace.id } })).toBe(0);
+    expect(await stand.prisma.projectMember.count({ where: { userId: admin.id } })).toBe(0);
+  } finally {
+    pendingCreate.mockRestore();
+  }
+});
+
+it('blocks project creation when the creator is demoted after the permission check', async () => {
+  const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
+  const admin = await stand.prisma.user.create({
+    data: { name: 'Demoted admin', email: 'demoted-admin@users.invalid', passwordHash: '!' },
+  });
+  await stand.prisma.workspaceMember.create({
+    data: { workspaceId: workspace.id, userId: admin.id, role: WsRole.ADMIN },
+  });
+
+  const app = stand.apps[0]!;
+  const base = `${await app.getUrl()}/api/workspaces/${workspace.slug}`;
+  const repository = app.get(WorkspaceRepository);
+  const createProject = repository.createProjectWithAdmin.bind(repository);
+  const pendingCreate = vi
+    .spyOn(repository, 'createProjectWithAdmin')
+    .mockImplementationOnce(async (...args) => {
+      // Covers removal followed by a new MEMBER invite as well: the row then holds MEMBER.
+      const demotion = await fetch(`${base}/members/${admin.id}/role`, {
+        method: 'PATCH',
+        headers: { authorization: await authorization(app), 'content-type': 'application/json' },
+        body: JSON.stringify({ role: WsRole.MEMBER }),
+      });
+      expect(demotion.status).toBe(200);
+      return createProject(...args);
+    });
+
+  try {
+    const response = await fetch(`${base}/projects`, {
+      method: 'POST',
+      headers: {
+        authorization: await authorization(app, admin.id),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'Website', key: 'WEB' }),
+    });
+    expect(pendingCreate).toHaveBeenCalledOnce();
+    expect(response.status).toBe(403);
+    expect(await stand.prisma.project.count({ where: { workspaceId: workspace.id } })).toBe(0);
+    expect(await stand.prisma.projectMember.count({ where: { userId: admin.id } })).toBe(0);
+  } finally {
+    pendingCreate.mockRestore();
+  }
+});
+
+it('lets an admin remove a member and protects admins and the owner from that admin', async () => {
+  const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
+  const users = await stand.prisma.user.createManyAndReturn({
+    data: ['acting-admin', 'other-admin', 'regular-member'].map((name) => ({
+      name,
+      email: `${name}@users.invalid`,
+      passwordHash: '!',
+    })),
+  });
+  const actor = users.find(({ name }) => name === 'acting-admin')!;
+  const otherAdmin = users.find(({ name }) => name === 'other-admin')!;
+  const member = users.find(({ name }) => name === 'regular-member')!;
+  await stand.prisma.workspaceMember.createMany({
+    data: users.map(({ id, name }) => ({
+      workspaceId: workspace.id,
+      userId: id,
+      role: name === 'regular-member' ? WsRole.MEMBER : WsRole.ADMIN,
+    })),
+  });
+
+  const app = stand.apps[0]!;
+  const url = `${await app.getUrl()}/api/workspaces/${workspace.slug}/members`;
+  const remove = async (targetId: string, actorId: string) =>
+    fetch(`${url}/${targetId}`, {
+      method: 'DELETE',
+      headers: { authorization: await authorization(app, actorId) },
+    });
+
+  expect((await remove(otherAdmin.id, actor.id)).status).toBe(403);
+  expect((await remove(DEFAULT_AUTHOR_ID, actor.id)).status).toBe(403);
+  expect((await remove(DEFAULT_AUTHOR_ID, DEFAULT_AUTHOR_ID)).status).toBe(403);
+
+  const repository = app.get(WorkspaceRepository);
+  const removeMember = repository.removeMember.bind(repository);
+  const pendingRemoval = vi
+    .spyOn(repository, 'removeMember')
+    .mockImplementationOnce(async (...args) => {
+      const demotion = await fetch(`${url}/${otherAdmin.id}/role`, {
+        method: 'PATCH',
+        headers: { authorization: await authorization(app), 'content-type': 'application/json' },
+        body: JSON.stringify({ role: WsRole.MEMBER }),
+      });
+      expect(demotion.status).toBe(200);
+      return removeMember(...args);
+    });
+  try {
+    expect((await remove(member.id, otherAdmin.id)).status).toBe(403);
+    expect(pendingRemoval).toHaveBeenCalledOnce();
+  } finally {
+    pendingRemoval.mockRestore();
+  }
+
+  expect((await remove(member.id, actor.id)).status).toBe(204);
+  const remaining = await stand.prisma.workspaceMember.findMany({
+    where: { workspaceId: workspace.id },
+  });
+  expect(remaining.map(({ userId }) => userId).sort()).toEqual(
+    [DEFAULT_AUTHOR_ID, actor.id, otherAdmin.id].sort(),
+  );
+});
+
 it('denies the next admin-only request after demotion with the same access token', async () => {
   const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
   const admin = await stand.prisma.user.create({
@@ -365,7 +566,7 @@ it('denies the next admin-only request after demotion with the same access token
   });
   const app = stand.apps[0]!;
   const base = `${await app.getUrl()}/api/workspaces/${workspace.slug}`;
-  const adminAuthorization = authorization(app, admin.id);
+  const adminAuthorization = await authorization(app, admin.id);
   const createInvite = () =>
     fetch(`${base}/invites`, {
       method: 'POST',
@@ -385,7 +586,7 @@ it('denies the next admin-only request after demotion with the same access token
       headers: { authorization: authorizationHeader, 'content-type': 'application/json' },
       body: JSON.stringify({ role }),
     });
-  const ownerAuthorization = authorization(app);
+  const ownerAuthorization = await authorization(app);
   expect((await changeRole(admin.id, adminAuthorization)).status).toBe(403);
   expect((await changeRole(DEFAULT_AUTHOR_ID, adminAuthorization)).status).toBe(403);
   expect((await changeRole(DEFAULT_AUTHOR_ID, ownerAuthorization)).status).toBe(403);
@@ -437,10 +638,10 @@ describe('workspace members', () => {
     }
     const app = stand.apps[0]!;
     const base = `${await app.getUrl()}/api/workspaces/${workspace.slug}/members`;
-    const changeRole = (actorId: string, targetId: string, role: string) =>
+    const changeRole = async (actorId: string, targetId: string, role: string) =>
       fetch(`${base}/${targetId}/role`, {
         method: 'PATCH',
-        headers: { ...json, authorization: authorization(app, actorId) },
+        headers: { ...json, authorization: await authorization(app, actorId) },
         body: JSON.stringify({ role }),
       });
     const roleOf = async (userId: string, workspaceId = workspace.id) =>
@@ -471,16 +672,20 @@ describe('workspace members', () => {
       { userId: users('Zoe'), name: 'Zoe', role: WsRole.MEMBER },
     ];
     for (const reader of [DEFAULT_AUTHOR_ID, users('Bob'), users('Zoe')]) {
-      const list = await fetch(base, { headers: { authorization: authorization(app, reader) } });
+      const list = await fetch(base, {
+        headers: { authorization: await authorization(app, reader) },
+      });
       expect(list.status).toBe(200);
       // Exact equality: no email, password hash or other user column may reach the list.
       expect(await list.json()).toEqual(expected);
     }
 
     // A stranger gets the same answer as for an absent workspace; a deactivated member has no session.
-    const as = (userId: string) => ({ headers: { authorization: authorization(app, userId) } });
-    expect((await fetch(base, as(users('Outsider')))).status).toBe(404);
-    expect((await fetch(base, as(users('Gone')))).status).toBe(401);
+    const as = async (userId: string) => ({
+      headers: { authorization: await authorization(app, userId) },
+    });
+    expect((await fetch(base, await as(users('Outsider')))).status).toBe(404);
+    expect((await fetch(base, await as(users('Gone')))).status).toBe(401);
     expect((await fetch(base)).status).toBe(401);
   });
 
@@ -599,6 +804,198 @@ describe('workspace members', () => {
     expect(await roleOf(users('Member'))).toBe(WsRole.ADMIN);
     expect(await roleOf(owner)).toBe(WsRole.OWNER);
   });
+
+  describe('removal', () => {
+    const owner = DEFAULT_AUTHOR_ID;
+
+    async function setupRemoval(roles: Readonly<Record<string, WsRole | null>>) {
+      const context = await setupMembers(roles);
+      const remove = async (actorId: string | null, targetId: string) =>
+        fetch(`${context.base}/${targetId}`, {
+          method: 'DELETE',
+          headers: actorId ? { authorization: await authorization(context.app, actorId) } : {},
+        });
+      const memberIds = async (workspaceId = context.workspace.id) =>
+        (await stand.prisma.workspaceMember.findMany({ where: { workspaceId } }))
+          .map(({ userId }) => userId)
+          .sort();
+      return { ...context, remove, memberIds };
+    }
+
+    it('refuses every removal the access matrix does not allow and removes nobody', async () => {
+      const { users, remove, memberIds } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+        Peer: WsRole.ADMIN,
+        Member: WsRole.MEMBER,
+        Other: WsRole.MEMBER,
+        Gone: WsRole.ADMIN,
+        Outsider: null,
+      });
+      const before = await memberIds();
+      await stand.prisma.user.update({
+        where: { id: users('Gone') },
+        data: { deactivatedAt: new Date() },
+      });
+
+      // No session: an anonymous caller and a deactivated admin stop at authentication.
+      expect((await remove(null, users('Member'))).status).toBe(401);
+      expect((await remove(users('Gone'), users('Member'))).status).toBe(401);
+
+      // A stranger gets the same answer for a member, a non-member and themselves.
+      const hidden = await Promise.all([
+        remove(users('Outsider'), users('Member')),
+        remove(users('Outsider'), owner),
+        remove(users('Outsider'), users('Outsider')),
+        remove(users('Outsider'), randomUUID()),
+      ]);
+      expect(hidden.map(({ status }) => status)).toEqual([404, 404, 404, 404]);
+      const bodies = await Promise.all(hidden.map((response) => response.json()));
+      expect(new Set(bodies.map((body) => JSON.stringify(body))).size).toBe(1);
+
+      // A regular member removes nobody, themselves included: leaving is a separate action.
+      for (const target of [users('Other'), users('Admin'), owner, users('Member')]) {
+        expect((await remove(users('Member'), target)).status).toBe(403);
+      }
+      // An admin removes neither a fellow admin, nor the owner, nor themselves.
+      for (const target of [users('Peer'), owner, users('Admin')]) {
+        expect((await remove(users('Admin'), target)).status).toBe(403);
+      }
+      // The owner cannot be removed by anyone, the owner included.
+      expect((await remove(owner, owner)).status).toBe(403);
+
+      expect((await remove(owner, 'not-a-uuid')).status).toBe(400);
+      expect(await memberIds()).toEqual(before);
+    });
+
+    it('returns 404 for a target outside this workspace and leaves other workspaces alone', async () => {
+      const { users, remove, memberIds } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+        Foreign: null,
+        Gone: WsRole.MEMBER,
+      });
+      // The fixture owner is only a member of the second workspace, where Foreign is an admin.
+      const other = await stand.prisma.workspace.create({
+        data: {
+          name: 'Other team',
+          slug: 'other-team',
+          members: {
+            create: [
+              { userId: users('Foreign'), role: WsRole.ADMIN },
+              { userId: owner, role: WsRole.MEMBER },
+            ],
+          },
+        },
+      });
+      await stand.prisma.user.update({
+        where: { id: users('Gone') },
+        data: { deactivatedAt: new Date() },
+      });
+      const before = await memberIds();
+
+      for (const actor of [owner, users('Admin')]) {
+        expect((await remove(actor, users('Foreign'))).status).toBe(404);
+        expect((await remove(actor, randomUUID())).status).toBe(404);
+        // A deactivated member is not listed and cannot be addressed either.
+        expect((await remove(actor, users('Gone'))).status).toBe(404);
+      }
+
+      expect(await memberIds()).toEqual(before);
+      expect(await memberIds(other.id)).toEqual([users('Foreign'), owner].sort());
+    });
+
+    it('lets the owner remove an admin and a member, whatever the letter case of the ID', async () => {
+      const { workspace, users, remove, memberIds } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+        Member: WsRole.MEMBER,
+      });
+
+      expect((await remove(owner, users('Admin').toUpperCase())).status).toBe(204);
+      expect((await remove(owner, users('Member'))).status).toBe(204);
+      // A second attempt finds no member any more.
+      expect((await remove(owner, users('Member'))).status).toBe(404);
+
+      expect(await memberIds()).toEqual([owner]);
+      expect(
+        await stand.prisma.workspaceMember.count({
+          where: { workspaceId: workspace.id, role: WsRole.OWNER },
+        }),
+      ).toBe(1);
+      // Only the membership goes: the account stays.
+      expect(await stand.prisma.user.count({ where: { id: users('Admin') } })).toBe(1);
+    });
+
+    it('removes a member once when two removals race and never answers with a server error', async () => {
+      const { users, remove, memberIds } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+        Member: WsRole.MEMBER,
+      });
+
+      const statuses = (
+        await Promise.all([remove(owner, users('Member')), remove(users('Admin'), users('Member'))])
+      ).map((response) => response.status);
+
+      // The loser either waited for the row lock (409) or arrived after the delete (404).
+      expect(statuses.filter((status) => status === 204)).toHaveLength(1);
+      expect(statuses.filter((status) => status === 404 || status === 409)).toHaveLength(1);
+      expect(await memberIds()).toEqual([owner, users('Admin')].sort());
+    });
+
+    it('removes an admin whose own removal of a member is in flight, without a deadlock', async () => {
+      const { users, remove, memberIds } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+        Member: WsRole.MEMBER,
+      });
+
+      const [ownerRemoval, adminRemoval] = await Promise.all([
+        remove(owner, users('Admin')),
+        remove(users('Admin'), users('Member')),
+      ]);
+
+      expect(ownerRemoval.status).toBe(204);
+      // The admin either finished first (204) or had lost the membership by the time of the
+      // check: before the transaction (404) or inside it, under the row lock (403).
+      expect([204, 403, 404]).toContain(adminRemoval.status);
+      const expected = adminRemoval.status === 204 ? [owner] : [owner, users('Member')].sort();
+      expect(await memberIds()).toEqual(expected);
+    });
+
+    it('lets a removed member come back by a new invite as a plain member without old projects', async () => {
+      const { workspace, users, app, base, remove, roleOf } = await setupRemoval({
+        Admin: WsRole.ADMIN,
+      });
+      const project = await stand.prisma.project.create({
+        data: {
+          workspaceId: workspace.id,
+          key: 'WEB',
+          name: 'Website',
+          members: { create: { userId: users('Admin'), role: ProjectRole.ADMIN } },
+        },
+      });
+      expect((await remove(owner, users('Admin'))).status).toBe(204);
+
+      const api = base.slice(0, base.indexOf('/workspaces/'));
+      const invite = await fetch(`${api}/workspaces/${workspace.slug}/invites`, {
+        method: 'POST',
+        headers: { ...json, authorization: await authorization(app) },
+        body: JSON.stringify({ role: WsRole.MEMBER }),
+      });
+      expect(invite.status).toBe(201);
+      const { token } = CreateInviteResponseSchema.parse(await invite.json());
+      const accepted = await fetch(`${api}/invites/${token}/accept`, {
+        method: 'POST',
+        headers: { authorization: await authorization(app, users('Admin')) },
+      });
+      expect(accepted.status).toBeLessThan(300);
+
+      // The role comes from the new invite; the old project membership is not restored.
+      expect(await roleOf(users('Admin'))).toBe(WsRole.MEMBER);
+      expect(await stand.prisma.projectMember.count({ where: { projectId: project.id } })).toBe(0);
+      const projects = await fetch(`${api}/workspaces/${workspace.slug}/projects`, {
+        headers: { authorization: await authorization(app, users('Admin')) },
+      });
+      expect(await projects.json()).toEqual([]);
+    });
+  });
 });
 
 it('returns 403 when a regular member tries to create an invitation', async () => {
@@ -612,7 +1009,10 @@ it('returns 403 when a regular member tries to create an invitation', async () =
   const app = stand.apps[0]!;
   const response = await fetch(`${await app.getUrl()}/api/workspaces/${workspace.slug}/invites`, {
     method: 'POST',
-    headers: { authorization: authorization(app, member.id), 'content-type': 'application/json' },
+    headers: {
+      authorization: await authorization(app, member.id),
+      'content-type': 'application/json',
+    },
     body: JSON.stringify({ role: 'MEMBER' }),
   });
   expect(response.status).toBe(403);
@@ -626,7 +1026,7 @@ it('lets a guest register, sign in and join through the link, which then reads a
   const json = { 'content-type': 'application/json' };
   const created = await fetch(`${base}/workspaces/${workspace.slug}/invites`, {
     method: 'POST',
-    headers: { ...json, authorization: authorization(app) },
+    headers: { ...json, authorization: await authorization(app) },
     body: JSON.stringify({ role: 'MEMBER' }),
   });
   const { token } = CreateInviteResponseSchema.parse(await created.json());
@@ -686,10 +1086,13 @@ describe('invite refusals', () => {
     const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
     const app = stand.apps[0]!;
     const base = `${await app.getUrl()}/api`;
-    const create = (userId: string, inviteRole: string = role) =>
+    const create = async (userId: string, inviteRole: string = role) =>
       fetch(`${base}/workspaces/${workspace.slug}/invites`, {
         method: 'POST',
-        headers: { authorization: authorization(app, userId), 'content-type': 'application/json' },
+        headers: {
+          authorization: await authorization(app, userId),
+          'content-type': 'application/json',
+        },
         body: JSON.stringify({ role: inviteRole }),
       });
     const created = await create(DEFAULT_AUTHOR_ID);
@@ -698,7 +1101,7 @@ describe('invite refusals', () => {
     const joiner = await stand.prisma.user.create({
       data: { name: 'Joiner', email: 'joiner@users.invalid', passwordHash: '!' },
     });
-    const headers = { authorization: authorization(app, joiner.id) };
+    const headers = { authorization: await authorization(app, joiner.id) };
     return {
       workspace,
       joiner,
@@ -783,7 +1186,7 @@ async function createWorkspace(body: unknown, authenticated = true): Promise<Res
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(authenticated ? { authorization: authorization(app!) } : {}),
+      ...(authenticated ? { authorization: await authorization(app!) } : {}),
     },
     body: JSON.stringify(body),
   });
@@ -850,12 +1253,12 @@ describe('GET /api/workspaces', () => {
     const app = stand.apps[0]!;
     const url = `${await app.getUrl()}/api/workspaces`;
 
-    const ownerList = await fetch(url, { headers: { authorization: authorization(app) } });
+    const ownerList = await fetch(url, { headers: { authorization: await authorization(app) } });
     expect(ownerList.status).toBe(200);
     expect(ListWorkspacesResponseSchema.parse(await ownerList.json())).toEqual([workspace]);
 
     const otherList = await fetch(url, {
-      headers: { authorization: authorization(app, otherUser.id) },
+      headers: { authorization: await authorization(app, otherUser.id) },
     });
     expect(otherList.status).toBe(200);
     expect(ListWorkspacesResponseSchema.parse(await otherList.json())).toEqual([]);
@@ -875,9 +1278,9 @@ describe('GET /api/workspaces/:slug', () => {
     const app = stand.apps[0]!;
     const baseUrl = `${await app.getUrl()}/api/workspaces`;
     const url = `${baseUrl}/${workspace.slug}`;
-    const otherHeaders = { authorization: authorization(app, otherUser.id) };
+    const otherHeaders = { authorization: await authorization(app, otherUser.id) };
 
-    const owner = await fetch(url, { headers: { authorization: authorization(app) } });
+    const owner = await fetch(url, { headers: { authorization: await authorization(app) } });
     expect(owner.status).toBe(200);
     expect(await owner.json()).toEqual({
       ...workspace,

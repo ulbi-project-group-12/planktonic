@@ -18,6 +18,9 @@ import type {
   AuthLoginBody,
   AuthMe200,
   AuthMe401,
+  AuthRefresh200,
+  AuthRefresh401,
+  AuthRefresh503,
   AuthRegister201,
   AuthRegister400,
   AuthRegister409,
@@ -90,6 +93,11 @@ import type {
   WorkspaceListMembers400,
   WorkspaceListMembers401,
   WorkspaceListMembers404,
+  WorkspaceRemoveMember400,
+  WorkspaceRemoveMember401,
+  WorkspaceRemoveMember403,
+  WorkspaceRemoveMember404,
+  WorkspaceRemoveMember409,
 } from './models';
 
 export const getAuthRegisterResponseMock = (
@@ -218,6 +226,38 @@ export const getAuthMeResponseMock401 = (
 ): AuthMe401 => ({
   statusCode: faker.helpers.arrayElement([401] as const),
   message: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthRefreshResponseMock = (
+  overrideResponse: Partial<Extract<AuthRefresh200, object>> = {},
+): AuthRefresh200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthRefreshResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthRefresh200, object>> = {},
+): AuthRefresh200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthRefreshResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthRefresh401, object>> = {},
+): AuthRefresh401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.helpers.arrayElement(['Unauthorized'] as const),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthRefreshResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthRefresh503, object>> = {},
+): AuthRefresh503 => ({
+  statusCode: faker.helpers.arrayElement([503] as const),
+  message: faker.helpers.arrayElement(['Refresh is unavailable'] as const),
+  error: faker.helpers.arrayElement(['Service Unavailable'] as const),
   ...overrideResponse,
 });
 
@@ -718,6 +758,55 @@ export const getWorkspaceListMembersResponseMock401 = (
 export const getWorkspaceListMembersResponseMock404 = (
   overrideResponse: Partial<Extract<WorkspaceListMembers404, object>> = {},
 ): WorkspaceListMembers404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceRemoveMemberResponseMock400 = (
+  overrideResponse: Partial<Extract<WorkspaceRemoveMember400, object>> = {},
+): WorkspaceRemoveMember400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getWorkspaceRemoveMemberResponseMock401 = (
+  overrideResponse: Partial<Extract<WorkspaceRemoveMember401, object>> = {},
+): WorkspaceRemoveMember401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceRemoveMemberResponseMock403 = (
+  overrideResponse: Partial<Extract<WorkspaceRemoveMember403, object>> = {},
+): WorkspaceRemoveMember403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceRemoveMemberResponseMock404 = (
+  overrideResponse: Partial<Extract<WorkspaceRemoveMember404, object>> = {},
+): WorkspaceRemoveMember404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceRemoveMemberResponseMock409 = (
+  overrideResponse: Partial<Extract<WorkspaceRemoveMember409, object>> = {},
+): WorkspaceRemoveMember409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
@@ -1424,6 +1513,94 @@ export const getAuthMeMockHandler401 = (
             : overrideResponse
           : getAuthMeResponseMock401(),
         { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRefreshMockHandler = (
+  overrideResponse?:
+    | AuthRefresh200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthRefresh200> | AuthRefresh200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/refresh',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRefreshResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRefreshMockHandler200 = (
+  overrideResponse?:
+    | AuthRefresh200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthRefresh200> | AuthRefresh200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/refresh',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRefreshResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRefreshMockHandler401 = (
+  overrideResponse?:
+    | AuthRefresh401
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthRefresh401> | AuthRefresh401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/refresh',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRefreshResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRefreshMockHandler503 = (
+  overrideResponse?:
+    | AuthRefresh503
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthRefresh503> | AuthRefresh503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/refresh',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRefreshResponseMock503(),
+        { status: 503 },
       );
     },
     options,
@@ -2310,6 +2487,168 @@ export const getWorkspaceListMembersMockHandler404 = (
             : overrideResponse
           : getWorkspaceListMembersResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceRemoveMemberMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getWorkspaceRemoveMemberMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getWorkspaceRemoveMemberMockHandler400 = (
+  overrideResponse?:
+    | WorkspaceRemoveMember400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceRemoveMember400> | WorkspaceRemoveMember400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceRemoveMemberResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceRemoveMemberMockHandler401 = (
+  overrideResponse?:
+    | WorkspaceRemoveMember401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceRemoveMember401> | WorkspaceRemoveMember401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceRemoveMemberResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceRemoveMemberMockHandler403 = (
+  overrideResponse?:
+    | WorkspaceRemoveMember403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceRemoveMember403> | WorkspaceRemoveMember403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceRemoveMemberResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceRemoveMemberMockHandler404 = (
+  overrideResponse?:
+    | WorkspaceRemoveMember404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceRemoveMember404> | WorkspaceRemoveMember404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceRemoveMemberResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceRemoveMemberMockHandler409 = (
+  overrideResponse?:
+    | WorkspaceRemoveMember409
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceRemoveMember409> | WorkspaceRemoveMember409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceRemoveMemberResponseMock409(),
+        { status: 409 },
       );
     },
     options,
@@ -3345,6 +3684,7 @@ export const getApiMock = () => [
   getAuthRegisterMockHandler(),
   getAuthLoginMockHandler(),
   getAuthMeMockHandler(),
+  getAuthRefreshMockHandler(),
   getHealthLiveMockHandler(),
   getHealthReadyMockHandler(),
   getMessagesCreateMockHandler(),
@@ -3354,6 +3694,7 @@ export const getApiMock = () => [
   getWorkspaceCreateMockHandler(),
   getWorkspaceGetBySlugMockHandler(),
   getWorkspaceListMembersMockHandler(),
+  getWorkspaceRemoveMemberMockHandler(),
   getWorkspaceChangeMemberRoleMockHandler(),
   getProjectListMockHandler(),
   getProjectCreateMockHandler(),

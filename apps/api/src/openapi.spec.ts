@@ -39,6 +39,7 @@ describe('pnpm openapi:export', () => {
       ),
     );
     expect(operations.sort()).toEqual([
+      'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
       'get /api/auth/me Auth_me',
       'get /api/channels/{channelId}/messages Messages_list',
       'get /api/health Health_live',
@@ -52,6 +53,7 @@ describe('pnpm openapi:export', () => {
       'patch /api/users/me Users_updateMe',
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',
       'post /api/auth/login Auth_login',
+      'post /api/auth/refresh Auth_refresh',
       'post /api/auth/register Auth_register',
       'post /api/channels/{channelId}/messages Messages_create',
       'post /api/invites/{token}/accept Invite_accept',
