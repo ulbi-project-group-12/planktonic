@@ -180,8 +180,21 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
             <Input
               placeholder="PL"
               {...keyField}
+              autoCapitalize="characters"
+              autoComplete="off"
+              spellCheck={false}
               onChange={(event) => {
                 keyEditedRef.current = true;
+                // The key is uppercase by contract: "web" typed or pasted becomes "WEB"
+                // instead of a validation error. Writing the value moves the caret to the
+                // end, so the selection is put back — an edit in the middle stays there.
+                const input = event.target;
+                const upper = input.value.toUpperCase();
+                if (upper !== input.value) {
+                  const { selectionStart, selectionEnd } = input;
+                  input.value = upper;
+                  input.setSelectionRange(selectionStart, selectionEnd);
+                }
                 void keyField.onChange(event);
               }}
             />

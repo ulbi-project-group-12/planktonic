@@ -92,6 +92,53 @@ describe('CreateProjectForm', () => {
     expect(keyField()).toHaveValue('MINE');
   });
 
+  it('uppercases the key while it is typed and when it is pasted', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+
+    await user.type(keyField(), 'web');
+    expect(keyField()).toHaveValue('WEB');
+    // A lowercase key is not an error any more: nothing to complain about after blur.
+    await user.tab();
+    expect(screen.queryByText(/Заглавная латиница/)).not.toBeInTheDocument();
+
+    await user.clear(keyField());
+    await user.click(keyField());
+    await user.paste('mob2');
+    expect(keyField()).toHaveValue('MOB2');
+
+    // Typed by hand, even in lowercase, the key is the user's: the name no longer overwrites it.
+    await user.type(nameField(), 'Веб приложение');
+    expect(keyField()).toHaveValue('MOB2');
+  });
+
+  it('keeps the caret in place when a letter is typed in the middle of the key', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+
+    await user.type(keyField(), 'wb');
+    await user.type(keyField(), 'e', { initialSelectionStart: 1, initialSelectionEnd: 1 });
+    expect(keyField()).toHaveValue('WEB');
+    expect((keyField() as HTMLInputElement).selectionStart).toBe(2);
+    // The next letter goes after the previous one, not to the end of the field.
+    await user.keyboard('x');
+    expect(keyField()).toHaveValue('WEXB');
+  });
+
+  it('sends the uppercased key', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+
+    await user.type(nameField(), 'Сайт');
+    await user.clear(keyField());
+    await user.type(keyField(), 'site ');
+    await user.click(screen.getByRole('button', { name: 'Создать проект' }));
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith(`/workspaces/${SLUG}/projects/SITE`);
+    });
+  });
+
   it('does not restart the suggestion after the field is cleared by hand', async () => {
     const user = userEvent.setup();
     renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
