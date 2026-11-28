@@ -13,12 +13,4 @@ export default defineConfig([
     files: ['./src/_app/**', './src/_pages/**'],
     rules: { 'fsd/typo-in-layer-name': 'off' },
   },
-  {
-    // entities/project is scaffolded for UL-219 stage B: only the sidebar consumes useProjects
-    // until stage C adds the create form (useCreateProject) and stage D the project page
-    // (useProject). The slice is the FSD-canonical home for them, so merging it into the
-    // sidebar would be the wrong fix.
-    files: ['./src/entities/project/**'],
-    rules: { 'fsd/insignificant-slice': 'off' },
-  },
 ]);
