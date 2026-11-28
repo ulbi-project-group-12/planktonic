@@ -86,7 +86,13 @@ export function AppSidebar({
         <WorkspaceSwitcher onWorkspaceSelect={onWorkspaceSelect} />
       </div>
 
-      <nav aria-label="Навигация по пространству" className="flex flex-col gap-1">
+      {/* The sidebar has the height of the screen: a long project list scrolls inside it instead
+          of running past its edge. The padding keeps the focus rings from being clipped; nothing
+          shrinks to make room (the 1px separator would vanish first). */}
+      <nav
+        aria-label="Навигация по пространству"
+        className="-m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1 *:shrink-0"
+      >
         <NavItem href={routes.workspaces()} active={pathname === routes.workspaces()}>
           <Layers className="size-4" />
           Все пространства
