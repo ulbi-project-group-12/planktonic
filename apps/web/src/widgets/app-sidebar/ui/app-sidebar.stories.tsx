@@ -117,6 +117,16 @@ export const EmptyProjects: Story = {
   parameters: inWorkspace(),
 };
 
+/** A MEMBER not yet added to any project: the caption says so instead of "no projects yet". */
+export const EmptyProjectsNoCreateRight: Story = {
+  loaders: withApiMocks(
+    workspaceListHandler,
+    workspaceDetailsHandler(false),
+    projectListHandler([]),
+  ),
+  parameters: inWorkspace(),
+};
+
 export const NoCreateRight: Story = {
   loaders: withApiMocks(
     workspaceListHandler,
