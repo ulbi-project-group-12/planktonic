@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -318,5 +318,43 @@ describe('CreateProjectForm', () => {
     await waitFor(() => {
       expect(push).toHaveBeenCalledWith('/workspaces/proj-form/projects/VP');
     });
+  });
+
+  it('sends one request when the form is submitted twice before the button is disabled', async () => {
+    let posts = 0;
+    server.use(
+      http.post('/api/workspaces/:slug/projects', () => {
+        posts += 1;
+        // What the real api does: the first request creates the project, a repeat is a conflict.
+        return posts === 1
+          ? HttpResponse.json(
+              { id: 'p-1', name: 'Веб приложение', key: 'VP', description: '' },
+              { status: 201 },
+            )
+          : HttpResponse.json(
+              {
+                statusCode: 409,
+                message: 'Project key is already in use',
+                error: 'Conflict',
+                issues: [{ path: 'key', message: 'This key is already taken' }],
+              },
+              { status: 409 },
+            );
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+
+    await user.type(nameField(), 'Веб приложение');
+    const form = nameField().closest('form');
+    if (!form) throw new Error('no form');
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/workspaces/proj-form/projects/VP');
+    });
+    expect(posts).toBe(1);
+    expect(keyField()).not.toHaveAttribute('aria-invalid', 'true');
   });
 });

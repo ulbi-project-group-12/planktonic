@@ -65,6 +65,10 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
     attemptRef.current += 1;
   };
 
+  // The button is disabled only after the render that follows the first submit; a second
+  // submit before it (double click, Enter held down) would send the same project twice.
+  const inFlightRef = useRef(false);
+
   const keyField = register('key');
 
   // canCreateProject arrives with the workspace details; while they load, nothing is blocked.
@@ -72,6 +76,8 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
 
   const onSubmit = handleSubmit(
     async (values) => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
       // A banner left by a failed attempt with other values is not about this submit.
       setSubmitError(undefined);
       setForbidden(undefined);
@@ -106,6 +112,8 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
           return;
         }
         setSubmitError('Проверьте подключение к сети и попробуйте ещё раз.');
+      } finally {
+        inFlightRef.current = false;
       }
     },
     () => {
