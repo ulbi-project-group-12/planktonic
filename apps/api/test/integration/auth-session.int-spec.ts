@@ -1,0 +1,259 @@
+// Refusal paths of device sessions and refresh rotation (UL-141) on real Postgres: what a
+// session row holds, and every way a refresh or access token must be turned away.
+import { createHash } from 'node:crypto';
+import { LoginResponseSchema, RefreshResponseSchema, RegisterResponseSchema } from '@app/contracts';
+import { JwtService } from '@nestjs/jwt';
+import { afterAll, expect, it, vi } from 'vitest';
+import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
+import { useStand } from './support/stand.js';
+
+const passwordBreach = vi
+  .spyOn(PasswordBreachService.prototype, 'isBlocked')
+  .mockResolvedValue(false);
+afterAll(() => {
+  passwordBreach.mockRestore();
+});
+
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'], realtime: false });
+const jwt = new JwtService();
+const password = 'example-passphrase';
+const unauthorized = { statusCode: 401, message: 'Unauthorized' };
+
+interface SignedIn {
+  userId: string;
+  sid: string;
+  accessToken: string;
+  /** The raw refresh token, as the browser keeps it. */
+  refreshToken: string;
+  setCookie: string;
+}
+
+async function url(path: string, instance = 0): Promise<string> {
+  return `${await stand.apps[instance]!.getUrl()}/api${path}`;
+}
+
+function refreshTokenOf(response: Response): string {
+  const value = /(?:^|[;,] *)refresh_token=([^;]*)/.exec(response.headers.get('set-cookie') ?? '');
+  if (!value?.[1]) throw new Error('Expected a refresh_token cookie');
+  return decodeURIComponent(value[1]);
+}
+
+async function signUpAndIn(email: string, userAgent?: string): Promise<SignedIn> {
+  const registration = await fetch(await url('/auth/register'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Ada', email, password, confirmPassword: password }),
+  });
+  // A second sign-in of the same account answers 409 here, which is fine.
+  const existing = await stand.prisma.user.findFirstOrThrow({ where: { email } });
+  if (registration.status === 201) {
+    expect(RegisterResponseSchema.parse(await registration.json()).id).toBe(existing.id);
+  }
+
+  const response = await fetch(await url('/auth/login'), {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(userAgent ? { 'user-agent': userAgent } : {}),
+    },
+    body: JSON.stringify({ email, password }),
+  });
+  expect(response.status).toBe(200);
+  const { accessToken } = LoginResponseSchema.parse(await response.json());
+  const { sid } = jwt.decode<{ sid: string }>(accessToken);
+  return {
+    userId: existing.id,
+    sid,
+    accessToken,
+    refreshToken: refreshTokenOf(response),
+    setCookie: response.headers.get('set-cookie') ?? '',
+  };
+}
+
+async function refresh(cookie: string | undefined, instance = 0): Promise<Response> {
+  return fetch(await url('/auth/refresh', instance), {
+    method: 'POST',
+    headers: cookie === undefined ? {} : { cookie },
+  });
+}
+
+const asCookie = (token: string) => `refresh_token=${encodeURIComponent(token)}`;
+
+async function me(bearer: string, instance = 0): Promise<Response> {
+  return fetch(await url('/auth/me', instance), { headers: { authorization: `Bearer ${bearer}` } });
+}
+
+async function expectUnauthorized(response: Response): Promise<void> {
+  expect(response.status).toBe(401);
+  expect(await response.json()).toEqual(unauthorized);
+}
+
+/** A refused refresh also tells the browser to drop the cookie it sent. */
+async function expectRefreshRefused(response: Response): Promise<void> {
+  expect(response.status).toBe(401);
+  expect(await response.json()).toEqual(unauthorized);
+  const setCookie = response.headers.get('set-cookie') ?? '';
+  expect(setCookie).toMatch(/^refresh_token=;/);
+  expect(setCookie).toContain('Max-Age=0');
+  expect(setCookie).toContain('Path=/api/auth');
+}
+
+function signRefresh(claims: Record<string, unknown>, secret = process.env.JWT_REFRESH_SECRET!) {
+  return jwt.sign(claims, { secret, algorithm: 'HS256' });
+}
+
+const inAWeek = () => Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
+
+it('keeps only the hash of the refresh token and sends it in a closed cookie', async () => {
+  const signedIn = await signUpAndIn(
+    'ada@example.com',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
+  );
+
+  const row = await stand.prisma.session.findUniqueOrThrow({ where: { id: signedIn.sid } });
+  expect(row).toMatchObject({
+    userId: signedIn.userId,
+    browser: 'Safari 17',
+    os: 'macOS 10.15',
+    revokedAt: null,
+    refreshTokenHash: createHash('sha256').update(signedIn.refreshToken).digest('hex'),
+  });
+  expect(JSON.stringify(row)).not.toContain(signedIn.refreshToken);
+  expect(row.expiresAt.getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 60 * 60 * 1000);
+
+  for (const flag of ['HttpOnly', 'SameSite=Strict', 'Path=/api/auth', 'Max-Age=604800']) {
+    expect(signedIn.setCookie).toContain(flag);
+  }
+
+  const rotated = await refresh(asCookie(signedIn.refreshToken), 1);
+  expect(rotated.status).toBe(200);
+  const body: unknown = await rotated.json();
+  expect(body).toEqual(RefreshResponseSchema.parse(body));
+  const rotatedCookie = rotated.headers.get('set-cookie') ?? '';
+  for (const flag of ['HttpOnly', 'SameSite=Strict', 'Path=/api/auth', 'Max-Age=604800']) {
+    expect(rotatedCookie).toContain(flag);
+  }
+  const next = refreshTokenOf(rotated);
+  expect(next).not.toBe(signedIn.refreshToken);
+  const after = await stand.prisma.session.findUniqueOrThrow({ where: { id: signedIn.sid } });
+  expect(after.refreshTokenHash).toBe(createHash('sha256').update(next).digest('hex'));
+});
+
+it('refuses a refresh with no cookie, a broken cookie or a token signed by another key', async () => {
+  const signedIn = await signUpAndIn('ada@example.com');
+
+  await expectRefreshRefused(await refresh(undefined));
+  await expectRefreshRefused(await refresh('refresh_token='));
+  await expectRefreshRefused(await refresh('refresh_token=%'));
+  await expectRefreshRefused(await refresh('refresh_token=not-a-token'));
+  await expectRefreshRefused(await refresh(asCookie(`${signedIn.refreshToken}x`)));
+  // An access token is not a refresh token.
+  await expectRefreshRefused(await refresh(asCookie(signedIn.accessToken)));
+  await expectRefreshRefused(
+    await refresh(
+      asCookie(
+        signRefresh(
+          { sub: signedIn.userId, sid: signedIn.sid, exp: inAWeek() },
+          'some-other-signing-secret-of-enough-length',
+        ),
+      ),
+    ),
+  );
+  await expectRefreshRefused(
+    await refresh(
+      asCookie(
+        signRefresh({
+          sub: signedIn.userId,
+          sid: signedIn.sid,
+          exp: Math.floor(Date.now() / 1000) - 60,
+        }),
+      ),
+    ),
+  );
+
+  // None of the above is a reuse of a spent token: the session is alive and untouched.
+  const row = await stand.prisma.session.findUniqueOrThrow({ where: { id: signedIn.sid } });
+  expect(row.revokedAt).toBeNull();
+  expect((await refresh(asCookie(signedIn.refreshToken))).status).toBe(200);
+});
+
+it('refuses a refresh token and a token without a session as access tokens', async () => {
+  const signedIn = await signUpAndIn('ada@example.com');
+
+  await expectUnauthorized(await me(signedIn.refreshToken));
+  // The shape issued before sessions existed.
+  const sessionless = jwt.sign(
+    { sub: signedIn.userId },
+    { secret: process.env.JWT_ACCESS_SECRET!, algorithm: 'HS256', expiresIn: '15m' },
+  );
+  await expectUnauthorized(await me(sessionless));
+  expect((await me(signedIn.accessToken)).status).toBe(200);
+});
+
+it('ends both tokens of a revoked session at once and leaves the other device alone', async () => {
+  const laptop = await signUpAndIn('ada@example.com');
+  const phone = await signUpAndIn('ada@example.com');
+  expect(phone.sid).not.toBe(laptop.sid);
+
+  await stand.prisma.session.update({
+    where: { id: laptop.sid },
+    data: { revokedAt: new Date() },
+  });
+
+  await expectUnauthorized(await me(laptop.accessToken, 0));
+  await expectUnauthorized(await me(laptop.accessToken, 1));
+  await expectRefreshRefused(await refresh(asCookie(laptop.refreshToken), 1));
+  expect((await me(phone.accessToken)).status).toBe(200);
+  expect((await refresh(asCookie(phone.refreshToken))).status).toBe(200);
+});
+
+it('ends both tokens when the session has expired', async () => {
+  const signedIn = await signUpAndIn('ada@example.com');
+  await stand.prisma.session.update({
+    where: { id: signedIn.sid },
+    data: { expiresAt: new Date(Date.now() - 1000) },
+  });
+
+  await expectUnauthorized(await me(signedIn.accessToken));
+  await expectRefreshRefused(await refresh(asCookie(signedIn.refreshToken)));
+});
+
+it('refuses to refresh for a deactivated account', async () => {
+  const signedIn = await signUpAndIn('ada@example.com');
+  await stand.prisma.user.update({
+    where: { id: signedIn.userId },
+    data: { deactivatedAt: new Date() },
+  });
+
+  await expectRefreshRefused(await refresh(asCookie(signedIn.refreshToken)));
+  await expectUnauthorized(await me(signedIn.accessToken));
+});
+
+it("refuses a token that names another user's session and leaves that session alive", async () => {
+  const victim = await signUpAndIn('ada@example.com');
+  const other = await signUpAndIn('grace@example.com');
+
+  const forged = signRefresh({ sub: other.userId, sid: victim.sid, exp: inAWeek() });
+  await expectRefreshRefused(await refresh(asCookie(forged)));
+
+  const row = await stand.prisma.session.findUniqueOrThrow({ where: { id: victim.sid } });
+  expect(row.revokedAt).toBeNull();
+  expect((await me(victim.accessToken)).status).toBe(200);
+  expect((await refresh(asCookie(victim.refreshToken))).status).toBe(200);
+});
+
+it('marks the session as ended when a spent refresh token comes back', async () => {
+  const signedIn = await signUpAndIn('ada@example.com');
+  const first = await refresh(asCookie(signedIn.refreshToken));
+  expect(first.status).toBe(200);
+  const { accessToken: fresh } = RefreshResponseSchema.parse(await first.json());
+
+  await expectRefreshRefused(await refresh(asCookie(signedIn.refreshToken), 1));
+
+  const row = await stand.prisma.session.findUniqueOrThrow({ where: { id: signedIn.sid } });
+  expect(row.revokedAt).toBeInstanceOf(Date);
+  // The thief and the owner both lose the session: tokens issued before and after the rotation.
+  await expectUnauthorized(await me(signedIn.accessToken));
+  await expectUnauthorized(await me(fresh));
+  await expectRefreshRefused(await refresh(asCookie(refreshTokenOf(first))));
+});

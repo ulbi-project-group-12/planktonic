@@ -126,4 +126,26 @@ describe('validateEnv', () => {
       expect(message).not.toContain(value);
     },
   );
+
+  it('rejects one secret used for both token kinds, without printing it', () => {
+    const secret = 'one-shared-signing-secret-of-32-chars-or-more';
+    const message = errorOf({
+      DATABASE_URL,
+      REDIS_URL,
+      JWT_ACCESS_SECRET: secret,
+      JWT_REFRESH_SECRET: secret,
+    });
+    expect(message).toContain('JWT_REFRESH_SECRET: must differ from JWT_ACCESS_SECRET');
+    expect(message).not.toContain(secret);
+  });
+
+  it('accepts different access and refresh secrets', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      JWT_ACCESS_SECRET: 'access-signing-secret-of-32-chars-or-more',
+      JWT_REFRESH_SECRET: 'refresh-signing-secret-of-32-chars-or-more',
+    });
+    expect(env.JWT_REFRESH_SECRET).not.toBe(env.JWT_ACCESS_SECRET);
+  });
 });
