@@ -101,7 +101,7 @@ variable and the rule, never the value, and the process exits 1.
 | `NODE_ENV`           | `development`, `test` or `production`                  | `development` |
 | `API_PORT`           | integer 1–65535                                        | `3001`        |
 | `API_HOST`           | interface to bind; image: `0.0.0.0`                    | `127.0.0.1`   |
-| `API_METRICS_PORT`   | integer 1–65535                                        | `9464`        |
+| `API_METRICS_PORT`   | integer 1–65535, not equal to `API_PORT`               | `9464`        |
 | `API_METRICS_HOST`   | metrics interface to bind; image: `0.0.0.0`            | `127.0.0.1`   |
 | `API_BEHIND_TRAEFIK` | `true` or `false`: trust one proxy's `X-Forwarded-For` | `false`       |
 | `DATABASE_URL`       | `postgres://` or `postgresql://` URL                   | required      |
@@ -172,8 +172,12 @@ The process runs a second, deliberately tiny HTTP listener on
 `API_METRICS_HOST:API_METRICS_PORT` (`http://127.0.0.1:9464/metrics` in host development).
 It serves only `GET /metrics` in the Prometheus text format. It is not a Nest route: the global
 `/api` prefix, authentication, validation pipes and OpenAPI do not apply, and the public api port
-never exposes it. The Docker image binds it to `0.0.0.0`; compose does not publish the port.
-Prometheus reaches it over the internal `metrics` network, while the host and Traefik cannot.
+never exposes it. `API_METRICS_PORT` must differ from `API_PORT`; the api refuses to start
+otherwise. The Docker image binds the listener to `0.0.0.0`; no compose file publishes the port
+and no Traefik router points at it, so it has no address outside the Docker networks.
+Prometheus scrapes it over the internal `metrics` network. Inside those networks it is not
+protected: every container that shares a network with the api (Traefik and the web app
+included) and any process on the server itself can read it at the container's address.
 
 The exposition includes the default Node.js metrics and `http_request_duration_seconds` with the
 labels `method`, `route` and `status`. `route` is the Express/Nest route template such as
