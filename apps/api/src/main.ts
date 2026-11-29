@@ -4,6 +4,7 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { Logger as PinoAppLogger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import { configureApp } from './app.setup.js';
 import type { Env } from './core/config/env.js';
@@ -14,9 +15,16 @@ import { configureRealtime } from './core/realtime/realtime.setup.js';
 async function bootstrap(): Promise<void> {
   // abortOnError: false makes a startup failure (an invalid environment included) reject here
   // instead of Nest calling process.exit, so the catch below sets the exit code.
-  const app = await NestFactory.create(AppModule, { abortOnError: false });
+  const app = await NestFactory.create(AppModule, { abortOnError: false, bufferLogs: true });
 
   try {
+    // Nest startup and runtime logs go through the same pino as the request logs; bufferLogs
+    // above keeps the lines emitted before this call and replays them into pino.
+    app.useLogger(app.get(PinoAppLogger));
+    // Replay now, not when listen() gets there: the steps below can wait on Redis for as long
+    // as it is down, and a buffered "Redis error" would leave the process silent meanwhile.
+    app.flushLogs();
+
     const config = app.get<ConfigService<Env, true>>(ConfigService);
 
     configureApp(app, config.get('API_BEHIND_TRAEFIK', { infer: true }) === 'true');

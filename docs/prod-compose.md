@@ -115,6 +115,8 @@ file: a missing one stops `up` and names the variable.
 - **Server:** the filled-in file sits next to `compose.prod.yml` as `.env` with mode 600, so the
   commands need no `--env-file`. Generate every password and key (`openssl rand -hex 32`); they
   end up inside connection URLs, so keep to letters, digits, `-` and `_`.
+- `API_LOG_LEVEL` sets the level of the api's JSON log (empty means `info`); see
+  [Logs](../apps/api/README.md#logs) for the line format.
 - `STICKY_COOKIE_SECURE` is required: `false` on plain HTTP, `true` once the site is on HTTPS.
   A browser drops a `Secure` cookie on plain HTTP, and long-polling then fails.
 - Only `.env.example` (dev) and `.env.prod.example` are committed.

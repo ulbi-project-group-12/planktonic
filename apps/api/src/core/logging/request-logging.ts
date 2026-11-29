@@ -1,0 +1,166 @@
+// Request logging shape (STACK §13 "Logs"): one JSON line per event, a request record that
+// keeps only method, the URL with credential-bearing query params and path segments removed,
+// requestId, userId and instanceId. No bodies, no headers: the redact layer of UL-169 adds a second
+// net, but the first defence is that secrets never reach the serializer input at all.
+import { randomUUID } from 'node:crypto';
+import type { Level, LevelWithSilent } from 'pino';
+import { stdSerializers } from 'pino-http';
+
+/** Minimal request shape every logging hook reads; Express adds `user` in the auth guard. */
+export interface LoggingRequest {
+  id?: unknown;
+  method?: string;
+  url?: string;
+  /** Express: the URL as the client sent it; `url` loses the mount path inside a sub-router. */
+  originalUrl?: string;
+  user?: { id?: string };
+  headers?: { 'x-request-id'?: string | string[] | undefined };
+}
+
+interface LoggingResponse {
+  statusCode?: number;
+}
+
+interface GenReqIdResponse extends LoggingResponse {
+  setHeader(name: string, value: string): unknown;
+}
+
+export const REQUEST_ID_HEADER = 'x-request-id';
+
+// A client-sent id is trusted only in this shape: bounded length, no whitespace or control
+// characters, so a forged header cannot inject lines or escape into log parsing.
+const SAFE_REQUEST_ID = /^[A-Za-z0-9_-]{8,128}$/;
+
+function decodeKey(rawKey: string): string {
+  try {
+    return decodeURIComponent(rawKey);
+  } catch {
+    return rawKey;
+  }
+}
+
+function isSensitiveParam(rawParam: string): boolean {
+  const key = decodeKey(rawParam.split('=')[0] ?? '').toLowerCase();
+  // `token` carries invite and file-download credentials; `X-Amz-*` is the S3 presigned
+  // query (X-Amz-Signature included), which authorizes whoever holds it.
+  return key === 'token' || key.startsWith('x-amz-');
+}
+
+// Routes whose path carries a credential: the invite token of `/api/invites/:token` and
+// `/api/invites/:token/accept` is the whole right to join a workspace, so the logged path keeps
+// the route and drops the value. A new route with a secret in its path adds its pattern here.
+const SECRET_PATH_SEGMENTS: readonly RegExp[] = [/^((?:\/api)?\/invites\/)[^/]+/i];
+
+export const REDACTED = '[redacted]';
+
+/** The path with every credential-bearing segment replaced by a placeholder. */
+export function redactSecretPathSegments(path: string): string {
+  return SECRET_PATH_SEGMENTS.reduce(
+    (redacted, pattern) => redacted.replace(pattern, `$1${REDACTED}`),
+    path,
+  );
+}
+
+/** The request URL with every credential-bearing query param removed; all others kept as sent. */
+export function stripSensitiveQueryParams(url: string): string {
+  const queryStart = url.indexOf('?');
+  if (queryStart === -1) return url;
+  const path = url.slice(0, queryStart);
+  // A trailing fragment should not occur in a server-side request target, but cutting it
+  // costs nothing and keeps a pasted absolute URL from leaking a param past the filter.
+  const query = url.slice(queryStart + 1).split('#')[0] ?? '';
+  const kept = query.split('&').filter((param) => param !== '' && !isSensitiveParam(param));
+  return kept.length > 0 ? `${path}?${kept.join('&')}` : path;
+}
+
+/** The URL a request record may carry: no credential query param, no secret path segment. */
+export function loggableUrl(url: string): string {
+  // A request target may be absolute (`GET http://host/api/... HTTP/1.1`); Node passes it on
+  // as is and Express still routes it by its path. Only the path and the query are logged.
+  const stripped = stripSensitiveQueryParams(url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, ''));
+  const queryStart = stripped.indexOf('?');
+  if (queryStart === -1) return redactSecretPathSegments(stripped);
+  return redactSecretPathSegments(stripped.slice(0, queryStart)) + stripped.slice(queryStart);
+}
+
+/**
+ * pino-http genReqId: echo a well-formed incoming x-request-id (so a frontend error can be
+ * mapped to one log line, STACK §13), generate a uuid otherwise. Either way the id goes back
+ * in the response header, which is the ticket's "client knows the id of its request" half.
+ */
+export function generateRequestId(request: LoggingRequest, response: GenReqIdResponse): string {
+  const incoming = request.headers?.[REQUEST_ID_HEADER];
+  const id =
+    typeof incoming === 'string' && SAFE_REQUEST_ID.test(incoming) ? incoming : randomUUID();
+  response.setHeader(REQUEST_ID_HEADER, id);
+  return id;
+}
+
+/**
+ * The pino level: API_LOG_LEVEL when set, else info, and silent in tests. An empty value counts
+ * as unset here too: the env schema maps `API_LOG_LEVEL=` to undefined, and ConfigService then
+ * falls back to process.env and hands out the empty string, which pino refuses at startup.
+ */
+export function resolveLogLevel(
+  configured: LevelWithSilent | '' | undefined,
+  nodeEnv: string,
+): LevelWithSilent {
+  if (configured !== undefined && configured !== '') return configured;
+  return nodeEnv === 'test' ? 'silent' : 'info';
+}
+
+// GET /api/health is probed by Docker every 10 s and by Traefik every 5 s on each replica.
+const LIVENESS_PATH = '/api/health';
+
+/**
+ * pino-http autoLogging.ignore: no completion line for the liveness probe, which would
+ * otherwise be most of the log. Readiness is not probed on a timer and stays logged, and a
+ * line an ignored request writes itself still carries its request record.
+ */
+export function isLivenessProbe(request: LoggingRequest): boolean {
+  if (request.method !== 'GET') return false;
+  const url = request.originalUrl ?? request.url ?? '';
+  return (url.split('?')[0] ?? '') === LIVENESS_PATH;
+}
+
+/**
+ * pino-http customLogLevel: a 5xx or a response stream error is an error, everything else is
+ * info. pino-http alone writes "request errored" at info, where a level filter misses it. A
+ * client that hangs up early ("request aborted") stays at info: that is not a server fault.
+ */
+export function completionLogLevel(
+  _request: unknown,
+  response: LoggingResponse,
+  error?: unknown,
+): Level {
+  return error !== undefined || (response.statusCode ?? 0) >= 500 ? 'error' : 'info';
+}
+
+/**
+ * Serializers of the request log record. `instanceId` is captured in the closure: the record
+ * names the replica that served the request, which is the whole point of running api x2.
+ * `userId` appears only when the auth guard has authenticated the request; public routes and
+ * 401s have no user, and an absent key is cleaner than a null one.
+ */
+export function createSerializers(instanceId: string) {
+  return {
+    req(request: LoggingRequest) {
+      const serialized: Record<string, unknown> = {
+        requestId: request.id,
+        method: request.method,
+        // originalUrl: Express rewrites `url` relative to the mount path while a request is
+        // inside a sub-router, so a 404 would otherwise be logged without its `/api` prefix.
+        url: loggableUrl(request.originalUrl ?? request.url ?? ''),
+        instanceId,
+      };
+      if (request.user?.id) serialized.userId = request.user.id;
+      return serialized;
+    },
+    // Only the status code: default headers would include set-cookie, which carries the
+    // refresh token of the session endpoints.
+    res(response: LoggingResponse) {
+      return { statusCode: response.statusCode };
+    },
+    err: stdSerializers.err,
+  };
+}
