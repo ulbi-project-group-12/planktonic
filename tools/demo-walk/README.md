@@ -6,10 +6,10 @@ with `--stills` gives a still per step and before every click, and `guide.mjs` t
 click-through HTML page. UL-135 made it for the phase 2 realtime prototype; later walks add their
 own scenario and script and reuse the recorder, the assembly and the guide builder.
 
-| Walk (`--walk`)       | What it shows                                                                                                                                      |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prototype` (default) | UL-135: `/prototype` in two windows on two api replicas, offline, catch-up, Retry                                                                  |
-| `onboarding`          | Landing → registration → login → create a workspace → invite by link → the guest registers and joins → the used link → profile. Real api, no mocks |
+| Walk (`--walk`)       | What it shows                                                                                                                                              |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prototype` (default) | UL-135: `/prototype` in two windows on two api replicas, offline, catch-up, Retry                                                                          |
+| `onboarding`          | Landing → registration → login → create a workspace → invite by link → the guest joins → the used link → projects → a reload → profile. Real api, no mocks |
 
 | File                      | What it does                                                                                                           |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -91,7 +91,11 @@ project.
   both feeds are exactly `#1`…`#7` in order; after Retry both feeds have exactly one `#8`.
   Onboarding: the breached-password message, the link in the clipboard, the invite's workspace and
   role, the members through the api (owner and member), the used-link message with no join button,
-  the new name in the header and the name and time zone through the api. Any mismatch stops the
+  the project list in the sidebar against `GET /api/workspaces/:slug/projects` after every change,
+  the lowercase key turned uppercase, the single 409 behind the taken-key message, one
+  `POST /api/auth/refresh` (200) and no login page on each full load of a signed-in window, the new
+  name in the header and the name and time zone through the api; for the closing card, member
+  removal and the two auth routes that do not exist yet. Any mismatch stops the
   walk, so a broken build cannot be recorded as a working one.
 - **Clean stand.** The prototype walk stops if the test channel already has messages, the onboarding
   walk if its first account already exists; `stand.sh reset` empties the channel and removes the
@@ -106,17 +110,22 @@ project.
 
 - **Fictional people.** `beats-onboarding.mjs` names them; the addresses end in `.invalid`. The
   password is random per run, typed only into password fields and never logged.
-- **No reload of a signed-in window.** The access token lives in the page's memory and the api has
-  no refresh endpoint yet, so a reload signs the user out. Window A moves by clicks only. Window B
-  reloads when it opens the invite link, as a person following a link does, which is why the guest
-  is asked to sign in.
+- **A reload keeps the session.** The access token lives in the page's memory; a full load gets a
+  new one with one `POST /api/auth/refresh`. The walk reloads window A on a project page and opens
+  the used invite link in window B, watches the network of that window, and stops unless there is
+  exactly one refresh answered 200 and no visit to `/login`.
+- **Projects as the owner.** A member sees only the projects they were added to, so the project
+  beats are in window A. The create form is a full page without the sidebar: after the taken-key
+  refusal the walk types another key, as the message asks, and lands on the new project's page.
 - **The invite token stays off screen.** In the wide window the link field shows the address and a
   few characters; the dialog is closed before the frame narrows, where it would show the whole link.
 - **No outside calls.** Registration looks a password up in a breach database; on the stand that
   host resolves to a closed local port (`compose.demo.yaml`), and the service falls back to its
   built-in list, as it does on any network error. The walk's refused password is on that list.
 - **The closing card is text.** `CARD` in the script lists what is merged but has no screen (or a
-  screen with no api yet). The walk never fakes a screen for these.
+  screen with no api yet). The walk never fakes a screen for these; at its end it removes the guest
+  through the api and checks that `/api/auth/sessions` and `/api/auth/logout` answer 404, so the
+  card is updated when they arrive. The metrics line is checked by hand inside an api container.
 - **Chrome in UTC** (`chromeEnv`), so nothing on a page comes from this machine's time zone.
 
 ## Before sharing a video

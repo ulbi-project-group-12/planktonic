@@ -2,7 +2,7 @@
 // The click-through walks: browser windows on the local stand, driven through a scenario and
 // recorded. `--walk` picks the scenario: `prototype` (the default) is the phase 2 realtime prototype
 // of UL-135, two windows side by side, each bound to its own api replica; `onboarding` goes from
-// the landing page to a workspace with two members (scenario-onboarding.mjs).
+// the landing page to a workspace with two members and its projects (scenario-onboarding.mjs).
 //
 //   node tools/demo-walk/walk.mjs --out <dir>                 records <dir>/recording.mp4, .srt, poster
 //   node tools/demo-walk/walk.mjs --out <dir> --stills        the same walk, saving a still per beat and
