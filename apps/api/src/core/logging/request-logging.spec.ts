@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  completionLogLevel,
   createSerializers,
+  isLivenessProbe,
   generateRequestId,
   loggableUrl,
   stripSensitiveQueryParams,
@@ -93,6 +95,40 @@ describe('generateRequestId', () => {
     const response = responseMock();
     const id = generateRequestId({}, response);
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe('isLivenessProbe', () => {
+  it.each([
+    { method: 'GET', url: '/api/health' },
+    { method: 'GET', url: '/api/health?x=1' },
+    { method: 'GET', url: '/health', originalUrl: '/api/health' },
+  ])('skips the completion line of %o', (request) => {
+    expect(isLivenessProbe(request)).toBe(true);
+  });
+
+  it.each([
+    { method: 'GET', url: '/api/health/ready' },
+    { method: 'POST', url: '/api/health' },
+    { method: 'GET', url: '/api/healthz' },
+    { method: 'GET', url: '/api/workspaces' },
+    {},
+  ])('keeps the completion line of %o', (request) => {
+    expect(isLivenessProbe(request)).toBe(false);
+  });
+});
+
+describe('completionLogLevel', () => {
+  it.each([200, 201, 304, 400, 401, 404, 429])('logs a %i response at info', (statusCode) => {
+    expect(completionLogLevel({}, { statusCode })).toBe('info');
+  });
+
+  it.each([500, 503])('logs a %i response at error', (statusCode) => {
+    expect(completionLogLevel({}, { statusCode })).toBe('error');
+  });
+
+  it('logs a response that broke off at error whatever its status', () => {
+    expect(completionLogLevel({}, { statusCode: 200 }, new Error('aborted'))).toBe('error');
   });
 });
 

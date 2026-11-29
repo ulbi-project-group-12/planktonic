@@ -4,7 +4,13 @@ import { LoggerModule } from 'nestjs-pino';
 import type { Env } from '../config/env.js';
 import { InstanceModule } from '../instance/instance.module.js';
 import { INSTANCE_ID } from '../instance/instance-id.provider.js';
-import { createSerializers, generateRequestId, type LoggingRequest } from './request-logging.js';
+import {
+  completionLogLevel,
+  createSerializers,
+  generateRequestId,
+  isLivenessProbe,
+  type LoggingRequest,
+} from './request-logging.js';
 
 /**
  * JSON logging for the api (UL-168, STACK §13): pino writes one object per line to stdout,
@@ -44,6 +50,8 @@ import { createSerializers, generateRequestId, type LoggingRequest } from './req
             wrapSerializers: false,
             quietResLogger: true,
             genReqId: generateRequestId,
+            autoLogging: { ignore: isLivenessProbe },
+            customLogLevel: completionLogLevel,
             serializers,
             customSuccessObject: (req: LoggingRequest, _res: unknown, value: object) =>
               withCompletionReq(req, value),

@@ -68,10 +68,10 @@ describe('api JSON request logging', () => {
 
   it('echoes a client request id in the response header and the request record', async () => {
     const clientId = 'client-request-id-42';
-    const response = await fetch(`${baseUrl}/api/health`, {
+    const response = await fetch(`${baseUrl}/api/workspaces`, {
       headers: { 'x-request-id': clientId },
     });
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(401);
     expect(response.headers.get('x-request-id')).toBe(clientId);
 
     const lines = requestLogLines().filter(
@@ -88,7 +88,7 @@ describe('api JSON request logging', () => {
   });
 
   it('generates a uuid request id when the client sends none', async () => {
-    const response = await fetch(`${baseUrl}/api/health`);
+    const response = await fetch(`${baseUrl}/api/workspaces`);
     const id = response.headers.get('x-request-id');
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
@@ -100,7 +100,7 @@ describe('api JSON request logging', () => {
 
   it('strips credential query params from the logged url', async () => {
     const response = await fetch(
-      `${baseUrl}/api/health?token=secret-token&X-Amz-Signature=secret-sig`,
+      `${baseUrl}/api/workspaces?token=secret-token&X-Amz-Signature=secret-sig`,
     );
     const id = response.headers.get('x-request-id');
 
@@ -112,8 +112,32 @@ describe('api JSON request logging', () => {
     expect(writtenText).not.toContain('secret-token');
     expect(writtenText).not.toContain('secret-sig');
     for (const line of lines) {
-      expect((line.req as Record<string, unknown>).url).toBe('/api/health');
+      expect((line.req as Record<string, unknown>).url).toBe('/api/workspaces');
     }
+  });
+
+  it('writes no completion line for the liveness probe but still returns its request id', async () => {
+    const response = await fetch(`${baseUrl}/api/health`);
+    expect(response.status).toBe(200);
+    const id = response.headers.get('x-request-id');
+    expect(id).toBeTruthy();
+
+    expect(
+      requestLogLines().filter((line) => (line.req as Record<string, unknown>).requestId === id),
+    ).toEqual([]);
+  });
+
+  it('writes the completion line of a 5xx at error level', async () => {
+    // No database in this suite, so readiness answers 503.
+    const response = await fetch(`${baseUrl}/api/health/ready`);
+    expect(response.status).toBe(503);
+    const id = response.headers.get('x-request-id');
+
+    const completion = requestLogLines().find(
+      (line) =>
+        (line.req as Record<string, unknown>).requestId === id && line.msg === 'request errored',
+    );
+    expect(completion).toMatchObject({ level: 50, res: { statusCode: 503 } });
   });
 
   it('never logs the invite token carried in the path', async () => {

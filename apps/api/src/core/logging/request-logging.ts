@@ -3,6 +3,7 @@
 // requestId, userId and instanceId. No bodies, no headers: the redact layer of UL-169 adds a second
 // net, but the first defence is that secrets never reach the serializer input at all.
 import { randomUUID } from 'node:crypto';
+import type { Level } from 'pino';
 import { stdSerializers } from 'pino-http';
 
 /** Minimal request shape every logging hook reads; Express adds `user` in the auth guard. */
@@ -20,7 +21,7 @@ interface LoggingResponse {
   statusCode?: number;
 }
 
-interface GenReqIdResponse {
+interface GenReqIdResponse extends LoggingResponse {
   setHeader(name: string, value: string): unknown;
 }
 
@@ -91,6 +92,32 @@ export function generateRequestId(request: LoggingRequest, response: GenReqIdRes
     typeof incoming === 'string' && SAFE_REQUEST_ID.test(incoming) ? incoming : randomUUID();
   response.setHeader(REQUEST_ID_HEADER, id);
   return id;
+}
+
+// GET /api/health is probed by Docker every 10 s and by Traefik every 5 s on each replica.
+const LIVENESS_PATH = '/api/health';
+
+/**
+ * pino-http autoLogging.ignore: no completion line for the liveness probe, which would
+ * otherwise be most of the log. Readiness is not probed on a timer and stays logged, and a
+ * line an ignored request writes itself still carries its request record.
+ */
+export function isLivenessProbe(request: LoggingRequest): boolean {
+  if (request.method !== 'GET') return false;
+  const url = request.originalUrl ?? request.url ?? '';
+  return (url.split('?')[0] ?? '') === LIVENESS_PATH;
+}
+
+/**
+ * pino-http customLogLevel: a 5xx or a response that broke off is an error, everything else
+ * is info. pino-http alone writes "request errored" at info, where a level filter misses it.
+ */
+export function completionLogLevel(
+  _request: unknown,
+  response: LoggingResponse,
+  error?: unknown,
+): Level {
+  return error !== undefined || (response.statusCode ?? 0) >= 500 ? 'error' : 'info';
 }
 
 /**
