@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createSerializers,
   generateRequestId,
+  loggableUrl,
   stripSensitiveQueryParams,
 } from './request-logging.js';
 
@@ -30,6 +31,36 @@ describe('stripSensitiveQueryParams', () => {
 
   it('keeps a param merely containing the word token', () => {
     expect(stripSensitiveQueryParams('/x?csrf_token_marker=1')).toBe('/x?csrf_token_marker=1');
+  });
+});
+
+describe('loggableUrl', () => {
+  it.each([
+    ['/api/invites/secret-invite-token', '/api/invites/[redacted]'],
+    ['/api/invites/secret-invite-token/accept', '/api/invites/[redacted]/accept'],
+    ['/api/invites/secret-invite-token?page=2', '/api/invites/[redacted]?page=2'],
+    ['/api/Invites/secret-invite-token/', '/api/Invites/[redacted]/'],
+    // Express hands a sub-router the URL without its mount path.
+    ['/invites/secret-invite-token', '/invites/[redacted]'],
+  ])('replaces the invite token of %s', (url, expected) => {
+    expect(loggableUrl(url)).toBe(expected);
+  });
+
+  it('removes credential query params next to a redacted path', () => {
+    expect(loggableUrl('/api/invites/secret-invite-token?token=secret&keep=1')).toBe(
+      '/api/invites/[redacted]?keep=1',
+    );
+  });
+
+  it.each([
+    '/api/health',
+    '/api/invites',
+    '/api/workspaces/acme/invites',
+    '/api/workspaces/acme/invites/0193a5e0-0000-7000-8000-000000000001',
+    '/api/workspaces/invites/members',
+    '/api/files?next=/api/invites/not-a-path',
+  ])('keeps %s as sent', (url) => {
+    expect(loggableUrl(url)).toBe(url);
   });
 });
 
@@ -83,6 +114,23 @@ describe('createSerializers', () => {
       url: '/api/files?page=2',
       instanceId: 'api-1',
     });
+  });
+
+  it('never writes the invite token of the path', () => {
+    const serialized = serializers.req({
+      id: 'req-12345678',
+      method: 'POST',
+      url: '/api/invites/secret-invite-token/accept',
+    });
+    expect(JSON.stringify(serialized)).not.toContain('secret-invite-token');
+    expect(serialized.url).toBe('/api/invites/[redacted]/accept');
+  });
+
+  it('logs the URL the client sent, not the one Express rewrote for a sub-router', () => {
+    expect(
+      serializers.req({ id: 'req-12345678', method: 'GET', url: '/nope', originalUrl: '/api/nope' })
+        .url,
+    ).toBe('/api/nope');
   });
 
   it('adds userId only when the guard authenticated the request', () => {

@@ -103,6 +103,40 @@ describe('api JSON request logging', () => {
     }
   });
 
+  it('never logs the invite token carried in the path', async () => {
+    const token = 'secret-invite-token-0123456789abcdef';
+    for (const [method, path] of [
+      ['GET', `/api/invites/${token}`],
+      ['POST', `/api/invites/${token}/accept`],
+    ] as const) {
+      const response = await fetch(`${baseUrl}${path}`, { method });
+      const id = response.headers.get('x-request-id');
+
+      const lines = requestLogLines().filter(
+        (line) => (line.req as Record<string, unknown>).requestId === id,
+      );
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        expect((line.req as Record<string, unknown>).url).toBe(path.replace(token, '[redacted]'));
+      }
+    }
+    expect(written.join('')).not.toContain(token);
+  });
+
+  it('logs an unmatched route with its /api prefix', async () => {
+    const response = await fetch(`${baseUrl}/api/no-such-route`);
+    expect(response.status).toBe(404);
+    const id = response.headers.get('x-request-id');
+
+    const lines = requestLogLines().filter(
+      (line) => (line.req as Record<string, unknown>).requestId === id,
+    );
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect((line.req as Record<string, unknown>).url).toBe('/api/no-such-route');
+    }
+  });
+
   it('never logs authorization or cookie headers of the request', async () => {
     const response = await fetch(`${baseUrl}/api/workspaces`, {
       headers: { authorization: 'Bearer secret-access-token', cookie: 'refresh=secret-refresh' },

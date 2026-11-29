@@ -1,6 +1,6 @@
 // Request logging shape (STACK §13 "Logs"): one JSON line per event, a request record that
-// keeps only method, the URL with credentials-bearing query params stripped, requestId,
-// userId and instanceId. No bodies, no headers: the redact layer of UL-169 adds a second
+// keeps only method, the URL with credential-bearing query params and path segments removed,
+// requestId, userId and instanceId. No bodies, no headers: the redact layer of UL-169 adds a second
 // net, but the first defence is that secrets never reach the serializer input at all.
 import { randomUUID } from 'node:crypto';
 import { stdSerializers } from 'pino-http';
@@ -10,6 +10,8 @@ export interface LoggingRequest {
   id?: unknown;
   method?: string;
   url?: string;
+  /** Express: the URL as the client sent it; `url` loses the mount path inside a sub-router. */
+  originalUrl?: string;
   user?: { id?: string };
   headers?: { 'x-request-id'?: string | string[] | undefined };
 }
@@ -43,6 +45,21 @@ function isSensitiveParam(rawParam: string): boolean {
   return key === 'token' || key.startsWith('x-amz-');
 }
 
+// Routes whose path carries a credential: the invite token of `/api/invites/:token` and
+// `/api/invites/:token/accept` is the whole right to join a workspace, so the logged path keeps
+// the route and drops the value. A new route with a secret in its path adds its pattern here.
+const SECRET_PATH_SEGMENTS: readonly RegExp[] = [/^((?:\/api)?\/invites\/)[^/]+/i];
+
+export const REDACTED = '[redacted]';
+
+/** The path with every credential-bearing segment replaced by a placeholder. */
+export function redactSecretPathSegments(path: string): string {
+  return SECRET_PATH_SEGMENTS.reduce(
+    (redacted, pattern) => redacted.replace(pattern, `$1${REDACTED}`),
+    path,
+  );
+}
+
 /** The request URL with every credential-bearing query param removed; all others kept as sent. */
 export function stripSensitiveQueryParams(url: string): string {
   const queryStart = url.indexOf('?');
@@ -53,6 +70,14 @@ export function stripSensitiveQueryParams(url: string): string {
   const query = url.slice(queryStart + 1).split('#')[0] ?? '';
   const kept = query.split('&').filter((param) => param !== '' && !isSensitiveParam(param));
   return kept.length > 0 ? `${path}?${kept.join('&')}` : path;
+}
+
+/** The URL a request record may carry: no credential query param, no secret path segment. */
+export function loggableUrl(url: string): string {
+  const stripped = stripSensitiveQueryParams(url);
+  const queryStart = stripped.indexOf('?');
+  if (queryStart === -1) return redactSecretPathSegments(stripped);
+  return redactSecretPathSegments(stripped.slice(0, queryStart)) + stripped.slice(queryStart);
 }
 
 /**
@@ -80,7 +105,9 @@ export function createSerializers(instanceId: string) {
       const serialized: Record<string, unknown> = {
         requestId: request.id,
         method: request.method,
-        url: stripSensitiveQueryParams(request.url ?? ''),
+        // originalUrl: Express rewrites `url` relative to the mount path while a request is
+        // inside a sub-router, so a 404 would otherwise be logged without its `/api` prefix.
+        url: loggableUrl(request.originalUrl ?? request.url ?? ''),
         instanceId,
       };
       if (request.user?.id) serialized.userId = request.user.id;
