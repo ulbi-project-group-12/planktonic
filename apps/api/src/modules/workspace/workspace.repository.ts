@@ -81,6 +81,12 @@ export class WorkspaceRepository {
       if (membership.count === 0) return 'conflict';
 
       await tx.projectMember.deleteMany({ where: { userId, project: { workspaceId } } });
+      // Links the removed member created stop working with them: otherwise a removed admin
+      // comes straight back through their own unused invite.
+      await tx.invite.updateMany({
+        where: { workspaceId, createdById: userId, revokedAt: null, consumedAt: null },
+        data: { revokedAt: new Date() },
+      });
       return 'removed';
     });
   }
@@ -168,18 +174,68 @@ export class WorkspaceRepository {
     });
   }
 
-  async createInvite(data: {
-    workspaceId: string;
-    createdById: string;
-    role: InviteRole;
-    tokenHash: string;
-    expiresAt: Date;
-  }): Promise<void> {
-    await this.prisma.invite.create({ data, select: { id: true } });
+  /** `false` when the creator's role, re-read under a row lock, no longer allows this invite. */
+  createInvite(
+    data: {
+      workspaceId: string;
+      createdById: string;
+      role: InviteRole;
+      tokenHash: string;
+      expiresAt: Date;
+    },
+    canCreate: (role: WsRole | null) => boolean,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      // FOR SHARE conflicts with the FOR UPDATE of removeMember and with a role change, so a
+      // removal either sees this link (and revokes it) or commits first and no link is written.
+      const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
+        SELECT role FROM workspace_members
+        WHERE workspace_id = ${data.workspaceId}::uuid AND user_id = ${data.createdById}::uuid
+        FOR SHARE
+      `;
+      if (!canCreate(membership?.role ?? null)) return false;
+      await tx.invite.create({ data, select: { id: true } });
+      return true;
+    });
   }
 
   findInvite(tokenHash: string) {
     return this.prisma.invite.findUnique({ where: { tokenHash }, select: inviteSelect });
+  }
+
+  listActiveInvites(workspaceId: string, roles?: readonly InviteRole[]) {
+    return this.prisma.invite.findMany({
+      where: {
+        workspaceId,
+        expiresAt: { gt: new Date() },
+        revokedAt: null,
+        consumedAt: null,
+        ...(roles ? { role: { in: [...roles] } } : {}),
+      },
+      select: {
+        id: true,
+        role: true,
+        createdAt: true,
+        expiresAt: true,
+        createdBy: { select: { id: true, name: true } },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  findInviteById(inviteId: string) {
+    return this.prisma.invite.findUnique({
+      where: { id: inviteId },
+      select: { id: true, workspaceId: true, role: true },
+    });
+  }
+
+  revokeInvite(inviteId: string) {
+    return this.prisma.invite.updateMany({
+      // A link somebody already joined through stays "used": revoking it changes nothing.
+      where: { id: inviteId, revokedAt: null, consumedAt: null },
+      data: { revokedAt: new Date() },
+    });
   }
 
   acceptInvite(tokenHash: string, userId: string) {

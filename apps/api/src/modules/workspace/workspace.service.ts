@@ -15,6 +15,8 @@ import {
   type GetInviteResponse,
   GetInviteResponseSchema,
   type InviteRole,
+  type ListInvitesResponse,
+  ListInvitesResponseSchema,
   type ListWorkspaceMembersResponse,
   ListWorkspaceMembersResponseSchema,
   type ListWorkspacesResponse,
@@ -248,22 +250,78 @@ export class WorkspaceService {
 
     const user = { id: userId };
     const scope = { workspaceId: workspace.id, targetRole: role };
-    if (!(await this.access.can(user, 'workspace.invite.create', scope))) {
+    const refuse = async (): Promise<never> => {
       if (!(await this.access.can(user, 'workspace.read', scope))) {
         throw new NotFoundException('Workspace not found');
       }
       throw new ForbiddenException('Invitation creation forbidden');
-    }
+    };
+    if (!(await this.access.can(user, 'workspace.invite.create', scope))) await refuse();
 
     const token = randomBytes(32).toString('base64url');
-    await this.repository.createInvite({
-      workspaceId: workspace.id,
-      createdById: userId,
-      role,
-      tokenHash: hashInviteToken(token),
-      expiresAt: new Date(Date.now() + INVITE_TTL_MS),
-    });
+    // The role is checked again under a row lock: the creator may have been removed or demoted
+    // since the check above, and a link written after their removal would let them back in.
+    const created = await this.repository.createInvite(
+      {
+        workspaceId: workspace.id,
+        createdById: userId,
+        role,
+        tokenHash: hashInviteToken(token),
+        expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+      },
+      (actorRole) => this.access.canCreateInvite(actorRole, role),
+    );
+    if (!created) await refuse();
     return { token, role };
+  }
+
+  async listInvites(slug: string, userId: string): Promise<ListInvitesResponse> {
+    const workspace = await this.repository.findBySlug(slug);
+    if (!workspace) throw new NotFoundException('Workspace not found');
+
+    const user = { id: userId };
+    if (
+      !(await this.access.can(user, 'workspace.invite.list', {
+        workspaceId: workspace.id,
+        targetRole: 'MEMBER',
+      }))
+    ) {
+      if (!(await this.access.can(user, 'workspace.read', { workspaceId: workspace.id }))) {
+        throw new NotFoundException('Workspace not found');
+      }
+      throw new ForbiddenException('Invitation list forbidden');
+    }
+
+    const actorRole = await this.access.getWorkspaceRole(user, workspace.id);
+    const roles = actorRole === 'OWNER' ? undefined : (['MEMBER'] as const);
+    const invites = await this.repository.listActiveInvites(workspace.id, roles);
+    return ListInvitesResponseSchema.parse(
+      invites.map((invite) => ({
+        ...invite,
+        createdAt: invite.createdAt.toISOString(),
+        expiresAt: invite.expiresAt.toISOString(),
+      })),
+    );
+  }
+
+  async revokeInvite(inviteId: string, userId: string): Promise<void> {
+    const invite = await this.repository.findInviteById(inviteId);
+    if (!invite) throw new NotFoundException('Invite not found');
+
+    const user = { id: userId };
+    if (
+      !(await this.access.can(user, 'workspace.invite.revoke', {
+        workspaceId: invite.workspaceId,
+        targetRole: invite.role,
+      }))
+    ) {
+      if (!(await this.access.can(user, 'workspace.read', { workspaceId: invite.workspaceId }))) {
+        throw new NotFoundException('Invite not found');
+      }
+      throw new ForbiddenException('Invitation revocation forbidden');
+    }
+
+    await this.repository.revokeInvite(inviteId);
   }
 
   async getInvite(token: string): Promise<GetInviteResponse> {

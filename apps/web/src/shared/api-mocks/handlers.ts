@@ -120,32 +120,42 @@ const currentUser = {
 /** Workspace routes share an in-memory list per handler set. */
 
 interface MockInvite {
+  id: string;
   token: string;
   workspaceSlug: string;
   role: InviteRole;
   used: boolean;
+  revoked: boolean;
+  createdAt: string;
+  expiresAt: string;
+  createdBy: { id: string; name: string };
 }
 
 function unavailableMockInvite(invite: MockInvite | undefined) {
-  return invite
-    ? HttpResponse.json(
-        {
-          statusCode: 410,
-          code: 'invite_consumed',
-          message: 'Invite is no longer valid',
-          error: 'Gone',
-        },
-        { status: 410 },
-      )
-    : HttpResponse.json(
-        {
-          statusCode: 404,
-          code: 'invite_not_found',
-          message: 'Invite not found',
-          error: 'Not Found',
-        },
-        { status: 404 },
-      );
+  if (!invite) {
+    return HttpResponse.json(
+      {
+        statusCode: 404,
+        code: 'invite_not_found',
+        message: 'Invite not found',
+        error: 'Not Found',
+      },
+      { status: 404 },
+    );
+  }
+  const code = invite.used
+    ? 'invite_consumed'
+    : invite.revoked
+      ? 'invite_revoked'
+      : 'invite_expired';
+  return HttpResponse.json(
+    { statusCode: 410, code, message: 'Invite is no longer valid', error: 'Gone' },
+    { status: 410 },
+  );
+}
+
+function mockInviteIsActive(invite: MockInvite): boolean {
+  return !invite.used && !invite.revoked && Date.parse(invite.expiresAt) > Date.now();
 }
 
 /**
@@ -235,18 +245,68 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
         );
       }
       const token = Math.random().toString(36).slice(2, 8);
+      const createdAt = new Date();
       invites.set(token, {
+        id: crypto.randomUUID(),
         token,
         workspaceSlug: String(params.slug),
         role: parsed.data.role,
         used: false,
+        revoked: false,
+        createdAt: createdAt.toISOString(),
+        expiresAt: new Date(createdAt.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+        createdBy: { id: currentUser.id, name: currentUser.name },
       });
       saveMap(INVITES_KEY, invites);
       return HttpResponse.json({ token, role: parsed.data.role }, { status: 201 });
     }),
+    http.get('*/api/workspaces/:slug/invites', ({ params, request }) => {
+      const workspace = workspaces.get(String(params.slug));
+      if (!workspace) {
+        return HttpResponse.json(
+          { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
+          { status: 404 },
+        );
+      }
+      if (isMember(request)) {
+        return HttpResponse.json(
+          { statusCode: 403, message: 'Invitation list forbidden', error: 'Forbidden' },
+          { status: 403 },
+        );
+      }
+      return HttpResponse.json(
+        [...invites.values()]
+          .filter((invite) => invite.workspaceSlug === params.slug && mockInviteIsActive(invite))
+          .map(({ id, role, createdAt, expiresAt, createdBy }) => ({
+            id,
+            role,
+            createdAt,
+            expiresAt,
+            createdBy,
+          })),
+      );
+    }),
+    http.post('*/api/invites/:inviteId/revoke', ({ params, request }) => {
+      const invite = [...invites.values()].find(({ id }) => id === params.inviteId);
+      if (!invite) {
+        return HttpResponse.json(
+          { statusCode: 404, message: 'Invite not found', error: 'Not Found' },
+          { status: 404 },
+        );
+      }
+      if (isMember(request)) {
+        return HttpResponse.json(
+          { statusCode: 403, message: 'Invitation revocation forbidden', error: 'Forbidden' },
+          { status: 403 },
+        );
+      }
+      invite.revoked = true;
+      saveMap(INVITES_KEY, invites);
+      return new HttpResponse(null, { status: 204 });
+    }),
     http.get('*/api/invites/:token', ({ params }) => {
       const invite = invites.get(String(params.token));
-      if (!invite || invite.used) return unavailableMockInvite(invite);
+      if (!invite || !mockInviteIsActive(invite)) return unavailableMockInvite(invite);
       return HttpResponse.json({
         workspaceName: workspaces.get(invite.workspaceSlug)?.name ?? invite.workspaceSlug,
         workspaceSlug: invite.workspaceSlug,
@@ -255,7 +315,7 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
     }),
     http.post('*/api/invites/:token/accept', ({ params }) => {
       const invite = invites.get(String(params.token));
-      if (!invite || invite.used) return unavailableMockInvite(invite);
+      if (!invite || !mockInviteIsActive(invite)) return unavailableMockInvite(invite);
       invite.used = true;
       saveMap(INVITES_KEY, invites);
       return HttpResponse.json({ workspaceSlug: invite.workspaceSlug, outcome: 'joined' });

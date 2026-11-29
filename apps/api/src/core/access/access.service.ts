@@ -39,6 +39,11 @@ function isWorkspacePermission(permission: string): permission is WorkspacePermi
   return Object.hasOwn(workspaceRoles, permission);
 }
 
+/** An owner invites admins and members; an admin invites members only (ADR-0002 §2). */
+function invitationRoleAllowed(role: WsRole, targetRole: WsRole | undefined): boolean {
+  return targetRole === MEMBER || (role === OWNER && targetRole === ADMIN);
+}
+
 @Injectable()
 export class AccessService {
   constructor(private readonly repository: AccessRepository) {}
@@ -105,7 +110,7 @@ export class AccessService {
       case 'workspace.invite.create':
       case 'workspace.invite.list':
       case 'workspace.invite.revoke':
-        return targetRole === MEMBER || (role === OWNER && targetRole === ADMIN);
+        return invitationRoleAllowed(role, targetRole);
       default:
         return true;
     }
@@ -114,6 +119,15 @@ export class AccessService {
   /** The `project.create` row of the matrix for a role already read under a row lock. */
   canCreateProject(role: WsRole | null): boolean {
     return role !== null && workspaceRoles['project.create'].some((allowed) => allowed === role);
+  }
+
+  /** The `workspace.invite.create` row of the matrix for a role already read under a row lock. */
+  canCreateInvite(role: WsRole | null, targetRole: WsRole | undefined): boolean {
+    return (
+      role !== null &&
+      workspaceRoles['workspace.invite.create'].some((allowed) => allowed === role) &&
+      invitationRoleAllowed(role, targetRole)
+    );
   }
 
   canRemoveWorkspaceMember(actorRole: WsRole | null, targetRole: WsRole | undefined): boolean {

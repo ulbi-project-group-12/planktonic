@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   AcceptInviteOutcomeSchema,
   InviteGoneResponseSchema,
+  InviteIdParamsSchema,
   InviteNotFoundResponseSchema,
+  ListInvitesResponseSchema,
 } from './index.js';
 
 describe('AcceptInviteOutcomeSchema', () => {
@@ -46,6 +48,68 @@ describe('invite error responses', () => {
     );
     expect(
       InviteNotFoundResponseSchema.safeParse({ ...notFound, code: 'invite_expired' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('ListInvitesResponseSchema', () => {
+  const invite = {
+    id: '019a8f00-0000-7000-8000-000000000101',
+    role: 'MEMBER',
+    createdAt: '2026-11-26T10:00:00.000Z',
+    expiresAt: '2026-11-27T10:00:00.000Z',
+    createdBy: {
+      id: '019a8f00-0000-7000-8000-000000000102',
+      name: 'Andrey',
+    },
+  };
+
+  it('accepts an empty list and a valid active invitation item', () => {
+    expect(ListInvitesResponseSchema.parse([])).toEqual([]);
+    expect(ListInvitesResponseSchema.parse([invite])).toEqual([invite]);
+  });
+
+  it.each(['ADMIN', 'MEMBER'])('accepts the invitable role %s', (role) => {
+    expect(ListInvitesResponseSchema.parse([{ ...invite, role }])[0]?.role).toBe(role);
+  });
+
+  it('rejects an invitation for the owner role', () => {
+    expect(ListInvitesResponseSchema.safeParse([{ ...invite, role: 'OWNER' }]).success).toBe(false);
+  });
+
+  it('requires UUIDv7 invitation IDs and nested creator data', () => {
+    expect(
+      ListInvitesResponseSchema.safeParse([
+        { ...invite, id: '550e8400-e29b-41d4-a716-446655440000' },
+      ]).success,
+    ).toBe(false);
+    expect(
+      ListInvitesResponseSchema.safeParse([{ ...invite, createdBy: { id: invite.createdBy.id } }])
+        .success,
+    ).toBe(false);
+  });
+
+  it('requires ISO datetimes for creation and expiration', () => {
+    expect(
+      ListInvitesResponseSchema.safeParse([{ ...invite, createdAt: 'tomorrow' }]).success,
+    ).toBe(false);
+    expect(ListInvitesResponseSchema.safeParse([{ ...invite, expiresAt: 'soon' }]).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('InviteIdParamsSchema', () => {
+  it('accepts a UUIDv7 inviteId route parameter', () => {
+    expect(
+      InviteIdParamsSchema.parse({ inviteId: '019a8f00-0000-7000-8000-000000000101' }),
+    ).toEqual({ inviteId: '019a8f00-0000-7000-8000-000000000101' });
+  });
+
+  it('rejects a plain string and a UUIDv4 inviteId', () => {
+    expect(InviteIdParamsSchema.safeParse({ inviteId: 'invite' }).success).toBe(false);
+    expect(
+      InviteIdParamsSchema.safeParse({ inviteId: '550e8400-e29b-41d4-a716-446655440000' }).success,
     ).toBe(false);
   });
 });

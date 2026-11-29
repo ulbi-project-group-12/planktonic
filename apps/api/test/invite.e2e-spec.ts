@@ -16,7 +16,7 @@ it('rejects member creation and lets an owner create a link that can be previewe
   const findWorkspaceRole = vi
     .fn<AccessRepository['findWorkspaceRole']>()
     .mockResolvedValue('MEMBER');
-  const createInvite = vi.fn<WorkspaceRepository['createInvite']>().mockResolvedValue(undefined);
+  const createInvite = vi.fn<WorkspaceRepository['createInvite']>().mockResolvedValue(true);
   const findInvite = vi.fn<WorkspaceRepository['findInvite']>().mockResolvedValue(null);
   const moduleRef = await Test.createTestingModule({
     controllers: [WorkspaceController, InviteController],

@@ -18,6 +18,22 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@app/config'],
   poweredByHeader: false,
   reactStrictMode: true,
+  // Socket.IO uses /socket.io/ with a trailing slash; dev rewrites must see that exact path.
+  skipTrailingSlashRedirect: process.env.NODE_ENV !== 'production',
+  rewrites() {
+    if (process.env.NODE_ENV === 'production') return [];
+    // An empty API_PORT means the default, as in the api's own config.
+    const apiPort =
+      process.env.API_PORT === undefined || process.env.API_PORT === ''
+        ? '3001'
+        : process.env.API_PORT;
+    const apiOrigin = `http://127.0.0.1:${apiPort}`;
+    return [
+      { source: '/api/:path*', destination: `${apiOrigin}/api/:path*` },
+      { source: '/socket\\.io/', destination: `${apiOrigin}/socket.io/` },
+      { source: '/socket\\.io/:path+', destination: `${apiOrigin}/socket.io/:path+` },
+    ];
+  },
 };
 
 export default nextConfig;

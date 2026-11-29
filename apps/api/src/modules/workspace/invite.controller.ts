@@ -1,5 +1,5 @@
 import { Controller, Get, Header, HttpCode, Param, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiNoContentResponse, ApiOperation } from '@nestjs/swagger';
 import {
   type AcceptInviteOutcome,
   AcceptInviteOutcomeSchema,
@@ -7,7 +7,10 @@ import {
   GetInviteResponseSchema,
   HttpErrorResponse,
   InviteGoneResponseSchema,
+  type InviteIdParams,
+  InviteIdParamsSchema,
   InviteNotFoundResponseSchema,
+  ValidationErrorResponse,
   type InviteTokenParams,
   InviteTokenParamsSchema,
 } from '@app/contracts';
@@ -38,6 +41,26 @@ export class InviteController {
     @Param({ schema: InviteTokenParamsSchema }) { token }: InviteTokenParams,
   ): Promise<GetInviteResponse> {
     return this.workspaceService.getInvite(token);
+  }
+
+  @Post(':inviteId/revoke')
+  @HttpCode(204)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Revoke a workspace invitation', operationId: 'Invite_revoke' })
+  @ApiNoContentResponse({ description: 'Invitation revoked' })
+  @ApiZodResponse(400, 'Invalid invitation ID', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Invitation revocation forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Invite not found', HttpErrorResponse)
+  revoke(
+    @Param({ schema: InviteIdParamsSchema }) { inviteId }: InviteIdParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<void> {
+    return this.workspaceService.revokeInvite(inviteId, user.id);
   }
 
   @Post(':token/accept')

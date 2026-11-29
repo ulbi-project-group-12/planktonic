@@ -56,6 +56,15 @@ import type {
   InviteGet401,
   InviteGet404,
   InviteGet410,
+  InviteList200Item,
+  InviteList400,
+  InviteList401,
+  InviteList403,
+  InviteList404,
+  InviteRevoke400,
+  InviteRevoke401,
+  InviteRevoke403,
+  InviteRevoke404,
   MessagesCreate201,
   MessagesCreate400,
   MessagesCreate404,
@@ -2234,6 +2243,132 @@ export function useProjectGetByKey<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getInviteListUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/invites`;
+};
+
+/**
+ * @summary List active workspace invitations
+ */
+export const inviteList = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<InviteList200Item[]> => {
+  return apiFetch<InviteList200Item[]>(getInviteListUrl(slug), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getInviteListQueryKey = (slug: string) => {
+  return [`/api/workspaces/${slug}/invites`] as const;
+};
+
+export const getInviteListQueryOptions = <
+  TData = Awaited<ReturnType<typeof inviteList>>,
+  TError = ErrorType<InviteList400 | InviteList401 | InviteList403 | InviteList404>,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof inviteList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getInviteListQueryKey(slug);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof inviteList>>> = ({ signal }) =>
+    inviteList(slug, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof inviteList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type InviteListQueryResult = NonNullable<Awaited<ReturnType<typeof inviteList>>>;
+export type InviteListQueryError = ErrorType<
+  InviteList400 | InviteList401 | InviteList403 | InviteList404
+>;
+
+/** @summary List active workspace invitations */
+export function useInviteList<
+  TData = Awaited<ReturnType<typeof inviteList>>,
+  TError = ErrorType<InviteList400 | InviteList401 | InviteList403 | InviteList404>,
+>(
+  slug: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof inviteList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof inviteList>>,
+          TError,
+          Awaited<ReturnType<typeof inviteList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List active workspace invitations */
+export function useInviteList<
+  TData = Awaited<ReturnType<typeof inviteList>>,
+  TError = ErrorType<InviteList400 | InviteList401 | InviteList403 | InviteList404>,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof inviteList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof inviteList>>,
+          TError,
+          Awaited<ReturnType<typeof inviteList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List active workspace invitations */
+export function useInviteList<
+  TData = Awaited<ReturnType<typeof inviteList>>,
+  TError = ErrorType<InviteList400 | InviteList401 | InviteList403 | InviteList404>,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof inviteList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List active workspace invitations */
+export function useInviteList<
+  TData = Awaited<ReturnType<typeof inviteList>>,
+  TError = ErrorType<InviteList400 | InviteList401 | InviteList403 | InviteList404>,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof inviteList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getInviteListQueryOptions(slug, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getInviteCreateUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/invites`;
 };
@@ -2465,6 +2600,92 @@ export function useInviteGet<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getInviteRevokeUrl = (inviteId: string) => {
+  return `/api/invites/${encodeURIComponent(String(inviteId))}/revoke`;
+};
+
+/**
+ * @summary Revoke a workspace invitation
+ */
+export const inviteRevoke = async (
+  inviteId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getInviteRevokeUrl(inviteId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getInviteRevokeMutationKey = () => ['inviteRevoke'] as const;
+
+export const getInviteRevokeMutationOptions = <
+  TError = ErrorType<InviteRevoke400 | InviteRevoke401 | InviteRevoke403 | InviteRevoke404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof inviteRevoke>>,
+    TError,
+    InviteRevokeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof inviteRevoke>>,
+  TError,
+  InviteRevokeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getInviteRevokeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof inviteRevoke>>,
+    InviteRevokeMutationVariables
+  > = (props) => {
+    const { inviteId } = props ?? {};
+
+    return inviteRevoke(inviteId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type InviteRevokeMutationResult = NonNullable<Awaited<ReturnType<typeof inviteRevoke>>>;
+
+export type InviteRevokeMutationError = ErrorType<
+  InviteRevoke400 | InviteRevoke401 | InviteRevoke403 | InviteRevoke404
+>;
+export type InviteRevokeMutationVariables = { inviteId: string };
+
+/** @summary Revoke a workspace invitation */
+export const useInviteRevoke = <
+  TError = ErrorType<InviteRevoke400 | InviteRevoke401 | InviteRevoke403 | InviteRevoke404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof inviteRevoke>>,
+      TError,
+      InviteRevokeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof inviteRevoke>>,
+  TError,
+  InviteRevokeMutationVariables,
+  TContext
+> => {
+  return useMutation(getInviteRevokeMutationOptions(options), queryClient);
+};
 
 export const getInviteAcceptUrl = (token: string) => {
   return `/api/invites/${encodeURIComponent(String(token))}/accept`;

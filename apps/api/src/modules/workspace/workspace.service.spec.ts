@@ -17,6 +17,9 @@ function setup() {
   const listMembers = vi.fn<WorkspaceRepository['listMembers']>();
   const changeMemberRole = vi.fn<WorkspaceRepository['changeMemberRole']>();
   const removeMember = vi.fn<WorkspaceRepository['removeMember']>();
+  const listActiveInvites = vi.fn<WorkspaceRepository['listActiveInvites']>();
+  const findInviteById = vi.fn<WorkspaceRepository['findInviteById']>();
+  const revokeInvite = vi.fn<WorkspaceRepository['revokeInvite']>();
   const canRemoveWorkspaceMember = vi.fn<AccessService['canRemoveWorkspaceMember']>();
   const service = new WorkspaceService(
     {
@@ -26,6 +29,9 @@ function setup() {
       listMembers,
       changeMemberRole,
       removeMember,
+      listActiveInvites,
+      findInviteById,
+      revokeInvite,
     } as unknown as WorkspaceRepository,
     { can, getWorkspaceRole, canRemoveWorkspaceMember } as unknown as AccessService,
   );
@@ -37,6 +43,9 @@ function setup() {
     listMembers,
     changeMemberRole,
     removeMember,
+    listActiveInvites,
+    findInviteById,
+    revokeInvite,
     canRemoveWorkspaceMember,
     can,
     getWorkspaceRole,
@@ -333,5 +342,110 @@ describe('WorkspaceService.changeMemberRole', () => {
     await expect(service.changeMemberRole(input.slug, userId, targetId, 'ADMIN')).rejects.toThrow(
       new ConflictException('Workspace member changed concurrently'),
     );
+  });
+});
+
+describe('WorkspaceService.listInvites', () => {
+  const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
+  const row = {
+    id: '019a8f00-0000-7000-8000-000000000101',
+    role: 'MEMBER' as const,
+    createdAt: new Date('2026-11-26T10:00:00.000Z'),
+    expiresAt: new Date('2026-11-27T10:00:00.000Z'),
+    createdBy: { id: '019a8f00-0000-7000-8000-000000000102', name: 'Ada' },
+  };
+
+  it('returns active invitations as ISO contract rows for an owner', async () => {
+    const { service, findBySlug, can, getWorkspaceRole, listActiveInvites } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('OWNER');
+    listActiveInvites.mockResolvedValue([row]);
+
+    await expect(service.listInvites(input.slug, userId)).resolves.toEqual([
+      {
+        ...row,
+        createdAt: '2026-11-26T10:00:00.000Z',
+        expiresAt: '2026-11-27T10:00:00.000Z',
+      },
+    ]);
+    expect(can).toHaveBeenNthCalledWith(1, { id: userId }, 'workspace.invite.list', {
+      workspaceId: workspace.id,
+      targetRole: 'MEMBER',
+    });
+    expect(listActiveInvites).toHaveBeenCalledExactlyOnceWith(workspace.id, undefined);
+  });
+
+  it('limits an administrator to invitations for the MEMBER role', async () => {
+    const { service, findBySlug, can, getWorkspaceRole, listActiveInvites } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('ADMIN');
+    listActiveInvites.mockResolvedValue([]);
+
+    await expect(service.listInvites(input.slug, userId)).resolves.toEqual([]);
+    expect(listActiveInvites).toHaveBeenCalledExactlyOnceWith(workspace.id, ['MEMBER']);
+  });
+
+  it('returns 403 to a visible workspace member and 404 when the workspace is hidden', async () => {
+    const { service, findBySlug, can, listActiveInvites } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockImplementation((_user, permission) => Promise.resolve(permission === 'workspace.read'));
+
+    await expect(service.listInvites(input.slug, userId)).rejects.toThrow(
+      new ForbiddenException('Invitation list forbidden'),
+    );
+    can.mockResolvedValue(false);
+    await expect(service.listInvites(input.slug, userId)).rejects.toThrow(
+      new NotFoundException('Workspace not found'),
+    );
+    expect(listActiveInvites).not.toHaveBeenCalled();
+  });
+});
+
+describe('WorkspaceService.revokeInvite', () => {
+  const invite = {
+    id: '019a8f00-0000-7000-8000-000000000101',
+    workspaceId: '019a8f00-0000-7000-8000-000000000004',
+    role: 'MEMBER' as const,
+  };
+
+  it('authorizes with the invitation target role and revokes by invitation ID', async () => {
+    const { service, findInviteById, can, revokeInvite } = setup();
+    findInviteById.mockResolvedValue(invite);
+    can.mockResolvedValue(true);
+
+    await expect(service.revokeInvite(invite.id, userId)).resolves.toBeUndefined();
+    expect(can).toHaveBeenCalledExactlyOnceWith({ id: userId }, 'workspace.invite.revoke', {
+      workspaceId: invite.workspaceId,
+      targetRole: 'MEMBER',
+    });
+    expect(revokeInvite).toHaveBeenCalledExactlyOnceWith(invite.id);
+  });
+
+  it('returns 404 for an unknown invitation or a workspace the actor cannot read', async () => {
+    const { service, findInviteById, can, revokeInvite } = setup();
+    findInviteById.mockResolvedValue(null);
+    await expect(service.revokeInvite(invite.id, userId)).rejects.toThrow(
+      new NotFoundException('Invite not found'),
+    );
+
+    findInviteById.mockResolvedValue(invite);
+    can.mockResolvedValue(false);
+    await expect(service.revokeInvite(invite.id, userId)).rejects.toThrow(
+      new NotFoundException('Invite not found'),
+    );
+    expect(revokeInvite).not.toHaveBeenCalled();
+  });
+
+  it('returns 403 without writing when the actor sees the workspace but cannot revoke the role', async () => {
+    const { service, findInviteById, can, revokeInvite } = setup();
+    findInviteById.mockResolvedValue({ ...invite, role: 'ADMIN' });
+    can.mockImplementation((_user, permission) => Promise.resolve(permission === 'workspace.read'));
+
+    await expect(service.revokeInvite(invite.id, userId)).rejects.toThrow(
+      new ForbiddenException('Invitation revocation forbidden'),
+    );
+    expect(revokeInvite).not.toHaveBeenCalled();
   });
 });

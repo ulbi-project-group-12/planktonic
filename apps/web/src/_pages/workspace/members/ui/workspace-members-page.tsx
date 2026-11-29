@@ -1,12 +1,24 @@
-import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { Typography } from '@/shared/ui/typography';
+import { WorkspaceInviteManagement } from '@/widgets/invite-member';
 
-export function WorkspaceMembersPage() {
+interface WorkspaceMembersPageProps {
+  params: Promise<{ workspaceSlug: string }>;
+}
+
+export async function WorkspaceMembersPage({ params }: WorkspaceMembersPageProps) {
+  const { workspaceSlug } = await params;
+
   return (
-    <main className="mx-auto flex min-h-[calc(100svh-4rem)] max-w-2xl flex-col justify-center gap-4 p-8">
-      <Typography as="h1" size="h3">
-        Скоро здесь будут участники пространства {PRODUCT_DISPLAY_NAME}
-      </Typography>
+    <main className="mx-auto flex min-h-[calc(100svh-4rem)] w-full max-w-3xl flex-col gap-6 p-6 desktop-s:p-8">
+      <div className="flex flex-col gap-1">
+        <Typography as="h1" size="h3">
+          Участники
+        </Typography>
+        <Typography as="p" size="body-s" color="text-secondary">
+          Управление участниками и приглашениями пространства
+        </Typography>
+      </div>
+      <WorkspaceInviteManagement workspaceSlug={workspaceSlug} />
     </main>
   );
 }

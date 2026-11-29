@@ -3,6 +3,7 @@
 import type { InviteRole } from '@app/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { routes } from '@/shared/config';
+import { copyTextToClipboard } from '@/shared/lib';
 import { Alert, Button, Field, Input, Select } from '@/shared/ui';
 import type { InviteCreate201 } from '@/shared/api';
 import { useCreateInvite } from '../api/create-invite';
@@ -43,6 +44,7 @@ export function InviteLinkPanel({
   // The "Скопировано" reset timer is cleared on unmount and before it is re-armed —
   // no stale setCopied after the panel is gone.
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initialRequestRef = useRef(false);
   const fetchInvite = useCallback(
     (inviteRole: InviteRole) => {
       const request = ++requestRef.current;
@@ -77,6 +79,8 @@ export function InviteLinkPanel({
   }
 
   useEffect(() => {
+    if (initialRequestRef.current) return;
+    initialRequestRef.current = true;
     fetchInvite('MEMBER');
   }, [fetchInvite]);
 
@@ -107,19 +111,18 @@ export function InviteLinkPanel({
     // link — then the late resolve must not mark the NEW link as copied.
     const request = requestRef.current;
     setCopyError(null);
-    try {
-      await navigator.clipboard.writeText(link);
-      if (request !== requestRef.current) return;
-      setCopied(true);
-      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => {
-        setCopied(false);
-        copyTimerRef.current = null;
-      }, COPY_RESET_MS);
-    } catch {
-      if (request !== requestRef.current) return;
+    const copiedToClipboard = await copyTextToClipboard(link);
+    if (request !== requestRef.current) return;
+    if (!copiedToClipboard) {
       setCopyError('Не удалось скопировать — выделите ссылку и скопируйте вручную.');
+      return;
     }
+    setCopied(true);
+    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      setCopied(false);
+      copyTimerRef.current = null;
+    }, COPY_RESET_MS);
   }
 
   return (

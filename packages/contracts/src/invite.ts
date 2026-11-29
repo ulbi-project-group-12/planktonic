@@ -12,6 +12,10 @@ export const InviteTokenParamsSchema = z.object({ token: InviteTokenSchema });
 
 export type InviteTokenParams = z.infer<typeof InviteTokenParamsSchema>;
 
+export const InviteIdParamsSchema = z.object({ inviteId: z.uuidv7() });
+
+export type InviteIdParams = z.infer<typeof InviteIdParamsSchema>;
+
 export const CreateInviteRequestSchema = z.object({ role: InviteRoleSchema });
 
 export type CreateInviteRequest = z.infer<typeof CreateInviteRequestSchema>;
@@ -39,6 +43,23 @@ export const AcceptInviteOutcomeSchema = AcceptInviteResponseSchema.extend({
 });
 
 export type AcceptInviteOutcome = z.infer<typeof AcceptInviteOutcomeSchema>;
+
+export const InviteListItemSchema = z.object({
+  id: z.uuidv7(),
+  role: InviteRoleSchema,
+  createdAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime(),
+  createdBy: z.object({
+    id: z.uuid(),
+    name: z.string(),
+  }),
+});
+
+export type InviteListItem = z.infer<typeof InviteListItemSchema>;
+
+export const ListInvitesResponseSchema = z.array(InviteListItemSchema);
+
+export type ListInvitesResponse = z.infer<typeof ListInvitesResponseSchema>;
 
 export const InviteNotFoundResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(404),

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { ResetPasswordPage } from './auth/reset-password';
 import { NotificationSettingsPage } from './account/notifications';
 import { AppearanceSettingsPage } from './account/appearance';
-import { WorkspaceMembersPage } from './workspace/members';
 import { WorkspaceSettingsPage } from './workspace/settings';
 import { ProjectMembersPage } from './project/members';
 
@@ -11,7 +10,6 @@ const pages = [
   ['ResetPasswordPage', ResetPasswordPage],
   ['NotificationSettingsPage', NotificationSettingsPage],
   ['AppearanceSettingsPage', AppearanceSettingsPage],
-  ['WorkspaceMembersPage', WorkspaceMembersPage],
   ['WorkspaceSettingsPage', WorkspaceSettingsPage],
   ['ProjectMembersPage', ProjectMembersPage],
 ] as const;
