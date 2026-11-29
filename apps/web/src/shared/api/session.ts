@@ -179,8 +179,14 @@ function onStorage(event: StorageEvent): void {
   if (event.key !== SIGNED_OUT_FLAG_KEY || event.newValue === null) return;
   // A sign-in that finished since then removed the marker; its session is not the one that ended.
   if (getSignedOutFlag() !== event.newValue) return;
-  if (sessionStore.getState().accessToken === undefined) return;
-  sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });
+  const { accessToken, restoreStatus } = sessionStore.getState();
+  if (accessToken !== undefined) {
+    sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });
+  } else if (restoreStatus === 'error') {
+    // Nothing is left to restore, so the "could not restore the session" screen gives way to the
+    // login screen. `signedOut` stays as it is: this tab keeps its address to come back to.
+    sessionStore.setState({ restoreStatus: 'done' });
+  }
 }
 
 export function ensureSessionHandlers(): void {

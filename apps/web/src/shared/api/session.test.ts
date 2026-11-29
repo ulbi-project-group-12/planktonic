@@ -739,3 +739,25 @@ it('keeps the token when the marker of another tab is removed or already replace
 
   expect(sessionStore.getState()).toMatchObject({ accessToken: 'new-token', signedOut: false });
 });
+
+it('stops offering a restore retry when another tab signs out', () => {
+  ensureSessionHandlers();
+  sessionStore.setState({ accessToken: undefined, restoreStatus: 'error', signedOut: false });
+
+  signOutInAnotherTab('other-tab-sign-out');
+
+  expect(sessionStore.getState()).toMatchObject({
+    accessToken: undefined,
+    signedOut: false,
+    restoreStatus: 'done',
+  });
+});
+
+it('leaves a restore in flight to finish by itself when another tab signs out', () => {
+  ensureSessionHandlers();
+  sessionStore.setState({ accessToken: undefined, restoreStatus: 'pending', signedOut: false });
+
+  signOutInAnotherTab('other-tab-sign-out');
+
+  expect(sessionStore.getState()).toMatchObject({ restoreStatus: 'pending', signedOut: false });
+});
