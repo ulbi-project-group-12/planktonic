@@ -71,7 +71,7 @@ export function ActiveInvitesTable({
     {
       id: 'revoke',
       header: '',
-      width: 112,
+      width: 152,
       align: 'right',
       cell: (invite) => (
         <Button
