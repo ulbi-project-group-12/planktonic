@@ -1,0 +1,96 @@
+// Request logging shape (STACK §13 "Logs"): one JSON line per event, a request record that
+// keeps only method, the URL with credentials-bearing query params stripped, requestId,
+// userId and instanceId. No bodies, no headers: the redact layer of UL-169 adds a second
+// net, but the first defence is that secrets never reach the serializer input at all.
+import { randomUUID } from 'node:crypto';
+import { stdSerializers } from 'pino-http';
+
+/** Minimal request shape every logging hook reads; Express adds `user` in the auth guard. */
+export interface LoggingRequest {
+  id?: unknown;
+  method?: string;
+  url?: string;
+  user?: { id?: string };
+  headers?: { 'x-request-id'?: string | string[] | undefined };
+}
+
+interface LoggingResponse {
+  statusCode?: number;
+}
+
+interface GenReqIdResponse {
+  setHeader(name: string, value: string): unknown;
+}
+
+export const REQUEST_ID_HEADER = 'x-request-id';
+
+// A client-sent id is trusted only in this shape: bounded length, no whitespace or control
+// characters, so a forged header cannot inject lines or escape into log parsing.
+const SAFE_REQUEST_ID = /^[A-Za-z0-9_-]{8,128}$/;
+
+function decodeKey(rawKey: string): string {
+  try {
+    return decodeURIComponent(rawKey);
+  } catch {
+    return rawKey;
+  }
+}
+
+function isSensitiveParam(rawParam: string): boolean {
+  const key = decodeKey(rawParam.split('=')[0] ?? '').toLowerCase();
+  // `token` carries invite and file-download credentials; `X-Amz-*` is the S3 presigned
+  // query (X-Amz-Signature included), which authorizes whoever holds it.
+  return key === 'token' || key.startsWith('x-amz-');
+}
+
+/** The request URL with every credential-bearing query param removed; all others kept as sent. */
+export function stripSensitiveQueryParams(url: string): string {
+  const queryStart = url.indexOf('?');
+  if (queryStart === -1) return url;
+  const path = url.slice(0, queryStart);
+  // A trailing fragment should not occur in a server-side request target, but cutting it
+  // costs nothing and keeps a pasted absolute URL from leaking a param past the filter.
+  const query = url.slice(queryStart + 1).split('#')[0] ?? '';
+  const kept = query.split('&').filter((param) => param !== '' && !isSensitiveParam(param));
+  return kept.length > 0 ? `${path}?${kept.join('&')}` : path;
+}
+
+/**
+ * pino-http genReqId: echo a well-formed incoming x-request-id (so a frontend error can be
+ * mapped to one log line, STACK §13), generate a uuid otherwise. Either way the id goes back
+ * in the response header, which is the ticket's "client knows the id of its request" half.
+ */
+export function generateRequestId(request: LoggingRequest, response: GenReqIdResponse): string {
+  const incoming = request.headers?.[REQUEST_ID_HEADER];
+  const id =
+    typeof incoming === 'string' && SAFE_REQUEST_ID.test(incoming) ? incoming : randomUUID();
+  response.setHeader(REQUEST_ID_HEADER, id);
+  return id;
+}
+
+/**
+ * Serializers of the request log record. `instanceId` is captured in the closure: the record
+ * names the replica that served the request, which is the whole point of running api x2.
+ * `userId` appears only when the auth guard has authenticated the request; public routes and
+ * 401s have no user, and an absent key is cleaner than a null one.
+ */
+export function createSerializers(instanceId: string) {
+  return {
+    req(request: LoggingRequest) {
+      const serialized: Record<string, unknown> = {
+        requestId: request.id,
+        method: request.method,
+        url: stripSensitiveQueryParams(request.url ?? ''),
+        instanceId,
+      };
+      if (request.user?.id) serialized.userId = request.user.id;
+      return serialized;
+    },
+    // Only the status code: default headers would include set-cookie, which carries the
+    // refresh token of the session endpoints.
+    res(response: LoggingResponse) {
+      return { statusCode: response.statusCode };
+    },
+    err: stdSerializers.err,
+  };
+}

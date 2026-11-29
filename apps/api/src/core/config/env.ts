@@ -37,6 +37,12 @@ export const envSchema = z.object({
   DATABASE_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^postgres(ql)?$/ })),
   // Required: Socket.IO crosses replicas through the Redis Streams adapter.
   REDIS_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^rediss?$/ })),
+  // Pino level. Unset means info everywhere but in tests, where logs stay silent unless a
+  // test sets the level to capture them (the logging e2e test does).
+  API_LOG_LEVEL: z.preprocess(
+    emptyAsUnset,
+    z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+  ),
   JWT_ACCESS_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
   JWT_REFRESH_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
