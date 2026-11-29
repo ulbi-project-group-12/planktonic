@@ -167,7 +167,27 @@ export async function restoreSession(): Promise<void> {
   });
 }
 
+let watchingOtherTabs = false;
+
+/**
+ * The sign-out button was pressed in another tab of this browser: this tab forgets its token at
+ * once, so the gate takes it to the login screen instead of leaving the previous account's pages
+ * on screen until its next request. The generation stays as it is: a sign-in already under way
+ * here decides by the marker itself.
+ */
+function onStorage(event: StorageEvent): void {
+  if (event.key !== SIGNED_OUT_FLAG_KEY || event.newValue === null) return;
+  // A sign-in that finished since then removed the marker; its session is not the one that ended.
+  if (getSignedOutFlag() !== event.newValue) return;
+  if (sessionStore.getState().accessToken === undefined) return;
+  sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });
+}
+
 export function ensureSessionHandlers(): void {
+  if (!watchingOtherTabs && typeof window !== 'undefined') {
+    watchingOtherTabs = true;
+    window.addEventListener('storage', onStorage);
+  }
   setAccessTokenProvider(
     () => sessionStore.getState().accessToken,
     // Refresh rejected the session credentials.

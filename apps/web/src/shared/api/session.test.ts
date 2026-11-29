@@ -3,6 +3,7 @@ import { authMe } from './generated/api';
 import { apiFetch, setAccessTokenProvider, setRefreshHandler } from './http-client';
 import {
   clearSignedOutFlag,
+  ensureSessionHandlers,
   refreshAccessToken,
   restoreSession,
   SIGNED_OUT_FLAG_KEY,
@@ -702,4 +703,39 @@ it('drops a refresh answer that arrives after another tab signed out', async () 
 
   await expect(refreshing).resolves.toBe('rejected');
   expect(sessionStore.getState().accessToken).toBe('old-token');
+});
+
+function signOutInAnotherTab(marker: string | null) {
+  if (marker !== null) localStorage.setItem(SIGNED_OUT_FLAG_KEY, marker);
+  window.dispatchEvent(
+    new StorageEvent('storage', { key: SIGNED_OUT_FLAG_KEY, newValue: marker, oldValue: null }),
+  );
+}
+
+it('forgets the token at once when another tab signs out', () => {
+  ensureSessionHandlers();
+  sessionStore.setState({ accessToken: 'old-token', restoreStatus: 'done', signedOut: false });
+
+  signOutInAnotherTab('other-tab-sign-out');
+
+  expect(sessionStore.getState()).toMatchObject({
+    accessToken: undefined,
+    signedOut: true,
+    restoreStatus: 'done',
+  });
+});
+
+it('keeps the token when the marker of another tab is removed or already replaced by a sign-in', () => {
+  ensureSessionHandlers();
+  sessionStore.setState({ accessToken: 'new-token', restoreStatus: 'done', signedOut: false });
+
+  // A sign-in in another tab removes the marker.
+  signOutInAnotherTab(null);
+  // A late event about a marker that a finished sign-in has removed since.
+  window.dispatchEvent(
+    new StorageEvent('storage', { key: SIGNED_OUT_FLAG_KEY, newValue: 'stale-marker' }),
+  );
+  window.dispatchEvent(new StorageEvent('storage', { key: 'theme', newValue: 'dark' }));
+
+  expect(sessionStore.getState()).toMatchObject({ accessToken: 'new-token', signedOut: false });
 });
