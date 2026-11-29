@@ -174,14 +174,29 @@ export class WorkspaceRepository {
     });
   }
 
-  async createInvite(data: {
-    workspaceId: string;
-    createdById: string;
-    role: InviteRole;
-    tokenHash: string;
-    expiresAt: Date;
-  }): Promise<void> {
-    await this.prisma.invite.create({ data, select: { id: true } });
+  /** `false` when the creator's role, re-read under a row lock, no longer allows this invite. */
+  createInvite(
+    data: {
+      workspaceId: string;
+      createdById: string;
+      role: InviteRole;
+      tokenHash: string;
+      expiresAt: Date;
+    },
+    canCreate: (role: WsRole | null) => boolean,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      // FOR SHARE conflicts with the FOR UPDATE of removeMember and with a role change, so a
+      // removal either sees this link (and revokes it) or commits first and no link is written.
+      const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
+        SELECT role FROM workspace_members
+        WHERE workspace_id = ${data.workspaceId}::uuid AND user_id = ${data.createdById}::uuid
+        FOR SHARE
+      `;
+      if (!canCreate(membership?.role ?? null)) return false;
+      await tx.invite.create({ data, select: { id: true } });
+      return true;
+    });
   }
 
   findInvite(tokenHash: string) {

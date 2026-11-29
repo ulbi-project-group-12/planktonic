@@ -82,6 +82,20 @@ describe('AccessService', () => {
     ]);
   });
 
+  it('decides invite creation from the given roles alone, for the check under the row lock', () => {
+    const allowed = [OWNER, ADMIN, MEMBER, null].flatMap((role) =>
+      [OWNER, ADMIN, MEMBER, undefined]
+        .filter((targetRole) => service.canCreateInvite(role, targetRole))
+        .map((targetRole) => `${String(role)} invites ${String(targetRole)}`),
+    );
+    expect(allowed).toEqual([
+      'OWNER invites ADMIN',
+      'OWNER invites MEMBER',
+      'ADMIN invites MEMBER',
+    ]);
+    expect(repository.findWorkspaceRole).not.toHaveBeenCalled();
+  });
+
   it('decides a removal from the given roles alone, for the check under the row lock', () => {
     const allowed = [OWNER, ADMIN, MEMBER, null].flatMap((actorRole) =>
       [OWNER, ADMIN, MEMBER, undefined]

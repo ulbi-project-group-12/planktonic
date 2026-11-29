@@ -5,9 +5,10 @@ import {
   ListInvitesResponseSchema,
   WorkspaceResponseSchema,
 } from '@app/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WsRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { WorkspaceRepository } from '../../src/modules/workspace/workspace.repository.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 
@@ -322,4 +323,40 @@ describe('revocation against acceptance and member removal', () => {
     const list = await request(DEFAULT_AUTHOR_ID, 'GET', `/workspaces/${workspace.slug}/invites`);
     expect(ListInvitesResponseSchema.parse(await list.json())).toHaveLength(1);
   });
+
+  it.each([
+    ['removed', 'DELETE', '', undefined, 404],
+    ['demoted', 'PATCH', '/role', { role: 'MEMBER' }, 403],
+  ] as const)(
+    'writes no link when its creator is %s after the permission check',
+    async (_change, method, suffix, body, status) => {
+      const workspace = await createWorkspace();
+      const admin = await createUser('admin@users.invalid', WsRole.ADMIN, workspace.id);
+      const repository = stand.apps[0]!.get(WorkspaceRepository);
+      const createInviteRow = repository.createInvite.bind(repository);
+      const pendingCreate = vi
+        .spyOn(repository, 'createInvite')
+        .mockImplementationOnce(async (...args) => {
+          const change = await request(
+            DEFAULT_AUTHOR_ID,
+            method,
+            `/workspaces/${workspace.slug}/members/${admin.id}${suffix}`,
+            body,
+          );
+          expect(change.ok).toBe(true);
+          return createInviteRow(...args);
+        });
+
+      try {
+        const response = await request(admin.id, 'POST', `/workspaces/${workspace.slug}/invites`, {
+          role: 'MEMBER',
+        });
+        expect(pendingCreate).toHaveBeenCalledOnce();
+        expect(response.status).toBe(status);
+        expect(await stand.prisma.invite.count({ where: { workspaceId: workspace.id } })).toBe(0);
+      } finally {
+        pendingCreate.mockRestore();
+      }
+    },
+  );
 });
