@@ -190,6 +190,7 @@ development and Prisma CLI commands use the loopback connection below.
 | `API_METRICS_ENABLED`  | Start the separate Prometheus metrics listener (`true`/`false`)       | empty (`false`: no second listener)                     | `@app/api`; the api image sets `true`      |
 | `API_METRICS_PORT`     | Port of the metrics listener when it is on                            | `9464`                                                  | `@app/api`                                 |
 | `API_METRICS_HOST`     | Metrics interface to bind (the api image sets `0.0.0.0`)              | empty (`127.0.0.1`, loopback only)                      | `@app/api`                                 |
+| `API_LOG_LEVEL`        | Level of the api's JSON log (`fatal` … `trace`, `silent`)             | empty (`info`; `silent` under `NODE_ENV=test`)          | `@app/api`                                 |
 | `API_BEHIND_TRAEFIK`   | Trust one reverse proxy's `X-Forwarded-For` for the login limit       | empty (`false`)                                         | `@app/api`; compose sets `true`            |
 | `TRAEFIK_PORT`         | Host HTTP port for Traefik                                            | `58080`                                                 | compose `traefik`                          |
 | `POSTGRES_DB`          | Database created on the first start                                   | `app`                                                   | compose `postgres`                         |

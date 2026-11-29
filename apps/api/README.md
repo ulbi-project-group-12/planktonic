@@ -66,6 +66,7 @@ src/main.ts               bootstrap: binds API_HOST:API_PORT and the metrics lis
 src/app.module.ts         root module: ConfigModule, PrismaModule, feature modules
 src/app.setup.ts          configureApp(): global prefix `api`, shutdown hooks (also used by e2e)
 src/core/config/          env schema (zod) and validation
+src/core/logging/         pino JSON logging: request record, requestId, redaction
 src/core/metrics/         Prometheus registry, HTTP histogram, separate metrics listener
 src/core/prisma/          PrismaService, PrismaHealthIndicator, global PrismaModule
 src/core/realtime/        Redis Streams IoAdapter and Redis connection lifecycle
@@ -104,6 +105,7 @@ variable and the rule, never the value, and the process exits 1.
 | `API_METRICS_ENABLED` | `true` or `false`: metrics listener; image: `true`     | `false`       |
 | `API_METRICS_PORT`    | integer 1–65535; not `API_PORT` while metrics are on   | `9464`        |
 | `API_METRICS_HOST`    | metrics interface to bind; image: `0.0.0.0`            | `127.0.0.1`   |
+| `API_LOG_LEVEL`       | pino level name or `silent` (the default in tests)     | `info`        |
 | `API_BEHIND_TRAEFIK`  | `true` or `false`: trust one proxy's `X-Forwarded-For` | `false`       |
 | `DATABASE_URL`        | `postgres://` or `postgresql://` URL                   | required      |
 | `REDIS_URL`           | Redis connection URL (`redis://` or `rediss://`)       | required      |
@@ -192,6 +194,50 @@ labels `method`, `route` and `status`. `route` is the Express/Nest route templat
 `/api/workspaces/:slug`; unmatched URLs use the fixed value `unmatched`. Socket.IO transport
 requests are left out of this HTTP histogram because long-polling would dominate API latency;
 realtime-specific metrics are a separate task.
+
+## Logs
+
+The api writes one JSON object per line to stdout through nestjs-pino (`src/core/logging/`),
+in every environment: Nest's own startup lines, application logs and one completion line per
+request. There is no pretty printer in the repo; for local reading pipe the output through one,
+e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
+
+```json
+{
+  "level": 30,
+  "time": 1795982126967,
+  "pid": 1,
+  "instanceId": "3f2a9c1d7b10",
+  "res": { "statusCode": 200 },
+  "responseTime": 31,
+  "req": {
+    "requestId": "81581907-4720-4bcb-a9b2-043e99a40421",
+    "method": "GET",
+    "url": "/api/auth/me",
+    "instanceId": "3f2a9c1d7b10",
+    "userId": "01a228dc-6c27-7fba-8c28-2985b717ecd4"
+  },
+  "msg": "request completed"
+}
+```
+
+- `instanceId` is on every line (the container hostname, the same value `/api/health` returns),
+  so the two replicas can be told apart, also in lines written outside a request.
+- `requestId` comes from the client's `x-request-id` header when it is 8–128 characters of
+  `A-Z a-z 0-9 _ -`; anything else is replaced by a generated UUID. The response always carries
+  the id in `x-request-id`. A line written while a request is handled has the same `req` record.
+- The request record holds the method, the URL, `requestId`, `instanceId` and, on the completion
+  line of an authenticated request, `userId`. Headers, cookies and bodies are never logged. The
+  URL loses the `token` and `X-Amz-*` query params and the invite token of
+  `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret in its
+  path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
+- Levels are pino's numbers (30 info, 40 warn, 50 error). A 5xx response or one that broke off
+  is logged at error, everything else at info. `API_LOG_LEVEL` sets the threshold: one of
+  `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.
+- `GET /api/health` writes no completion line: Docker and Traefik probe it every few seconds.
+- A request the body parser rejects (malformed JSON, a body over the size limit) is answered
+  before the logging middleware runs: it gets no `x-request-id` and no log line.
+- A failure before the logger exists (an invalid environment) is printed by Nest's text logger.
 
 ## Health endpoints
 

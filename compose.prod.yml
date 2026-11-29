@@ -145,6 +145,8 @@ services:
       # Explicitly on: the api itself defaults to off, and the observability overlay needs it.
       API_METRICS_ENABLED: ${API_METRICS_ENABLED:-true}
       API_METRICS_PORT: ${API_METRICS_PORT:-9464}
+      # Empty means the api default, info.
+      API_LOG_LEVEL: ${API_LOG_LEVEL:-}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}
       # S3_* (endpoint http://seaweedfs:8333) join here with the files feature in Phase 7.
