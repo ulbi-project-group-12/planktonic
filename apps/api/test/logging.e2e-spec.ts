@@ -174,6 +174,31 @@ describe('api JSON request logging', () => {
     }
   });
 
+  it('never logs the refresh cookie that logout reads', async () => {
+    const response = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { cookie: 'refresh_token=secret-logout-refresh.aaa.bbb' },
+    });
+    expect(response.status).toBe(200);
+    const id = response.headers.get('x-request-id');
+
+    const lines = requestLogLines().filter(
+      (line) => (line.req as Record<string, unknown>).requestId === id,
+    );
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line.req).toEqual({
+        requestId: id,
+        method: 'POST',
+        url: '/api/auth/logout',
+        instanceId: hostname(),
+      });
+    }
+    const writtenText = written.join('');
+    expect(writtenText).not.toContain('secret-logout-refresh');
+    expect(writtenText).not.toContain('refresh_token');
+  });
+
   it('never logs authorization or cookie headers of the request', async () => {
     const response = await fetch(`${baseUrl}/api/workspaces`, {
       headers: { authorization: 'Bearer secret-access-token', cookie: 'refresh=secret-refresh' },
