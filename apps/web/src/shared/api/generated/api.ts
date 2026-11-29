@@ -27,6 +27,8 @@ import type {
   AuthLogin429,
   AuthLogin503,
   AuthLoginBody,
+  AuthLogout200,
+  AuthLogout503,
   AuthMe200,
   AuthMe401,
   AuthRefresh200,
@@ -509,6 +511,60 @@ export const useAuthRefresh = <
   queryClient?: QueryClient,
 ): UseMutationResult<Awaited<ReturnType<typeof authRefresh>>, TError, void, TContext> => {
   return useMutation(getAuthRefreshMutationOptions(options), queryClient);
+};
+
+export const getAuthLogoutUrl = () => {
+  return `/api/auth/logout`;
+};
+
+/**
+ * @summary End the current device session
+ */
+export const authLogout = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthLogout200> => {
+  return apiFetch<AuthLogout200>(getAuthLogoutUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthLogoutMutationKey = () => ['authLogout'] as const;
+
+export const getAuthLogoutMutationOptions = <
+  TError = ErrorType<AuthLogout503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof authLogout>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof authLogout>>, TError, void, TContext> => {
+  const mutationKey = getAuthLogoutMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authLogout>>, void> = () => {
+    return authLogout(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthLogoutMutationResult = NonNullable<Awaited<ReturnType<typeof authLogout>>>;
+
+export type AuthLogoutMutationError = ErrorType<AuthLogout503>;
+
+/** @summary End the current device session */
+export const useAuthLogout = <TError = ErrorType<AuthLogout503>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<Awaited<ReturnType<typeof authLogout>>, TError, void, TContext>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authLogout>>, TError, void, TContext> => {
+  return useMutation(getAuthLogoutMutationOptions(options), queryClient);
 };
 
 export const getHealthLiveUrl = () => {
