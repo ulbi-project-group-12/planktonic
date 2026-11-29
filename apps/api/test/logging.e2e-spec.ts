@@ -4,6 +4,7 @@
 import { type INestApplication } from '@nestjs/common';
 import { hostname } from 'node:os';
 import { Test } from '@nestjs/testing';
+import { Logger as PinoAppLogger } from 'nestjs-pino';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => {
@@ -18,21 +19,16 @@ let baseUrl: string;
 const originalWrite = process.stdout.write;
 const written: string[] = [];
 
-function requestLogLines(): Record<string, unknown>[] {
-  // One JSON object per line is the claim under test: every written chunk that parses as a
-  // single JSON object plus the newline counts, anything else fails the parse and is ignored
-  // here only so vitest's own output interleaved in the capture is not fatal.
+/** Every line written to stdout, parsed: one JSON object per line is the claim under test. */
+function logLines(): Record<string, unknown>[] {
   return written
     .flatMap((chunk) => chunk.split('\n'))
-    .filter((line) => line.startsWith('{'))
-    .map((line) => {
-      try {
-        return JSON.parse(line) as Record<string, unknown>;
-      } catch {
-        return {};
-      }
-    })
-    .filter((line) => 'req' in line);
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+function requestLogLines(): Record<string, unknown>[] {
+  return logLines().filter((line) => 'req' in line);
 }
 
 beforeAll(async () => {
@@ -53,6 +49,23 @@ afterAll(async () => {
 });
 
 describe('api JSON request logging', () => {
+  it('writes nothing but one JSON object per line, each naming the replica', async () => {
+    await fetch(`${baseUrl}/api/workspaces`);
+    // A line written outside any request, as the gateway or a Redis error handler would.
+    app.get(PinoAppLogger).warn('outside a request', 'LoggingSpec');
+
+    const lines = logLines();
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) {
+      expect(line.instanceId).toBe(hostname());
+      expect(typeof line.level).toBe('number');
+    }
+    expect(lines.find((line) => line.msg === 'outside a request')).toMatchObject({
+      context: 'LoggingSpec',
+      instanceId: hostname(),
+    });
+  });
+
   it('echoes a client request id in the response header and the request record', async () => {
     const clientId = 'client-request-id-42';
     const response = await fetch(`${baseUrl}/api/health`, {

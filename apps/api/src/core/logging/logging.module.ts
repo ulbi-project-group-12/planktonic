@@ -32,6 +32,10 @@ import { createSerializers, generateRequestId, type LoggingRequest } from './req
         });
         return {
           pinoHttp: {
+            // On every line, not only inside `req`: lines written outside a request (startup,
+            // the socket gateway, Redis errors) must name their replica too. It replaces
+            // pino's `hostname`, which is the same value under another name.
+            base: { pid: process.pid, instanceId },
             level:
               config.get('API_LOG_LEVEL', { infer: true }) ??
               (config.get('NODE_ENV', { infer: true }) === 'test' ? 'silent' : 'info'),
