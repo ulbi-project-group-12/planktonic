@@ -286,4 +286,40 @@ describe('revocation against acceptance and member removal', () => {
     expect(preview.status).toBe(410);
     expect(InviteGoneResponseSchema.parse(await preview.json()).code).toBe('invite_consumed');
   });
+
+  it('revokes the unused links of a removed admin, so they cannot come back through one', async () => {
+    const workspace = await createWorkspace();
+    const admin = await createUser('admin@users.invalid', WsRole.ADMIN, workspace.id);
+    const ownLink = await createInvite(workspace.slug, 'MEMBER', admin.id);
+    const usedLink = await createInvite(workspace.slug, 'MEMBER', admin.id);
+    const ownerLink = await createInvite(workspace.slug, 'MEMBER');
+    const guest = await stand.prisma.user.create({
+      data: { name: 'guest', email: 'guest@users.invalid', passwordHash: '!' },
+    });
+    expect((await request(guest.id, 'POST', `/invites/${usedLink.token}/accept`)).status).toBe(200);
+
+    const removal = await request(
+      DEFAULT_AUTHOR_ID,
+      'DELETE',
+      `/workspaces/${workspace.slug}/members/${admin.id}`,
+    );
+    expect(removal.status).toBe(204);
+
+    const comeback = await request(admin.id, 'POST', `/invites/${ownLink.token}/accept`);
+    expect(comeback.status).toBe(410);
+    expect(InviteGoneResponseSchema.parse(await comeback.json()).code).toBe('invite_revoked');
+    expect(
+      await stand.prisma.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId: workspace.id, userId: admin.id } },
+      }),
+    ).toBeNull();
+    // Only the removed admin's unused links are touched.
+    const rows = await stand.prisma.invite.findMany({
+      where: { tokenHash: { in: [usedLink, ownerLink].map(({ token }) => hashToken(token)) } },
+      select: { revokedAt: true },
+    });
+    expect(rows.map(({ revokedAt }) => revokedAt)).toEqual([null, null]);
+    const list = await request(DEFAULT_AUTHOR_ID, 'GET', `/workspaces/${workspace.slug}/invites`);
+    expect(ListInvitesResponseSchema.parse(await list.json())).toHaveLength(1);
+  });
 });

@@ -81,6 +81,12 @@ export class WorkspaceRepository {
       if (membership.count === 0) return 'conflict';
 
       await tx.projectMember.deleteMany({ where: { userId, project: { workspaceId } } });
+      // Links the removed member created stop working with them: otherwise a removed admin
+      // comes straight back through their own unused invite.
+      await tx.invite.updateMany({
+        where: { workspaceId, createdById: userId, revokedAt: null, consumedAt: null },
+        data: { revokedAt: new Date() },
+      });
       return 'removed';
     });
   }
