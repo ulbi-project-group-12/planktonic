@@ -21,6 +21,9 @@ async function bootstrap(): Promise<void> {
     // Nest startup and runtime logs go through the same pino as the request logs; bufferLogs
     // above keeps the lines emitted before this call and replays them into pino.
     app.useLogger(app.get(PinoAppLogger));
+    // Replay now, not when listen() gets there: the steps below can wait on Redis for as long
+    // as it is down, and a buffered "Redis error" would leave the process silent meanwhile.
+    app.flushLogs();
 
     const config = app.get<ConfigService<Env, true>>(ConfigService);
 
