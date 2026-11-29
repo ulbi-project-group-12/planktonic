@@ -182,6 +182,40 @@ export class WorkspaceRepository {
     return this.prisma.invite.findUnique({ where: { tokenHash }, select: inviteSelect });
   }
 
+  listActiveInvites(workspaceId: string, roles?: readonly InviteRole[]) {
+    return this.prisma.invite.findMany({
+      where: {
+        workspaceId,
+        expiresAt: { gt: new Date() },
+        revokedAt: null,
+        consumedAt: null,
+        ...(roles ? { role: { in: [...roles] } } : {}),
+      },
+      select: {
+        id: true,
+        role: true,
+        createdAt: true,
+        expiresAt: true,
+        createdBy: { select: { id: true, name: true } },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  findInviteById(inviteId: string) {
+    return this.prisma.invite.findUnique({
+      where: { id: inviteId },
+      select: { id: true, workspaceId: true, role: true },
+    });
+  }
+
+  revokeInvite(inviteId: string) {
+    return this.prisma.invite.updateMany({
+      where: { id: inviteId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
   acceptInvite(tokenHash: string, userId: string) {
     return this.prisma.$transaction(async (tx) => {
       const invite = requireActiveInvite(

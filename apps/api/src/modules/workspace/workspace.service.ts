@@ -15,6 +15,8 @@ import {
   type GetInviteResponse,
   GetInviteResponseSchema,
   type InviteRole,
+  type ListInvitesResponse,
+  ListInvitesResponseSchema,
   type ListWorkspaceMembersResponse,
   ListWorkspaceMembersResponseSchema,
   type ListWorkspacesResponse,
@@ -264,6 +266,55 @@ export class WorkspaceService {
       expiresAt: new Date(Date.now() + INVITE_TTL_MS),
     });
     return { token, role };
+  }
+
+  async listInvites(slug: string, userId: string): Promise<ListInvitesResponse> {
+    const workspace = await this.repository.findBySlug(slug);
+    if (!workspace) throw new NotFoundException('Workspace not found');
+
+    const user = { id: userId };
+    if (
+      !(await this.access.can(user, 'workspace.invite.list', {
+        workspaceId: workspace.id,
+        targetRole: 'MEMBER',
+      }))
+    ) {
+      if (!(await this.access.can(user, 'workspace.read', { workspaceId: workspace.id }))) {
+        throw new NotFoundException('Workspace not found');
+      }
+      throw new ForbiddenException('Invitation list forbidden');
+    }
+
+    const actorRole = await this.access.getWorkspaceRole(user, workspace.id);
+    const roles = actorRole === 'OWNER' ? undefined : (['MEMBER'] as const);
+    const invites = await this.repository.listActiveInvites(workspace.id, roles);
+    return ListInvitesResponseSchema.parse(
+      invites.map((invite) => ({
+        ...invite,
+        createdAt: invite.createdAt.toISOString(),
+        expiresAt: invite.expiresAt.toISOString(),
+      })),
+    );
+  }
+
+  async revokeInvite(inviteId: string, userId: string): Promise<void> {
+    const invite = await this.repository.findInviteById(inviteId);
+    if (!invite) throw new NotFoundException('Invite not found');
+
+    const user = { id: userId };
+    if (
+      !(await this.access.can(user, 'workspace.invite.revoke', {
+        workspaceId: invite.workspaceId,
+        targetRole: invite.role,
+      }))
+    ) {
+      if (!(await this.access.can(user, 'workspace.read', { workspaceId: invite.workspaceId }))) {
+        throw new NotFoundException('Invite not found');
+      }
+      throw new ForbiddenException('Invitation revocation forbidden');
+    }
+
+    await this.repository.revokeInvite(inviteId);
   }
 
   async getInvite(token: string): Promise<GetInviteResponse> {

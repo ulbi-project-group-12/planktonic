@@ -12,6 +12,8 @@ import {
   type CreateWorkspaceRequest,
   CreateWorkspaceRequestSchema,
   HttpErrorResponse,
+  type ListInvitesResponse,
+  ListInvitesResponseSchema,
   type ListProjectsResponse,
   ListProjectsResponseSchema,
   type ListWorkspaceMembersResponse,
@@ -202,6 +204,25 @@ export class WorkspaceController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ProjectResponse> {
     return this.workspaceService.createProject(slug, body, user.id);
+  }
+
+  @Get(':slug/invites')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'List active workspace invitations', operationId: 'Invite_list' })
+  @ApiZodResponse(200, 'Active invitations', ListInvitesResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Invitation list forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
+  listInvites(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListInvitesResponse> {
+    return this.workspaceService.listInvites(slug, user.id);
   }
 
   @Post(':slug/invites')

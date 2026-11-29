@@ -1,0 +1,227 @@
+import { createHash, randomUUIDv7 } from 'node:crypto';
+import {
+  CreateInviteResponseSchema,
+  InviteGoneResponseSchema,
+  ListInvitesResponseSchema,
+  WorkspaceResponseSchema,
+} from '@app/contracts';
+import { describe, expect, it } from 'vitest';
+import { WsRole } from '../../src/generated/prisma/client.js';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { authorization } from './support/http.js';
+import { useStand } from './support/stand.js';
+
+const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const workspaceInput = { name: 'My team', slug: 'my-team' };
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+async function request(
+  userId: string | null,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Response> {
+  const app = stand.apps[0]!;
+  return fetch(`${await app.getUrl()}/api${path}`, {
+    method,
+    headers: {
+      ...(userId ? { authorization: await authorization(app, userId) } : {}),
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+async function createWorkspace() {
+  const response = await request(DEFAULT_AUTHOR_ID, 'POST', '/workspaces', workspaceInput);
+  expect(response.status).toBe(201);
+  return WorkspaceResponseSchema.parse(await response.json());
+}
+
+async function createInvite(slug: string, role: 'ADMIN' | 'MEMBER', userId = DEFAULT_AUTHOR_ID) {
+  const response = await request(userId, 'POST', `/workspaces/${slug}/invites`, { role });
+  expect(response.status).toBe(201);
+  return CreateInviteResponseSchema.parse(await response.json());
+}
+
+async function createUser(email: string, role: WsRole, workspaceId: string) {
+  const user = await stand.prisma.user.create({
+    data: { name: email.split('@')[0]!, email, passwordHash: '!' },
+  });
+  await stand.prisma.workspaceMember.create({ data: { workspaceId, userId: user.id, role } });
+  return user;
+}
+
+async function inviteRecord(slug: string, role: WsRole) {
+  const workspace = await stand.prisma.workspace.findUniqueOrThrow({ where: { slug } });
+  return stand.prisma.invite.findFirstOrThrow({ where: { workspaceId: workspace.id, role } });
+}
+
+describe('GET /api/workspaces/:slug/invites', () => {
+  it('lists only active invitations with their creator and without token material', async () => {
+    const workspace = await createWorkspace();
+    const memberInvite = await createInvite(workspace.slug, 'MEMBER');
+    const adminInvite = await createInvite(workspace.slug, 'ADMIN');
+    const revokedInvite = await createInvite(workspace.slug, 'MEMBER');
+    const expiredInvite = await createInvite(workspace.slug, 'MEMBER');
+    const consumedInvite = await createInvite(workspace.slug, 'MEMBER');
+    await stand.prisma.invite.update({
+      where: { tokenHash: hashToken(revokedInvite.token) },
+      data: { revokedAt: new Date() },
+    });
+    await stand.prisma.invite.update({
+      where: { tokenHash: hashToken(expiredInvite.token) },
+      data: { expiresAt: new Date(Date.now() - 1_000) },
+    });
+    await stand.prisma.invite.update({
+      where: { tokenHash: hashToken(consumedInvite.token) },
+      data: { consumedAt: new Date() },
+    });
+    const activeRows = await stand.prisma.invite.findMany({
+      where: {
+        tokenHash: { in: [memberInvite, adminInvite].map(({ token }) => hashToken(token)) },
+      },
+      select: { id: true },
+    });
+
+    const response = await request(
+      DEFAULT_AUTHOR_ID,
+      'GET',
+      `/workspaces/${workspace.slug}/invites`,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as unknown[];
+    expect(JSON.stringify(body)).not.toContain(memberInvite.token);
+    expect(JSON.stringify(body)).not.toContain(adminInvite.token);
+    expect(JSON.stringify(body)).not.toContain('tokenHash');
+    const invites = ListInvitesResponseSchema.parse(body);
+    expect(invites.map(({ id }) => id).sort()).toEqual(activeRows.map(({ id }) => id).sort());
+    expect(invites).toHaveLength(2);
+    for (const invite of invites) {
+      expect(invite.createdBy).toEqual({ id: DEFAULT_AUTHOR_ID, name: 'test-user' });
+      expect(['ADMIN', 'MEMBER']).toContain(invite.role);
+    }
+  });
+
+  it('shows an administrator only active invitations for the MEMBER role', async () => {
+    const workspace = await createWorkspace();
+    const admin = await createUser('admin@users.invalid', WsRole.ADMIN, workspace.id);
+    await createInvite(workspace.slug, 'MEMBER');
+    await createInvite(workspace.slug, 'ADMIN');
+
+    const response = await request(admin.id, 'GET', `/workspaces/${workspace.slug}/invites`);
+
+    expect(response.status).toBe(200);
+    const invites = ListInvitesResponseSchema.parse(await response.json());
+    expect(invites).toHaveLength(1);
+    expect(invites[0]?.role).toBe('MEMBER');
+  });
+
+  it('returns 403 to a workspace member and 404 to a non-member', async () => {
+    const workspace = await createWorkspace();
+    const member = await createUser('member@users.invalid', WsRole.MEMBER, workspace.id);
+    const outsider = await stand.prisma.user.create({
+      data: { name: 'outsider', email: 'outsider@users.invalid', passwordHash: '!' },
+    });
+
+    expect((await request(member.id, 'GET', `/workspaces/${workspace.slug}/invites`)).status).toBe(
+      403,
+    );
+    expect(
+      (await request(outsider.id, 'GET', `/workspaces/${workspace.slug}/invites`)).status,
+    ).toBe(404);
+    expect((await request(null, 'GET', `/workspaces/${workspace.slug}/invites`)).status).toBe(401);
+    expect((await request(DEFAULT_AUTHOR_ID, 'GET', '/workspaces/missing/invites')).status).toBe(
+      404,
+    );
+  });
+});
+
+describe('POST /api/invites/:inviteId/revoke', () => {
+  it('revokes an active invitation idempotently and makes its token return 410', async () => {
+    const workspace = await createWorkspace();
+    const invite = await createInvite(workspace.slug, 'MEMBER');
+    const row = await stand.prisma.invite.findUniqueOrThrow({
+      where: { tokenHash: hashToken(invite.token) },
+    });
+
+    const [first, second] = await Promise.all([
+      request(DEFAULT_AUTHOR_ID, 'POST', `/invites/${row.id}/revoke`),
+      request(DEFAULT_AUTHOR_ID, 'POST', `/invites/${row.id}/revoke`),
+    ]);
+
+    expect(first.status).toBe(204);
+    expect(second.status).toBe(204);
+    expect(await first.text()).toBe('');
+    expect(
+      (await stand.prisma.invite.findUniqueOrThrow({ where: { id: row.id } })).revokedAt,
+    ).not.toBeNull();
+
+    const preview = await request(DEFAULT_AUTHOR_ID, 'GET', `/invites/${invite.token}`);
+    expect(preview.status).toBe(410);
+    expect(InviteGoneResponseSchema.parse(await preview.json()).code).toBe('invite_revoked');
+    const accept = await request(DEFAULT_AUTHOR_ID, 'POST', `/invites/${invite.token}/accept`);
+    expect(accept.status).toBe(410);
+    expect(InviteGoneResponseSchema.parse(await accept.json()).code).toBe('invite_revoked');
+  });
+
+  it('lets an administrator revoke MEMBER invitations but not ADMIN invitations', async () => {
+    const workspace = await createWorkspace();
+    const admin = await createUser('admin@users.invalid', WsRole.ADMIN, workspace.id);
+    await createInvite(workspace.slug, 'MEMBER');
+    await createInvite(workspace.slug, 'ADMIN');
+    const memberInvite = await inviteRecord(workspace.slug, WsRole.MEMBER);
+    const adminInvite = await inviteRecord(workspace.slug, WsRole.ADMIN);
+
+    expect((await request(admin.id, 'POST', `/invites/${memberInvite.id}/revoke`)).status).toBe(
+      204,
+    );
+    expect((await request(admin.id, 'POST', `/invites/${adminInvite.id}/revoke`)).status).toBe(403);
+    expect(
+      (await stand.prisma.invite.findUniqueOrThrow({ where: { id: memberInvite.id } })).revokedAt,
+    ).not.toBeNull();
+    expect(
+      (await stand.prisma.invite.findUniqueOrThrow({ where: { id: adminInvite.id } })).revokedAt,
+    ).toBeNull();
+  });
+
+  it('lets an owner revoke an ADMIN invitation', async () => {
+    const workspace = await createWorkspace();
+    await createInvite(workspace.slug, 'ADMIN');
+    const invite = await inviteRecord(workspace.slug, WsRole.ADMIN);
+
+    expect((await request(DEFAULT_AUTHOR_ID, 'POST', `/invites/${invite.id}/revoke`)).status).toBe(
+      204,
+    );
+    expect(
+      (await stand.prisma.invite.findUniqueOrThrow({ where: { id: invite.id } })).revokedAt,
+    ).not.toBeNull();
+  });
+
+  it('hides revocation from non-members and rejects members and malformed or unknown IDs', async () => {
+    const workspace = await createWorkspace();
+    const member = await createUser('member@users.invalid', WsRole.MEMBER, workspace.id);
+    const outsider = await stand.prisma.user.create({
+      data: { name: 'outsider', email: 'outsider@users.invalid', passwordHash: '!' },
+    });
+    await createInvite(workspace.slug, 'MEMBER');
+    const invite = await inviteRecord(workspace.slug, WsRole.MEMBER);
+
+    expect((await request(member.id, 'POST', `/invites/${invite.id}/revoke`)).status).toBe(403);
+    expect((await request(outsider.id, 'POST', `/invites/${invite.id}/revoke`)).status).toBe(404);
+    expect((await request(null, 'POST', `/invites/${invite.id}/revoke`)).status).toBe(401);
+    expect((await request(DEFAULT_AUTHOR_ID, 'POST', '/invites/not-an-id/revoke')).status).toBe(
+      400,
+    );
+    expect(
+      (await request(DEFAULT_AUTHOR_ID, 'POST', `/invites/${randomUUIDv7()}/revoke`)).status,
+    ).toBe(404);
+    expect(
+      (await stand.prisma.invite.findUniqueOrThrow({ where: { id: invite.id } })).revokedAt,
+    ).toBeNull();
+  });
+});

@@ -43,6 +43,15 @@ import type {
   InviteGet401,
   InviteGet404,
   InviteGet410,
+  InviteList200Item,
+  InviteList400,
+  InviteList401,
+  InviteList403,
+  InviteList404,
+  InviteRevoke400,
+  InviteRevoke401,
+  InviteRevoke403,
+  InviteRevoke404,
   MessagesCreate201,
   MessagesCreate400,
   MessagesCreate404,
@@ -1053,6 +1062,70 @@ export const getProjectGetByKeyResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getInviteListResponseMock = (): InviteList200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    role: faker.helpers.arrayElement(['MEMBER', 'ADMIN'] as const),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    createdBy: {
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  }));
+
+export const getInviteListResponseMock200 = (): InviteList200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    role: faker.helpers.arrayElement(['MEMBER', 'ADMIN'] as const),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    createdBy: {
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  }));
+
+export const getInviteListResponseMock400 = (
+  overrideResponse: Partial<Extract<InviteList400, object>> = {},
+): InviteList400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getInviteListResponseMock401 = (
+  overrideResponse: Partial<Extract<InviteList401, object>> = {},
+): InviteList401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getInviteListResponseMock403 = (
+  overrideResponse: Partial<Extract<InviteList403, object>> = {},
+): InviteList403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getInviteListResponseMock404 = (
+  overrideResponse: Partial<Extract<InviteList404, object>> = {},
+): InviteList404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getInviteCreateResponseMock = (
   overrideResponse: Partial<Extract<InviteCreate201, object>> = {},
 ): InviteCreate201 => ({
@@ -1156,6 +1229,46 @@ export const getInviteGetResponseMock410 = (
     'invite_consumed',
     'invite_revoked',
   ] as const),
+  ...overrideResponse,
+});
+
+export const getInviteRevokeResponseMock400 = (
+  overrideResponse: Partial<Extract<InviteRevoke400, object>> = {},
+): InviteRevoke400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getInviteRevokeResponseMock401 = (
+  overrideResponse: Partial<Extract<InviteRevoke401, object>> = {},
+): InviteRevoke401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getInviteRevokeResponseMock403 = (
+  overrideResponse: Partial<Extract<InviteRevoke403, object>> = {},
+): InviteRevoke403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getInviteRevokeResponseMock404 = (
+  overrideResponse: Partial<Extract<InviteRevoke404, object>> = {},
+): InviteRevoke404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -3273,6 +3386,150 @@ export const getProjectGetByKeyMockHandler404 = (
   );
 };
 
+export const getInviteListMockHandler = (
+  overrideResponse?:
+    | InviteList200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<InviteList200Item[]> | InviteList200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getInviteListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getInviteListMockHandler200 = (
+  overrideResponse?:
+    | InviteList200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<InviteList200Item[]> | InviteList200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getInviteListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getInviteListMockHandler400 = (
+  overrideResponse?:
+    | InviteList400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<InviteList400> | InviteList400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getInviteListResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getInviteListMockHandler401 = (
+  overrideResponse?:
+    | InviteList401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<InviteList401> | InviteList401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getInviteListResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getInviteListMockHandler403 = (
+  overrideResponse?:
+    | InviteList403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<InviteList403> | InviteList403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getInviteListResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getInviteListMockHandler404 = (
+  overrideResponse?:
+    | InviteList404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<InviteList404> | InviteList404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getInviteListResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getInviteCreateMockHandler = (
   overrideResponse?:
     | InviteCreate201
@@ -3537,6 +3794,140 @@ export const getInviteGetMockHandler410 = (
   );
 };
 
+export const getInviteRevokeMockHandler = (
+  overrideResponse?:
+    | void
+    | ((info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ inviteId: string }>(
+    '*/api/invites/:inviteId/revoke',
+    async (info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getInviteRevokeMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ inviteId: string }>(
+    '*/api/invites/:inviteId/revoke',
+    async (info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getInviteRevokeMockHandler400 = (
+  overrideResponse?:
+    | InviteRevoke400
+    | ((
+        info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0],
+      ) => Promise<InviteRevoke400> | InviteRevoke400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ inviteId: string }>(
+    '*/api/invites/:inviteId/revoke',
+    async (info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getInviteRevokeResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getInviteRevokeMockHandler401 = (
+  overrideResponse?:
+    | InviteRevoke401
+    | ((
+        info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0],
+      ) => Promise<InviteRevoke401> | InviteRevoke401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ inviteId: string }>(
+    '*/api/invites/:inviteId/revoke',
+    async (info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getInviteRevokeResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getInviteRevokeMockHandler403 = (
+  overrideResponse?:
+    | InviteRevoke403
+    | ((
+        info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0],
+      ) => Promise<InviteRevoke403> | InviteRevoke403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ inviteId: string }>(
+    '*/api/invites/:inviteId/revoke',
+    async (info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getInviteRevokeResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getInviteRevokeMockHandler404 = (
+  overrideResponse?:
+    | InviteRevoke404
+    | ((
+        info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0],
+      ) => Promise<InviteRevoke404> | InviteRevoke404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ inviteId: string }>(
+    '*/api/invites/:inviteId/revoke',
+    async (info: Parameters<HttpResponseResolver<{ inviteId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getInviteRevokeResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getInviteAcceptMockHandler = (
   overrideResponse?:
     | InviteAccept200
@@ -3699,7 +4090,9 @@ export const getApiMock = () => [
   getProjectListMockHandler(),
   getProjectCreateMockHandler(),
   getProjectGetByKeyMockHandler(),
+  getInviteListMockHandler(),
   getInviteCreateMockHandler(),
   getInviteGetMockHandler(),
+  getInviteRevokeMockHandler(),
   getInviteAcceptMockHandler(),
 ];
