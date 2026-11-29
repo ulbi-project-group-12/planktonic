@@ -133,11 +133,12 @@ it('logs out only the session identified by the refresh cookie', async () => {
   expect((await refresh(asCookie(phone.refreshToken), 1)).status).toBe(200);
 });
 
-it('clears an obsolete refresh cookie without revoking the rotated session', async () => {
+it('ends the session on logout with a refresh cookie that a rotation already replaced', async () => {
+  // The browser can still hold the previous cookie when the answer to a refresh was lost.
   const signedIn = await signUpAndIn('ada@example.com');
   const rotated = await refresh(asCookie(signedIn.refreshToken));
   expect(rotated.status).toBe(200);
-  const currentToken = refreshTokenOf(rotated);
+  const current = RefreshResponseSchema.parse(await rotated.json());
 
   const logout = await fetch(await url('/auth/logout'), {
     method: 'POST',
@@ -145,7 +146,40 @@ it('clears an obsolete refresh cookie without revoking the rotated session', asy
   });
   expect(logout.status).toBe(200);
   expect(logout.headers.get('set-cookie')).toContain('Max-Age=0');
-  expect((await refresh(asCookie(currentToken), 1)).status).toBe(200);
+
+  const session = await stand.prisma.session.findUniqueOrThrow({ where: { id: signedIn.sid } });
+  expect(session.revokedAt).toBeInstanceOf(Date);
+  await expectUnauthorized(await me(current.accessToken, 1));
+  await expectRefreshRefused(await refresh(asCookie(refreshTokenOf(rotated)), 1));
+});
+
+it('answers 200 and clears the cookie on logout with nothing to end', async () => {
+  const other = await signUpAndIn('ada@example.com');
+  const ended = await signUpAndIn('ada@example.com');
+  const cookies = [
+    undefined,
+    'refresh_token=not-a-jwt',
+    asCookie(signRefresh({ sub: other.userId, sid: other.sid, exp: inAWeek() }, 'x'.repeat(40))),
+    // A token of this server for another user's id must not end that user's session.
+    asCookie(signRefresh({ sub: crypto.randomUUID(), sid: other.sid, exp: inAWeek() })),
+    asCookie(ended.refreshToken),
+    asCookie(ended.refreshToken),
+  ];
+  for (const cookie of cookies) {
+    const logout = await fetch(await url('/auth/logout', 1), {
+      method: 'POST',
+      headers: cookie === undefined ? {} : { cookie },
+    });
+    expect(logout.status).toBe(200);
+    expect(await logout.json()).toEqual({});
+    const setCookie = logout.headers.get('set-cookie') ?? '';
+    expect(setCookie).toBe('refresh_token=; HttpOnly; SameSite=Strict; Path=/api/auth; Max-Age=0');
+  }
+
+  const first = await stand.prisma.session.findUniqueOrThrow({ where: { id: ended.sid } });
+  expect(first.revokedAt).toBeInstanceOf(Date);
+  expect((await me(other.accessToken)).status).toBe(200);
+  expect((await refresh(asCookie(other.refreshToken))).status).toBe(200);
 });
 
 it('keeps only the hash of the refresh token and sends it in a closed cookie', async () => {

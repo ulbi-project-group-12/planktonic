@@ -66,9 +66,10 @@ export class SessionRepository {
     });
   }
 
-  revokeByRefreshToken(id: string, userId: string, refreshTokenHash: string, now: Date) {
+  /** Ends the session only when it belongs to this user. Ending an ended session changes nothing. */
+  revokeOwned(id: string, userId: string, now: Date) {
     return this.prisma.session.updateMany({
-      where: { id, userId, refreshTokenHash, revokedAt: null, expiresAt: { gt: now } },
+      where: { id, userId, revokedAt: null },
       data: { revokedAt: now },
     });
   }
