@@ -65,4 +65,11 @@ export class SessionRepository {
       data: { revokedAt: now },
     });
   }
+
+  revokeByRefreshToken(id: string, userId: string, refreshTokenHash: string, now: Date) {
+    return this.prisma.session.updateMany({
+      where: { id, userId, refreshTokenHash, revokedAt: null, expiresAt: { gt: now } },
+      data: { revokedAt: now },
+    });
+  }
 }

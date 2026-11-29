@@ -8,7 +8,7 @@ import {
 } from '@app/contracts';
 import { PRODUCT_SLUG } from '@app/config/product';
 import { createStore } from 'zustand/vanilla';
-import { authLogin } from './generated/api';
+import { authLogin, getAuthLogoutUrl } from './generated/api';
 import {
   ApiError,
   apiFetch,
@@ -247,7 +247,7 @@ export async function signOut(): Promise<void> {
     }, LOGOUT_TIMEOUT_MS);
     try {
       // Logout uses the refresh cookie. A 401 here must not trigger a token refresh.
-      const response = await fetch('/api/auth/logout', {
+      const response = await fetch(getAuthLogoutUrl(), {
         method: 'POST',
         credentials: 'same-origin',
         signal: controller.signal,

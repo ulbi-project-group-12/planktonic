@@ -1,9 +1,11 @@
-import { screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearSignedOutFlag,
   ensureSessionHandlers,
+  getAuthMeQueryKey,
   sessionStore,
   setAccessTokenProvider,
   setRefreshHandler,
@@ -46,6 +48,8 @@ describe('AppLayout behind the login', () => {
   });
 
   afterEach(() => {
+    cleanup();
+    clearSignedOutFlag();
     sessionStore.setState({ accessToken: undefined, signedOut: false, restoreStatus: 'idle' });
     setAccessTokenProvider(undefined);
     setRefreshHandler(undefined);
@@ -68,12 +72,25 @@ describe('AppLayout behind the login', () => {
   });
 
   it('shows the signed-in user in the header and signs out from its menu', async () => {
+    const logout = vi.fn<(request: Request) => void>();
+    const refresh = vi.fn();
+    server.use(
+      http.post('/api/auth/logout', ({ request }) => {
+        logout(request);
+        return HttpResponse.json({});
+      }),
+      http.post('/api/auth/refresh', () => {
+        refresh();
+        return HttpResponse.json({ accessToken: 'unexpected-refresh' });
+      }),
+    );
     setAccessTokenProvider(() => sessionStore.getState().accessToken);
     sessionStore.setState({ accessToken: 'test-access-token' });
     const user = userEvent.setup();
-    renderLayout();
+    const { queryClient } = renderLayout();
 
     expect(await screen.findByText('content')).toBeInTheDocument();
+    expect(queryClient.getQueryData(getAuthMeQueryKey())).toEqual(profile);
     await user.click(screen.getByRole('button', { name: `Меню пользователя ${profile.name}` }));
     await user.click(screen.getByRole('menuitem', { name: /Выйти/ }));
 
@@ -81,6 +98,12 @@ describe('AppLayout behind the login', () => {
       expect(replace).toHaveBeenCalledExactlyOnceWith('/login');
     });
     expect(sessionStore.getState().accessToken).toBeUndefined();
+    expect(queryClient.getQueryData(getAuthMeQueryKey())).toBeUndefined();
+    expect(logout).toHaveBeenCalledOnce();
+    const request = logout.mock.calls[0]![0];
+    expect(request.credentials).toBe('same-origin');
+    expect(request.headers.has('authorization')).toBe(false);
+    expect(refresh).not.toHaveBeenCalled();
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
   });
 });

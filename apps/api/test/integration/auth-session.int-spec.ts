@@ -1,7 +1,12 @@
 // Refusal paths of device sessions and refresh rotation (UL-141) on real Postgres: what a
 // session row holds, and every way a refresh or access token must be turned away.
 import { createHash } from 'node:crypto';
-import { LoginResponseSchema, RefreshResponseSchema, RegisterResponseSchema } from '@app/contracts';
+import {
+  LoginResponseSchema,
+  LogoutResponseSchema,
+  RefreshResponseSchema,
+  RegisterResponseSchema,
+} from '@app/contracts';
 import { JwtService } from '@nestjs/jwt';
 import { afterAll, expect, it, vi } from 'vitest';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
@@ -103,6 +108,45 @@ function signRefresh(claims: Record<string, unknown>, secret = process.env.JWT_R
 }
 
 const inAWeek = () => Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
+
+it('logs out only the session identified by the refresh cookie', async () => {
+  const laptop = await signUpAndIn('ada@example.com');
+  const phone = await signUpAndIn('ada@example.com');
+  expect(laptop.sid).not.toBe(phone.sid);
+
+  const logout = await fetch(await url('/auth/logout'), {
+    method: 'POST',
+    headers: { cookie: asCookie(laptop.refreshToken) },
+  });
+  expect(logout.status).toBe(200);
+  expect(LogoutResponseSchema.parse(await logout.json())).toEqual({});
+  const setCookie = logout.headers.get('set-cookie') ?? '';
+  expect(setCookie).toMatch(/^refresh_token=;/);
+  expect(setCookie).toContain('Max-Age=0');
+  expect(setCookie).toContain('Path=/api/auth');
+
+  const revoked = await stand.prisma.session.findUniqueOrThrow({ where: { id: laptop.sid } });
+  expect(revoked.revokedAt).toBeInstanceOf(Date);
+  await expectUnauthorized(await me(laptop.accessToken, 1));
+  await expectRefreshRefused(await refresh(asCookie(laptop.refreshToken), 1));
+  expect((await me(phone.accessToken, 1)).status).toBe(200);
+  expect((await refresh(asCookie(phone.refreshToken), 1)).status).toBe(200);
+});
+
+it('clears an obsolete refresh cookie without revoking the rotated session', async () => {
+  const signedIn = await signUpAndIn('ada@example.com');
+  const rotated = await refresh(asCookie(signedIn.refreshToken));
+  expect(rotated.status).toBe(200);
+  const currentToken = refreshTokenOf(rotated);
+
+  const logout = await fetch(await url('/auth/logout'), {
+    method: 'POST',
+    headers: { cookie: asCookie(signedIn.refreshToken) },
+  });
+  expect(logout.status).toBe(200);
+  expect(logout.headers.get('set-cookie')).toContain('Max-Age=0');
+  expect((await refresh(asCookie(currentToken), 1)).status).toBe(200);
+});
 
 it('keeps only the hash of the refresh token and sends it in a closed cookie', async () => {
   const signedIn = await signUpAndIn(
