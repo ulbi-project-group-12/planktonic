@@ -3,7 +3,7 @@
 // requestId, userId and instanceId. No bodies, no headers: the redact layer of UL-169 adds a second
 // net, but the first defence is that secrets never reach the serializer input at all.
 import { randomUUID } from 'node:crypto';
-import type { Level } from 'pino';
+import type { Level, LevelWithSilent } from 'pino';
 import { stdSerializers } from 'pino-http';
 
 /** Minimal request shape every logging hook reads; Express adds `user` in the auth guard. */
@@ -92,6 +92,19 @@ export function generateRequestId(request: LoggingRequest, response: GenReqIdRes
     typeof incoming === 'string' && SAFE_REQUEST_ID.test(incoming) ? incoming : randomUUID();
   response.setHeader(REQUEST_ID_HEADER, id);
   return id;
+}
+
+/**
+ * The pino level: API_LOG_LEVEL when set, else info, and silent in tests. An empty value counts
+ * as unset here too: the env schema maps `API_LOG_LEVEL=` to undefined, and ConfigService then
+ * falls back to process.env and hands out the empty string, which pino refuses at startup.
+ */
+export function resolveLogLevel(
+  configured: LevelWithSilent | '' | undefined,
+  nodeEnv: string,
+): LevelWithSilent {
+  if (configured !== undefined && configured !== '') return configured;
+  return nodeEnv === 'test' ? 'silent' : 'info';
 }
 
 // GET /api/health is probed by Docker every 10 s and by Traefik every 5 s on each replica.

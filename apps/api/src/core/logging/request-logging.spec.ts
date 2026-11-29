@@ -5,6 +5,7 @@ import {
   isLivenessProbe,
   generateRequestId,
   loggableUrl,
+  resolveLogLevel,
   stripSensitiveQueryParams,
 } from './request-logging.js';
 
@@ -95,6 +96,23 @@ describe('generateRequestId', () => {
     const response = responseMock();
     const id = generateRequestId({}, response);
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe('resolveLogLevel', () => {
+  it('uses the configured level', () => {
+    expect(resolveLogLevel('debug', 'production')).toBe('debug');
+    expect(resolveLogLevel('info', 'test')).toBe('info');
+  });
+
+  // `API_LOG_LEVEL=` is how .env.example and compose.prod.yml spell "use the default".
+  it.each([undefined, ''] as const)('falls back to info when the level is %o', (configured) => {
+    expect(resolveLogLevel(configured, 'production')).toBe('info');
+    expect(resolveLogLevel(configured, 'development')).toBe('info');
+  });
+
+  it.each([undefined, ''] as const)('stays silent in tests when the level is %o', (configured) => {
+    expect(resolveLogLevel(configured, 'test')).toBe('silent');
   });
 });
 

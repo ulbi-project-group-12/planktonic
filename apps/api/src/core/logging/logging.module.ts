@@ -9,6 +9,7 @@ import {
   createSerializers,
   generateRequestId,
   isLivenessProbe,
+  resolveLogLevel,
   type LoggingRequest,
 } from './request-logging.js';
 
@@ -42,9 +43,10 @@ import {
             // the socket gateway, Redis errors) must name their replica too. It replaces
             // pino's `hostname`, which is the same value under another name.
             base: { pid: process.pid, instanceId },
-            level:
-              config.get('API_LOG_LEVEL', { infer: true }) ??
-              (config.get('NODE_ENV', { infer: true }) === 'test' ? 'silent' : 'info'),
+            level: resolveLogLevel(
+              config.get('API_LOG_LEVEL', { infer: true }),
+              config.get('NODE_ENV', { infer: true }),
+            ),
             // wrapSerializers: false — the serializers read the raw request: the wrapped input
             // is the std-serialized copy, which has no user the auth guard attached.
             wrapSerializers: false,
