@@ -65,4 +65,12 @@ export class SessionRepository {
       data: { revokedAt: now },
     });
   }
+
+  /** Ends the session only when it belongs to this user. Ending an ended session changes nothing. */
+  revokeOwned(id: string, userId: string, now: Date) {
+    return this.prisma.session.updateMany({
+      where: { id, userId, revokedAt: null },
+      data: { revokedAt: now },
+    });
+  }
 }
