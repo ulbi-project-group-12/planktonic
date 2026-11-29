@@ -63,6 +63,31 @@ describe('validateEnv', () => {
     expect(errorOf({ API_HOST: '   ', DATABASE_URL, REDIS_URL })).toContain('API_HOST');
   });
 
+  it('leaves API_LOG_LEVEL unset by default, so the logging module picks the level', () => {
+    expect(validateEnv({ DATABASE_URL, REDIS_URL }).API_LOG_LEVEL).toBeUndefined();
+    expect(
+      validateEnv({ API_LOG_LEVEL: '', DATABASE_URL, REDIS_URL }).API_LOG_LEVEL,
+    ).toBeUndefined();
+  });
+
+  it.each(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])(
+    'accepts API_LOG_LEVEL=%s',
+    (level) => {
+      expect(validateEnv({ API_LOG_LEVEL: level, DATABASE_URL, REDIS_URL }).API_LOG_LEVEL).toBe(
+        level,
+      );
+    },
+  );
+
+  it.each(['verbose', 'INFO', 'log', '30'])(
+    'rejects API_LOG_LEVEL=%s, naming the variable and not the value',
+    (level) => {
+      const message = errorOf({ API_LOG_LEVEL: level, DATABASE_URL, REDIS_URL });
+      expect(message).toContain('API_LOG_LEVEL');
+      expect(message).not.toContain(`"${level}"`);
+    },
+  );
+
   it('coerces API_PORT to a number', () => {
     expect(validateEnv({ API_PORT: '4000', DATABASE_URL, REDIS_URL }).API_PORT).toBe(4000);
   });

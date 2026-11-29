@@ -8,6 +8,8 @@ import { LoginAttemptsConnection } from './login/login-attempts.connection.js';
 import { LoginController } from './login/login.controller.js';
 import { LoginRepository } from './login/login.repository.js';
 import { LoginService } from './login/login.service.js';
+import { LogoutController } from './logout/logout.controller.js';
+import { LogoutService } from './logout/logout.service.js';
 import { MeController } from './me/me.controller.js';
 import { RefreshController } from './refresh/refresh.controller.js';
 import { RefreshService } from './refresh/refresh.service.js';
@@ -19,7 +21,13 @@ import { RegisterService } from './register/register.service.js';
 
 @Module({
   imports: [ConfigModule, JwtModule.register({})],
-  controllers: [RegisterController, LoginController, MeController, RefreshController],
+  controllers: [
+    RegisterController,
+    LoginController,
+    MeController,
+    RefreshController,
+    LogoutController,
+  ],
   providers: [
     RegisterService,
     PasswordBreachService,
@@ -29,6 +37,7 @@ import { RegisterService } from './register/register.service.js';
     LoginRepository,
     AuthRepository,
     RefreshService,
+    LogoutService,
     SessionRepository,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],

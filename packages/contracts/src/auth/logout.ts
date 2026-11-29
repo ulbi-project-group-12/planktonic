@@ -5,6 +5,6 @@ import { z } from 'zod';
  * The server revokes the refresh credentials associated with the httpOnly cookie
  * and clears the cookie in the response.
  */
-export const LogoutResponseSchema = z.object({});
+export const LogoutResponseSchema = z.looseObject({});
 
 export type LogoutResponse = z.infer<typeof LogoutResponseSchema>;

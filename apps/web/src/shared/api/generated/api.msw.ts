@@ -16,6 +16,8 @@ import type {
   AuthLogin429,
   AuthLogin503,
   AuthLoginBody,
+  AuthLogout200,
+  AuthLogout503,
   AuthMe200,
   AuthMe401,
   AuthRefresh200,
@@ -267,6 +269,23 @@ export const getAuthRefreshResponseMock503 = (
   statusCode: faker.helpers.arrayElement([503] as const),
   message: faker.helpers.arrayElement(['Refresh is unavailable'] as const),
   error: faker.helpers.arrayElement(['Service Unavailable'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthLogoutResponseMock = (
+  overrideResponse: Partial<Extract<AuthLogout200, object>> = {},
+): AuthLogout200 => ({ ...overrideResponse });
+
+export const getAuthLogoutResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthLogout200, object>> = {},
+): AuthLogout200 => ({ ...overrideResponse });
+
+export const getAuthLogoutResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthLogout503, object>> = {},
+): AuthLogout503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -1713,6 +1732,72 @@ export const getAuthRefreshMockHandler503 = (
             ? await overrideResponse(info)
             : overrideResponse
           : getAuthRefreshResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthLogoutMockHandler = (
+  overrideResponse?:
+    | AuthLogout200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthLogout200> | AuthLogout200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/logout',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthLogoutResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthLogoutMockHandler200 = (
+  overrideResponse?:
+    | AuthLogout200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthLogout200> | AuthLogout200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/logout',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthLogoutResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthLogoutMockHandler503 = (
+  overrideResponse?:
+    | AuthLogout503
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthLogout503> | AuthLogout503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/logout',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthLogoutResponseMock503(),
         { status: 503 },
       );
     },
@@ -4076,6 +4161,7 @@ export const getApiMock = () => [
   getAuthLoginMockHandler(),
   getAuthMeMockHandler(),
   getAuthRefreshMockHandler(),
+  getAuthLogoutMockHandler(),
   getHealthLiveMockHandler(),
   getHealthReadyMockHandler(),
   getMessagesCreateMockHandler(),

@@ -21,6 +21,8 @@ export * from './authLogin503Error';
 export * from './authLogin503Message';
 export * from './authLogin503StatusCode';
 export * from './authLoginBody';
+export * from './authLogout200';
+export * from './authLogout503';
 export * from './authMe200';
 export * from './authMe401';
 export * from './authMe401Message';
