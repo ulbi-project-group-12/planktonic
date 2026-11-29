@@ -231,8 +231,8 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   URL loses the `token` and `X-Amz-*` query params and the invite token of
   `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret in its
   path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
-- Levels are pino's numbers (30 info, 40 warn, 50 error). A 5xx response or one that broke off
-  is logged at error, everything else at info. `API_LOG_LEVEL` sets the threshold: one of
+- Levels are pino's numbers (30 info, 40 warn, 50 error). A 5xx response or a response
+  stream error is logged at error, everything else at info (a client that hangs up early too). `API_LOG_LEVEL` sets the threshold: one of
   `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.
 - `GET /api/health` writes no completion line: Docker and Traefik probe it every few seconds.
 - A request the body parser rejects (malformed JSON, a body over the size limit) is answered

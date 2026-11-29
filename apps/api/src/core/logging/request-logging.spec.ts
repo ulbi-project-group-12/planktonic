@@ -45,6 +45,9 @@ describe('loggableUrl', () => {
     ['/api/Invites/secret-invite-token/', '/api/Invites/[redacted]/'],
     // Express hands a sub-router the URL without its mount path.
     ['/invites/secret-invite-token', '/invites/[redacted]'],
+    // An absolute-form request target: Express routes it by its path all the same.
+    ['http://api.example/api/invites/secret-invite-token/accept', '/api/invites/[redacted]/accept'],
+    ['HTTPS://api.example:8443/api/invites/secret-invite-token?a=1', '/api/invites/[redacted]?a=1'],
   ])('replaces the invite token of %s', (url, expected) => {
     expect(loggableUrl(url)).toBe(expected);
   });
@@ -145,7 +148,7 @@ describe('completionLogLevel', () => {
     expect(completionLogLevel({}, { statusCode })).toBe('error');
   });
 
-  it('logs a response that broke off at error whatever its status', () => {
+  it('logs a response stream error at error whatever its status', () => {
     expect(completionLogLevel({}, { statusCode: 200 }, new Error('aborted'))).toBe('error');
   });
 });

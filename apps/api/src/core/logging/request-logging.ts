@@ -75,7 +75,9 @@ export function stripSensitiveQueryParams(url: string): string {
 
 /** The URL a request record may carry: no credential query param, no secret path segment. */
 export function loggableUrl(url: string): string {
-  const stripped = stripSensitiveQueryParams(url);
+  // A request target may be absolute (`GET http://host/api/... HTTP/1.1`); Node passes it on
+  // as is and Express still routes it by its path. Only the path and the query are logged.
+  const stripped = stripSensitiveQueryParams(url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, ''));
   const queryStart = stripped.indexOf('?');
   if (queryStart === -1) return redactSecretPathSegments(stripped);
   return redactSecretPathSegments(stripped.slice(0, queryStart)) + stripped.slice(queryStart);
@@ -122,8 +124,9 @@ export function isLivenessProbe(request: LoggingRequest): boolean {
 }
 
 /**
- * pino-http customLogLevel: a 5xx or a response that broke off is an error, everything else
- * is info. pino-http alone writes "request errored" at info, where a level filter misses it.
+ * pino-http customLogLevel: a 5xx or a response stream error is an error, everything else is
+ * info. pino-http alone writes "request errored" at info, where a level filter misses it. A
+ * client that hangs up early ("request aborted") stays at info: that is not a server fault.
  */
 export function completionLogLevel(
   _request: unknown,
