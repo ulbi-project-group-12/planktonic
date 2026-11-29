@@ -211,7 +211,8 @@ export class WorkspaceRepository {
 
   revokeInvite(inviteId: string) {
     return this.prisma.invite.updateMany({
-      where: { id: inviteId, revokedAt: null },
+      // A link somebody already joined through stays "used": revoking it changes nothing.
+      where: { id: inviteId, revokedAt: null, consumedAt: null },
       data: { revokedAt: new Date() },
     });
   }

@@ -225,3 +225,65 @@ describe('POST /api/invites/:inviteId/revoke', () => {
     ).toBeNull();
   });
 });
+
+describe('revocation against acceptance and member removal', () => {
+  it('never lets a guest in through a link that was revoked at the same moment', async () => {
+    const workspace = await createWorkspace();
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const invite = await createInvite(workspace.slug, 'MEMBER');
+      const row = await stand.prisma.invite.findUniqueOrThrow({
+        where: { tokenHash: hashToken(invite.token) },
+      });
+      const guest = await stand.prisma.user.create({
+        data: { name: 'guest', email: `guest-${String(attempt)}@users.invalid`, passwordHash: '!' },
+      });
+
+      const [accept, revoke] = await Promise.all([
+        request(guest.id, 'POST', `/invites/${invite.token}/accept`),
+        request(DEFAULT_AUTHOR_ID, 'POST', `/invites/${row.id}/revoke`),
+      ]);
+
+      expect(revoke.status).toBe(204);
+      const after = await stand.prisma.invite.findUniqueOrThrow({ where: { id: row.id } });
+      const membership = await stand.prisma.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId: workspace.id, userId: guest.id } },
+      });
+      if (accept.status === 200) {
+        // The guest won: the link is used, and the late revocation leaves it that way.
+        expect(membership).not.toBeNull();
+        expect(after.consumedAt).not.toBeNull();
+        expect(after.revokedAt).toBeNull();
+      } else {
+        expect(accept.status).toBe(410);
+        expect(InviteGoneResponseSchema.parse(await accept.json()).code).toBe('invite_revoked');
+        expect(membership).toBeNull();
+        expect(after.consumedAt).toBeNull();
+        expect(after.revokedAt).not.toBeNull();
+      }
+    }
+  });
+
+  it('keeps a used link "used" when it is revoked afterwards', async () => {
+    const workspace = await createWorkspace();
+    const invite = await createInvite(workspace.slug, 'MEMBER');
+    const row = await stand.prisma.invite.findUniqueOrThrow({
+      where: { tokenHash: hashToken(invite.token) },
+    });
+    const guest = await stand.prisma.user.create({
+      data: { name: 'guest', email: 'guest@users.invalid', passwordHash: '!' },
+    });
+    expect((await request(guest.id, 'POST', `/invites/${invite.token}/accept`)).status).toBe(200);
+
+    expect((await request(DEFAULT_AUTHOR_ID, 'POST', `/invites/${row.id}/revoke`)).status).toBe(
+      204,
+    );
+
+    expect(
+      (await stand.prisma.invite.findUniqueOrThrow({ where: { id: row.id } })).revokedAt,
+    ).toBeNull();
+    const preview = await request(guest.id, 'GET', `/invites/${invite.token}`);
+    expect(preview.status).toBe(410);
+    expect(InviteGoneResponseSchema.parse(await preview.json()).code).toBe('invite_consumed');
+  });
+});
