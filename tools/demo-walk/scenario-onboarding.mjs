@@ -105,7 +105,9 @@ async function api(base, person, path) {
 
 /**
  * Watches one window: the requests `method path` it sends (with their answers) and every address
- * it shows. `settled()` waits until each request seen has its answer.
+ * it shows. `settled()` waits until each request seen has its answer and keeps watching, so a
+ * request sent later (a second refresh after a 401, say) is still counted; `stop()` ends the watch
+ * and returns the answers of everything seen.
  */
 function watch(w, win, method, path) {
   const requests = new Map();
@@ -142,6 +144,9 @@ function watch(w, win, method, path) {
     visited,
     async settled() {
       for (let i = 0; i < 50 && [...requests.values()].includes(null); i++) await w.sleep(100);
+      return [...requests.values()];
+    },
+    stop() {
       for (const off of offs) off();
       return [...requests.values()];
     },
@@ -337,9 +342,13 @@ export async function scenario(w) {
     throw new Error(
       `the guest's load: refresh answers ${js(guestRefresh)}, pages ${js(again.visited)}`,
     );
-  log('used link: one POST /api/auth/refresh (200), no login page');
   await w.beat('used-link');
   await w.hold();
+  // Counted over the whole beat: a request the page answered with 401 would refresh once more.
+  const guestRefreshAll = again.stop();
+  if (js(guestRefreshAll) !== '[200]')
+    throw new Error(`the guest's load: a late refresh, answers ${js(guestRefreshAll)}`);
+  log('used link: one POST /api/auth/refresh (200), no login page');
 
   /* ── projects: the empty section and its "+" ─────────────────────────────────────────────── */
   const { web, mobile, taken } = PROJECTS;
@@ -424,7 +433,8 @@ export async function scenario(w) {
     `(${field('Ключ')}).closest('div:has(> label)')?.innerText.includes('Этот ключ уже занят')`,
     'the taken-key message under the field',
   );
-  const createAnswers = await create.settled();
+  await create.settled();
+  const createAnswers = create.stop();
   if (js(createAnswers) !== '[409]') throw new Error(`the create answers: ${js(createAnswers)}`);
   if (!(await a.eval(atPath(projectPath('create'))))) throw new Error('the form was left');
   if (js([...(await projectsByApi(w))].sort()) !== js([...both].sort()))
@@ -462,9 +472,12 @@ export async function scenario(w) {
   const ownerRefresh = await reload.settled();
   if (js(ownerRefresh) !== '[200]' || reload.visited.some((path) => path.startsWith('/login')))
     throw new Error(`the reload: refresh answers ${js(ownerRefresh)}, pages ${js(reload.visited)}`);
-  log('reload: one POST /api/auth/refresh (200), no login page, same project page');
   await w.beat('reload-done');
   await w.hold();
+  const ownerRefreshAll = reload.stop();
+  if (js(ownerRefreshAll) !== '[200]')
+    throw new Error(`the reload: a late refresh, answers ${js(ownerRefreshAll)}`);
+  log('reload: one POST /api/auth/refresh (200), no login page, same project page');
 
   /* ── the profile: a new name and a time zone ─────────────────────────────────────────────── */
   await w.beat('profile');
