@@ -61,13 +61,15 @@ describe('ActiveInvitesSection', () => {
       screen.getByText(formatInviteExpiresAt(memberInvite.expiresAt, new Date())),
     ).toBeVisible();
     expect(screen.getByRole('columnheader', { name: 'Действует до' })).toBeVisible();
+    expect(screen.getByText('2')).toBeVisible();
   });
 
-  it('shows an empty state when there are no active invitations', async () => {
+  it('shows an empty state without a count when there are no active invitations', async () => {
     mockInvites([]);
     renderWithApi(<ActiveInvitesSection workspaceSlug="my-team" />);
 
     expect(await screen.findByText('Нет активных приглашений')).toBeVisible();
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
   });
 
   it('asks for confirmation and removes the revoked invitation from the list', async () => {
@@ -87,6 +89,7 @@ describe('ActiveInvitesSection', () => {
       expect(screen.queryByText('Ada')).not.toBeInTheDocument();
     });
     expect(screen.getByText('Grace')).toBeVisible();
+    expect(screen.getByText('1')).toBeVisible();
   });
 
   it('keeps the invitation when the confirmation is cancelled', async () => {

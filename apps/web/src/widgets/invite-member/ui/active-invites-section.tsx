@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useInviteList } from '@/shared/api';
-import { Alert, Skeleton, Typography } from '@/shared/ui';
+import { Alert, Badge, Skeleton, Typography } from '@/shared/ui';
 import { ActiveInvitesTable } from './active-invites-table';
 
 interface ActiveInvitesSectionProps {
@@ -13,13 +13,19 @@ export function ActiveInvitesSection({ workspaceSlug }: ActiveInvitesSectionProp
   const invites = useInviteList(workspaceSlug);
   const [actionError, setActionError] = useState<string>();
   const [now] = useState(() => new Date());
+  const activeCount = invites.isSuccess ? invites.data.length : 0;
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby="active-invites-heading">
       <div className="flex flex-col gap-1">
-        <Typography as="h2" size="h4" id="active-invites-heading">
-          Активные приглашения
-        </Typography>
+        <div className="flex items-center gap-2">
+          <Typography as="h2" size="h4" id="active-invites-heading">
+            Активные приглашения
+          </Typography>
+          {activeCount > 0 ? (
+            <Badge count={activeCount} variant="muted" className="text-body-xs" />
+          ) : null}
+        </div>
         <Typography as="p" size="body-s" color="text-secondary">
           Одноразовые ссылки, по которым ещё можно войти в пространство. Саму ссылку после создания
           показать нельзя: сервер хранит только её хэш.
