@@ -1,4 +1,5 @@
 import { act, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -98,6 +99,71 @@ describe('InviteMemberDialog', () => {
     expect(screen.getByRole('button', { name: 'Скопировано' })).toBeInTheDocument();
     advance(2000);
     expect(screen.getByRole('button', { name: 'Копировать' })).toBeInTheDocument();
+  });
+
+  it('creates the initial invite only once under StrictMode', async () => {
+    let posts = 0;
+    server.use(
+      http.post('/api/workspaces/:slug/invites', () => {
+        posts += 1;
+        return HttpResponse.json({ token: 'tok-strict', role: 'MEMBER' }, { status: 201 });
+      }),
+    );
+    renderWithApi(
+      <StrictMode>
+        <InviteMemberDialog
+          isShown
+          onClose={() => {}}
+          workspaceSlug="demo-hq"
+          inviterRole="OWNER"
+        />
+      </StrictMode>,
+    );
+
+    const linkInput = await screen.findByLabelText('Invite-ссылка');
+    await waitFor(() => {
+      expect(linkInput).toHaveValue('http://localhost:3000/invite/tok-strict');
+    });
+    expect(posts).toBe(1);
+  });
+
+  it('copies through the selection fallback when the clipboard API is rejected', async () => {
+    const user = userEvent.setup();
+    const writeText = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValue(new Error('clipboard denied'));
+    const originalExecCommand = Object.getOwnPropertyDescriptor(document, 'execCommand');
+    const execCommand = vi.fn().mockReturnValue(true);
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
+
+    try {
+      mockInviteCreate('tok-fallback');
+      renderWithApi(
+        <InviteMemberDialog
+          isShown
+          onClose={() => {}}
+          workspaceSlug="demo-hq"
+          inviterRole="OWNER"
+        />,
+      );
+
+      const linkInput = await screen.findByLabelText('Invite-ссылка');
+      await waitFor(() => {
+        expect(linkInput).toHaveValue('http://localhost:3000/invite/tok-fallback');
+      });
+      await user.click(screen.getByRole('button', { name: 'Копировать' }));
+
+      expect(await screen.findByRole('button', { name: 'Скопировано' })).toBeInTheDocument();
+      expect(execCommand).toHaveBeenCalledWith('copy');
+      expect(screen.queryByText(/Не удалось скопировать/)).not.toBeInTheDocument();
+    } finally {
+      writeText.mockRestore();
+      if (originalExecCommand) {
+        Object.defineProperty(document, 'execCommand', originalExecCommand);
+      } else {
+        Reflect.deleteProperty(document, 'execCommand');
+      }
+    }
   });
 
   it('offers the admin only the member role (ADR-0002 §2)', async () => {
