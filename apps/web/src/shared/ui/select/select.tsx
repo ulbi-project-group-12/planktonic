@@ -282,6 +282,11 @@ function Select({
           data-slot="select"
           className={cn(
             'relative flex w-full items-center rounded-xl border border-line-input bg-surface text-caption outline-none transition-shadow',
+            // The focus/open ring lives on this wrapper, not on the stretched button: the
+            // wrapper clips its children (overflow-hidden, one-line chips), which would cut
+            // the button's own outer ring down to nothing (WCAG 1.4.11 needs it visible).
+            'has-[>button:focus-visible]:border-brand-primary has-[>button:focus-visible]:ring-3 has-[>button:focus-visible]:ring-brand-ring',
+            open && 'border-brand-primary ring-3 ring-brand-ring',
             chipsWrap ? 'min-h-10' : 'h-10 overflow-hidden',
             disabled && 'pointer-events-none opacity-60',
             className,
@@ -301,7 +306,13 @@ function Select({
               // spread: jsx-a11y-x mistakenly reports aria-invalid as unsupported on
               // role=button, though it is a global ARIA attribute (Field error wiring)
               {...(ariaInvalid !== undefined ? { 'aria-invalid': ariaInvalid } : null)}
-              className={cn(triggerClass, 'absolute inset-0 h-full')}
+              className={cn(
+                triggerClass,
+                'absolute inset-0 h-full',
+                // the wrapper draws the border and the ring (see above): no second outline
+                'border-transparent focus-visible:border-transparent focus-visible:ring-0',
+                'data-[state=open]:border-transparent data-[state=open]:ring-0',
+              )}
             >
               {value.length === 0 ? (
                 <span className="flex-1 text-left text-fg-muted">{placeholder}</span>
