@@ -90,3 +90,29 @@ it('shows Russian validation messages and sends nothing for an empty name', asyn
   expect(await screen.findByText('Введите название проекта')).toBeInTheDocument();
   expect(patch).not.toHaveBeenCalled();
 });
+
+it('refreshes the cached edit right when saving is forbidden', async () => {
+  let canEditProject = true;
+  server.use(
+    http.get(`${url}/${key}`, () => HttpResponse.json({ ...original, canEditProject })),
+    http.patch(`${url}/${key}`, () => {
+      canEditProject = false;
+      return HttpResponse.json(
+        { statusCode: 403, message: 'Project update forbidden', error: 'Forbidden' },
+        { status: 403 },
+      );
+    }),
+  );
+  const user = userEvent.setup();
+  const { queryClient } = renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+
+  await screen.findByRole('textbox', { name: 'Название' });
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+  expect(await screen.findByText('Нет права редактировать проект')).toBeInTheDocument();
+  await waitFor(() => {
+    expect(queryClient.getQueryData(projectKeys.detail(slug, key))).toMatchObject({
+      canEditProject: false,
+    });
+  });
+});
