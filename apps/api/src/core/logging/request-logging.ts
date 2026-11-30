@@ -55,33 +55,49 @@ export const REDACTED = '[redacted]';
 
 // Keys whose values are credentials or private user content (STACK §13). The bare path covers
 // a field directly on the logged object; `*.key` covers the same field one object deeper, which
-// is where `err`, `req` or an integration result usually carries it. fast-redact has no recursive
-// `**` operator, so the whitelist serializers stay the first line of defence.
+// is where `err`, `req`, a socket handshake or an integration result usually carries it.
+// fast-redact has no recursive `**` operator and does not look into arrays, so the whitelist
+// serializers stay the first line of defence. `token` alone misses the camel-case names this
+// codebase really uses (`accessToken`, `refreshToken`, `passwordHash`), so they are listed too;
+// `auth` is a socket handshake's credential object, `authorization`/`cookie` a header object
+// logged without its `headers` parent. Every key costs two paths on every log line (about half
+// a microsecond each), so the list holds the names the code has, not every name it could have.
 const SENSITIVE_LOG_KEYS = [
   'token',
+  'accessToken',
+  'refreshToken',
   'password',
+  'passwordHash',
   'secret',
   'apiKey',
+  'auth',
+  'authorization',
+  'cookie',
   'body',
   'content',
   'prompt',
   'completion',
 ] as const;
 
+// Credential headers in their lowercase wire form (Node lowercases every incoming name).
+const SENSITIVE_HEADERS = [
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'set-cookie',
+  'x-hub-signature-256',
+  'x-telegram-bot-api-secret-token',
+] as const;
+
 /**
  * pino's second net for values a future serializer or a manual log call accidentally includes.
- * Headers are lowercase because Node lowercases every incoming header name; hyphenated names use
- * fast-redact's bracket syntax. `set-cookie` is the response half of the cookie credential.
+ * `*.headers[...]` covers `req`, `res`, a socket `handshake` or an error that carries headers;
+ * hyphenated names use fast-redact's bracket syntax.
  */
 export function createLogRedaction() {
   return {
     paths: [
-      'req.headers.authorization',
-      'req.headers["proxy-authorization"]',
-      'req.headers.cookie',
-      'res.headers["set-cookie"]',
-      'req.headers["x-hub-signature-256"]',
-      'req.headers["x-telegram-bot-api-secret-token"]',
+      ...SENSITIVE_HEADERS.map((header) => `*.headers["${header}"]`),
       ...SENSITIVE_LOG_KEYS.flatMap((key) => [key, `*.${key}`]),
     ],
     censor: REDACTED,

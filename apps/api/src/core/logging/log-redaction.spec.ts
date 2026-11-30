@@ -125,6 +125,58 @@ describe('createLogRedaction', () => {
     });
   });
 
+  it('redacts the camel-case session tokens, a password hash and a socket handshake', () => {
+    const secrets = {
+      accessToken: 'unit-access-token-3d8e',
+      refreshToken: 'unit-refresh-token-3d8e',
+      sessionAccessToken: 'unit-session-access-token-3d8e',
+      sessionRefreshToken: 'unit-session-refresh-token-3d8e',
+      passwordHash: 'unit-password-hash-3d8e',
+      handshakeToken: 'unit-handshake-auth-token-3d8e',
+      handshakeCookie: 'unit-handshake-cookie-3d8e',
+      handshakeAuthorization: 'unit-handshake-authorization-3d8e',
+      bareAuthorization: 'unit-bare-authorization-3d8e',
+      bareCookie: 'unit-bare-cookie-3d8e',
+    };
+    const { logger, output, line } = captureLogger();
+
+    logger.info(
+      {
+        accessToken: secrets.accessToken,
+        refreshToken: secrets.refreshToken,
+        session: {
+          userId: 'unit-user-id',
+          accessToken: secrets.sessionAccessToken,
+          refreshToken: secrets.sessionRefreshToken,
+        },
+        user: { id: 'unit-user-id', passwordHash: secrets.passwordHash },
+        handshake: {
+          auth: { token: secrets.handshakeToken },
+          headers: {
+            cookie: `refresh_token=${secrets.handshakeCookie}`,
+            authorization: `Bearer ${secrets.handshakeAuthorization}`,
+          },
+        },
+        headers: {
+          authorization: `Bearer ${secrets.bareAuthorization}`,
+          cookie: `refresh_token=${secrets.bareCookie}`,
+        },
+      },
+      'session issued',
+    );
+
+    for (const secret of Object.values(secrets)) {
+      expect(output()).not.toContain(secret);
+    }
+    // What a debugger needs stays: the message and the ids next to the redacted values.
+    expect(line()).toMatchObject({
+      msg: 'session issued',
+      session: { userId: 'unit-user-id', accessToken: REDACTED },
+      user: { id: 'unit-user-id', passwordHash: REDACTED },
+      handshake: { auth: REDACTED, headers: { cookie: REDACTED, authorization: REDACTED } },
+    });
+  });
+
   it('keeps query credentials and request bodies out of a request record', () => {
     const secrets = {
       queryToken: 'unit-query-token-51ad',
