@@ -38,6 +38,10 @@ because Cloudflare hides it.
 | 443/tcp | Cloudflare ranges only | the same                                                   |
 | other   | nobody                 | `ufw default deny incoming`, for host services only        |
 
+`ufw limit` refuses an address that opens 6 or more SSH connections within 30 seconds, so a
+script polling SSH in a loop locks itself out for a while ("Connection refused"). Wait a minute,
+or poll the site instead of SSH.
+
 Why not `ufw` for 80 and 443: Docker publishes ports through DNAT and the `FORWARD` chain, so
 `ufw`'s `INPUT` rules never see that traffic, and a `ufw deny 443` would not stop anything.
 Docker leaves the `DOCKER-USER` chain to the admin; the script hangs a chain of Cloudflare ranges
