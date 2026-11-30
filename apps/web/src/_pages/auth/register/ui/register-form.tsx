@@ -27,7 +27,7 @@ function PasswordVisibilityButton({
       type="button"
       // The name says what a press does; an aria-pressed on top would announce the state twice.
       aria-label={`${visible ? 'Скрыть' : 'Показать'} ${label}`}
-      className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-2 focus-visible:ring-brand-primary/40 focus-visible:outline-none"
+      className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:outline-none"
       onMouseDown={(event) => {
         event.preventDefault();
       }}

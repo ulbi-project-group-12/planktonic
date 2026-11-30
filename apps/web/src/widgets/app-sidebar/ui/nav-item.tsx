@@ -5,7 +5,7 @@ export const navItemClass = cn(
   'flex items-center gap-2 rounded-button px-3 py-2 text-caption font-bold text-fg-secondary outline-none',
   'cursor-pointer',
   'hover:bg-sunken hover:text-fg-primary',
-  'focus-visible:ring-3 focus-visible:ring-brand-primary/40',
+  'focus-visible:ring-3 focus-visible:ring-brand-ring',
   'aria-[current=page]:bg-brand-subtle aria-[current=page]:text-brand-text',
   // Disabled items are spans with aria-disabled, so the `disabled:` variant never matched them.
   'aria-disabled:pointer-events-none aria-disabled:opacity-50',

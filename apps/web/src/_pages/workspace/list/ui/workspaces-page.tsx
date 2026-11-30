@@ -88,7 +88,7 @@ export function WorkspacesPage() {
           <li key={workspace.slug}>
             <Link
               href={routes.workspace(workspace.slug)}
-              className="flex items-center gap-3 rounded-button border border-line bg-surface p-3 outline-none transition-colors hover:bg-sunken focus-visible:ring-3 focus-visible:ring-brand-primary/40"
+              className="flex items-center gap-3 rounded-button border border-line bg-surface p-3 outline-none transition-colors hover:bg-sunken focus-visible:ring-3 focus-visible:ring-brand-ring"
             >
               <Avatar name={workspace.name} size="l" />
               <div className="flex min-w-0 flex-col">
