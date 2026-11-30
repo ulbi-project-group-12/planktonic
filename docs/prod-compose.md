@@ -23,7 +23,8 @@ everything else goes to web. A request for any other host name gets 404.
 ## Ports and networks
 
 - **Published:** Traefik's HTTP entrypoint only, on `HTTP_BIND:HTTP_PORT` (`127.0.0.1:58180` by
-  default; the server sets `0.0.0.0` and `80`). TLS on 443 arrives with UL-163.
+  default; the server sets `0.0.0.0` and `80`). On the server `compose.prod.tls.yml` adds HTTPS on
+  443; see [server-setup.md](server-setup.md).
 - **Not published:** Postgres 5432, Redis 6379, SeaweedFS 8333/8888/9333, the api 3001 and its
   metrics listener 9464, the web 3000, and Traefik's internal entrypoint 8082 (`/ping` and its
   Prometheus `/metrics`).

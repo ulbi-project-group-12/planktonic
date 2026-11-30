@@ -6,8 +6,8 @@
 # - the `websecure` entrypoint on 443 and a Let's Encrypt resolver (HTTP-01 challenge on port 80);
 # - a permanent redirect from http to https on the `web` entrypoint (the ACME challenge router
 #   still answers on 80 first);
-# - two hosts: LANDING_HOST (web only) and APP_HOST (web, /api and /socket.io);
-#   www.<LANDING_HOST> redirects to LANDING_HOST;
+# - two hosts: LANDING_HOST (web only) and APP_HOST (web, /api and /socket.io); LANDING_HOST
+#   defaults to APP_HOST, which is how staging runs. www -> apex is a Cloudflare redirect rule;
 # - Cloudflare as a trusted proxy, so X-Forwarded-For keeps the visitor's address.
 #
 # The local run (docs/prod-compose.md) does not use this file and stays on plain HTTP.
@@ -52,21 +52,9 @@ services:
       - '${HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443'
     volumes:
       - letsencrypt:/letsencrypt
-    labels:
-      # www.<LANDING_HOST> -> https://<LANDING_HOST>, served by Traefik itself.
-      - traefik.enable=true
-      - traefik.http.routers.www.rule=Host(`www.${LANDING_HOST:?set LANDING_HOST}`)
-      - traefik.http.routers.www.entrypoints=websecure
-      - traefik.http.routers.www.tls.certresolver=le
-      - traefik.http.routers.www.service=noop@internal
-      - traefik.http.routers.www.middlewares=www-to-landing
-      - traefik.http.middlewares.www-to-landing.redirectregex.regex=^https?://www\.([^/]+)(.*)
-      - traefik.http.middlewares.www-to-landing.redirectregex.replacement=https://$${1}$${2}
-      - traefik.http.middlewares.www-to-landing.redirectregex.permanent=true
-
   web:
     labels:
-      - traefik.http.routers.web.rule=Host(`${APP_HOST:?set APP_HOST}`) || Host(`${LANDING_HOST:?set LANDING_HOST}`)
+      - traefik.http.routers.web.rule=Host(`${APP_HOST:?set APP_HOST}`) || Host(`${LANDING_HOST:-${APP_HOST}}`)
       - traefik.http.routers.web.entrypoints=websecure
       - traefik.http.routers.web.tls.certresolver=le
 
