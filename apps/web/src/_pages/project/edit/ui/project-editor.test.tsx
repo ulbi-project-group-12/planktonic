@@ -70,3 +70,23 @@ it('updates both project queries after saving and returns to the project', async
     canEditProject: true,
   });
 });
+
+it('shows Russian validation messages and sends nothing for an empty name', async () => {
+  const patch = vi.fn();
+  server.use(
+    http.get(`${url}/${key}`, () => HttpResponse.json({ ...original, canEditProject: true })),
+    http.patch(`${url}/${key}`, () => {
+      patch();
+      return HttpResponse.json(original);
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+
+  await user.clear(await screen.findByRole('textbox', { name: 'Название' }));
+  await user.type(screen.getByRole('textbox', { name: 'Название' }), '   ');
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+  expect(await screen.findByText('Введите название проекта')).toBeInTheDocument();
+  expect(patch).not.toHaveBeenCalled();
+});

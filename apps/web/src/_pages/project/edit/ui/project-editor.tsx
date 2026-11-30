@@ -1,6 +1,5 @@
 'use client';
 
-import { UpdateProjectRequestSchema, type UpdateProjectRequest } from '@app/contracts';
 import { zodResolver } from '@hookform/resolvers/zod';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -10,6 +9,7 @@ import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Spinner, Textarea, Typography } from '@/shared/ui';
 import { buttonClassName } from '@/shared/ui/button';
+import { projectEditFormSchema, type ProjectEditFormValues } from '../model/form-schema';
 
 interface ProjectEditorProps {
   workspaceSlug: string;
@@ -60,7 +60,7 @@ function ProjectEditForm({
   workspaceSlug,
   projectKey,
   initialValues,
-}: ProjectEditorProps & { initialValues: UpdateProjectRequest }) {
+}: ProjectEditorProps & { initialValues: ProjectEditFormValues }) {
   const router = useRouter();
   const update = useUpdateProject(workspaceSlug, projectKey);
   const back = routes.project(workspaceSlug, projectKey);
@@ -68,8 +68,8 @@ function ProjectEditForm({
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<UpdateProjectRequest>({
-    resolver: zodResolver(UpdateProjectRequestSchema),
+  } = useForm<ProjectEditFormValues>({
+    resolver: zodResolver(projectEditFormSchema),
     defaultValues: { name: initialValues.name, description: initialValues.description },
   });
 
