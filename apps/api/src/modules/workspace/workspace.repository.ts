@@ -151,17 +151,27 @@ export class WorkspaceRepository {
    * Russian collation (Cyrillic, then Latin, "ё" next to "е") whatever locale the database
    * was created with; the key, unique in a workspace, breaks ties. Prisma's `orderBy` can
    * express neither the case folding nor the collation, hence the raw query.
+   * `can_create_channel` marks the rows the user belongs to (the `channel.create` rule); in a
+   * `memberOnly` list it is true for every row.
    */
-  listProjects(workspaceId: string, memberId?: string) {
-    const visibleToMember = memberId
+  listProjects(workspaceId: string, userId: string, memberOnly: boolean) {
+    const visibleToMember = memberOnly
       ? Prisma.sql`AND EXISTS (
           SELECT 1 FROM project_members
           WHERE project_members.project_id = projects.id
-            AND project_members.user_id = ${memberId}::uuid
+            AND project_members.user_id = ${userId}::uuid
         )`
       : Prisma.empty;
-    return this.prisma.$queryRaw<{ id: string; name: string; key: string; description: string }[]>`
-      SELECT id, name, key, description FROM projects
+    return this.prisma.$queryRaw<
+      { id: string; name: string; key: string; description: string; can_create_channel: boolean }[]
+    >`
+      SELECT id, name, key, description,
+        EXISTS (
+          SELECT 1 FROM project_members
+          WHERE project_members.project_id = projects.id
+            AND project_members.user_id = ${userId}::uuid
+        ) AS can_create_channel
+      FROM projects
       WHERE workspace_id = ${workspaceId}::uuid ${visibleToMember}
       ORDER BY lower(name COLLATE "ru-x-icu"), key
     `;

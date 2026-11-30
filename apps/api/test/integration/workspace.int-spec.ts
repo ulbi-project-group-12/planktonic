@@ -120,6 +120,7 @@ it('lists and opens only projects visible to the current workspace member', asyn
     key: 'WEB',
     name: 'Website',
     description: 'Company website',
+    canCreateChannel: true,
   });
   expect((await get(member.id, '/MOBILE')).status).toBe(404);
   expect((await get(member.id, '/MISSING')).status).toBe(404);

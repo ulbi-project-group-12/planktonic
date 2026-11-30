@@ -38,6 +38,21 @@ import type {
   AuthRegister400,
   AuthRegister409,
   AuthRegisterBody,
+  ChannelCreate201,
+  ChannelCreate400,
+  ChannelCreate401,
+  ChannelCreate403,
+  ChannelCreate404,
+  ChannelCreate409,
+  ChannelCreateBody,
+  ChannelGetById200,
+  ChannelGetById400,
+  ChannelGetById401,
+  ChannelGetById404,
+  ChannelList200Item,
+  ChannelList400,
+  ChannelList401,
+  ChannelList404,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -1019,6 +1034,381 @@ export function useMessagesList<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getMessagesListQueryOptions(channelId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getChannelCreateUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/channels`;
+};
+
+/**
+ * @summary Create a public channel in a project
+ */
+export const channelCreate = async (
+  slug: string,
+  key: string,
+  channelCreateBody: ChannelCreateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelCreate201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ChannelCreate201>(getChannelCreateUrl(slug, key), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(channelCreateBody),
+  });
+};
+
+export const getChannelCreateMutationKey = () => ['channelCreate'] as const;
+
+export const getChannelCreateMutationOptions = <
+  TError = ErrorType<
+    ChannelCreate400 | ChannelCreate401 | ChannelCreate403 | ChannelCreate404 | ChannelCreate409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelCreate>>,
+    TError,
+    ChannelCreateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelCreate>>,
+  TError,
+  ChannelCreateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelCreateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelCreate>>,
+    ChannelCreateMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return channelCreate(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelCreateMutationResult = NonNullable<Awaited<ReturnType<typeof channelCreate>>>;
+export type ChannelCreateMutationBody = ChannelCreateBody;
+export type ChannelCreateMutationError = ErrorType<
+  ChannelCreate400 | ChannelCreate401 | ChannelCreate403 | ChannelCreate404 | ChannelCreate409
+>;
+export type ChannelCreateMutationVariables = { slug: string; key: string; data: ChannelCreateBody };
+
+/** @summary Create a public channel in a project */
+export const useChannelCreate = <
+  TError = ErrorType<
+    ChannelCreate400 | ChannelCreate401 | ChannelCreate403 | ChannelCreate404 | ChannelCreate409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelCreate>>,
+      TError,
+      ChannelCreateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelCreate>>,
+  TError,
+  ChannelCreateMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelCreateMutationOptions(options), queryClient);
+};
+
+export const getChannelListUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/channels`;
+};
+
+/**
+ * @summary List the project channels the user may read
+ */
+export const channelList = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelList200Item[]> => {
+  return apiFetch<ChannelList200Item[]>(getChannelListUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getChannelListQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/channels`] as const;
+};
+
+export const getChannelListQueryOptions = <
+  TData = Awaited<ReturnType<typeof channelList>>,
+  TError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getChannelListQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof channelList>>> = ({ signal }) =>
+    channelList(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ChannelListQueryResult = NonNullable<Awaited<ReturnType<typeof channelList>>>;
+export type ChannelListQueryError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>;
+
+/** @summary List the project channels the user may read */
+export function useChannelList<
+  TData = Awaited<ReturnType<typeof channelList>>,
+  TError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelList>>,
+          TError,
+          Awaited<ReturnType<typeof channelList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the project channels the user may read */
+export function useChannelList<
+  TData = Awaited<ReturnType<typeof channelList>>,
+  TError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelList>>,
+          TError,
+          Awaited<ReturnType<typeof channelList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the project channels the user may read */
+export function useChannelList<
+  TData = Awaited<ReturnType<typeof channelList>>,
+  TError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the project channels the user may read */
+export function useChannelList<
+  TData = Awaited<ReturnType<typeof channelList>>,
+  TError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getChannelListQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getChannelGetByIdUrl = (slug: string, channelId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}`;
+};
+
+/**
+ * @summary Get a channel by id
+ */
+export const channelGetById = async (
+  slug: string,
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelGetById200> => {
+  return apiFetch<ChannelGetById200>(getChannelGetByIdUrl(slug, channelId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getChannelGetByIdQueryKey = (slug: string, channelId: string) => {
+  return [`/api/workspaces/${slug}/channels/${channelId}`] as const;
+};
+
+export const getChannelGetByIdQueryOptions = <
+  TData = Awaited<ReturnType<typeof channelGetById>>,
+  TError = ErrorType<ChannelGetById400 | ChannelGetById401 | ChannelGetById404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getChannelGetByIdQueryKey(slug, channelId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof channelGetById>>> = ({ signal }) =>
+    channelGetById(slug, channelId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && channelId !== null && channelId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ChannelGetByIdQueryResult = NonNullable<Awaited<ReturnType<typeof channelGetById>>>;
+export type ChannelGetByIdQueryError = ErrorType<
+  ChannelGetById400 | ChannelGetById401 | ChannelGetById404
+>;
+
+/** @summary Get a channel by id */
+export function useChannelGetById<
+  TData = Awaited<ReturnType<typeof channelGetById>>,
+  TError = ErrorType<ChannelGetById400 | ChannelGetById401 | ChannelGetById404>,
+>(
+  slug: string,
+  channelId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelGetById>>,
+          TError,
+          Awaited<ReturnType<typeof channelGetById>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a channel by id */
+export function useChannelGetById<
+  TData = Awaited<ReturnType<typeof channelGetById>>,
+  TError = ErrorType<ChannelGetById400 | ChannelGetById401 | ChannelGetById404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelGetById>>,
+          TError,
+          Awaited<ReturnType<typeof channelGetById>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a channel by id */
+export function useChannelGetById<
+  TData = Awaited<ReturnType<typeof channelGetById>>,
+  TError = ErrorType<ChannelGetById400 | ChannelGetById401 | ChannelGetById404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a channel by id */
+export function useChannelGetById<
+  TData = Awaited<ReturnType<typeof channelGetById>>,
+  TError = ErrorType<ChannelGetById400 | ChannelGetById401 | ChannelGetById404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getChannelGetByIdQueryOptions(slug, channelId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

@@ -5,6 +5,7 @@ import {
   MESSAGE_NEW_EVENT,
   type MessageResponse,
 } from '@app/contracts';
+import { AccessService } from '../../core/access/access.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { channelRoom } from '../../core/realtime/rooms.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
@@ -39,12 +40,14 @@ export class MessagesService {
   constructor(
     private readonly repository: MessagesRepository,
     private readonly realtime: RealtimePublisher,
+    private readonly access: AccessService,
   ) {}
 
   /**
    * Saves a message, idempotently on `(authorId, clientMsgId)`. A retry returns the stored message
    * (even if its `body` differs: the stored one is canonical) and spends no channel `seq`.
-   * Throws 404 for a missing channel, 409 when the key was already used in another channel.
+   * Throws 404 for a missing channel or one the author cannot read, 409 when the key was already
+   * used in another channel.
    *
    * Then announces a fresh message to its channel room (UL-127). The repository's transaction has
    * committed by the time it resolves, so the event never describes a row a rollback undid (no
@@ -56,6 +59,7 @@ export class MessagesService {
     clientMsgId: string,
     body: string,
   ): Promise<CreateMessageResult> {
+    await this.access.assertCanRead({ id: authorId }, channelId);
     const result = await this.repository.create(channelId, authorId, clientMsgId, body);
     if (result === null) {
       throw new NotFoundException('Channel not found');
@@ -77,11 +81,14 @@ export class MessagesService {
    * One page of the channel's messages, oldest first (UL-130). With `afterSeq`, the first `limit`
    * after it; without, the newest `limit`. One row past the page is read to set `hasMore` (more
    * newer ones after `afterSeq`, or older ones before the newest page) without a count query.
+   * A channel the reader cannot see is "not found" (ADR-0002 §0).
    */
-  async list(channelId: string, query: GetMessagesQuery): Promise<GetMessagesResponse> {
-    if (!(await this.repository.channelExists(channelId))) {
-      throw new NotFoundException('Channel not found');
-    }
+  async list(
+    channelId: string,
+    userId: string,
+    query: GetMessagesQuery,
+  ): Promise<GetMessagesResponse> {
+    await this.access.assertCanRead({ id: userId }, channelId);
     const { afterSeq, limit } = query;
     const take = limit + 1;
     if (afterSeq === undefined) {

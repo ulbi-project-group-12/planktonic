@@ -180,27 +180,34 @@ export class WorkspaceService {
     if (!workspace) throw new NotFoundException('Workspace not found');
     const scope = await this.access.projectReadScope({ id: userId }, workspace.id);
     if (!scope) throw new NotFoundException('Workspace not found');
-    const projects = await this.repository.listProjects(
-      workspace.id,
-      scope === 'member' ? userId : undefined,
+    const projects = await this.repository.listProjects(workspace.id, userId, scope === 'member');
+    return ListProjectsResponseSchema.parse(
+      projects.map(({ can_create_channel, ...project }) => ({
+        ...project,
+        canCreateChannel: can_create_channel,
+      })),
     );
-    return ListProjectsResponseSchema.parse(projects);
   }
 
   async getProject(slug: string, key: string, userId: string): Promise<ProjectResponse> {
     const workspace = await this.repository.findBySlug(slug);
     const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
+    const user = { id: userId };
     if (
       !workspace ||
       !project ||
-      !(await this.access.can({ id: userId }, 'project.read', {
+      !(await this.access.can(user, 'project.read', {
         workspaceId: workspace.id,
         projectId: project.id,
       }))
     ) {
       throw new NotFoundException('Project not found');
     }
-    return ProjectResponseSchema.parse(project);
+    const canCreateChannel = await this.access.can(user, 'channel.create', {
+      workspaceId: workspace.id,
+      projectId: project.id,
+    });
+    return ProjectResponseSchema.parse({ ...project, canCreateChannel });
   }
 
   async createProject(
@@ -237,7 +244,8 @@ export class WorkspaceService {
       };
       throw new ConflictException(response);
     }
-    return ProjectResponseSchema.parse(project);
+    // The creator is the project's admin, so channel creation is open to them.
+    return ProjectResponseSchema.parse({ ...project, canCreateChannel: true });
   }
 
   async createInvite(

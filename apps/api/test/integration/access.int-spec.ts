@@ -1,7 +1,7 @@
 // AccessService on real Postgres: the membership query itself, not a mocked repository.
 import { describe, expect, it } from 'vitest';
 import { AccessService } from '../../src/core/access/access.service.js';
-import { WsRole } from '../../src/generated/prisma/client.js';
+import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 
@@ -78,6 +78,97 @@ describe('AccessService on the database', () => {
 
     await deactivate(owner!.id);
     await expect(access.can(owner!, 'workspace.read', scope)).resolves.toBe(false);
+  });
+});
+
+describe('AccessService channel checks on the database', () => {
+  async function createProjectChannel(workspaceId: string, members: Record<string, ProjectRole>) {
+    const project = await stand.prisma.project.create({
+      data: {
+        workspaceId,
+        key: 'WEB',
+        name: 'Website',
+        members: { create: Object.entries(members).map(([userId, role]) => ({ userId, role })) },
+      },
+      select: { id: true },
+    });
+    const channel = await stand.prisma.channel.create({
+      data: {
+        workspaceId,
+        projectId: project.id,
+        type: 'PUBLIC',
+        name: 'general',
+        createdById: Object.keys(members)[0]!,
+      },
+      select: { id: true },
+    });
+    return { project, channel };
+  }
+
+  it('reads a public channel for project members only, list and by id', async () => {
+    const access = stand.apps[0]!.get(AccessService);
+    const [member, wsAdmin, outsider] = await Promise.all(
+      ['member', 'ws-admin', 'outsider'].map(createUser),
+    );
+    const workspace = await createWorkspace('team', {
+      [member!.id]: WsRole.MEMBER,
+      [wsAdmin!.id]: WsRole.ADMIN,
+    });
+    const { project, channel } = await createProjectChannel(workspace.id, {
+      [member!.id]: 'MEMBER',
+    });
+
+    await expect(access.can(member!, 'channel.read', { channelId: channel.id })).resolves.toBe(
+      true,
+    );
+    await expect(access.assertCanRead(member!, channel.id)).resolves.toMatchObject({
+      id: channel.id,
+    });
+    // A workspace admin reads the project card but not its channels (ADR-0002 §4).
+    await expect(access.can(wsAdmin!, 'channel.read', { channelId: channel.id })).resolves.toBe(
+      false,
+    );
+    await expect(access.can(outsider!, 'channel.read', { channelId: channel.id })).resolves.toBe(
+      false,
+    );
+
+    await expect(access.listReadableChannelIds(member!, workspace.id)).resolves.toEqual([
+      channel.id,
+    ]);
+    await expect(access.listReadableChannelIds(member!, workspace.id, project.id)).resolves.toEqual(
+      [channel.id],
+    );
+    await expect(access.listReadableChannelIds(wsAdmin!, workspace.id)).resolves.toEqual([]);
+    await expect(access.listReadableChannelIds(outsider!, workspace.id)).resolves.toEqual([]);
+
+    await expect(
+      access.can(member!, 'channel.create', { workspaceId: workspace.id, projectId: project.id }),
+    ).resolves.toBe(true);
+    await expect(
+      access.can(wsAdmin!, 'channel.create', { workspaceId: workspace.id, projectId: project.id }),
+    ).resolves.toBe(false);
+  });
+
+  it('drops a deactivated project member from every channel check', async () => {
+    const access = stand.apps[0]!.get(AccessService);
+    const member = await createUser('member');
+    const workspace = await createWorkspace('team', { [member.id]: WsRole.MEMBER });
+    const { project, channel } = await createProjectChannel(workspace.id, {
+      [member.id]: 'MEMBER',
+    });
+
+    await deactivate(member.id);
+
+    await expect(access.can(member, 'channel.read', { channelId: channel.id })).resolves.toBe(
+      false,
+    );
+    await expect(
+      access.can(member, 'channel.create', { workspaceId: workspace.id, projectId: project.id }),
+    ).resolves.toBe(false);
+    await expect(access.listReadableChannelIds(member, workspace.id)).resolves.toEqual([]);
+    await expect(
+      access.can(member, 'project.read', { workspaceId: workspace.id, projectId: project.id }),
+    ).resolves.toBe(false);
   });
 });
 

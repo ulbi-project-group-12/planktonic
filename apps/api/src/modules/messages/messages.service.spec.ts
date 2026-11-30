@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
+import { AccessService } from '../../core/access/access.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 import { MessagesService } from './messages.service.js';
@@ -20,14 +21,27 @@ const row: MessageRow = {
 };
 
 const publish = vi.fn();
+const assertCanRead = vi.fn<AccessService['assertCanRead']>();
 
-async function setup(repository: Partial<MessagesRepository>) {
+const readableChannel = {
+  id: CHANNEL,
+  type: 'PUBLIC' as const,
+  workspaceId: '00000000-0000-7000-8000-000000000005',
+  projectId: '00000000-0000-7000-8000-000000000006',
+  name: 'channel',
+  description: '',
+  archivedAt: null,
+};
+
+async function setup(repository: Partial<MessagesRepository>, access: Partial<AccessService> = {}) {
   publish.mockReset();
+  assertCanRead.mockReset().mockResolvedValue(readableChannel);
   const moduleRef = await Test.createTestingModule({
     providers: [
       MessagesService,
       { provide: MessagesRepository, useValue: repository },
       { provide: RealtimePublisher, useValue: { publish } },
+      { provide: AccessService, useValue: { assertCanRead, ...access } },
     ],
   }).compile();
   return moduleRef.get(MessagesService);
@@ -147,10 +161,11 @@ describe('MessagesService', () => {
 
   it('lists the newest page of an existing channel, oldest first, hasMore false', async () => {
     const findLatest = vi.fn().mockResolvedValue([row]);
-    const service = await setup({ channelExists: vi.fn().mockResolvedValue(true), findLatest });
+    const service = await setup({ findLatest });
 
-    const result = await service.list(CHANNEL, { limit: 100 });
+    const result = await service.list(CHANNEL, AUTHOR, { limit: 100 });
 
+    expect(assertCanRead).toHaveBeenCalledWith({ id: AUTHOR }, CHANNEL);
     expect(findLatest).toHaveBeenCalledWith(CHANNEL, 101);
     expect(result.messages.map((m) => m.seq)).toEqual(['7']);
     expect(result.hasMore).toBe(false);
@@ -162,12 +177,9 @@ describe('MessagesService', () => {
       id: `${row.id.slice(0, -1)}${String(seq)}`,
       seq,
     }));
-    const service = await setup({
-      channelExists: vi.fn().mockResolvedValue(true),
-      findLatest: vi.fn().mockResolvedValue(rows),
-    });
+    const service = await setup({ findLatest: vi.fn().mockResolvedValue(rows) });
 
-    const result = await service.list(CHANNEL, { limit: 2 });
+    const result = await service.list(CHANNEL, AUTHOR, { limit: 2 });
 
     expect(result.messages.map((m) => m.seq)).toEqual(['6', '7']);
     expect(result.hasMore).toBe(true);
@@ -180,9 +192,9 @@ describe('MessagesService', () => {
       seq,
     }));
     const findAfter = vi.fn().mockResolvedValue(rows);
-    const service = await setup({ channelExists: vi.fn().mockResolvedValue(true), findAfter });
+    const service = await setup({ findAfter });
 
-    const result = await service.list(CHANNEL, { afterSeq: '7', limit: 2 });
+    const result = await service.list(CHANNEL, AUTHOR, { afterSeq: '7', limit: 2 });
 
     expect(findAfter).toHaveBeenCalledWith(CHANNEL, 7n, 3);
     expect(result.messages.map((m) => m.seq)).toEqual(['8', '9']);
@@ -190,20 +202,28 @@ describe('MessagesService', () => {
   });
 
   it('afterSeq with exactly limit rows left has hasMore false', async () => {
-    const service = await setup({
-      channelExists: vi.fn().mockResolvedValue(true),
-      findAfter: vi.fn().mockResolvedValue([row]),
-    });
+    const service = await setup({ findAfter: vi.fn().mockResolvedValue([row]) });
 
-    const result = await service.list(CHANNEL, { afterSeq: '6', limit: 1 });
+    const result = await service.list(CHANNEL, AUTHOR, { afterSeq: '6', limit: 1 });
 
     expect(result).toMatchObject({ hasMore: false });
     expect(result.messages).toHaveLength(1);
   });
 
-  it('throws 404 when listing a missing channel', async () => {
-    const service = await setup({ channelExists: vi.fn().mockResolvedValue(false) });
+  it.each(['create', 'list'] as const)(
+    'propagates 404 for a channel the caller cannot read (%s)',
+    async (method) => {
+      const access = {
+        assertCanRead: vi.fn().mockRejectedValue(new NotFoundException('Channel not found')),
+      };
+      const service = await setup({}, access);
 
-    await expect(service.list(CHANNEL, { limit: 100 })).rejects.toBeInstanceOf(NotFoundException);
-  });
+      const call =
+        method === 'create'
+          ? service.create(CHANNEL, AUTHOR, KEY, 'hi')
+          : service.list(CHANNEL, AUTHOR, { limit: 100 });
+      await expect(call).rejects.toBeInstanceOf(NotFoundException);
+      expect(publish).not.toHaveBeenCalled();
+    },
+  );
 });
