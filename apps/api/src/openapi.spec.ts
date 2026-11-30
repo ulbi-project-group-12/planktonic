@@ -53,6 +53,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key} Project_getByKey',
       'patch /api/users/me Users_updateMe',
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',
+      'patch /api/workspaces/{slug}/projects/{key} Project_update',
       'post /api/auth/login Auth_login',
       'post /api/auth/logout Auth_logout',
       'post /api/auth/refresh Auth_refresh',

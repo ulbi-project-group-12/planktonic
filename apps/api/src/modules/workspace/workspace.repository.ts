@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateProjectRequest, CreateWorkspaceRequest, InviteRole } from '@app/contracts';
+import type {
+  CreateProjectRequest,
+  CreateWorkspaceRequest,
+  InviteRole,
+  UpdateProjectRequest,
+} from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
 
@@ -165,6 +170,39 @@ export class WorkspaceRepository {
       WHERE workspace_id = ${workspaceId}::uuid ${visibleToMember}
       ORDER BY lower(name COLLATE "ru-x-icu"), key
     `;
+  }
+
+  updateProject(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    { name, description }: UpdateProjectRequest,
+    canUpdate: (workspaceRole: WsRole, projectRole: ProjectRole | null) => boolean,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      // Match the lock order of workspace member removal.
+      const [workspaceMember] = await tx.$queryRaw<{ role: WsRole }[]>`
+        SELECT role FROM workspace_members
+        WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
+        FOR UPDATE
+      `;
+      if (!workspaceMember) return undefined;
+      const [projectMember] = await tx.$queryRaw<{ role: ProjectRole }[]>`
+        SELECT role FROM project_members
+        WHERE project_id = ${id}::uuid AND user_id = ${userId}::uuid
+        FOR UPDATE
+      `;
+      const projectRole = projectMember?.role ?? null;
+      if (!canUpdate(workspaceMember.role, projectRole)) {
+        return projectRole ? ('forbidden' as const) : undefined;
+      }
+      const [project] = await tx.project.updateManyAndReturn({
+        where: { id, workspaceId },
+        data: { name, description },
+        select: projectSelect,
+      });
+      return project;
+    });
   }
 
   findProjectByKey(workspaceId: string, key: string) {

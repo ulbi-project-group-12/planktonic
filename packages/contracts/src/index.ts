@@ -9,12 +9,16 @@ export {
   PROJECT_KEY_PATTERN,
   PROJECT_NAME_MAX_LENGTH,
   ProjectKey,
+  type ProjectDetailsResponse,
+  ProjectDetailsResponseSchema,
   type ProjectKeyConflictResponse,
   ProjectKeyConflictResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
   type ProjectResponse,
   ProjectResponseSchema,
+  type UpdateProjectRequest,
+  UpdateProjectRequestSchema,
 } from './project.js';
 export {
   type CreateWorkspaceRequest,
