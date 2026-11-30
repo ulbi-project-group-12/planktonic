@@ -381,8 +381,10 @@ function byNameThenKey(a: MockProject, b: MockProject): number {
   );
 }
 
-function createProjectHandlers(workspaces: Map<string, MockWorkspace>) {
-  const projects = loadMap<MockProject>(PROJECTS_KEY);
+function createProjectHandlers(
+  workspaces: Map<string, MockWorkspace>,
+  projects: Map<string, MockProject>,
+) {
   const projectId = (slug: string, key: string) => `${slug}#${key}`;
 
   return [
@@ -627,12 +629,14 @@ interface MockChannel {
  * model, so every caller is treated as a member — visibility itself is covered by the
  * api's integration tests. Channel ids are UUIDv7, like the database makes them.
  */
-function createChannelHandlers(workspaces: Map<string, MockWorkspace>) {
+function createChannelHandlers(
+  workspaces: Map<string, MockWorkspace>,
+  projects: Map<string, MockProject>,
+) {
   const channels = loadMap<MockChannel>(CHANNELS_KEY);
-  // Projects live in the project handlers' map; a fresh read per request sees the projects
-  // created after this handler set was built (the maps are persisted to localStorage).
-  const projectExists = (slug: string, key: string) =>
-    loadMap<MockProject>(PROJECTS_KEY).has(`${slug}#${key}`);
+  // The same map the project handlers write to: a project created a moment ago exists here
+  // even when localStorage is unavailable or its write failed (storage is only a backup).
+  const projectExists = (slug: string, key: string) => projects.has(`${slug}#${key}`);
 
   const workspaceNotFound = () =>
     HttpResponse.json(
@@ -819,6 +823,7 @@ export function createApiHandlers() {
   // rename the user for every set created after it.
   const user = { ...currentUser };
   const workspaces = loadMap<MockWorkspace>(WORKSPACES_KEY);
+  const projects = loadMap<MockProject>(PROJECTS_KEY);
   return [
     getAuthLoginMockHandler({ accessToken: 'msw-access-token' }),
     http.post('*/api/auth/refresh', () =>
@@ -842,8 +847,8 @@ export function createApiHandlers() {
     getMessagesCreateMockHandler(),
     getMessagesListMockHandler(),
     ...createWorkspaceHandlers(workspaces),
-    ...createProjectHandlers(workspaces),
-    ...createChannelHandlers(workspaces),
+    ...createProjectHandlers(workspaces, projects),
+    ...createChannelHandlers(workspaces, projects),
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
