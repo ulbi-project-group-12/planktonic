@@ -51,8 +51,8 @@ function Checkbox({
         // native button props (aria-label, aria-labelledby, etc.) go to the root
         {...rest}
         className={cn(
-          'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-line-strong bg-surface transition-colors outline-none',
-          'focus-visible:ring-3 focus-visible:ring-brand-primary/40',
+          'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-line-input bg-surface transition-colors outline-none',
+          'focus-visible:ring-3 focus-visible:ring-brand-ring',
           'data-[state=checked]:border-transparent data-[state=checked]:bg-brand-primary',
           'data-[state=indeterminate]:border-transparent data-[state=indeterminate]:bg-brand-primary',
           'disabled:cursor-not-allowed disabled:opacity-45',

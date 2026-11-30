@@ -97,7 +97,7 @@ function Alert({
           data-slot="alert-close"
           aria-label="Закрыть"
           onClick={onClose}
-          className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-muted transition-colors outline-none hover:bg-surface hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-primary/40"
+          className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-muted transition-colors outline-none hover:bg-surface hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-ring"
         >
           <X className="size-3.5" />
         </button>

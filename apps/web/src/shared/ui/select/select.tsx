@@ -45,9 +45,9 @@ interface SelectProps {
 }
 
 const triggerClass = cn(
-  'flex w-full items-center gap-2 rounded-xl border border-line bg-surface px-3 text-caption outline-none',
-  'cursor-pointer transition-shadow focus-visible:border-brand-primary focus-visible:ring-3 focus-visible:ring-brand-subtle',
-  'data-[state=open]:border-brand-primary data-[state=open]:ring-3 data-[state=open]:ring-brand-subtle',
+  'flex w-full items-center gap-2 rounded-xl border border-line-input bg-surface px-3 text-caption outline-none',
+  'cursor-pointer transition-shadow focus-visible:border-brand-primary focus-visible:ring-3 focus-visible:ring-brand-ring',
+  'data-[state=open]:border-brand-primary data-[state=open]:ring-3 data-[state=open]:ring-brand-ring',
   'disabled:cursor-not-allowed disabled:bg-sunken',
 );
 
@@ -281,7 +281,7 @@ function Select({
         <div
           data-slot="select"
           className={cn(
-            'relative flex w-full items-center rounded-xl border border-line bg-surface text-caption outline-none transition-shadow',
+            'relative flex w-full items-center rounded-xl border border-line-input bg-surface text-caption outline-none transition-shadow',
             chipsWrap ? 'min-h-10' : 'h-10 overflow-hidden',
             disabled && 'pointer-events-none opacity-60',
             className,
@@ -472,7 +472,7 @@ function Select({
                         'flex size-5 shrink-0 items-center justify-center rounded-sm border transition-colors',
                         selected
                           ? 'border-transparent bg-brand-primary'
-                          : 'border-line-strong bg-surface',
+                          : 'border-line-input bg-surface',
                       )}
                     >
                       {selected ? (

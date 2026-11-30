@@ -20,7 +20,7 @@ function buildPages(page: number, totalPages: number): (number | 'ellipsis')[] {
 
 const itemClass = cn(
   'inline-flex size-7 cursor-pointer items-center justify-center rounded-lg text-caption font-bold transition-colors',
-  'outline-none focus-visible:ring-3 focus-visible:ring-brand-primary/40 disabled:cursor-not-allowed',
+  'outline-none focus-visible:ring-3 focus-visible:ring-brand-ring disabled:cursor-not-allowed',
 );
 
 interface PaginationProps {
@@ -164,7 +164,7 @@ function LoadMore({ onLoadMore, loading = false, batchSize, className }: LoadMor
         className={cn(
           'inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-line bg-surface',
           'px-4 text-caption font-bold text-brand-primary dark:text-brand-text transition-colors',
-          'hover:bg-sunken focus-visible:ring-3 focus-visible:ring-brand-primary/40 focus-visible:outline-none',
+          'hover:bg-sunken focus-visible:ring-3 focus-visible:ring-brand-ring focus-visible:outline-none',
           loading && 'pointer-events-none text-fg-muted',
         )}
       >

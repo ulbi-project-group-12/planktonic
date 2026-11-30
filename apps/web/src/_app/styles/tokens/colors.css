@@ -37,6 +37,10 @@
 
   --border-default: #e3e6eb;
   --border-strong: #c9cfd8;
+  /* Field borders (Input, Select, Checkbox): WCAG 1.4.11 needs 3:1 to the background;
+     3.57:1 on surface / 3.36:1 on app / 3.15:1 on sunken. Kept separate from
+     --border-default so dividers and cards stay light. */
+  --border-input: #7f8899;
 
   --on-brand: #ffffff;
 
@@ -75,6 +79,20 @@
   --info-fill: #2f6cb4;
   --info-fill-hover: #265893;
   --info-fill-active: #1c4575;
+
+  /* Focus rings (WCAG 1.4.11, 3:1+ to the background). The old 40%-alpha rings failed
+     the threshold, so each hue gets an opaque softened variant: the closest color to the
+     old alpha-blend look that still passes — 3.45:1 on surface / 3.25:1 on app /
+     3.05:1 on sunken. The -fill-ring variants serve solid (fill-scale) buttons. */
+  --brand-ring: #887bec;
+  --success-ring: #5a9679;
+  --warning-ring: #b27f4f;
+  --danger-ring: #d36a6e;
+  --info-ring: #628dc0;
+  --success-fill-ring: #5a9679;
+  --warning-fill-ring: #b27f4f;
+  --danger-fill-ring: #d36a6e;
+  --info-fill-ring: #5e8dc5;
 }
 
 .dark {
@@ -100,6 +118,8 @@
 
   --border-default: #2c3242;
   --border-strong: #3a4256;
+  /* 3.82:1 on surface / 4.27:1 on app / 3.41:1 on sunken (see :root note). */
+  --border-input: #707a8f;
 
   /* Dark status steps go LIGHTER on hover/active (more contrast on the dark surface),
      so every state stays distinct and AA as text: all >= 5.4:1 on surface. */
@@ -124,6 +144,20 @@
   --warning-subtle: #d9822b24;
   --danger-subtle: #de3b402e;
   --info-subtle: #3b82d624;
+
+  /* Focus rings: closest-to-the-old-look colors passing 3:1 — 3.43:1 on surface /
+     3.82:1 on app / 3.05:1 on sunken (sunken binds in the dark theme). The dark
+     fill scale is too dark against dark surfaces (2.4-2.7:1 even solid), so the
+     -fill-ring variants are lightened instead of darkened. */
+  --brand-ring: #6d5de7;
+  --success-ring: #2c805c;
+  --warning-ring: #a0642a;
+  --danger-ring: #b55459;
+  --info-ring: #4874a9;
+  --success-fill-ring: #367f5c;
+  --warning-fill-ring: #a26328;
+  --danger-fill-ring: #c84348;
+  --info-fill-ring: #3a74b8;
 }
 
 @theme inline {
@@ -144,6 +178,7 @@
 
   --color-line: var(--border-default);
   --color-line-strong: var(--border-strong);
+  --color-line-input: var(--border-input);
 
   --color-on-brand: var(--on-brand);
 
@@ -179,4 +214,14 @@
   --color-info-hover: var(--info-hover);
   --color-info-active: var(--info-active);
   --color-info-subtle: var(--info-subtle);
+
+  --color-brand-ring: var(--brand-ring);
+  --color-success-ring: var(--success-ring);
+  --color-warning-ring: var(--warning-ring);
+  --color-danger-ring: var(--danger-ring);
+  --color-info-ring: var(--info-ring);
+  --color-success-fill-ring: var(--success-fill-ring);
+  --color-warning-fill-ring: var(--warning-fill-ring);
+  --color-danger-fill-ring: var(--danger-fill-ring);
+  --color-info-fill-ring: var(--info-fill-ring);
 }
