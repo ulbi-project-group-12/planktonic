@@ -85,6 +85,29 @@
   }
 }
 
+/* Browser autofill of the Input atom. The atom keeps the border and background on a
+   wrapper div with px-3 padding, while the browser paints its autofill fill only over
+   the <input> — the padding stays bare and the fill looks cropped at the sides. Paint
+   both layers in one opaque tint: the wrapper via :has(), the <input> via the inset
+   box-shadow hack (WebKit/Blink do not let background-color override autofill).
+   Unlayered on purpose: these rules must beat the wrapper's layered bg-surface utility. */
+[data-slot='input']:has(input:-webkit-autofill),
+[data-slot='input']:has(input:autofill) {
+  background-color: var(--bg-autofill);
+}
+
+[data-slot='input'] input:-webkit-autofill,
+[data-slot='input'] input:autofill {
+  &,
+  &:hover,
+  &:focus {
+    -webkit-box-shadow: 0 0 0 1000px var(--bg-autofill) inset;
+    box-shadow: 0 0 0 1000px var(--bg-autofill) inset;
+    -webkit-text-fill-color: var(--text-primary);
+    caret-color: var(--text-primary);
+  }
+}
+
 /* Toast animations: slide in from below and smooth hide (see shared/ui/toast). */
 @keyframes toast-in {
   from {

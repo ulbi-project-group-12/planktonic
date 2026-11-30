@@ -164,6 +164,11 @@ const sections: Section[] = [
           },
           { cssVar: '--bg-overlay', name: 'bg/overlay', description: 'подложка модалок' },
           {
+            cssVar: '--bg-autofill',
+            name: 'bg/autofill',
+            description: 'заливка полей при автозаполнении браузером (на всю ширину поля)',
+          },
+          {
             cssVar: '--border-default',
             name: 'border/default',
             description: 'разделители, карточки',

@@ -30,6 +30,10 @@
   --bg-surface: #ffffff;
   --bg-sunken: #eff1f4;
   --bg-overlay: #0f121c7a;
+  /* Browser autofill fill of text fields: opaque blend of --info-subtle on surface
+     (matches Chrome's #e8f0fe). Opaque on purpose — the wrapper and the <input> itself
+     are painted separately (see globals.css), a translucent tint would double up. */
+  --bg-autofill: #ebf2fb;
 
   --text-primary: #171a21;
   --text-secondary: #5b6472;
@@ -111,6 +115,8 @@
   --bg-surface: #1b1f28;
   --bg-sunken: #232836;
   --bg-overlay: #00000099;
+  /* Opaque blend of --info-subtle on dark surface (see :root note). */
+  --bg-autofill: #202d41;
 
   --text-primary: #edeff3;
   --text-secondary: #a6adba;
@@ -171,6 +177,7 @@
   --color-surface: var(--bg-surface);
   --color-sunken: var(--bg-sunken);
   --color-overlay: var(--bg-overlay);
+  --color-autofill: var(--bg-autofill);
 
   --color-fg-primary: var(--text-primary);
   --color-fg-secondary: var(--text-secondary);
