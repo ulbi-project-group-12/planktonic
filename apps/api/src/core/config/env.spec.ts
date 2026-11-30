@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateEnv } from './env.js';
+import { appPublicUrl, resolveMailTransport, validateEnv } from './env.js';
 
 /** The message validateEnv throws for `raw`; fails the test if it does not throw. */
 function errorOf(raw: Record<string, unknown>): string {
@@ -260,5 +260,77 @@ describe('validateEnv', () => {
       JWT_REFRESH_SECRET: 'refresh-signing-secret-of-32-chars-or-more',
     });
     expect(env.JWT_REFRESH_SECRET).not.toBe(env.JWT_ACCESS_SECRET);
+  });
+});
+
+describe('mail settings (UL-458)', () => {
+  const production = { NODE_ENV: 'production', DATABASE_URL, REDIS_URL };
+  const resend = {
+    RESEND_API_KEY: 're_test',
+    MAIL_FROM: 'App <noreply@example.com>',
+    APP_PUBLIC_URL: 'https://app.example.com',
+  };
+
+  it('falls back to the log transport outside production', () => {
+    expect(resolveMailTransport(validateEnv({ DATABASE_URL, REDIS_URL }))).toBe('log');
+    expect(resolveMailTransport(validateEnv({ DATABASE_URL, REDIS_URL, NODE_ENV: 'test' }))).toBe(
+      'log',
+    );
+  });
+
+  it('picks resend or smtp from the variables that are set', () => {
+    expect(resolveMailTransport(validateEnv({ DATABASE_URL, REDIS_URL, ...resend }))).toBe(
+      'resend',
+    );
+    expect(
+      resolveMailTransport(
+        validateEnv({
+          DATABASE_URL,
+          REDIS_URL,
+          SMTP_URL: 'smtp://127.0.0.1:1025',
+          MAIL_FROM: 'a@b.c',
+        }),
+      ),
+    ).toBe('smtp');
+  });
+
+  it('refuses a production start without a mail decision', () => {
+    expect(errorOf(production)).toContain('MAIL_TRANSPORT: production needs');
+  });
+
+  it('refuses the log transport in production', () => {
+    expect(errorOf({ ...production, MAIL_TRANSPORT: 'log' })).toContain(
+      'MAIL_TRANSPORT: log is for development and tests only',
+    );
+  });
+
+  it('starts production with mail disabled on purpose', () => {
+    expect(resolveMailTransport(validateEnv({ ...production, MAIL_TRANSPORT: 'disabled' }))).toBe(
+      'disabled',
+    );
+  });
+
+  it('starts production with resend and a public URL', () => {
+    expect(resolveMailTransport(validateEnv({ ...production, ...resend }))).toBe('resend');
+  });
+
+  it('names every missing resend setting without echoing values', () => {
+    const message = errorOf({ ...production, MAIL_TRANSPORT: 'resend' });
+    expect(message).toContain('RESEND_API_KEY: is required');
+    expect(message).toContain('MAIL_FROM: is required');
+    expect(message).toContain('APP_PUBLIC_URL: is required');
+  });
+
+  it('needs SMTP_URL for the smtp transport', () => {
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, MAIL_TRANSPORT: 'smtp', MAIL_FROM: 'a@b.c' }),
+    ).toContain('SMTP_URL: is required');
+  });
+
+  it('builds links from APP_PUBLIC_URL without a trailing slash, localhost by default', () => {
+    expect(appPublicUrl({ APP_PUBLIC_URL: 'https://app.example.com/' })).toBe(
+      'https://app.example.com',
+    );
+    expect(appPublicUrl({})).toBe('http://localhost:3000');
   });
 });

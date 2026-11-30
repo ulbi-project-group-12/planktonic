@@ -1,0 +1,166 @@
+'use client';
+
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { EMAIL_LINK_CODE_PATTERN } from '@app/contracts';
+import { useApiErrorText } from '@/shared/api';
+import { Alert, Button, Field, Input } from '@/shared/ui';
+import { useEmailLinkSignIn, useRequestEmailLink } from '../api/email-link';
+import { destinationAfterSignIn } from '../model/after-sign-in';
+import { classifyFailure, type EmailLinkFailure, retryText } from '../model/errors';
+
+/** A new letter can be asked for after this pause; the server's own limit stays the real one. */
+const RESEND_PAUSE_SECONDS = 60;
+
+/** "Check your email": the code field, a new letter after a pause, or another address. */
+export function CheckEmail({
+  email,
+  next,
+  onChangeEmail,
+}: Readonly<{ email: string; next?: string; onChangeEmail: () => void }>) {
+  const t = useTranslations('auth');
+  const tCommon = useTranslations('common');
+  const apiErrorText = useApiErrorText();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const signIn = useEmailLinkSignIn();
+  const resend = useRequestEmailLink();
+  const [code, setCode] = useState('');
+  const [codeError, setCodeError] = useState<string>();
+  const [failure, setFailure] = useState<EmailLinkFailure>();
+  const [resent, setResent] = useState(false);
+  const [pause, setPause] = useState(RESEND_PAUSE_SECONDS);
+
+  useEffect(() => {
+    if (pause <= 0) return;
+    const tick = window.setTimeout(() => {
+      setPause((seconds) => seconds - 1);
+    }, 1000);
+    return () => {
+      window.clearTimeout(tick);
+    };
+  }, [pause]);
+
+  const onSubmit = async (event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    setFailure(undefined);
+    const value = code.trim();
+    if (!EMAIL_LINK_CODE_PATTERN.test(value)) {
+      setCodeError(t('emailLink.sent.codeInvalid'));
+      return;
+    }
+    setCodeError(undefined);
+    try {
+      await signIn.mutateAsync({ email, code: value });
+      router.push(await destinationAfterSignIn(queryClient, next));
+    } catch (error) {
+      const kind = classifyFailure(error);
+      if (kind.kind === 'invalid') setCodeError(t('emailLink.sent.codeRejected'));
+      else setFailure(kind);
+    }
+  };
+
+  const onResend = async () => {
+    setFailure(undefined);
+    setResent(false);
+    try {
+      await resend.mutateAsync(email);
+      setResent(true);
+      setCode('');
+      setCodeError(undefined);
+      setPause(RESEND_PAUSE_SECONDS);
+    } catch (error) {
+      setFailure(classifyFailure(error));
+    }
+  };
+
+  const alert = (() => {
+    if (failure?.kind === 'rateLimited') {
+      return (
+        <Alert
+          palette="warning"
+          title={t('emailLink.sent.rateLimited')}
+          description={retryText(t, failure.retryAfterSeconds)}
+        />
+      );
+    }
+    if (failure?.kind === 'unavailable') {
+      return <Alert palette="warning" title={t('emailLink.unavailable')} />;
+    }
+    if (failure) {
+      return (
+        <Alert
+          palette="danger"
+          title={t('emailLink.sent.failed')}
+          description={
+            failure.kind === 'network'
+              ? tCommon('errors.network')
+              : apiErrorText({ code: 'server.internal' })
+          }
+        />
+      );
+    }
+    if (resent) return <Alert palette="success" title={t('emailLink.sent.resent')} />;
+    return null;
+  })();
+
+  return (
+    <div className="flex w-full flex-col gap-5">
+      {alert}
+      <form method="post" onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
+        <Field
+          label={<span className="text-fg-secondary">{t('emailLink.sent.codeLabel')}</span>}
+          error={codeError}
+        >
+          <Input
+            name="code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]*"
+            maxLength={6}
+            placeholder="000000"
+            aria-required
+            autoFocus
+            className="px-3.5 text-center font-mono text-[20px] tracking-[0.4em]"
+            value={code}
+            onChange={(event) => {
+              setCode(event.target.value.replace(/\D/g, '').slice(0, 6));
+              setCodeError(undefined);
+            }}
+          />
+        </Field>
+        <Button
+          type="submit"
+          size="l"
+          fullWidth
+          loading={signIn.isPending}
+          className="text-[15px] leading-6"
+        >
+          {t('emailLink.sent.submit')}
+        </Button>
+      </form>
+      <div className="flex flex-col items-center gap-2 text-center">
+        <Button
+          type="button"
+          variant="subtle"
+          size="m"
+          disabled={pause > 0}
+          loading={resend.isPending}
+          onClick={() => {
+            void onResend();
+          }}
+        >
+          {pause > 0
+            ? t('emailLink.sent.resendIn', { seconds: pause })
+            : t('emailLink.sent.resend')}
+        </Button>
+        <Button type="button" variant="subtle" size="m" onClick={onChangeEmail}>
+          {t('emailLink.sent.otherEmail')}
+        </Button>
+        <p className="text-body-xs leading-5 text-fg-muted">{t('emailLink.sent.spamHint')}</p>
+      </div>
+    </div>
+  );
+}

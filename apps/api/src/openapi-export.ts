@@ -13,6 +13,8 @@ Object.assign(process.env, {
   DATABASE_URL: 'postgresql://openapi:openapi@127.0.0.1:1/openapi',
   REDIS_URL: 'redis://127.0.0.1:1',
   REALTIME_DEBUG: 'false',
+  // Production refuses to start without a mail decision; the export sends nothing.
+  MAIL_TRANSPORT: 'disabled',
 });
 
 const explicitPath = process.argv[2] ?? process.env.OPENAPI_EXPORT_PATH;

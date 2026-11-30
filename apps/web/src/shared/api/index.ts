@@ -24,6 +24,7 @@ export {
   restoreSession,
   sessionStore,
   signIn,
+  signInWithEmailLink,
   signOut,
 } from './session';
 // Every generated hook, query key and options helper. A new operation needs no edit here.

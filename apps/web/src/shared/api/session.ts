@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  type EmailLinkVerifyRequest,
   type LoginRequest,
   LoginResponseSchema,
   LogoutResponseSchema,
@@ -8,7 +9,7 @@ import {
 } from '@app/contracts';
 import { PRODUCT_SLUG } from '@app/config/product';
 import { createStore } from 'zustand/vanilla';
-import { authLogin, getAuthLogoutUrl } from './generated/api';
+import { authLogin, authVerifyEmailLink, getAuthLogoutUrl } from './generated/api';
 import {
   ApiError,
   apiFetch,
@@ -207,7 +208,20 @@ export function ensureSessionHandlers(): void {
   setRefreshHandler(refreshAccessToken);
 }
 
-export async function signIn(credentials: LoginRequest): Promise<void> {
+export function signIn(credentials: LoginRequest): Promise<void> {
+  return startSession(() => authLogin(credentials));
+}
+
+/** Signs in with the token of an emailed link or with the address and the letter's code. */
+export function signInWithEmailLink(proof: EmailLinkVerifyRequest): Promise<void> {
+  return startSession(() => authVerifyEmailLink(proof));
+}
+
+/**
+ * Every sign-in method ends here: `request` answers with an access token (and sets the refresh
+ * cookie), and the session store takes it over unless a sign-out or another sign-in won the race.
+ */
+async function startSession(request: () => Promise<unknown>): Promise<void> {
   const signedOutFlag = getSignedOutFlag();
   const generation = bumpSessionGeneration();
   await withSessionLock(async () => {
@@ -217,7 +231,7 @@ export async function signIn(credentials: LoginRequest): Promise<void> {
       return;
     }
     try {
-      const { accessToken } = LoginResponseSchema.parse(await authLogin(credentials));
+      const { accessToken } = LoginResponseSchema.parse(await request());
       if (getSessionGeneration() !== generation) return;
       if (hasNewerSignedOutFlag(signedOutFlag)) {
         sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });

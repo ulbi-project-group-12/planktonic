@@ -1,18 +1,21 @@
 // Users table
 model User {
-  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  name          String
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name            String
   /// Case-insensitive uniqueness is enforced by users_email_lower_key in SQL.
-  email         String
-  passwordHash  String    @map("password_hash")
-  tz            String    @default("Europe/Moscow")
-  deactivatedAt DateTime? @map("deactivated_at") @db.Timestamptz(3)
+  email           String
+  passwordHash    String    @map("password_hash")
+  tz              String    @default("Europe/Moscow")
+  deactivatedAt   DateTime? @map("deactivated_at") @db.Timestamptz(3)
+  /// Set once the user proved they own the address (an email sign-in link or code, UL-458).
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
 
   messages             Message[]
   workspaceMemberships WorkspaceMember[]
   createdInvites       Invite[]
   projectMemberships   ProjectMember[]
   sessions             Session[]
+  signInLinks          SignInLink[]
   createdChannels      Channel[]
   channelMemberships   ChannelMember[]
 

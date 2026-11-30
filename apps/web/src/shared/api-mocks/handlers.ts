@@ -1,5 +1,8 @@
 import {
   type AuthSession,
+  EMAIL_LINK_TTL_MINUTES,
+  EmailLinkRequestSchema,
+  EmailLinkVerifyRequestSchema,
   CreateChannelRequestSchema,
   CreateInviteRequestSchema,
   CreateWorkspaceRequestSchema,
@@ -919,7 +922,48 @@ export function createApiHandlers() {
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
+    ...createEmailLinkHandlers(),
     ...createUserHandlers(user),
+  ];
+}
+
+/** The code that signs in by email in the mocks; any other well-formed code is wrong. */
+export const MOCK_EMAIL_LINK_CODE = '123456';
+
+/**
+ * Passwordless sign-in (UL-458) over in-memory state. The request answers the api's 202 for any
+ * address. Verify accepts any well-formed token once (a second use is the api's single 400) and
+ * `MOCK_EMAIL_LINK_CODE` once per handler set.
+ */
+function createEmailLinkHandlers() {
+  const spent = new Set<string>();
+  return [
+    http.post('*/api/auth/email-link', async ({ request }) => {
+      const parsed = EmailLinkRequestSchema.safeParse(await request.json(), { reportInput: true });
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      return HttpResponse.json({ expiresInMinutes: EMAIL_LINK_TTL_MINUTES }, { status: 202 });
+    }),
+    http.post('*/api/auth/email-link/verify', async ({ request }) => {
+      const parsed = EmailLinkVerifyRequestSchema.safeParse(await request.json(), {
+        reportInput: true,
+      });
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      const key = 'token' in parsed.data ? parsed.data.token : `code:${parsed.data.code}`;
+      const valid = 'token' in parsed.data || parsed.data.code === MOCK_EMAIL_LINK_CODE;
+      if (!valid || spent.has(key)) {
+        return HttpResponse.json(
+          {
+            statusCode: 400,
+            code: 'auth.email_link_invalid',
+            message: 'This sign-in link or code is invalid or has expired',
+            error: 'Bad Request',
+          },
+          { status: 400 },
+        );
+      }
+      spent.add(key);
+      return HttpResponse.json({ accessToken: 'msw-access-token' });
+    }),
   ];
 }
 
