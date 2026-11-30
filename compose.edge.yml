@@ -47,10 +47,10 @@ services:
       - --ping.entrypoint=internal
       - --accesslog=true
       - --accesslog.format=json
-    environment:
-      # Comma-separated host names per stack; an empty list leaves that stack unrouted.
-      STAGING_HOSTS: ${STAGING_HOSTS:-}
-      PROD_HOSTS: ${PROD_HOSTS:-}
+    # The stacks and their hosts: EDGE_STACKS, <NAME>_HOSTS, <NAME>_UPSTREAM (infra/edge/routes.yml).
+    env_file:
+      - path: .env
+        required: false
     ports:
       # Always 80 and 443: the redirect targets the entrypoint's own port, and the server
       # firewall (infra/server/cloudflare-only.sh) filters only these two.

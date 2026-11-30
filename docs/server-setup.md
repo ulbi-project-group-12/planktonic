@@ -66,7 +66,7 @@ each app stack: its own Traefik (sticky cookie, health checks) → web, api ×2,
 
 - **The edge** (`compose.edge.yml`, project `edge`) is the only thing that publishes ports. It
   terminates TLS, gets certificates from Let's Encrypt over HTTP-01, and sends each host to one
-  stack. Which hosts go where is set in `/opt/app/edge/.env` (`STAGING_HOSTS`, `PROD_HOSTS`) and
+  stack. Which hosts go where is set in `/opt/app/edge/.env` (`EDGE_STACKS`, `<NAME>_HOSTS`) and
   rendered by `infra/edge/routes.yml`. It reaches the stacks over the Docker network `edge`.
 - **An app stack** (`compose.prod.yml` + `compose.prod.server.yml`) publishes nothing. Its
   project name comes from `COMPOSE_PROJECT_NAME` in its `.env`, so volumes, networks and
@@ -157,12 +157,18 @@ for stack in edge staging prod; do git clone https://github.com/<owner>/<repo>.g
 
 **Edge** (`/opt/app/edge/.env`, mode 600):
 
-| Variable         | Value                                            |
-| ---------------- | ------------------------------------------------ |
-| `CLOUDFLARE_IPS` | the line from `.env.prod.example`                |
-| `STAGING_HOSTS`  | `staging.<domain>,<domain>` (comma-separated)    |
-| `PROD_HOSTS`     | `app.<domain>`                                   |
-| `ACME_CA_SERVER` | Let's Encrypt staging first (step 8), then empty |
+| Variable          | Value                                                         |
+| ----------------- | ------------------------------------------------------------- |
+| `CLOUDFLARE_IPS`  | the line from `.env.prod.example`                             |
+| `EDGE_STACKS`     | `staging,prod` — every stack behind the edge, comma-separated |
+| `STAGING_HOSTS`   | `staging.<domain>,<domain>` (comma-separated)                 |
+| `PROD_HOSTS`      | `app.<domain>`                                                |
+| `<NAME>_UPSTREAM` | optional; default `http://app-<name>-traefik:80`              |
+| `ACME_CA_SERVER`  | Let's Encrypt staging first (step 8), then empty              |
+
+Another service on the same server (not part of this repo) gets behind the edge the same way:
+join the `edge` network, add its name to `EDGE_STACKS`, set `<NAME>_HOSTS` and
+`<NAME>_UPSTREAM`, add the DNS record, and recreate the edge.
 
 **Each app stack** (`/opt/app/staging/.env`, `/opt/app/prod/.env`): start from
 `umask 077 && cp .env.prod.example .env` and generate every secret there, e.g.

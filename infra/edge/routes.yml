@@ -1,29 +1,34 @@
 # Edge routes (UL-164), read by compose.edge.yml through Traefik's file provider.
 #
-# Each stack gets one router for its host names (STAGING_HOSTS, PROD_HOSTS in the edge .env,
-# comma-separated) and one service: that stack's own Traefik, reachable on the `edge` network
-# under the alias <project>-traefik (compose.prod.server.yml). A host list that is empty
-# produces no router. Traefik renders this file as a Go template with Sprig functions.
+# EDGE_STACKS in the edge .env lists the stacks behind the edge, comma-separated. For each
+# stack <name> the edge .env sets:
+#   <NAME>_HOSTS     comma-separated host names it serves (empty: the stack gets no router)
+#   <NAME>_UPSTREAM  the URL the edge forwards to, on the `edge` network
+#                    (default http://app-<name>-traefik:80, the alias compose.prod.server.yml gives)
+# A host belongs to one stack only. Traefik renders this file as a Go template with Sprig
+# functions; a stack name may hold letters, digits and `_` only.
 http:
   routers:
-    {{- range $stack := list "staging" "prod" }}
-    {{- $hosts := env (printf "%s_HOSTS" (upper $stack)) | trim }}
-    {{- if $hosts }}
-    {{ $stack }}:
+    {{- range $stack := splitList "," (env "EDGE_STACKS") }}
+    {{- $name := trim $stack }}
+    {{- $hosts := env (printf "%s_HOSTS" (upper $name)) | trim }}
+    {{- if and $name $hosts }}
+    {{ $name }}:
       rule: "{{ range $i, $h := splitList "," $hosts }}{{ if $i }} || {{ end }}Host(`{{ trim $h }}`){{ end }}"
       entryPoints:
         - websecure
-      service: {{ $stack }}
+      service: {{ $name }}
       tls:
         certResolver: le
     {{- end }}
     {{- end }}
   services:
-    staging:
+    {{- range $stack := splitList "," (env "EDGE_STACKS") }}
+    {{- $name := trim $stack }}
+    {{- if $name }}
+    {{ $name }}:
       loadBalancer:
         servers:
-          - url: http://app-staging-traefik:80
-    prod:
-      loadBalancer:
-        servers:
-          - url: http://app-prod-traefik:80
+          - url: {{ env (printf "%s_UPSTREAM" (upper $name)) | default (printf "http://app-%s-traefik:80" $name) }}
+    {{- end }}
+    {{- end }}
