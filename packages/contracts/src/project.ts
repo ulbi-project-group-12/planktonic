@@ -50,6 +50,8 @@ export const ProjectResponseSchema = z.object({
   name: z.string(),
   key: ProjectKey,
   description: z.string(),
+  /** Whether the caller may create a channel in the project (a project member, ADR-0002). */
+  canCreateChannel: z.boolean(),
 });
 
 export type ProjectResponse = z.infer<typeof ProjectResponseSchema>;

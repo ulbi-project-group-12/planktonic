@@ -10,6 +10,7 @@ import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { Button, Skeleton, Tooltip } from '@/shared/ui';
 import { NavItem } from './nav-item';
+import { ProjectChannels } from './project-channels';
 
 const sectionCaptionClass = cn(
   'flex items-center justify-between px-3 pb-1 pt-2',
@@ -24,7 +25,8 @@ interface ProjectNavListProps {
  * The «ПРОЕКТЫ» section of the app sidebar (mockup screen.shell): a caption header, one nav
  * item per project of the current workspace, and a quiet "+" in the header when the api says
  * the caller may create one — `canCreateProject` comes from the workspace details, the
- * ADR-0002 matrix stays on the backend. Channel nesting under each project is UL-178's job.
+ * ADR-0002 matrix stays on the backend. Each project's channels nest under it (UL-178),
+ * with a "+" for creating a channel when `canCreateChannel` says the caller may.
  */
 export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
   const pathname = usePathname();
@@ -100,12 +102,34 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
           {items.map((project) => {
             const href = routes.project(workspaceSlug, project.key);
             return (
-              <NavItem key={project.id} href={href} active={pathname === href}>
-                {/* A name can be 80 characters without a space: one line, the rest in the title. */}
-                <span className="truncate" title={project.name}>
-                  {project.name}
-                </span>
-              </NavItem>
+              <div key={project.id} className="flex flex-col gap-1">
+                <div className="flex items-center gap-1">
+                  <div className="min-w-0 flex-1">
+                    <NavItem href={href} active={pathname === href}>
+                      {/* A name can be 80 characters without a space: one line, the rest in the title. */}
+                      <span className="truncate" title={project.name}>
+                        {project.name}
+                      </span>
+                    </NavItem>
+                  </div>
+                  {project.canCreateChannel ? (
+                    <Tooltip content="Создать канал" side="right">
+                      <Link
+                        href={routes.channelCreate(workspaceSlug, project.key)}
+                        aria-label={`Создать канал в ${project.name}`}
+                        className={cn(
+                          'flex size-6 shrink-0 items-center justify-center rounded-button text-fg-muted outline-none',
+                          'hover:bg-sunken hover:text-fg-primary',
+                          'focus-visible:ring-3 focus-visible:ring-brand-ring',
+                        )}
+                      >
+                        <Plus className="size-4" />
+                      </Link>
+                    </Tooltip>
+                  ) : null}
+                </div>
+                <ProjectChannels workspaceSlug={workspaceSlug} projectKey={project.key} />
+              </div>
             );
           })}
           {items.length === 0 && emptyCaption ? (

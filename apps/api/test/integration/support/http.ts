@@ -26,9 +26,36 @@ export async function authorization(app: INestApplication, userId = DEFAULT_AUTH
   return `Bearer ${token}`;
 }
 
-/** A new channel with a unique name; the stand's reset removes it before the next test. */
+/**
+ * A new PUBLIC channel in its own workspace and project, with the seeded author as a project
+ * member (he can read and post). The stand's reset removes it before the next test.
+ */
 export async function createChannel(prisma: PrismaClient): Promise<string> {
-  const channel = await prisma.channel.create({ data: { name: `it-${randomUUID()}` } });
+  const unique = randomUUID();
+  const workspace = await prisma.workspace.create({
+    data: {
+      name: `it-${unique}`,
+      slug: `it-${unique}`,
+      members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
+      projects: {
+        create: {
+          key: 'IT',
+          name: `it-${unique}`,
+          members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
+        },
+      },
+    },
+    include: { projects: { select: { id: true } } },
+  });
+  const channel = await prisma.channel.create({
+    data: {
+      type: 'PUBLIC',
+      name: `it-${unique}`,
+      createdById: DEFAULT_AUTHOR_ID,
+      workspaceId: workspace.id,
+      projectId: workspace.projects[0]!.id,
+    },
+  });
   return channel.id;
 }
 

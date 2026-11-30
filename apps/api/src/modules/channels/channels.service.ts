@@ -1,9 +1,43 @@
-import { Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  type ChannelNameConflictResponse,
+  type ChannelResponse,
+  ChannelResponseSchema,
+  type CreateChannelRequest,
+  type ListChannelsResponse,
+  ListChannelsResponseSchema,
+} from '@app/contracts';
+import type { ChannelType } from '../../generated/prisma/enums.js';
+import { AccessService } from '../../core/access/access.service.js';
 import { ChannelsRepository } from './channels.repository.js';
+
+interface ChannelRow {
+  id: string;
+  name: string | null;
+  description: string;
+  type: ChannelType;
+}
+
+function toResponse(channel: ChannelRow): ChannelResponse {
+  return {
+    id: channel.id,
+    name: channel.name ?? '',
+    description: channel.description,
+    type: channel.type,
+  };
+}
 
 @Injectable()
 export class ChannelsService {
-  constructor(private readonly repository: ChannelsRepository) {}
+  constructor(
+    private readonly repository: ChannelsRepository,
+    private readonly access: AccessService,
+  ) {}
 
   /**
    * Channels whose events a socket receives. The prototype has no auth and no membership (one
@@ -12,5 +46,75 @@ export class ChannelsService {
    */
   channelIdsForSocket(): Promise<string[]> {
     return this.repository.findAllIds();
+  }
+
+  /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
+  private async requireReadableProject(slug: string, key: string, userId: string) {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
+    const user = { id: userId };
+    if (
+      !workspace ||
+      !project ||
+      !(await this.access.can(user, 'project.read', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw new NotFoundException('Project not found');
+    }
+    return { user, workspace, project };
+  }
+
+  async listChannels(slug: string, key: string, userId: string): Promise<ListChannelsResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    const ids = await this.access.listReadableChannelIds(user, workspace.id, project.id);
+    const channels = await this.repository.listByIds(ids);
+    return ListChannelsResponseSchema.parse(channels.map(toResponse));
+  }
+
+  async createChannel(
+    slug: string,
+    key: string,
+    input: CreateChannelRequest,
+    userId: string,
+  ): Promise<ChannelResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'channel.create', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw new ForbiddenException('Channel creation forbidden');
+    }
+
+    const channel = await this.repository.createPublicChannel(
+      workspace.id,
+      project.id,
+      input,
+      userId,
+    );
+    if (channel === undefined) throw new NotFoundException('Project not found');
+    if (channel === null) {
+      const response: ChannelNameConflictResponse = {
+        statusCode: 409,
+        message: 'Channel name is already in use',
+        error: 'Conflict',
+        issues: [{ path: 'name', message: 'This name is already taken' }],
+      };
+      throw new ConflictException(response);
+    }
+    return ChannelResponseSchema.parse(toResponse(channel));
+  }
+
+  async getChannel(slug: string, channelId: string, userId: string): Promise<ChannelResponse> {
+    const channel = await this.access.assertCanRead({ id: userId }, channelId);
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    // An id minted under another workspace answers 404 under this slug.
+    if (workspace?.id !== channel.workspaceId) {
+      throw new NotFoundException('Channel not found');
+    }
+    return ChannelResponseSchema.parse(toResponse(channel));
   }
 }
