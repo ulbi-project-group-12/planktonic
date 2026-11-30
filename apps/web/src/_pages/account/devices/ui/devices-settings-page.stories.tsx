@@ -58,3 +58,6 @@ export const EndFailed: Story = {
     ),
   ),
 };
+
+/** The list in Russian, whatever the toolbar says: relative times and dates follow the language. */
+export const SessionsRussian: Story = { globals: { locale: 'ru' }, loaders: Sessions.loaders };

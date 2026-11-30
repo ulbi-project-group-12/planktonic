@@ -50,7 +50,7 @@ describe('LoginForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
     await fill(user);
     await user.click(submit());
 
@@ -76,7 +76,7 @@ describe('LoginForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
     await fill(user);
     await user.click(submit());
 
@@ -100,7 +100,7 @@ describe('LoginForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -126,7 +126,7 @@ describe('LoginForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm next={next} />);
+    renderWithApi(<LoginForm next={next} />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -142,7 +142,7 @@ describe('LoginForm', () => {
       http.get('*/api/workspaces', () => HttpResponse.json([])),
     );
     const user = userEvent.setup();
-    const { queryClient } = renderWithApi(<LoginForm />);
+    const { queryClient } = renderWithApi(<LoginForm />, { locale: 'ru' });
     // Loaded a moment ago by another account in the same tab, so still fresh for the client.
     queryClient.setQueryData(getWorkspaceListQueryKey(), [
       { id: '019a8f00-0000-7000-8000-000000000004', name: 'Their team', slug: 'their-team' },
@@ -163,7 +163,7 @@ describe('LoginForm', () => {
       http.get('*/api/workspaces', () => new HttpResponse(null, { status: 500 })),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -175,7 +175,7 @@ describe('LoginForm', () => {
 
   it('toggles password visibility without clearing the value', async () => {
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
 
     const password = screen.getByLabelText(/Пароль/);
     await user.type(password, PASSWORD);
@@ -203,7 +203,7 @@ describe('LoginForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
 
     await fill(user, { email: 'not-an-email', password: '' });
     await user.click(submit());
@@ -228,13 +228,13 @@ describe('LoginForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
 
     const banner = await screen.findByRole('alert');
-    expect(banner).toHaveTextContent('Wrong email or password');
+    expect(banner).toHaveTextContent('Неверный email или пароль');
     expect(push).not.toHaveBeenCalled();
     expect(sessionStore.getState().accessToken).toBeUndefined();
   });
@@ -249,7 +249,7 @@ describe('LoginForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -279,7 +279,7 @@ describe('LoginForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -294,7 +294,7 @@ describe('LoginForm', () => {
   });
 
   it('never falls back to a native GET submit that would put the password in the URL', () => {
-    const { container } = renderWithApi(<LoginForm />);
+    const { container } = renderWithApi(<LoginForm />, { locale: 'ru' });
 
     expect(container.querySelector('form')).toHaveAttribute('method', 'post');
   });
@@ -316,7 +316,7 @@ describe('LoginForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -340,20 +340,20 @@ describe('LoginForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
 
     const banner = await screen.findByRole('alert');
-    expect(banner).toHaveTextContent('The server answered with an error');
+    expect(banner).toHaveTextContent('Сервер ответил ошибкой');
     expect(banner).not.toHaveTextContent('подключение к сети');
   });
 
   it('shows a banner on a network error and keeps the entered values', async () => {
     server.use(http.post('*/api/auth/login', () => HttpResponse.error()));
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -381,7 +381,7 @@ describe('LoginForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<LoginForm />);
+    renderWithApi(<LoginForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -399,7 +399,7 @@ describe('LoginForm', () => {
 
 describe('LoginPage', () => {
   it('shows the secondary auth actions and links', () => {
-    renderWithApi(<LoginPage />);
+    renderWithApi(<LoginPage />, { locale: 'ru' });
 
     expect(screen.getByRole('link', { name: 'Забыли пароль?' })).toHaveAttribute(
       'href',
@@ -417,9 +417,94 @@ it.each([
   { next: '/invite/example-token', destination: '/register?next=%2Finvite%2Fexample-token' },
   { next: '//external.example/invite', destination: '/register' },
 ])('links to $destination from the login page', ({ next, destination }) => {
-  renderWithApi(<LoginPage next={next} />);
+  renderWithApi(<LoginPage next={next} />, { locale: 'ru' });
   expect(screen.getByRole('link', { name: 'Зарегистрироваться' })).toHaveAttribute(
     'href',
     destination,
   );
+});
+
+describe('in English', () => {
+  beforeEach(() => {
+    push.mockClear();
+  });
+
+  it('shows the page and its links in English', () => {
+    renderWithApi(<LoginPage />, { locale: 'en' });
+
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    expect(screen.getByText('Chat, tasks and GitHub in one place')).toBeVisible();
+    expect(screen.getByLabelText('Email')).toHaveAttribute('placeholder', 'you@company.com');
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sign in with GitHub' })).toHaveAttribute(
+      'title',
+      'GitHub sign-in isn’t available yet',
+    );
+    expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/register');
+  });
+
+  it('explains validation errors and the password toggle in English', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<LoginForm />, { locale: 'en' });
+
+    await user.type(screen.getByLabelText('Email'), 'not-an-email');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByText('Enter a valid email')).toBeVisible();
+    expect(screen.getByText('Enter your password')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(screen.getByRole('button', { name: 'Hide password' })).toBeVisible();
+  });
+
+  it.each([
+    { seconds: 60, en: 'Try again in a minute.', ru: 'Попробуйте ещё раз через минуту.' },
+    { seconds: 30, en: 'Try again in 30 seconds.', ru: 'Попробуйте ещё раз через 30 секунд.' },
+    { seconds: 2, en: 'Try again in 2 seconds.', ru: 'Попробуйте ещё раз через 2 секунды.' },
+  ])('words a $seconds s rate limit in both languages', async ({ seconds, en, ru }) => {
+    server.use(
+      http.post('*/api/auth/login', () =>
+        HttpResponse.json(
+          {
+            statusCode: 429,
+            code: 'auth.too_many_login_attempts',
+            message: 'Too many login attempts',
+            retryAfterSeconds: seconds,
+          },
+          { status: 429 },
+        ),
+      ),
+    );
+    for (const [locale, text] of [
+      ['en', en],
+      ['ru', ru],
+    ] as const) {
+      const user = userEvent.setup();
+      const { unmount } = renderWithApi(<LoginForm />, { locale });
+      await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+      await user.type(screen.getByLabelText(locale === 'en' ? 'Password' : 'Пароль'), PASSWORD);
+      await user.click(screen.getByRole('button', { name: locale === 'en' ? 'Sign in' : 'Войти' }));
+      expect(await screen.findByText(text)).toBeVisible();
+      unmount();
+    }
+  });
+
+  it('shows the API error of a 401 in English', async () => {
+    server.use(
+      http.post('*/api/auth/login', () =>
+        HttpResponse.json(
+          { statusCode: 401, code: 'auth.invalid_credentials', message: 'Invalid credentials' },
+          { status: 401 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<LoginForm />, { locale: 'en' });
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await user.type(screen.getByLabelText('Password'), PASSWORD);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    const banner = await screen.findByRole('alert');
+    expect(banner).toHaveTextContent('Couldn’t sign in');
+    expect(banner).toHaveTextContent('Wrong email or password');
+  });
 });
