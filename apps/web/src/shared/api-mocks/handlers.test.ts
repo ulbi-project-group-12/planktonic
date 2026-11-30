@@ -426,3 +426,135 @@ it('keeps projects usable across a fresh handler set (a new page load)', async (
     server.resetHandlers(...createApiHandlers());
   }
 });
+
+const MARIA_ID = '019a8f00-0000-7000-8000-000000000201';
+const DMITRY_ID = '019a8f00-0000-7000-8000-000000000202';
+const ADA_ID = '019a8f00-0000-7000-8000-000000000004';
+
+function getMembers(slug: string, headers?: HeadersInit): Promise<Response> {
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/members`, { headers });
+}
+
+function patchMemberRole(
+  slug: string,
+  userId: string,
+  body: unknown,
+  headers?: HeadersInit,
+): Promise<Response> {
+  const mergedHeaders = new Headers(headers);
+  mergedHeaders.set('content-type', 'application/json');
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/members/${userId}/role`, {
+    method: 'PATCH',
+    headers: mergedHeaders,
+    body: JSON.stringify(body),
+  });
+}
+
+it('seeds a roster of three with the caller as owner on first read', async () => {
+  await postWorkspace({ name: 'Member Team One', slug: 'mem-one' });
+
+  const response = await getMembers('mem-one');
+  expect(response.status).toBe(200);
+  const members = (await response.json()) as { userId: string; role: string }[];
+  expect(members).toHaveLength(3);
+  expect(members).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ userId: ADA_ID, name: 'Ada', role: 'OWNER' }),
+      expect.objectContaining({ userId: MARIA_ID, role: 'ADMIN' }),
+      expect.objectContaining({ userId: DMITRY_ID, role: 'MEMBER' }),
+    ]),
+  );
+});
+
+it('reports the member session as MEMBER in its own row', async () => {
+  await postWorkspace({ name: 'Member Team Two', slug: 'mem-two' });
+
+  const members = (await (await getMembers('mem-two', MEMBER_HEADERS)).json()) as {
+    userId: string;
+    role: string;
+  }[];
+  expect(members.find((member) => member.userId === ADA_ID)).toMatchObject({ role: 'MEMBER' });
+});
+
+it('lets the owner switch a member between ADMIN and MEMBER', async () => {
+  await postWorkspace({ name: 'Member Team Three', slug: 'mem-three' });
+
+  const demoted = await patchMemberRole('mem-three', MARIA_ID, { role: 'MEMBER' });
+  expect(demoted.status).toBe(200);
+  expect(await demoted.json()).toMatchObject({ userId: MARIA_ID, role: 'MEMBER' });
+
+  const promoted = await patchMemberRole('mem-three', MARIA_ID, { role: 'ADMIN' });
+  expect(promoted.status).toBe(200);
+
+  const members = (await (await getMembers('mem-three')).json()) as {
+    userId: string;
+    role: string;
+  }[];
+  expect(members.find((member) => member.userId === MARIA_ID)).toMatchObject({ role: 'ADMIN' });
+});
+
+it('refuses role changes from a member session, for the owner row and to the same role', async () => {
+  await postWorkspace({ name: 'Member Team Four', slug: 'mem-four' });
+
+  const byMember = await patchMemberRole('mem-four', MARIA_ID, { role: 'MEMBER' }, MEMBER_HEADERS);
+  expect(byMember.status).toBe(403);
+
+  const ownerRow = await patchMemberRole('mem-four', ADA_ID, { role: 'MEMBER' });
+  expect(ownerRow.status).toBe(403);
+
+  const sameRole = await patchMemberRole('mem-four', MARIA_ID, { role: 'ADMIN' });
+  expect(sameRole.status).toBe(403);
+});
+
+it('answers 400 for a role outside the contract (OWNER is not assignable)', async () => {
+  await postWorkspace({ name: 'Member Team Five', slug: 'mem-five' });
+
+  const response = await patchMemberRole('mem-five', DMITRY_ID, { role: 'OWNER' });
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ statusCode: 400 });
+});
+
+it('answers 404 for an unknown member and for an unknown workspace', async () => {
+  await postWorkspace({ name: 'Member Team Six', slug: 'mem-six' });
+
+  const unknownMember = await patchMemberRole('mem-six', '019a8f00-0000-7000-8000-000000000999', {
+    role: 'MEMBER',
+  });
+  expect(unknownMember.status).toBe(404);
+
+  const unknownWorkspace = await patchMemberRole('mem-missing', MARIA_ID, { role: 'MEMBER' });
+  expect(unknownWorkspace.status).toBe(404);
+  expect((await getMembers('mem-missing')).status).toBe(404);
+});
+
+it('keeps role changes readable across a fresh handler set (a new page load)', async () => {
+  await postWorkspace({ name: 'Member Team Seven', slug: 'mem-seven' });
+  await patchMemberRole('mem-seven', DMITRY_ID, { role: 'ADMIN' });
+
+  server.resetHandlers(...createApiHandlers());
+  try {
+    const members = (await (await getMembers('mem-seven')).json()) as {
+      userId: string;
+      role: string;
+    }[];
+    expect(members.find((member) => member.userId === DMITRY_ID)).toMatchObject({
+      role: 'ADMIN',
+    });
+  } finally {
+    server.resetHandlers(...createApiHandlers());
+  }
+});
+
+it('changes a role in one workspace only — a new workspace still gets the seeded roles', async () => {
+  await postWorkspace({ name: 'Member Team Eight', slug: 'mem-eight' });
+  await postWorkspace({ name: 'Member Team Nine', slug: 'mem-nine' });
+  // Seed mem-eight, demote Maria there, and only then read mem-nine for the first time.
+  await getMembers('mem-eight');
+  expect((await patchMemberRole('mem-eight', MARIA_ID, { role: 'MEMBER' })).status).toBe(200);
+
+  const members = (await (await getMembers('mem-nine')).json()) as {
+    userId: string;
+    role: string;
+  }[];
+  expect(members.find((member) => member.userId === MARIA_ID)).toMatchObject({ role: 'ADMIN' });
+});

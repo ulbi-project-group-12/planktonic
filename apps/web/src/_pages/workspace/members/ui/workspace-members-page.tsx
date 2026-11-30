@@ -1,5 +1,6 @@
 import { Typography } from '@/shared/ui/typography';
 import { WorkspaceInviteManagement } from '@/widgets/invite-member';
+import { WorkspaceMembersSection } from './workspace-members-section';
 
 interface WorkspaceMembersPageProps {
   params: Promise<{ workspaceSlug: string }>;
@@ -15,9 +16,10 @@ export async function WorkspaceMembersPage({ params }: WorkspaceMembersPageProps
           Участники
         </Typography>
         <Typography as="p" size="body-s" color="text-secondary">
-          Управление участниками и приглашениями пространства
+          Роли, приглашения и доступ к пространству
         </Typography>
       </div>
+      <WorkspaceMembersSection workspaceSlug={workspaceSlug} />
       <WorkspaceInviteManagement workspaceSlug={workspaceSlug} />
     </main>
   );

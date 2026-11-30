@@ -1,0 +1,79 @@
+'use client';
+
+import type { WorkspaceRole } from '@app/contracts';
+import { Check, ChevronDown } from 'lucide-react';
+import {
+  Dropdown,
+  DropdownContent,
+  DropdownItem,
+  DropdownSeparator,
+  DropdownTrigger,
+} from '@/shared/ui';
+import { cn } from '@/shared/lib';
+import { ASSIGNABLE_ROLES, type AssignableRole } from '../model/permissions';
+import { WORKSPACE_ROLE_LABEL } from '../model/roles';
+
+interface MemberRoleSelectProps {
+  /** Whose role this is — part of the button name, so a screen reader tells the rows apart. */
+  memberName: string;
+  role: WorkspaceRole;
+  /** Another role change is already in flight. */
+  disabled: boolean;
+  onSelect: (role: AssignableRole) => void;
+}
+
+/**
+ * The role pill of the members mockup — a neutral chip with a caret — opening a menu of
+ * assignable roles: the current one highlighted with a check, "Владелец — передаётся
+ * отдельно" muted under the separator (ownership is a separate action, ADR-0002 §2).
+ */
+export function MemberRoleSelect({ memberName, role, disabled, onSelect }: MemberRoleSelectProps) {
+  return (
+    <Dropdown>
+      <DropdownTrigger>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={`Роль: ${WORKSPACE_ROLE_LABEL[role]}, ${memberName}`}
+          className={cn(
+            'inline-flex h-6 items-center gap-1 rounded-full bg-sunken px-2.5 text-micro font-bold',
+            'text-fg-secondary transition-colors hover:text-fg-primary',
+            'disabled:pointer-events-none disabled:opacity-60',
+          )}
+        >
+          {WORKSPACE_ROLE_LABEL[role]}
+          <ChevronDown className="size-3" aria-hidden />
+        </button>
+      </DropdownTrigger>
+      <DropdownContent align="end" className="w-60">
+        {ASSIGNABLE_ROLES.map((option) => {
+          const current = option === role;
+          return (
+            <DropdownItem
+              key={option}
+              className={cn(
+                current && 'bg-brand-subtle font-bold text-brand-text',
+                'justify-between',
+              )}
+              onSelect={() => {
+                if (!current) onSelect(option);
+              }}
+            >
+              {WORKSPACE_ROLE_LABEL[option]}
+              {current ? (
+                <>
+                  <span className="sr-only">, текущая роль</span>
+                  <Check className="size-3.5" aria-hidden />
+                </>
+              ) : null}
+            </DropdownItem>
+          );
+        })}
+        <DropdownSeparator />
+        <DropdownItem disabled className="h-auto py-1.5 whitespace-normal">
+          Владелец — передаётся отдельно
+        </DropdownItem>
+      </DropdownContent>
+    </Dropdown>
+  );
+}

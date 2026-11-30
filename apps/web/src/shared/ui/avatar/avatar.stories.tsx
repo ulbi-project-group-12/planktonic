@@ -1,6 +1,13 @@
 import type { ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { Avatar, AvatarGroup, avatarSizes, presenceList, type Presence } from './avatar';
+import {
+  Avatar,
+  AvatarGroup,
+  avatarShapes,
+  avatarSizes,
+  presenceList,
+  type Presence,
+} from './avatar';
 
 function Card({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -26,6 +33,7 @@ function SizeItem({ caption, children }: { caption: string; children: ReactNode 
 const sizeCaptions: Record<string, string> = {
   s: '24 px — инициалы 10',
   m: '32 px — списки, сообщения',
+  ml: '36 px — список участников',
   l: '40 px — шапка, presence',
   xl: '48 px — профиль',
 };
@@ -58,6 +66,9 @@ function AvatarSpec() {
           ))}
           <SizeItem caption="без имени">
             <Avatar name="" size="l" />
+          </SizeItem>
+          <SizeItem caption="squircle 36 — участники">
+            <Avatar name="Александр Касиков" size="ml" shape="squircle" />
           </SizeItem>
         </div>
       </Card>
@@ -137,6 +148,7 @@ export const Playground: Story = {
   },
   argTypes: {
     size: { control: 'select', options: avatarSizes },
+    shape: { control: 'select', options: avatarShapes },
     presence: { control: 'select', options: [...presenceList, null] },
   },
 };
