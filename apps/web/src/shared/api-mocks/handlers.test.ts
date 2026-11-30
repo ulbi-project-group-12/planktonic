@@ -544,3 +544,17 @@ it('keeps role changes readable across a fresh handler set (a new page load)', a
     server.resetHandlers(...createApiHandlers());
   }
 });
+
+it('changes a role in one workspace only — a new workspace still gets the seeded roles', async () => {
+  await postWorkspace({ name: 'Member Team Eight', slug: 'mem-eight' });
+  await postWorkspace({ name: 'Member Team Nine', slug: 'mem-nine' });
+  // Seed mem-eight, demote Maria there, and only then read mem-nine for the first time.
+  await getMembers('mem-eight');
+  expect((await patchMemberRole('mem-eight', MARIA_ID, { role: 'MEMBER' })).status).toBe(200);
+
+  const members = (await (await getMembers('mem-nine')).json()) as {
+    userId: string;
+    role: string;
+  }[];
+  expect(members.find((member) => member.userId === MARIA_ID)).toMatchObject({ role: 'ADMIN' });
+});

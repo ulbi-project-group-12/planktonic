@@ -485,8 +485,9 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
     if (!list) {
       list = [
         { userId: currentUser.id, name: currentUser.name, role: 'OWNER' },
-        SEED_MEMBER_MARIA,
-        SEED_MEMBER_DMITRY,
+        // Copies: a PATCH mutates the row, and the seed must stay the same for every workspace.
+        { ...SEED_MEMBER_MARIA },
+        { ...SEED_MEMBER_DMITRY },
       ];
       members.set(slug, list);
       saveMap(MEMBERS_KEY, members);
