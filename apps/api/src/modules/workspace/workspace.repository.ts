@@ -124,6 +124,8 @@ export class WorkspaceRepository {
           FOR UPDATE
         `;
         if (!membership) return undefined;
+        // The role is re-read under the lock: the creator may have been demoted, or removed and
+        // re-invited with a lower role, since the service checked `project.create`.
         if (!canCreate(membership.role)) return 'forbidden' as const;
 
         return tx.project.create({

@@ -43,6 +43,7 @@ function isWorkspacePermission(permission: string): permission is WorkspacePermi
   return Object.hasOwn(workspaceRoles, permission);
 }
 
+/** An owner invites admins and members; an admin invites members only (ADR-0002 §2). */
 function invitationRoleAllowed(role: WsRole, targetRole: WsRole | undefined): boolean {
   return targetRole === MEMBER || (role === OWNER && targetRole === ADMIN);
 }
@@ -120,14 +121,17 @@ export class AccessService {
     }
   }
 
+  /** The `project.update` row of ADR-0002 §3 for roles already read under a row lock. */
   canUpdateProject(workspaceRole: WsRole, projectRole: ProjectRole | null): boolean {
     return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole === ADMIN;
   }
 
+  /** The `project.create` row of the matrix for a role already read under a row lock. */
   canCreateProject(role: WsRole | null): boolean {
     return role !== null && workspaceRoles['project.create'].some((allowed) => allowed === role);
   }
 
+  /** The `workspace.invite.create` row of the matrix for a role already read under a row lock. */
   canCreateInvite(role: WsRole | null, targetRole: WsRole | undefined): boolean {
     return (
       role !== null &&
