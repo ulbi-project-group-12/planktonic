@@ -41,6 +41,10 @@ jobs:
       packages: read
     environment:
       name: ${{ inputs.environment }}
+    # One deploy per environment; the server also serialises with a lock file (scripts/deploy.sh).
+    # GitHub keeps one pending run per group: a third run cancels the waiting second one. For
+    # staging that is wanted (the newest main wins); two releases in the same minutes would need
+    # the earlier one re-run.
     concurrency:
       group: deploy-${{ inputs.environment }}
       cancel-in-progress: false
@@ -87,7 +91,7 @@ jobs:
           printf '%s' "$TOKEN" | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
             "deploy@${HOST}" \
-            "set -e; cd /opt/app/${STACK}; git fetch -q --tags origin; git checkout -q --detach ${REF}; scripts/deploy.sh ${TAG}"
+            "cd /opt/app/${STACK} && DEPLOY_LOCKED=1 flock -w 900 ../.${STACK}.deploy.lock sh -c 'set -e; git fetch -q --tags origin; git checkout -q --detach ${REF}; scripts/deploy.sh ${TAG}'"
           echo "Deployed ${TAG} to ${STACK} in $((SECONDS - started))s" >> "$GITHUB_STEP_SUMMARY"
 
       - name: forget the key

@@ -236,8 +236,9 @@ docker compose -f compose.edge.yml up -d
 
 Removing the volume drops the staging certificates; otherwise Traefik keeps them. The app
 stacks start with their first deploy (below). To start one by hand from images built on the
-server: `docker compose -f compose.prod.yml -f compose.prod.server.yml -f compose.prod.build.yml build`
-with `IMAGE_PREFIX=app`, then `scripts/deploy.sh local --no-pull`.
+server: `cd /opt/app/staging` (or `prod`), then
+`docker compose -f compose.prod.yml -f compose.prod.server.yml -f compose.prod.build.yml build`
+with `IMAGE_PREFIX=app` in that `.env`, then `scripts/deploy.sh local --no-pull`.
 
 ### 9. Checks
 

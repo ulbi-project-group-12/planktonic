@@ -17,7 +17,9 @@ on:
 
 permissions: {}
 
-# One staging deploy at a time; a newer push waits instead of cancelling a running deploy.
+# One staging deploy at a time; a newer push waits instead of cancelling a running deploy. GitHub
+# keeps one waiting run per group, so of several quick pushes the newest is deployed and the ones
+# in between are skipped: staging always ends on the newest green main.
 concurrency:
   group: staging
   cancel-in-progress: false

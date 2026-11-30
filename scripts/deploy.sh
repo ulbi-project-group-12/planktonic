@@ -20,6 +20,8 @@
 # On any failure the previous APP_VERSION goes back into .env, so a later plain `up -d` does not
 # start the failed tag.
 #
+# Deploys of one stack are serialised by a lock file next to the checkout (/opt/app/.<stack>.deploy.lock).
+#
 # Exit codes: 0 deployed, 1 a step failed (see the message), 2 bad usage.
 set -euo pipefail
 
@@ -31,6 +33,13 @@ pull=true
 [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "deploy: bad image tag: $tag" >&2; exit 2; }
 
 cd "$(dirname "$0")/.."
+
+# One deploy per stack at a time, manual runs included. The workflow takes this lock around its
+# `git checkout` too and sets DEPLOY_LOCKED=1, so the checkout and the deploy are one unit.
+lock="../.$(basename "$PWD").deploy.lock"
+if [[ -z "${DEPLOY_LOCKED:-}" ]]; then
+  exec env DEPLOY_LOCKED=1 flock -w 900 "$lock" "$0" "$@"
+fi
 [[ -f .env ]] || { echo "deploy: no .env in $PWD" >&2; exit 2; }
 
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
@@ -85,26 +94,54 @@ if ! dc run --rm --no-deps migrate; then
 fi
 
 # 4. Rolling replacement
-health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$1" 2>/dev/null || echo gone; }
+health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1" 2>/dev/null || echo gone; }
 
 roll() { # $1 = service, $2 = replicas wanted
-  local svc=$1 want=$2 old new id waited state
-  mapfile -t old < <(dc ps -q "$svc")
+  local svc=$1 want=$2 old new id waited state pending
+  mapfile -t old < <(dc ps -a -q "$svc")
   log "${svc}: starting ${want} new next to ${#old[@]} old"
-  dc up -d --no-deps --no-recreate --scale "${svc}=$((want + ${#old[@]}))" "$svc" >/dev/null
-  mapfile -t new < <(comm -13 <(printf '%s\n' "${old[@]}" | sort) <(dc ps -q "$svc" | sort))
-  for id in "${new[@]}"; do
-    waited=0
-    while state=$(health "$id"); [[ "$state" != healthy ]]; do
-      if [[ "$state" == unhealthy || "$state" == gone ]] || ((waited >= HEALTH_TIMEOUT)); then
-        echo "deploy: ${svc} container ${id:0:12} is ${state} after ${waited}s; rolling back" >&2
-        docker logs --tail 30 "$id" >&2 2>&1 || true
-        docker rm -f "${new[@]}" >/dev/null 2>&1 || true
-        return 1
-      fi
-      sleep 3
-      waited=$((waited + 3))
+  drop_new() { # remove every container of this service that is not in the old generation
+    mapfile -t new < <(comm -13 <(printf '%s\n' "${old[@]}" | sort) <(dc ps -a -q "$svc" | sort))
+    ((${#new[@]} == 0)) || docker rm -f "${new[@]}" >/dev/null 2>&1 || true
+  }
+  if ! dc up -d --no-deps --no-recreate --scale "${svc}=$((want + ${#old[@]}))" "$svc" >/dev/null; then
+    echo "deploy: starting new ${svc} containers failed; removing them, the old ones stay" >&2
+    drop_new
+    return 1
+  fi
+  # -a: a new container that already exited must count, not vanish from the list.
+  mapfile -t new < <(comm -13 <(printf '%s\n' "${old[@]}" | sort) <(dc ps -a -q "$svc" | sort))
+  if ((${#new[@]} != want)); then
+    echo "deploy: expected ${want} new ${svc} containers, found ${#new[@]}; rolling back" >&2
+    drop_new
+    return 1
+  fi
+  # Wait until every new container is healthy at the same time; any one that turns unhealthy
+  # or stops, at any point, rolls the generation back.
+  waited=0
+  while :; do
+    pending=0
+    for id in "${new[@]}"; do
+      state=$(health "$id")
+      case "$state" in
+        healthy) ;;
+        starting | created | running) pending=1 ;;
+        *)
+          echo "deploy: ${svc} container ${id:0:12} is ${state} after ${waited}s; rolling back" >&2
+          docker logs --tail 30 "$id" >&2 2>&1 || true
+          drop_new
+          return 1
+          ;;
+      esac
     done
+    ((pending)) || break
+    if ((waited >= HEALTH_TIMEOUT)); then
+      echo "deploy: new ${svc} containers not healthy after ${waited}s; rolling back" >&2
+      drop_new
+      return 1
+    fi
+    sleep 3
+    waited=$((waited + 3))
   done
   if ((${#old[@]})); then
     log "${svc}: ${#new[@]} new healthy, stopping ${#old[@]} old"
