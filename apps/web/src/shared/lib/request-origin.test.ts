@@ -31,6 +31,29 @@ describe('getRequestOrigin', () => {
     },
   );
 
+  it.each([['example.com:99999'], ['[1:2:3]'], ['[1:2:3]:3000']])(
+    'falls back to localhost for a host no URL can hold: %s',
+    (host) => {
+      expect(getRequestOrigin(new Headers({ host }))).toBe('http://localhost:3000');
+    },
+  );
+
+  it('keeps a valid IPv6 literal with its port', () => {
+    expect(getRequestOrigin(new Headers({ host: '[::1]:3000' }))).toBe('http://[::1]:3000');
+    expect(
+      getRequestOrigin(new Headers({ host: '[2001:DB8::1]', 'x-forwarded-proto': 'https' })),
+    ).toBe('https://[2001:db8::1]');
+  });
+
+  it('keeps the highest valid port and normalises the default one', () => {
+    expect(getRequestOrigin(new Headers({ host: 'example.com:65535' }))).toBe(
+      'http://example.com:65535',
+    );
+    expect(
+      getRequestOrigin(new Headers({ host: 'Example.COM:443', 'x-forwarded-proto': 'https' })),
+    ).toBe('https://example.com');
+  });
+
   it('ignores an unknown scheme', () => {
     expect(
       getRequestOrigin(new Headers({ host: 'example.com', 'x-forwarded-proto': 'javascript' })),

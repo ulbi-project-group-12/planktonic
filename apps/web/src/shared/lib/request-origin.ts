@@ -23,5 +23,12 @@ export function getRequestOrigin(headers: Pick<Headers, 'get'>): string {
   if (host === undefined || !HOST_PATTERN.test(host)) return FALLBACK_ORIGIN;
   const forwardedProto = firstValue(headers.get('x-forwarded-proto'))?.toLowerCase();
   const proto = forwardedProto === 'https' || forwardedProto === 'http' ? forwardedProto : 'http';
-  return `${proto}://${host.toLowerCase()}`;
+  // The pattern only checks the shape; the URL parser rejects what it lets through but no
+  // URL can hold (port 99999, a malformed IPv6 literal), which would otherwise throw later in
+  // `new URL(origin)` (metadataBase, the /set-locale redirect).
+  try {
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return FALLBACK_ORIGIN;
+  }
 }
