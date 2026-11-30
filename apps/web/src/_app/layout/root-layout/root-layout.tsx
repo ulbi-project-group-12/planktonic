@@ -4,23 +4,38 @@
 
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import { NextIntlClientProvider } from 'next-intl';
+import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { THEME_STORAGE_KEY } from '@/features/theme-switch';
+import { LOCALE_TAGS } from '@/shared/i18n';
+import { getRequestOrigin } from '@/shared/lib';
 import { Toaster } from '@/shared/ui/toast';
 import { TooltipProvider } from '@/shared/ui/tooltip';
 import '../../styles/globals.css';
 import { ApiProviders } from '../api-providers';
 import { getThemeInitScript } from './theme-init-script';
 
-export const metadata: Metadata = {
-  title: PRODUCT_DISPLAY_NAME,
-  description: 'Work messenger for development teams.',
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'),
-};
+/**
+ * `metadataBase` is the origin the visitor used (UL-449): absolute URLs in metadata (og:image)
+ * then point at the real host — staging, production or the apex — from one image, with no
+ * build-time env. A `NEXT_PUBLIC_*` value would be frozen into the image at build time.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('layout.metadata');
+  return {
+    title: PRODUCT_DISPLAY_NAME,
+    description: t('description'),
+    metadataBase: new URL(getRequestOrigin(await headers())),
+  };
+}
 
-export function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+export async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+  // The request's language (UL-450): profile → switcher cookie → Accept-Language → en.
+  const locale = await getLocale();
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={LOCALE_TAGS[locale].lang} suppressHydrationWarning>
       <head>
         {/* The inline script must execute before the first paint to avoid a theme flash.
             It is generated from a static, self-contained function and contains no user input. */}
@@ -31,11 +46,15 @@ export function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
         />
       </head>
       <body>
-        {/* Radix Tooltip throws outside a provider: one for the whole app. */}
-        <ApiProviders>
-          <TooltipProvider>{children}</TooltipProvider>
-        </ApiProviders>
-        <Toaster />
+        {/* Client components get the locale, this locale's messages and the formats from
+            the request config. */}
+        <NextIntlClientProvider>
+          {/* Radix Tooltip throws outside a provider: one for the whole app. */}
+          <ApiProviders>
+            <TooltipProvider>{children}</TooltipProvider>
+          </ApiProviders>
+          <Toaster />
+        </NextIntlClientProvider>
       </body>
     </html>
   );
