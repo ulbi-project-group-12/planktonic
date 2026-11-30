@@ -15,14 +15,14 @@ vi.mock('next/navigation', () => ({
 describe('VerifyEmailContent', () => {
   it('shows the "confirm your email" screen without a token', async () => {
     search = '';
-    renderWithApi(<VerifyEmailContent />);
+    renderWithApi(<VerifyEmailContent />, { locale: 'ru' });
 
     expect(await screen.findByText('Подтвердите email')).toBeVisible();
   });
 
   it('shows the link page with a token', async () => {
     search = 'token=valid';
-    renderWithApi(<VerifyEmailContent />);
+    renderWithApi(<VerifyEmailContent />, { locale: 'ru' });
 
     expect(await screen.findByText('Email подтверждён')).toBeVisible();
   });
@@ -38,7 +38,7 @@ describe('VerifyEmailContent', () => {
       }),
     );
     search = 'token=first-link';
-    const { rerender } = renderWithApi(<VerifyEmailContent />);
+    const { rerender } = renderWithApi(<VerifyEmailContent />, { locale: 'ru' });
     expect(await screen.findByText('Ссылка недействительна')).toBeVisible();
 
     // A client-side navigation to another link keeps the page mounted.

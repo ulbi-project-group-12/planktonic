@@ -3,6 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type FieldError } from 'react-hook-form';
 import { Eye, EyeOff } from 'lucide-react';
@@ -24,11 +25,12 @@ import { useSignIn } from '../api/sign-in';
 import { validationMessage, type LoginField } from '../model/messages';
 
 const MIN_NOTICE_MS = 20_000;
-const waitTime = new Intl.RelativeTimeFormat('ru');
 
 const FIELDS: readonly LoginField[] = ['email', 'password'];
 
 export function LoginForm({ next }: { next?: string } = {}) {
+  const t = useTranslations('auth');
+  const tCommon = useTranslations('common');
   const router = useRouter();
   const queryClient = useQueryClient();
   const signIn = useSignIn();
@@ -117,7 +119,7 @@ export function LoginForm({ next }: { next?: string } = {}) {
           if (!recognised) setSubmitError(apiErrorText({ code: 'server.internal' }));
           return;
         }
-        setSubmitError('Проверьте подключение к сети и попробуйте ещё раз.');
+        setSubmitError(tCommon('errors.network'));
       }
     },
     () => {
@@ -133,7 +135,7 @@ export function LoginForm({ next }: { next?: string } = {}) {
 
   const errorText = (field: LoginField, error: FieldError | undefined) => {
     if (!error) return undefined;
-    return error.type === 'server' ? error.message : validationMessage(field, error.type);
+    return error.type === 'server' ? error.message : validationMessage(t, field, error.type);
   };
 
   return (
@@ -143,24 +145,22 @@ export function LoginForm({ next }: { next?: string } = {}) {
       {retryNotice ? (
         <Alert
           palette="warning"
-          title={isRateLimited ? 'Слишком много попыток входа' : 'Можно повторить вход'}
+          title={isRateLimited ? t('login.form.rateLimited') : t('login.form.canRetry')}
           description={
-            isRateLimited
-              ? `Попробуйте ещё раз ${retryNotice.seconds === 60 ? 'через минуту' : waitTime.format(retryNotice.seconds, 'second')}.`
-              : undefined
+            isRateLimited ? t('login.form.retryIn', { seconds: retryNotice.seconds }) : undefined
           }
         />
       ) : submitError ? (
-        <Alert palette="danger" title="Не удалось войти" description={submitError} />
+        <Alert palette="danger" title={t('login.form.failed')} description={submitError} />
       ) : null}
       <Field
-        label={<span className="text-fg-secondary">Email</span>}
+        label={<span className="text-fg-secondary">{t('fields.email')}</span>}
         error={errorText('email', errors.email)}
       >
         <Input
           type="email"
           autoComplete="email"
-          placeholder="you@company.com"
+          placeholder={t('fields.emailPlaceholder')}
           aria-required
           autoFocus
           className="px-3.5"
@@ -169,7 +169,7 @@ export function LoginForm({ next }: { next?: string } = {}) {
       </Field>
       <div className="relative">
         <Field
-          label={<span className="text-fg-secondary">Пароль</span>}
+          label={<span className="text-fg-secondary">{t('fields.password')}</span>}
           error={errorText('password', errors.password)}
         >
           <Input
@@ -181,7 +181,11 @@ export function LoginForm({ next }: { next?: string } = {}) {
             action={
               <button
                 type="button"
-                aria-label={passwordVisible ? 'Скрыть пароль' : 'Показать пароль'}
+                aria-label={
+                  passwordVisible
+                    ? t('passwordToggle.hidePassword')
+                    : t('passwordToggle.showPassword')
+                }
                 aria-pressed={passwordVisible}
                 className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:outline-none"
                 onMouseDown={(event) => {
@@ -203,7 +207,7 @@ export function LoginForm({ next }: { next?: string } = {}) {
           />
         </Field>
         <Link href={routes.forgotPassword()} className="absolute top-0 right-0 font-bold leading-6">
-          Забыли пароль?
+          {t('login.form.forgotPassword')}
         </Link>
       </div>
       <Button
@@ -214,7 +218,7 @@ export function LoginForm({ next }: { next?: string } = {}) {
         fullWidth
         className="text-[15px] leading-6"
       >
-        Войти
+        {t('login.form.submit')}
       </Button>
     </form>
   );

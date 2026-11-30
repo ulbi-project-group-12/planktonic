@@ -4,7 +4,7 @@ interface InvitePageProps {
   params: Promise<{ token: string }>;
 }
 
-/** /invite/[token] — the «Присоединиться» screen (UL-220). */
+/** /invite/[token] — the "Join" screen (UL-220). */
 export async function InvitePage({ params }: InvitePageProps) {
   const { token } = await params;
   return (

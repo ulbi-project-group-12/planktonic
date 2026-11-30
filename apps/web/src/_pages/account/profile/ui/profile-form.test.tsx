@@ -28,7 +28,7 @@ describe('ProfileForm', () => {
         return HttpResponse.json({ ...ada, name: 'Vlad' });
       }),
     );
-    const { queryClient } = renderWithApi(<ProfileForm initial={ada} />);
+    const { queryClient } = renderWithApi(<ProfileForm initial={ada} />, { locale: 'ru' });
     const user = userEvent.setup();
 
     await user.clear(nameInput());
@@ -55,7 +55,7 @@ describe('ProfileForm', () => {
         return HttpResponse.json({ ...ada, tz: 'Asia/Tokyo' });
       }),
     );
-    renderWithApi(<ProfileForm initial={ada} />);
+    renderWithApi(<ProfileForm initial={ada} />, { locale: 'ru' });
     const user = userEvent.setup();
 
     await user.click(zoneTrigger());
@@ -69,7 +69,7 @@ describe('ProfileForm', () => {
   });
 
   it('takes a refetched profile into untouched fields and keeps the edited ones', async () => {
-    const { rerender } = renderWithApi(<ProfileForm initial={ada} />);
+    const { rerender } = renderWithApi(<ProfileForm initial={ada} />, { locale: 'ru' });
     const user = userEvent.setup();
 
     // Nothing edited: the name changed elsewhere replaces the shown one, the form stays clean.
@@ -99,7 +99,7 @@ describe('ProfileForm', () => {
         return HttpResponse.json({ ...ada, ...body });
       }),
     );
-    const { rerender } = renderWithApi(<ProfileForm initial={ada} />);
+    const { rerender } = renderWithApi(<ProfileForm initial={ada} />, { locale: 'ru' });
     const user = userEvent.setup();
 
     await user.clear(nameInput());
@@ -127,7 +127,9 @@ describe('ProfileForm', () => {
   });
 
   it('falls back to the browser zone when the profile has none', () => {
-    renderWithApi(<ProfileForm initial={{ id: ada.id, name: ada.name, email: ada.email }} />);
+    renderWithApi(<ProfileForm initial={{ id: ada.id, name: ada.name, email: ada.email }} />, {
+      locale: 'ru',
+    });
 
     expect(zoneTrigger()).toHaveTextContent(Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
@@ -140,7 +142,7 @@ describe('ProfileForm', () => {
         return HttpResponse.json(ada);
       }),
     );
-    renderWithApi(<ProfileForm initial={ada} />);
+    renderWithApi(<ProfileForm initial={ada} />, { locale: 'ru' });
     const user = userEvent.setup();
 
     await user.clear(nameInput());
@@ -156,7 +158,7 @@ describe('ProfileForm', () => {
   });
 
   it('keeps submit disabled until the form is dirty', async () => {
-    renderWithApi(<ProfileForm initial={ada} />);
+    renderWithApi(<ProfileForm initial={ada} />, { locale: 'ru' });
     const user = userEvent.setup();
 
     expect(submitButton()).toBeDisabled();
@@ -177,7 +179,7 @@ describe('ProfileForm', () => {
         ),
       ),
     );
-    renderWithApi(<ProfileForm initial={ada} />);
+    renderWithApi(<ProfileForm initial={ada} />, { locale: 'ru' });
     const user = userEvent.setup();
 
     await user.type(nameInput(), 'x');
@@ -195,7 +197,7 @@ describe('ProfileForm', () => {
         return HttpResponse.json(ada);
       }),
     );
-    renderWithApi(<ProfileForm initial={ada} />);
+    renderWithApi(<ProfileForm initial={ada} />, { locale: 'ru' });
     const user = userEvent.setup();
 
     await user.clear(nameInput());
@@ -211,14 +213,41 @@ describe('ProfileForm', () => {
         HttpResponse.json({ statusCode: 500, message: 'Internal Server Error' }, { status: 500 }),
       ),
     );
-    renderWithApi(<ProfileForm initial={ada} />);
+    renderWithApi(<ProfileForm initial={ada} />, { locale: 'ru' });
     const user = userEvent.setup();
 
     await user.type(nameInput(), 'x');
     await user.click(submitButton());
 
     expect(
-      await screen.findByText('The server answered with an error. Try again a little later.'),
+      await screen.findByText('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('ProfileForm in English', () => {
+  it('labels the fields and explains validation errors in English', async () => {
+    renderWithApi(<ProfileForm initial={ada} />, { locale: 'en' });
+    const user = userEvent.setup();
+
+    expect(screen.getByRole('button', { name: 'Time zone' })).toBeVisible();
+    await user.clear(screen.getByLabelText('Name'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter your name')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Name'), 'A');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Name must be 2 to 15 characters')).toBeInTheDocument();
+  });
+
+  it('shows a network failure in English', async () => {
+    server.use(http.patch('*/api/users/me', () => HttpResponse.error()));
+    renderWithApi(<ProfileForm initial={ada} />, { locale: 'en' });
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText('Name'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Couldn’t save your profile')).toBeVisible();
+    expect(screen.getByText('Check your internet connection and try again.')).toBeVisible();
   });
 });

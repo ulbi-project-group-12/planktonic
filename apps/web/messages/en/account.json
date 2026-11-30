@@ -1,1 +1,58 @@
-{}
+{
+  "appearance": {
+    "title": "Appearance settings for {product} are coming soon"
+  },
+  "notifications": {
+    "title": "Notification settings for {product} are coming soon"
+  },
+  "profile": {
+    "title": "Profile settings",
+    "subtitle": "Teammates see your name; your time zone is used for dates and notifications",
+    "loading": "Loading profile",
+    "refreshFailed": "Couldn’t refresh your profile",
+    "refreshFailedHint": "Showing the last loaded data. Check your connection and try again.",
+    "loadFailed": "Couldn’t load your profile",
+    "form": {
+      "saveFailed": "Couldn’t save your profile",
+      "name": "Name",
+      "timeZone": "Time zone",
+      "saved": "Profile updated",
+      "validation": {
+        "nameRequired": "Enter your name",
+        "nameLength": "Name must be 2 to 15 characters",
+        "nameTooLong": "Name must be at most 15 characters",
+        "timeZoneRequired": "Choose a time zone"
+      }
+    }
+  },
+  "devices": {
+    "title": "Devices",
+    "subtitle": "Sessions that can use your account right now",
+    "loading": "Loading sessions",
+    "loadFailed": "Couldn’t load your devices",
+    "revokeFailed": "Couldn’t end the session",
+    "sessions": {
+      "intro": "Where you’re signed in right now. To end the current session, use Sign out.",
+      "unknownDevice": "Unknown device",
+      "columns": {
+        "device": "Device",
+        "signedIn": "Signed in",
+        "lastActive": "Last active"
+      },
+      "current": "This device",
+      "revoke": "End",
+      "revokeLabel": "End session: {device}",
+      "revokeOthers": "End all other sessions",
+      "caption": "Active sessions",
+      "empty": "No active sessions",
+      "justNow": "just now",
+      "confirm": {
+        "titleOthers": "End all other sessions?",
+        "titleOne": "End this session?",
+        "submit": "End",
+        "bodyOthers": "Every device except this one will be signed out. You can sign in again at any time.",
+        "bodyOne": "“{device}” will be signed out. You can sign in on it again at any time."
+      }
+    }
+  }
+}

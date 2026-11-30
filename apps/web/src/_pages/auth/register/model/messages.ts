@@ -1,24 +1,32 @@
 import { EMAIL_MAX_LENGTH, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@app/contracts';
+import type { useTranslations } from 'next-intl';
 
 export type RegisterField = 'name' | 'email' | 'password' | 'confirmPassword';
 
+type AuthT = ReturnType<typeof useTranslations<'auth'>>;
+
 /**
- * Russian text for a client-side validation error. The form validates with the contract's
- * `RegisterRequestSchema` as is (one schema for web and api); its messages are English, so the
- * form shows its own text, chosen by field and zod issue code (react-hook-form's `type`).
+ * The text of a client-side validation error, in the interface language. The form validates with
+ * the contract's `RegisterRequestSchema` as is (one schema for web and api); its messages are
+ * English, so the form shows its own text, chosen by field and zod issue code (react-hook-form's
+ * `type`).
  */
-export function validationMessage(field: RegisterField, type: string | undefined): string {
+export function validationMessage(
+  t: AuthT,
+  field: RegisterField,
+  type: string | undefined,
+): string {
   switch (field) {
     case 'name':
-      if (type === 'too_big') return 'Имя — не длиннее 15 символов';
-      return 'Имя — от 2 до 15 символов';
+      if (type === 'too_big') return t('validation.nameTooLong');
+      return t('validation.nameLength');
     case 'email':
-      if (type === 'too_big') return `Email — не длиннее ${String(EMAIL_MAX_LENGTH)} символов`;
-      return 'Введите корректный email';
+      if (type === 'too_big') return t('validation.emailTooLong', { max: EMAIL_MAX_LENGTH });
+      return t('validation.emailInvalid');
     case 'password':
-      if (type === 'too_big') return `Пароль — не длиннее ${String(PASSWORD_MAX_LENGTH)} символов`;
-      return `Пароль — не короче ${String(PASSWORD_MIN_LENGTH)} символов`;
+      if (type === 'too_big') return t('validation.passwordTooLong', { max: PASSWORD_MAX_LENGTH });
+      return t('validation.passwordTooShort', { min: PASSWORD_MIN_LENGTH });
     case 'confirmPassword':
-      return 'Пароли не совпадают';
+      return t('validation.passwordsMismatch');
   }
 }

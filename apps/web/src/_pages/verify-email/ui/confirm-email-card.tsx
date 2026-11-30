@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { useStore } from 'zustand';
-import { hasApiStatus, isApiError, sessionStore, useAuthMe } from '@/shared/api';
+import { hasApiStatus, isApiError, sessionStore, useApiErrorText, useAuthMe } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Link, Spinner, Typography } from '@/shared/ui';
 import {
@@ -11,11 +12,6 @@ import {
   getRetryAfterSec,
   useResendVerification,
 } from '../api/email-verification';
-import {
-  NETWORK_ERROR_MESSAGE,
-  RESEND_FAILED_TITLE,
-  SERVER_ERROR_MESSAGE,
-} from '../model/messages';
 import { VerifyEmailCard } from './verify-email-card';
 
 /**
@@ -25,6 +21,9 @@ import { VerifyEmailCard } from './verify-email-card';
  * api no longer accepts) is asked to sign in and comes back here: resending needs a session.
  */
 export function ConfirmEmailCard() {
+  const t = useTranslations('auth.verifyEmail');
+  const tCommon = useTranslations('common');
+  const apiErrorText = useApiErrorText();
   const router = useRouter();
   // The profile is asked only with a session, as in the login gate: without an access token the
   // answer is known to be a 401, and the default mock would answer with a profile anyway.
@@ -68,7 +67,9 @@ export function ConfirmEmailCard() {
         startWait(getRetryAfterSec(error) ?? DEFAULT_RESEND_AFTER_SEC);
         return;
       }
-      setSubmitError(isApiError(error) ? SERVER_ERROR_MESSAGE : NETWORK_ERROR_MESSAGE);
+      setSubmitError(
+        isApiError(error) ? apiErrorText({ code: 'server.internal' }) : tCommon('errors.network'),
+      );
     }
   };
 
@@ -76,22 +77,23 @@ export function ConfirmEmailCard() {
 
   return (
     <VerifyEmailCard
-      title="Подтвердите email"
+      title={t('confirm.title')}
       subtitle={
-        guest ? (
-          'Войдите, чтобы отправить письмо ещё раз'
-        ) : me.isSuccess ? (
-          <>
-            Мы отправили письмо на <span className="font-bold">{me.data.email}</span>
-          </>
-        ) : undefined
+        guest
+          ? t('confirm.guestSubtitle')
+          : me.isSuccess
+            ? t.rich('confirm.sentTo', {
+                email: me.data.email,
+                strong: (chunks) => <span className="font-bold">{chunks}</span>,
+              })
+            : undefined
       }
       footer={
         me.isSuccess && !guest ? (
           <>
-            Уже подтвердили?{' '}
+            {t('confirm.alreadyConfirmed')}{' '}
             <Link href={routes.login()} className="font-bold">
-              Войти
+              {t('signIn')}
             </Link>
           </>
         ) : undefined
@@ -107,7 +109,7 @@ export function ConfirmEmailCard() {
             router.push(routes.login(routes.verifyEmail()));
           }}
         >
-          Войти
+          {t('signIn')}
         </Button>
       ) : me.isPending ? (
         <div className="flex justify-center py-4">
@@ -116,10 +118,10 @@ export function ConfirmEmailCard() {
       ) : me.isError ? (
         <Alert
           palette="danger"
-          title="Не удалось загрузить профиль"
-          description="Проверьте подключение к сети и попробуйте ещё раз."
+          title={t('confirm.profileFailed')}
+          description={tCommon('errors.network')}
           action={{
-            label: 'Повторить',
+            label: tCommon('actions.retry'),
             onClick: () => {
               void me.refetch();
             },
@@ -128,7 +130,7 @@ export function ConfirmEmailCard() {
       ) : (
         <>
           {submitError ? (
-            <Alert palette="danger" title={RESEND_FAILED_TITLE} description={submitError} />
+            <Alert palette="danger" title={t('confirm.resendFailed')} description={submitError} />
           ) : null}
           <Button
             type="button"
@@ -140,12 +142,10 @@ export function ConfirmEmailCard() {
               void onResend();
             }}
           >
-            Отправить ещё раз
+            {t('confirm.resend')}
           </Button>
           <Typography as="p" size="body-s" color="text-secondary" className="text-center">
-            {waiting
-              ? `Можно отправить повторно через ${String(waitSec)} с`
-              : 'Не пришло письмо? Проверьте папку «Спам».'}
+            {waiting ? t('confirm.waitSeconds', { seconds: waitSec }) : t('confirm.spamHint')}
           </Typography>
         </>
       )}
