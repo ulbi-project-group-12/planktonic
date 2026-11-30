@@ -12,7 +12,7 @@
 # chain stays in place. Only IPv4: the stack publishes its ports on 0.0.0.0.
 set -euo pipefail
 
-CHAIN=PLANKTONIC-CF
+CHAIN=APP-CF
 PORTS=(80 443)
 iface=$(ip -4 route show default | awk '{ print $5; exit }')
 [[ -n "$iface" ]] || { echo "cloudflare-only: no default route" >&2; exit 2; }

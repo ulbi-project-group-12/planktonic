@@ -6,32 +6,37 @@ release deploys (UL-164) build on what is set up here.
 
 ## The server
 
-| Item     | Value                                                                    |
-| -------- | ------------------------------------------------------------------------ |
-| Host     | VPS, 6 vCPU, 12 GB RAM, 200 GB SSD, Ubuntu 24.04 LTS                     |
-| Address  | `77.216.159.10`                                                          |
-| Domains  | `planktonic.app` (landing), `app.planktonic.app` (app), `www` → landing |
-| DNS, CDN | Cloudflare, all three records proxied (orange cloud)                     |
-| Login    | `deploy` by SSH key only; root and passwords are off                     |
-| App      | `/opt/planktonic`, a clone of this repository                            |
+`<domain>` is the product domain and `<server-ip>` the server address. Neither is written in the
+repository: the domain is set in the server's `.env`, and the address stays out of a public repo
+because Cloudflare hides it.
+
+| Item     | Value                                                                     |
+| -------- | ------------------------------------------------------------------------- |
+| Host     | VPS, 6 vCPU, 12 GB RAM, 200 GB SSD, Ubuntu 24.04 LTS                      |
+| Address  | `<server-ip>`                                                             |
+| Domains  | `staging.<domain>` (the app), `<domain>` (landing), `www` → `<domain>`    |
+| Later    | `app.<domain>` for production, promoted from staging (UL-164)             |
+| DNS, CDN | Cloudflare, every record proxied (orange cloud), SSL mode `Full (strict)` |
+| Login    | `deploy` by SSH key only; root and passwords are off                      |
+| App      | `/opt/app`, a clone of this repository                                    |
 
 ## Who has access
 
 - **SSH:** only the `deploy` user, only by key. The lead holds the key. To add someone, append
   their public key to `/home/deploy/.ssh/authorized_keys`; to remove them, delete the line.
-- **`.env`:** `/opt/planktonic/.env`, mode 600, owner `deploy`. It is created on the server and
+- **`.env`:** `/opt/app/.env`, mode 600, owner `deploy`. It is created on the server and
   never leaves it: the secrets are generated there (see step 6) and are not in git, CI or chat.
   Anyone with SSH access can read it.
 - **Cloudflare:** the lead's account. DNS changes go through the lead.
 
 ## Open ports
 
-| Port    | Open to                    | Enforced by                                           |
-| ------- | -------------------------- | ----------------------------------------------------- |
-| 22/tcp  | everyone, rate-limited     | `ufw limit`, `fail2ban` (5 failures in 10 min → 1 h)  |
-| 80/tcp  | Cloudflare ranges only     | `DOCKER-USER` chain from `infra/server/cloudflare-only.sh` |
-| 443/tcp | Cloudflare ranges only     | the same                                              |
-| other   | nobody                     | `ufw default deny incoming`                           |
+| Port    | Open to                | Enforced by                                                |
+| ------- | ---------------------- | ---------------------------------------------------------- |
+| 22/tcp  | everyone, rate-limited | `ufw limit`, `fail2ban` (5 failures in 10 min → 1 h)       |
+| 80/tcp  | Cloudflare ranges only | `DOCKER-USER` chain from `infra/server/cloudflare-only.sh` |
+| 443/tcp | Cloudflare ranges only | the same                                                   |
+| other   | nobody                 | `ufw default deny incoming`                                |
 
 Why not `ufw` for 80 and 443: Docker publishes ports through DNAT and the `FORWARD` chain, so
 `ufw`'s `INPUT` rules never see that traffic, and a `ufw deny 443` would not stop anything.
@@ -120,7 +125,7 @@ sudo install -m 755 infra/server/cloudflare-only.sh /usr/local/sbin/
 sudo install -m 644 infra/server/cloudflare-only.service infra/server/cloudflare-only.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now cloudflare-only.service cloudflare-only.timer
-sudo iptables -S DOCKER-USER   # two rules: ports 80 and 443 -> PLANKTONIC-CF
+sudo iptables -S DOCKER-USER   # two rules: ports 80 and 443 -> APP-CF
 ```
 
 The service runs after every Docker start; the timer refreshes the ranges weekly. If the range
@@ -129,9 +134,9 @@ download fails the old chain stays. `sudo cloudflare-only.sh --remove` takes the
 ### 6. The app and `.env`
 
 ```bash
-sudo install -d -o deploy -g deploy -m 750 /opt/planktonic
-git clone https://github.com/ulbi-project-group-12/planktonic.git /opt/planktonic
-cd /opt/planktonic
+sudo install -d -o deploy -g deploy -m 750 /opt/app
+git clone https://github.com/<owner>/<repo>.git /opt/app
+cd /opt/app
 umask 077 && cp .env.prod.example .env
 ```
 
@@ -140,23 +145,25 @@ Fill in `.env` on the server. Every secret is generated there, e.g.
 `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`,
 `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. The rest:
 
-| Variable               | Value on the server                     |
-| ---------------------- | --------------------------------------- |
-| `APP_HOST`             | `app.planktonic.app`                    |
-| `LANDING_HOST`         | `planktonic.app`                        |
-| `HTTP_BIND`, `HTTP_PORT` | `0.0.0.0`, `80`                       |
-| `STICKY_COOKIE_SECURE` | `true`                                  |
-| `ACME_CA_SERVER`       | staging first (step 8), then empty      |
-| `DOCKER_GID`           | `stat -c %g /var/run/docker.sock`       |
+| Variable                 | Value on the server                |
+| ------------------------ | ---------------------------------- |
+| `APP_HOST`               | `staging.<domain>`                 |
+| `LANDING_HOST`           | `<domain>` (empty = `APP_HOST`)    |
+| `HTTP_BIND`, `HTTP_PORT` | `0.0.0.0`, `80`                    |
+| `STICKY_COOKIE_SECURE`   | `true`                             |
+| `ACME_CA_SERVER`         | staging first (step 8), then empty |
+| `DOCKER_GID`             | `stat -c %g /var/run/docker.sock`  |
 
 `chmod 600 .env` at the end.
 
 ### 7. DNS and Cloudflare
 
-- A records `planktonic.app`, `app.planktonic.app` and `www.planktonic.app` → the server IP,
-  proxied.
+- A records `<domain>`, `staging.<domain>`, `www.<domain>` and
+  `app.<domain>` → the server IP, proxied. `app.` answers 526 until production runs.
+- **www → apex** is a Cloudflare redirect rule (Rules → Redirect Rules, 301, path and query kept),
+  not a Traefik router: Traefik would ask Let's Encrypt for `www` on every stack, staging too.
 - **SSL/TLS mode:** `Full (strict)` once the Let's Encrypt certificate is issued (step 8). Until
-  then `Full`.
+  then `Full`. Minimum TLS version 1.2.
 - **Always Use HTTPS: off.** Traefik redirects to HTTPS itself, and Let's Encrypt's HTTP-01
   check must reach port 80 without a redirect from Cloudflare.
 
@@ -166,7 +173,7 @@ The first manual start builds the images on the server (`compose.prod.build.yml`
 deploys (UL-164) pull them from ghcr instead.
 
 ```bash
-cd /opt/planktonic
+cd /opt/app
 F="-f compose.prod.yml -f compose.prod.tls.yml"
 docker compose $F -f compose.prod.build.yml build
 docker compose $F up -d
@@ -189,18 +196,24 @@ Removing the volume drops the staging certificate; otherwise Traefik keeps it.
 ### 9. Checks
 
 ```bash
-curl -sI https://app.planktonic.app/api/health | head -1          # HTTP/2 200
-curl -sI http://planktonic.app/ | grep -i location                # https://planktonic.app/
-curl -sI https://www.planktonic.app/x | grep -i location          # https://planktonic.app/x
-scripts/check-sticky.sh https://app.planktonic.app                # PASS
-curl -s --max-time 5 -o /dev/null -w '%{http_code}\n' --resolve app.planktonic.app:443:77.216.159.10 https://app.planktonic.app/   # 000: direct access dropped
+curl -sI https://staging.<domain>/api/health | head -1          # HTTP/2 200
+curl -sI http://<domain>/ | grep -i location                # https://<domain>/
+curl -sI 'https://www.<domain>/x?y=1' | grep -i location   # https://<domain>/x?y=1
+scripts/check-sticky.sh https://staging.<domain>                # PASS
+curl -s --max-time 5 -o /dev/null -w '%{http_code}\n' --resolve staging.<domain>:443:<server-ip> https://staging.<domain>/   # 000: direct access dropped
 ```
 
 The origin certificate is checked with
-`openssl s_client -connect 127.0.0.1:443 -servername app.planktonic.app </dev/null | openssl x509 -noout -issuer -dates`
+`openssl s_client -connect 127.0.0.1:443 -servername staging.<domain> </dev/null | openssl x509 -noout -issuer -dates`
 on the server.
 
 ## Known gaps
+
+- **The landing host is a full copy of the app** for now: `/api` and `/socket.io` are routed on
+  `LANDING_HOST` too, because the landing's CTA links to the same host. Once web serves only the
+  landing there and links to `APP_HOST`, drop that router rule in `compose.prod.tls.yml`.
+- **One stack per server.** Each stack publishes 80/443 itself, so a production stack next to
+  staging needs a shared edge in front of both (UL-164).
 
 - **Visitor IP in the api.** Cloudflare puts the visitor in `X-Forwarded-For`, and Traefik keeps
   it (trusted ranges), but the api trusts one proxy hop (`trust proxy 1`), so `req.ip` is a
