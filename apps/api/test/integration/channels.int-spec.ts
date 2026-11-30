@@ -200,17 +200,19 @@ describe('channel visibility', () => {
   });
 
   it('keeps channels inside their workspace and project', async () => {
-    const { wsAdmin } = await setupProject();
+    await setupProject();
     const channel = await createChannel(DEFAULT_AUTHOR_ID);
     await stand.prisma.workspace.create({
       data: {
         name: 'Other team',
         slug: 'other-team',
-        members: { create: { userId: wsAdmin.id, role: WsRole.OWNER } },
+        members: { create: { userId: DEFAULT_AUTHOR_ID, role: WsRole.OWNER } },
       },
     });
 
-    expect((await api(wsAdmin.id, byId(channel.id, 'other-team'))).status).toBe(404);
+    // The author may read the channel, so only the slug check can answer 404 here.
+    expect((await api(DEFAULT_AUTHOR_ID, byId(channel.id))).status).toBe(200);
+    expect((await api(DEFAULT_AUTHOR_ID, byId(channel.id, 'other-team'))).status).toBe(404);
     expect((await api(DEFAULT_AUTHOR_ID, byId(randomUUID()))).status).toBe(404);
     expect(
       (await api(DEFAULT_AUTHOR_ID, '/workspaces/team/projects/MISSING/channels')).status,
