@@ -98,7 +98,7 @@ describe('getApiIssues', () => {
     expect(getApiIssues(error)).toEqual([
       { path: 'email', code: 'auth.email_taken', message: 'Email is taken' },
     ]);
-    expect(getApiErrorCode(error)).toEqual({ code: 'auth.email_taken' });
+    expect(getApiErrorCode(error)).toEqual({ code: 'auth.email_taken', message: 'Email is taken' });
   });
 
   it('accepts issues with any status', () => {

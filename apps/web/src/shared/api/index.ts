@@ -7,6 +7,7 @@ export {
   type ConnectionState,
 } from './connection';
 export { getSocket, type AppSocket } from './socket';
+export { type ApiErrorSource, useApiErrorText } from './api-error-text';
 export { getApiErrorCode, getApiIssues, hasApiStatus, isApiError, type ApiIssue } from './errors';
 export { createQueryClient } from './query-client';
 export {

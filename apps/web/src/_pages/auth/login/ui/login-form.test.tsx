@@ -234,7 +234,7 @@ describe('LoginForm', () => {
     await user.click(submit());
 
     const banner = await screen.findByRole('alert');
-    expect(banner).toHaveTextContent('Неверный email или пароль');
+    expect(banner).toHaveTextContent('Wrong email or password');
     expect(push).not.toHaveBeenCalled();
     expect(sessionStore.getState().accessToken).toBeUndefined();
   });
@@ -346,7 +346,7 @@ describe('LoginForm', () => {
     await user.click(submit());
 
     const banner = await screen.findByRole('alert');
-    expect(banner).toHaveTextContent('Сервер ответил ошибкой');
+    expect(banner).toHaveTextContent('The server answered with an error');
     expect(banner).not.toHaveTextContent('подключение к сети');
   });
 

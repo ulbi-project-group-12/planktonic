@@ -36,8 +36,10 @@ helpers from `@/shared/api` cover what a screen needs:
   are not `ApiError`.
 - `hasApiStatus(error, 409)`: the api answered with exactly this status.
 - `getApiIssues(error)`: the api's `issues: [{ path, code, params, message }]`, or an empty list.
-- `getApiErrorCode(error)`: the error's `{ code, params }` (`workspace.not_found`, ...), for the
-  `errors` dictionary; `message` in the body is the api's English fallback (UL-452).
+- `getApiErrorCode(error)`: the error's `{ code, params, message }` (`workspace.not_found`, ...).
+- `useApiErrorText()`: turns an issue or an error into text in the interface language through the
+  `errors.api.*` catalog; `message` in the body is only the api's English fallback (UL-452,
+  `docs/i18n.md` "API errors").
 
 A form shows each issue next to its field and keeps a general message for everything else. `path`
 is a plain string and is not always a field of the form: it can be `''`, `body` or nested

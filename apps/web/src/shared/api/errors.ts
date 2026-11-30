@@ -28,7 +28,11 @@ const IssuesBody = z.object({
   ),
 });
 
-const CodedBody = z.object({ code: z.string(), params: ErrorParams.optional() });
+const CodedBody = z.object({
+  code: z.string(),
+  params: ErrorParams.optional(),
+  message: z.string().optional(),
+});
 
 /**
  * Narrows a hook or mutation error to an HTTP error answered by the api. Network failures and
@@ -58,13 +62,14 @@ export function getApiIssues(error: unknown): ApiIssue[] {
 }
 
 /**
- * The error code the api sent (`workspace.not_found`, `validation.failed`, ...) with its params,
+ * The error code the api sent (`workspace.not_found`, `validation.failed`, ...) with its params
+ * and English `message`,
  * for looking the text up in the `errors` dictionary. `undefined` for a network failure or a body
  * without a code.
  */
 export function getApiErrorCode(
   error: unknown,
-): { code: string; params?: ErrorParams } | undefined {
+): { code: string; params?: ErrorParams; message?: string } | undefined {
   if (!isApiError(error)) return undefined;
   const parsed = CodedBody.safeParse(error.body);
   return parsed.success ? parsed.data : undefined;

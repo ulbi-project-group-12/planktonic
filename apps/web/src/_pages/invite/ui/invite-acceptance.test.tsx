@@ -124,7 +124,7 @@ describe('InviteAcceptance', () => {
 
     await user.click(screen.getByRole('button', { name: 'Присоединиться' }));
 
-    expect(await screen.findByText(/Ссылка уже использована/)).toBeInTheDocument();
+    expect(await screen.findByText(/The link has already been used/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Присоединиться' })).not.toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
@@ -175,9 +175,9 @@ describe('InviteAcceptance', () => {
   });
 
   it.each([
-    { status: 404, code: 'invite.not_found', title: 'Приглашение не найдено' },
-    { status: 410, code: 'invite.expired', title: 'Срок действия ссылки истёк' },
-    { status: 410, code: 'invite.revoked', title: 'Приглашение отозвано' },
+    { status: 404, code: 'invite.not_found', title: 'Invitation not found' },
+    { status: 410, code: 'invite.expired', title: 'The link has expired' },
+    { status: 410, code: 'invite.revoked', title: 'The invitation has been revoked' },
   ])('shows $title for a preview with $code', async ({ status, code, title }) => {
     server.use(
       http.get('/api/invites/dead', () =>
