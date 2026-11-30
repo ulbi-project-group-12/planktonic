@@ -25,7 +25,7 @@ because Cloudflare hides it.
 - **SSH:** only the `deploy` user, only by key. The lead holds the key. To add someone, append
   their public key to `/home/deploy/.ssh/authorized_keys`; to remove them, delete the line.
 - **`.env`:** `/opt/app/.env`, mode 600, owner `deploy`. It is created on the server and
-  never leaves it: the secrets are generated there (see step 6) and are not in git, CI or chat.
+  never leaves it: the secrets are generated there (see step 5) and are not in git, CI or chat.
   Anyone with SSH access can read it.
 - **Cloudflare:** the lead's account. DNS changes go through the lead.
 
@@ -36,12 +36,17 @@ because Cloudflare hides it.
 | 22/tcp  | everyone, rate-limited | `ufw limit`, `fail2ban` (5 failures in 10 min → 1 h)       |
 | 80/tcp  | Cloudflare ranges only | `DOCKER-USER` chain from `infra/server/cloudflare-only.sh` |
 | 443/tcp | Cloudflare ranges only | the same                                                   |
-| other   | nobody                 | `ufw default deny incoming`                                |
+| other   | nobody                 | `ufw default deny incoming`, for host services only        |
 
 Why not `ufw` for 80 and 443: Docker publishes ports through DNAT and the `FORWARD` chain, so
 `ufw`'s `INPUT` rules never see that traffic, and a `ufw deny 443` would not stop anything.
 Docker leaves the `DOCKER-USER` chain to the admin; the script hangs a chain of Cloudflare ranges
 off it, and everything else on 80/443 is dropped. A visitor who finds the IP gets no answer.
+
+The same gap applies to any other port: **a new `ports:` entry in a compose file is open to the
+internet**, whatever `ufw` says. Only Traefik publishes ports, and only on 80 and 443 — keep it
+that way, or add the port to `PORTS` in `cloudflare-only.sh`. For the same reason `HTTP_PORT`
+must stay `80` on the server, and `compose.prod.tls.yml` publishes HTTPS on 443 only.
 
 ## Steps
 
@@ -118,20 +123,7 @@ sudo systemctl restart docker
 sudo usermod -aG docker deploy   # log in again for the group to apply
 ```
 
-### 5. Cloudflare-only 80/443
-
-```bash
-sudo install -m 755 infra/server/cloudflare-only.sh /usr/local/sbin/
-sudo install -m 644 infra/server/cloudflare-only.service infra/server/cloudflare-only.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now cloudflare-only.service cloudflare-only.timer
-sudo iptables -S DOCKER-USER   # two rules: ports 80 and 443 -> APP-CF
-```
-
-The service runs after every Docker start; the timer refreshes the ranges weekly. If the range
-download fails the old chain stays. `sudo cloudflare-only.sh --remove` takes the rule out.
-
-### 6. The app and `.env`
+### 5. The app and `.env`
 
 ```bash
 sudo install -d -o deploy -g deploy -m 750 /opt/app
@@ -155,6 +147,24 @@ Fill in `.env` on the server. Every secret is generated there, e.g.
 | `DOCKER_GID`             | `stat -c %g /var/run/docker.sock`  |
 
 `chmod 600 .env` at the end.
+
+### 6. Cloudflare-only 80/443
+
+```bash
+cd /opt/app
+sudo install -m 755 infra/server/cloudflare-only.sh /usr/local/sbin/
+sudo install -m 644 infra/server/cloudflare-only.service infra/server/cloudflare-only.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now cloudflare-only.service cloudflare-only.timer
+sudo iptables -S DOCKER-USER   # two rules: ports 80 and 443 -> APP-CF
+```
+
+The service runs before Docker on every boot, so the filter exists before any container is
+published; the timer refreshes the ranges weekly. A refresh builds the new chain next to the live
+one and switches over without a moment of open ports. If the download fails the last good list
+(`/var/lib/cloudflare-only/ips-v4`) is used; with no list at all the chain holds only `DROP`
+and 80/443 are closed to everyone (fail closed). `sudo cloudflare-only.sh --remove` takes the
+rule out.
 
 ### 7. DNS and Cloudflare
 

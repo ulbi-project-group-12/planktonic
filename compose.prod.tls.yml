@@ -49,7 +49,9 @@ services:
       - --certificatesresolvers.le.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
       - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
     ports:
-      - '${HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443'
+      # Always 443: the http->https redirect targets the entrypoint's own port, and the server
+      # firewall (infra/server/cloudflare-only.sh) filters only 80 and 443.
+      - '0.0.0.0:443:443'
     volumes:
       - letsencrypt:/letsencrypt
   web:
