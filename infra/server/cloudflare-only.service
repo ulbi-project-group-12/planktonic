@@ -1,0 +1,16 @@
+# Re-applies infra/server/cloudflare-only.sh after every Docker start (UL-163).
+# Install: docs/server-setup.md, "Firewall".
+[Unit]
+Description=Admit 80/443 to Docker only from Cloudflare
+After=docker.service network-online.target
+Wants=network-online.target
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cloudflare-only.sh
+# no: the weekly timer has to be able to start it again
+RemainAfterExit=no
+
+[Install]
+WantedBy=docker.service
