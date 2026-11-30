@@ -1,0 +1,188 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HttpResponse, delay, http } from 'msw';
+import { describe, expect, it } from 'vitest';
+import { server } from '@/shared/api-mocks-node';
+import type { WorkspaceListMembers200Item } from '@/shared/api';
+import { renderWithApi } from '@/shared/lib/testing';
+import { WorkspaceMembersSection } from './workspace-members-section';
+
+const SLUG = 'mem-section';
+
+const member = (userId: string, name: string, role: WorkspaceListMembers200Item['role']) => ({
+  userId,
+  name,
+  role,
+});
+
+const roster: WorkspaceListMembers200Item[] = [
+  member('019a8f00-0000-7000-8000-000000000001', 'Вера Панова', 'MEMBER'),
+  member('019a8f00-0000-7000-8000-000000000002', 'Александр Касиков', 'OWNER'),
+  member('019a8f00-0000-7000-8000-000000000003', 'Мария Соколова', 'ADMIN'),
+];
+
+function mockMembers(body: WorkspaceListMembers200Item[] | (() => Response)) {
+  server.use(
+    http.get(`*/api/workspaces/${SLUG}/members`, () =>
+      typeof body === 'function' ? body() : HttpResponse.json(body),
+    ),
+  );
+}
+
+const section = () => <WorkspaceMembersSection workspaceSlug={SLUG} />;
+
+describe('WorkspaceMembersSection', () => {
+  it('lists members owner-first, then by name, with role chips', async () => {
+    mockMembers(roster);
+    renderWithApi(section());
+
+    expect(await screen.findByText('Александр Касиков')).toBeVisible();
+    const names = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => row.textContent);
+    expect(names[0]).toContain('Александр Касиков');
+    expect(names[0]).toContain('Владелец');
+    expect(names[1]).toContain('Вера Панова');
+    expect(names[1]).toContain('Участник');
+    expect(names[2]).toContain('Мария Соколова');
+    expect(names[2]).toContain('Админ');
+    expect(screen.getByText('3')).toBeVisible();
+  });
+
+  it('shows a skeleton while the roster loads', async () => {
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/members`, async () => {
+        await delay('infinite');
+        return HttpResponse.json([]);
+      }),
+    );
+    renderWithApi(section());
+
+    expect(await screen.findByRole('status')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveAccessibleName('Загрузка участников');
+  });
+
+  it('shows the load error and refetches on retry', async () => {
+    let calls = 0;
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/members`, () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json({ statusCode: 500, message: 'Boom' }, { status: 500 })
+          : HttpResponse.json(roster);
+      }),
+    );
+    renderWithApi(section());
+
+    expect(await screen.findByText('Не удалось загрузить участников')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+
+    expect(await screen.findByText('Александр Касиков')).toBeVisible();
+    expect(calls).toBe(2);
+  });
+
+  it('shows the no-rights state on a 403 or 404 answer', async () => {
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/members`, () =>
+        HttpResponse.json({ statusCode: 403, message: 'Forbidden' }, { status: 403 }),
+      ),
+    );
+    renderWithApi(section());
+
+    expect(await screen.findByText('Нет доступа к участникам')).toBeVisible();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('shows the empty state for a roster of none', async () => {
+    mockMembers([]);
+    renderWithApi(section());
+
+    expect(await screen.findByText('Пока нет участников')).toBeVisible();
+  });
+});
+
+function mockViewerRole(role: 'OWNER' | 'ADMIN' | 'MEMBER') {
+  server.use(
+    http.get(`*/api/workspaces/${SLUG}`, () =>
+      HttpResponse.json({
+        id: '019a8f00-0000-7000-8000-000000000010',
+        name: 'Alpha Team',
+        slug: SLUG,
+        role,
+        canCreateProject: true,
+      }),
+    ),
+  );
+}
+
+function mockRoleChange(members: WorkspaceListMembers200Item[]) {
+  server.use(
+    http.get(`*/api/workspaces/${SLUG}/members`, () => HttpResponse.json(members)),
+    http.patch(`*/api/workspaces/${SLUG}/members/:userId/role`, async ({ params, request }) => {
+      const { role } = (await request.json()) as { role: (typeof members)[number]['role'] };
+      const target = members.find((item) => item.userId === params.userId);
+      if (!target) {
+        return HttpResponse.json(
+          { statusCode: 404, message: 'Workspace member not found' },
+          { status: 404 },
+        );
+      }
+      target.role = role;
+      return HttpResponse.json(target);
+    }),
+  );
+}
+
+describe('WorkspaceMembersSection — role change', () => {
+  it('lets the owner switch a member between ADMIN and MEMBER and updates the row', async () => {
+    // Deep copy: the PATCH handler mutates the rows — shared refs would leak into `roster`.
+    const members = roster.map((item) => ({ ...item }));
+    mockViewerRole('OWNER');
+    mockRoleChange(members);
+    renderWithApi(section());
+
+    // The owner row stays read-only; the two other rows get dropdowns.
+    await screen.findByText('Александр Касиков');
+    expect(screen.getByRole('button', { name: 'Роль: Админ' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Роль: Участник' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Роль: Владелец' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Роль: Админ' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Участник' }));
+
+    // After the PATCH the list is invalidated and refetched — the row shows the new role.
+    expect(await screen.findByRole('button', { name: 'Роль: Участник' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Роль: Админ' })).not.toBeInTheDocument();
+  });
+
+  it('keeps every row read-only for a member viewer', async () => {
+    mockViewerRole('MEMBER');
+    mockMembers(roster);
+    renderWithApi(section());
+
+    expect(await screen.findByText('Мария Соколова')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Роль:/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Админ' })).toBeVisible();
+    expect(screen.getByRole('cell', { name: 'Участник' })).toBeVisible();
+    expect(screen.getByRole('cell', { name: 'Владелец' })).toBeVisible();
+  });
+
+  it('keeps the previous role and reports the error when the change fails', async () => {
+    mockViewerRole('OWNER');
+    mockMembers(roster);
+    server.use(
+      http.patch(`*/api/workspaces/${SLUG}/members/:userId/role`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'Boom' }, { status: 500 }),
+      ),
+    );
+    renderWithApi(section());
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Роль: Админ' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Участник' }));
+
+    expect(await screen.findByText('Не удалось изменить роль')).toBeVisible();
+    // The row keeps the former role — no optimistic flip on failure.
+    expect(screen.getByRole('button', { name: 'Роль: Админ' })).toBeEnabled();
+  });
+});

@@ -35,6 +35,24 @@ describe('Avatar', () => {
     render(<Avatar name="Иван Петров" src="/avatar.png" />);
     expect(screen.getByRole('img', { name: 'Иван Петров' })).toHaveAttribute('src', '/avatar.png');
   });
+
+  it('stays a circle by default and supports the squircle shape', () => {
+    render(<Avatar name="Мария Светлова" />);
+    expect(document.querySelector('[data-slot="avatar"]')).toHaveAttribute('data-shape', 'circle');
+    expect(document.querySelector('[data-slot="avatar"] > span')).toHaveClass('rounded-full');
+
+    render(<Avatar name="Мария Светлова" shape="squircle" />);
+    const squircle = document.querySelector('[data-shape="squircle"] > span');
+    expect(squircle).toHaveClass('rounded-[9px]');
+    expect(squircle).not.toHaveClass('rounded-full');
+  });
+
+  it('renders the 36 px members-list size', () => {
+    render(<Avatar name="Мария Светлова" size="ml" shape="squircle" />);
+    const avatar = document.querySelector('[data-slot="avatar"]');
+    expect(avatar).toHaveAttribute('data-size', 'ml');
+    expect(avatar?.querySelector('span')).toHaveClass('size-9');
+  });
 });
 
 describe('AvatarGroup', () => {
