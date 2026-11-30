@@ -36,7 +36,7 @@ export function MobileNavDrawer({ open, onOpenChange }: MobileNavDrawerProps) {
             <button
               type="button"
               aria-label="Закрыть меню"
-              className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-md text-fg-muted outline-none transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-primary/40"
+              className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-md text-fg-muted outline-none transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-ring"
             >
               <X className="size-4" />
             </button>

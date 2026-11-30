@@ -155,7 +155,7 @@ export function AppSidebar({
         className={cn(
           'absolute top-0 right-[-2px] hidden h-full w-1 cursor-col-resize desktop-s:flex',
           'hover:bg-brand-primary/10',
-          'focus-visible:ring-3 focus-visible:ring-brand-primary/40',
+          'focus-visible:ring-3 focus-visible:ring-brand-ring',
         )}
         tabIndex={0}
       />

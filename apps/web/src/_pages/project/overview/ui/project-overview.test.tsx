@@ -64,6 +64,7 @@ describe('ProjectOverview', () => {
           name: 'Веб приложение',
           key: KEY,
           description: '',
+          canEditProject: false,
         });
       }),
     );
@@ -71,6 +72,7 @@ describe('ProjectOverview', () => {
     renderWithApi(overview());
     expect(screen.getByRole('status', { name: 'Загружаем проект' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Веб приложение' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Редактировать' })).not.toBeInTheDocument();
   });
 
   it('renders the name, workspace subtitle, key and description', async () => {
@@ -80,6 +82,10 @@ describe('ProjectOverview', () => {
     renderWithApi(overview());
 
     expect(await screen.findByRole('heading', { name: 'Веб приложение' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Редактировать' })).toHaveAttribute(
+      'href',
+      `/workspaces/${SLUG}/projects/${KEY}/edit`,
+    );
     expect(await screen.findByText(`В пространстве Alpha Team · Ключ ${KEY}`)).toBeInTheDocument();
     expect(screen.getByText('Веб-клиент мессенджера')).toBeInTheDocument();
   });

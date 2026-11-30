@@ -6,6 +6,7 @@ import { useWorkspace } from '@/entities/workspace';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
+import { buttonClassName } from '@/shared/ui/button';
 
 interface ProjectOverviewProps {
   workspaceSlug: string;
@@ -86,6 +87,14 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
       >
         {project.data.description || 'Описания нет'}
       </Typography>
+      {project.data.canEditProject && (
+        <Link
+          href={routes.projectEdit(workspaceSlug, projectKey)}
+          className={buttonClassName({ variant: 'secondary', className: 'w-fit' })}
+        >
+          Редактировать
+        </Link>
+      )}
     </main>
   );
 }

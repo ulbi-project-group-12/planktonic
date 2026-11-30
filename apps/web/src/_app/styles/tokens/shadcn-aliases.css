@@ -31,8 +31,8 @@
   --destructive: var(--danger-fill);
   --destructive-foreground: var(--on-brand);
   --border: var(--border-default);
-  --input: var(--border-default);
-  --ring: var(--brand-primary);
+  --input: var(--border-input);
+  --ring: var(--brand-ring);
 
   --chart-1: var(--brand-primary);
   --chart-2: var(--info);
@@ -47,7 +47,7 @@
   --sidebar-accent: var(--bg-sunken);
   --sidebar-accent-foreground: var(--text-primary);
   --sidebar-border: var(--border-default);
-  --sidebar-ring: var(--brand-primary);
+  --sidebar-ring: var(--brand-ring);
 }
 
 @theme inline {

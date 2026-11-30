@@ -265,6 +265,24 @@ describe('Select (множественный)', () => {
     expect(chipsBox?.className).not.toContain('overflow-hidden');
   });
 
+  // The one-line field clips its children (overflow-hidden), so a ring on the stretched
+  // trigger button would be cut off: the wrapper itself carries the focus and open ring.
+  it('draws the multiple field focus and open ring on the wrapper, not the clipped trigger', async () => {
+    render(<Select multiple options={many} value={['pr']} onValueChange={vi.fn()} />);
+    const trigger = screen.getByRole('button', { name: /PR открыт/ });
+    const field = trigger.parentElement;
+    expect(field).toHaveClass(
+      'overflow-hidden',
+      'has-[>button:focus-visible]:ring-3',
+      'has-[>button:focus-visible]:ring-brand-ring',
+    );
+    expect(field).not.toHaveClass('ring-3');
+    expect(trigger).toHaveClass('focus-visible:ring-0', 'data-[state=open]:ring-0');
+
+    await userEvent.click(trigger);
+    expect(field).toHaveClass('border-brand-primary', 'ring-3', 'ring-brand-ring');
+  });
+
   it('exposes id, name and aria-label for form usage', () => {
     render(
       <Select

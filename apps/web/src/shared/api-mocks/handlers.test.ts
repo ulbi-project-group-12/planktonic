@@ -288,7 +288,7 @@ it('creates a project, returns it in the list and by key', async () => {
 
   const byKey = await getProject('proj-one', 'WEB');
   expect(byKey.status).toBe(200);
-  expect(await byKey.json()).toEqual(project);
+  expect(await byKey.json()).toEqual(Object.assign({}, project, { canEditProject: true }));
 });
 
 it('lists projects by name like the api: case-insensitive, Cyrillic first, then by key', async () => {

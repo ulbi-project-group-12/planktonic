@@ -14,26 +14,36 @@ export type ProjectKey = z.infer<typeof ProjectKey>;
 export const PROJECT_NAME_MAX_LENGTH = 80;
 export const PROJECT_DESCRIPTION_MAX_LENGTH = 1_000;
 
+const projectName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(PROJECT_NAME_MAX_LENGTH)
+  .refine((name) => !name.includes('\u0000'), 'Name must not contain a null character');
+
+const projectDescription = z
+  .string()
+  .trim()
+  .max(PROJECT_DESCRIPTION_MAX_LENGTH)
+  .refine(
+    (description) => !description.includes('\u0000'),
+    'Description must not contain a null character',
+  );
+
 export const CreateProjectRequestSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(PROJECT_NAME_MAX_LENGTH)
-    .refine((name) => !name.includes('\u0000'), 'Name must not contain a null character'),
+  name: projectName,
   key: ProjectKey,
-  description: z
-    .string()
-    .trim()
-    .max(PROJECT_DESCRIPTION_MAX_LENGTH)
-    .refine(
-      (description) => !description.includes('\u0000'),
-      'Description must not contain a null character',
-    )
-    .default(''),
+  description: projectDescription.default(''),
 });
 
 export type CreateProjectRequest = z.infer<typeof CreateProjectRequestSchema>;
+
+export const UpdateProjectRequestSchema = z.strictObject({
+  name: projectName,
+  description: projectDescription,
+});
+
+export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequestSchema>;
 
 export const ProjectResponseSchema = z.object({
   id: z.uuidv7(),
@@ -43,6 +53,12 @@ export const ProjectResponseSchema = z.object({
 });
 
 export type ProjectResponse = z.infer<typeof ProjectResponseSchema>;
+
+export const ProjectDetailsResponseSchema = ProjectResponseSchema.extend({
+  canEditProject: z.boolean(),
+});
+
+export type ProjectDetailsResponse = z.infer<typeof ProjectDetailsResponseSchema>;
 
 export const ListProjectsResponseSchema = z.array(ProjectResponseSchema);
 

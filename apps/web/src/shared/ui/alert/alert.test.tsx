@@ -32,6 +32,28 @@ describe('Alert', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  // WCAG 1.4.11: the shared --*-ring tokens are tuned for surface/app/sunken and drop
+  // below 3:1 on the tinted alert fill, so both controls take the palette title color.
+  it.each([
+    ['success', 'focus-visible:ring-success'],
+    ['warning', 'focus-visible:ring-warning-hover'],
+    ['danger', 'focus-visible:ring-danger'],
+    ['info', 'focus-visible:ring-info-hover'],
+  ] as const)(
+    'gives the %s close cross and action a palette-colored focus ring',
+    (palette, ring) => {
+      render(<Alert palette={palette} title="Заголовок" action={{ label: 'Действие' }} closable />);
+      const close = screen.getByRole('button', { name: 'Закрыть' });
+      expect(close).toHaveClass('focus-visible:ring-3', ring);
+      expect(close).not.toHaveClass('focus-visible:ring-brand-ring');
+      expect(screen.getByRole('button', { name: 'Действие' })).toHaveClass(
+        'outline-none',
+        'focus-visible:ring-3',
+        'focus-visible:ring-current',
+      );
+    },
+  );
+
   it('renders no close button without closable', () => {
     render(<Alert title="Задача создана" />);
     expect(screen.queryByRole('button', { name: 'Закрыть' })).not.toBeInTheDocument();

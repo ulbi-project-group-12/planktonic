@@ -26,6 +26,9 @@ import {
   type ProjectKeyConflictResponse,
   type ProjectResponse,
   ProjectResponseSchema,
+  type ProjectDetailsResponse,
+  ProjectDetailsResponseSchema,
+  type UpdateProjectRequest,
   type WorkspaceDetailsResponse,
   WorkspaceDetailsResponseSchema,
   type WorkspaceMember,
@@ -187,7 +190,43 @@ export class WorkspaceService {
     return ListProjectsResponseSchema.parse(projects);
   }
 
-  async getProject(slug: string, key: string, userId: string): Promise<ProjectResponse> {
+  async getProject(slug: string, key: string, userId: string): Promise<ProjectDetailsResponse> {
+    const { workspaceId, project } = await this.findReadableProject(slug, key, userId);
+    const canEditProject = await this.access.can({ id: userId }, 'project.update', {
+      workspaceId,
+      projectId: project.id,
+    });
+    return ProjectDetailsResponseSchema.parse({ ...project, canEditProject });
+  }
+
+  async updateProject(
+    slug: string,
+    key: string,
+    input: UpdateProjectRequest,
+    userId: string,
+  ): Promise<ProjectResponse> {
+    const { workspaceId, project } = await this.findReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can({ id: userId }, 'project.update', {
+        workspaceId,
+        projectId: project.id,
+      }))
+    ) {
+      throw new ForbiddenException('Project update forbidden');
+    }
+    const updated = await this.repository.updateProject(
+      workspaceId,
+      project.id,
+      userId,
+      input,
+      (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
+    );
+    if (updated === 'forbidden') throw new ForbiddenException('Project update forbidden');
+    if (!updated) throw new NotFoundException('Project not found');
+    return ProjectResponseSchema.parse(updated);
+  }
+
+  private async findReadableProject(slug: string, key: string, userId: string) {
     const workspace = await this.repository.findBySlug(slug);
     const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
     if (
@@ -200,7 +239,7 @@ export class WorkspaceService {
     ) {
       throw new NotFoundException('Project not found');
     }
-    return ProjectResponseSchema.parse(project);
+    return { workspaceId: workspace.id, project };
   }
 
   async createProject(

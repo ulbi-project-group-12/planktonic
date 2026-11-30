@@ -123,6 +123,33 @@ const sections: Section[] = [
     ],
   },
   {
+    title: 'Focus rings — кольца фокуса',
+    groups: [
+      {
+        label: 'НЕПРОЗРАЧНЫЕ, КОНТРАСТ ≥ 3:1 К ФОНУ (WCAG 1.4.11)',
+        items: [
+          {
+            cssVar: '--brand-ring',
+            name: 'brand/ring',
+            description: 'кольцо фокуса атомов; у solid-кнопок — парные -fill-ring варианты',
+          },
+          {
+            cssVar: '--success-ring',
+            name: 'success/ring',
+            description: 'фокус success-полей и кнопок',
+          },
+          { cssVar: '--warning-ring', name: 'warning/ring', description: 'фокус warning-кнопок' },
+          {
+            cssVar: '--danger-ring',
+            name: 'danger/ring',
+            description: 'фокус error-полей и кнопок',
+          },
+          { cssVar: '--info-ring', name: 'info/ring', description: 'фокус info-кнопок' },
+        ],
+      },
+    ],
+  },
+  {
     title: 'Neutral — фоны, текст, бордеры',
     groups: [
       {
@@ -137,14 +164,25 @@ const sections: Section[] = [
           },
           { cssVar: '--bg-overlay', name: 'bg/overlay', description: 'подложка модалок' },
           {
+            cssVar: '--bg-autofill',
+            name: 'bg/autofill',
+            description: 'заливка полей при автозаполнении браузером (на всю ширину поля)',
+          },
+          {
             cssVar: '--border-default',
             name: 'border/default',
-            description: 'разделители, обводки полей',
+            description: 'разделители, карточки',
           },
           {
             cssVar: '--border-strong',
             name: 'border/strong',
-            description: 'активные поля, DnD-зоны',
+            description: 'акцентные разделители, DnD-зоны',
+          },
+          {
+            cssVar: '--border-input',
+            name: 'border/input',
+            description:
+              'рамки полей (Input, Select, Checkbox) — контраст ≥ 3:1 к фону (WCAG 1.4.11)',
           },
         ],
       },
