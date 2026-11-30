@@ -3,7 +3,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useTranslations } from 'next-intl';
+import { useForm, type FieldError } from 'react-hook-form';
+import { PROJECT_DESCRIPTION_MAX_LENGTH, PROJECT_NAME_MAX_LENGTH } from '@app/contracts';
 import { useProject, useUpdateProject } from '@/entities/project';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
@@ -17,6 +19,7 @@ interface ProjectEditorProps {
 }
 
 export function ProjectEditor({ workspaceSlug, projectKey }: ProjectEditorProps) {
+  const t = useTranslations('project.edit');
   const project = useProject(workspaceSlug, projectKey, 'always');
   const back = routes.project(workspaceSlug, projectKey);
 
@@ -24,25 +27,21 @@ export function ProjectEditor({ workspaceSlug, projectKey }: ProjectEditorProps)
     <main className="flex min-h-[calc(100svh-4rem)] w-full flex-col items-center justify-center bg-app p-4">
       <div className="flex w-[520px] max-w-full flex-col gap-6 rounded-2xl border border-line bg-surface p-8">
         {project.isPending || (!project.isFetchedAfterMount && !project.isError) ? (
-          <div role="status" aria-label="Проверяем доступ к проекту">
+          <div role="status" aria-label={t('checkingAccess')}>
             <Spinner size="m" />
           </div>
         ) : project.isError ? (
           <>
             <Alert
               palette="danger"
-              title={
-                hasApiStatus(project.error, 404)
-                  ? 'Проект не найден'
-                  : 'Не удалось загрузить проект'
-              }
+              title={hasApiStatus(project.error, 404) ? t('notFound') : t('loadFailed')}
             />
-            <Link href={back}>К проекту</Link>
+            <Link href={back}>{t('backToProject')}</Link>
           </>
         ) : !project.data.canEditProject ? (
           <>
-            <Alert palette="danger" title="Нет права редактировать проект" />
-            <Link href={back}>К проекту</Link>
+            <Alert palette="danger" title={t('forbidden')} />
+            <Link href={back}>{t('backToProject')}</Link>
           </>
         ) : (
           <ProjectEditForm
@@ -62,6 +61,8 @@ function ProjectEditForm({
   initialValues,
 }: ProjectEditorProps & { initialValues: ProjectEditFormValues }) {
   const router = useRouter();
+  const t = useTranslations('project');
+  const tCommon = useTranslations('common');
   const update = useUpdateProject(workspaceSlug, projectKey);
   const back = routes.project(workspaceSlug, projectKey);
   const {
@@ -73,6 +74,18 @@ function ProjectEditForm({
     defaultValues: { name: initialValues.name, description: initialValues.description },
   });
 
+  // Schema messages are `project.form.validation` keys (the create form does the same).
+  const fieldError = (error: FieldError | undefined) => {
+    if (!error?.message) return undefined;
+    const key = error.message as 'nameRequired' | 'nameTooLong' | 'descriptionTooLong';
+    if (key === 'nameTooLong')
+      return t('form.validation.nameTooLong', { max: PROJECT_NAME_MAX_LENGTH });
+    if (key === 'descriptionTooLong') {
+      return t('form.validation.descriptionTooLong', { max: PROJECT_DESCRIPTION_MAX_LENGTH });
+    }
+    return t(`form.validation.${key}`);
+  };
+
   // A failed save's banner belongs to the values that were sent: editing a field clears it.
   const clearSaveError = () => {
     if (update.isError) update.reset();
@@ -81,8 +94,8 @@ function ProjectEditForm({
   if (hasApiStatus(update.error, 403)) {
     return (
       <>
-        <Alert palette="danger" title="Нет права редактировать проект" />
-        <Link href={back}>К проекту</Link>
+        <Alert palette="danger" title={t('edit.forbidden')} />
+        <Link href={back}>{t('edit.backToProject')}</Link>
       </>
     );
   }
@@ -90,9 +103,9 @@ function ProjectEditForm({
   return (
     <>
       <Typography as="h1" size="h3">
-        Редактировать проект
+        {t('edit.title')}
       </Typography>
-      {update.isError && <Alert palette="danger" title="Не удалось сохранить проект" />}
+      {update.isError && <Alert palette="danger" title={t('edit.saveFailed')} />}
       <form
         className="flex w-full flex-col gap-5"
         noValidate
@@ -109,22 +122,22 @@ function ProjectEditForm({
         })}
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_120px]">
-          <Field label="Название" error={errors.name?.message}>
+          <Field label={t('form.name')} error={fieldError(errors.name)}>
             <Input {...register('name', { onChange: clearSaveError })} />
           </Field>
-          <Field label="Ключ">
+          <Field label={t('form.key')}>
             <Input value={projectKey} readOnly />
           </Field>
         </div>
-        <Field label="Описание" error={errors.description?.message}>
+        <Field label={t('form.description')} error={fieldError(errors.description)}>
           <Textarea rows={3} {...register('description', { onChange: clearSaveError })} />
         </Field>
         <div className="flex justify-end gap-3">
           <Link href={back} className={buttonClassName({ variant: 'secondary' })}>
-            Отмена
+            {tCommon('actions.cancel')}
           </Link>
           <Button type="submit" loading={update.isPending} disabled={update.isPending}>
-            Сохранить
+            {tCommon('actions.save')}
           </Button>
         </div>
       </form>

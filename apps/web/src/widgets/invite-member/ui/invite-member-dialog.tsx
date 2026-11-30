@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Modal } from '@/shared/ui';
 import type { WorkspaceRole } from '../model/roles';
 import { InviteLinkPanel } from './invite-link-panel';
@@ -23,8 +24,9 @@ export function InviteMemberDialog({
   workspaceSlug,
   inviterRole,
 }: InviteMemberDialogProps) {
+  const t = useTranslations('members.invite');
   return (
-    <Modal isShown={isShown} onClose={onClose} title="Пригласить в пространство" size="s">
+    <Modal isShown={isShown} onClose={onClose} title={t('dialogTitle')} size="s">
       <InviteLinkPanel workspaceSlug={workspaceSlug} inviterRole={inviterRole} />
     </Modal>
   );

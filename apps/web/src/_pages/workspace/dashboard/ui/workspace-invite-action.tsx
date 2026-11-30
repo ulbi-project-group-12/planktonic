@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { useWorkspaceGetBySlug } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { InviteMemberButton } from '@/widgets/invite-member';
 
 export function WorkspaceInviteAction({ workspaceSlug }: { workspaceSlug: string }) {
+  const t = useTranslations('members.activeInvites');
   const { data } = useWorkspaceGetBySlug(workspaceSlug);
   const role = data?.role;
   if (role !== 'OWNER' && role !== 'ADMIN') return null;
@@ -18,7 +20,7 @@ export function WorkspaceInviteAction({ workspaceSlug }: { workspaceSlug: string
         href={routes.workspaceMembers(workspaceSlug)}
         className="text-body-s text-brand-text hover:underline"
       >
-        Активные приглашения
+        {t('title')}
       </Link>
     </div>
   );

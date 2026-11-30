@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/shared/ui';
 import { invitableRoles, type WorkspaceRole } from '../model/roles';
 import { InviteMemberDialog } from './invite-member-dialog';
@@ -13,6 +14,7 @@ interface InviteMemberButtonProps {
 
 /** «Пригласить» trigger: hidden for MEMBER, opens the invite dialog for OWNER/ADMIN. */
 export function InviteMemberButton({ workspaceSlug, inviterRole }: InviteMemberButtonProps) {
+  const t = useTranslations('members.invite');
   const [open, setOpen] = useState(false);
   if (invitableRoles(inviterRole).length === 0) return null;
   return (
@@ -23,7 +25,7 @@ export function InviteMemberButton({ workspaceSlug, inviterRole }: InviteMemberB
           setOpen(true);
         }}
       >
-        Пригласить
+        {t('button')}
       </Button>
       <InviteMemberDialog
         isShown={open}

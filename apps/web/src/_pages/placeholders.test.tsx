@@ -21,8 +21,7 @@ describe('placeholder pages', () => {
     expect(screen.getByRole('heading', { name: /Скоро здесь буд[еу]т/ })).toBeInTheDocument();
   });
 
-  // The translated ones (UL-453); the rest follow with their areas.
-  it.each(pages.slice(0, 3))('%s speaks English in English', (_, Page) => {
+  it.each(pages)('%s speaks English in English', (_, Page) => {
     renderWithIntl(<Page />, { locale: 'en' });
     expect(screen.getByRole('heading', { name: /coming soon/ })).toBeInTheDocument();
   });

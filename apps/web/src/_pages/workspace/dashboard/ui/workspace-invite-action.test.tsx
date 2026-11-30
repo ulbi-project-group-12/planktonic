@@ -24,7 +24,7 @@ describe('WorkspaceInviteAction', () => {
     'gives the %s a link to the active invitations',
     async (role) => {
       mockRole(role);
-      renderWithApi(<WorkspaceInviteAction workspaceSlug="my-team" />);
+      renderWithApi(<WorkspaceInviteAction workspaceSlug="my-team" />, { locale: 'ru' });
 
       expect(await screen.findByRole('link', { name: 'Активные приглашения' })).toHaveAttribute(
         'href',
@@ -36,12 +36,22 @@ describe('WorkspaceInviteAction', () => {
 
   it('shows a member neither the invite button nor the link', async () => {
     mockRole('MEMBER');
-    const { queryClient } = renderWithApi(<WorkspaceInviteAction workspaceSlug="my-team" />);
+    const { queryClient } = renderWithApi(<WorkspaceInviteAction workspaceSlug="my-team" />, {
+      locale: 'ru',
+    });
 
     await vi.waitFor(() => {
       expect(queryClient.isFetching()).toBe(0);
     });
     expect(screen.queryByRole('link', { name: 'Активные приглашения' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Пригласить' })).not.toBeInTheDocument();
+  });
+
+  it('speaks English in English', async () => {
+    mockRole('OWNER');
+    renderWithApi(<WorkspaceInviteAction workspaceSlug="my-team" />);
+
+    expect(await screen.findByRole('link', { name: 'Active invitations' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Invite' })).toBeVisible();
   });
 });

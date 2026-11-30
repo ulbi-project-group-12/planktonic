@@ -2,9 +2,16 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm, type UseFormGetValues, type UseFormSetError } from 'react-hook-form';
+import {
+  useForm,
+  type FieldError,
+  type UseFormGetValues,
+  type UseFormSetError,
+} from 'react-hook-form';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import { PROJECT_DESCRIPTION_MAX_LENGTH, PROJECT_NAME_MAX_LENGTH } from '@app/contracts';
 import { useCreateProject } from '@/entities/project';
 import { useWorkspace } from '@/entities/workspace';
 import {
@@ -16,7 +23,11 @@ import {
 } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Textarea, Typography } from '@/shared/ui';
-import { projectFormSchema, type ProjectFormValues } from '../model/form-schema';
+import {
+  projectFormSchema,
+  type ProjectFormValues,
+  type ProjectValidationKey,
+} from '../model/form-schema';
 import { keyify } from '../model/keyify';
 
 interface CreateProjectFormProps {
@@ -32,6 +43,8 @@ interface CreateProjectFormProps {
  */
 export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
   const router = useRouter();
+  const t = useTranslations('project');
+  const tCommon = useTranslations('common');
   const errorText = useApiErrorText();
   const workspace = useWorkspace(workspaceSlug);
   const createProject = useCreateProject(workspaceSlug);
@@ -109,7 +122,7 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
           if (getValues('key').trim() === values.key) {
             setError(
               'key',
-              { message: errorText(error, 'project.key_taken') },
+              { type: 'server', message: errorText(error, 'project.key_taken') },
               { shouldFocus: true },
             );
           }
@@ -125,7 +138,7 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
           setSubmitError(errorText({ code: 'server.internal' }));
           return;
         }
-        setSubmitError('Проверьте подключение к сети и попробуйте ещё раз.');
+        setSubmitError(tCommon('errors.network'));
       } finally {
         inFlightRef.current = false;
       }
@@ -137,14 +150,16 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
     },
   );
 
+  const fieldError = useProjectFieldError();
+
   return (
     <>
       <div className="flex flex-col gap-2">
         <Typography as="h1" size="h3">
-          Новый проект
+          {t('create.title')}
         </Typography>
         <Typography size="caption" color="text-secondary">
-          В пространстве {workspace.data?.name ?? workspaceSlug}
+          {t('create.inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
         </Typography>
       </div>
 
@@ -159,33 +174,36 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
           i
         </span>
         <Typography size="body-s" className="leading-5">
-          Проект объединяет каналы, задачи, канбан и GitHub. Ключ (например, PL) используется в
-          номерах задач: PL-42.
+          {t('create.tip')}
         </Typography>
       </div>
 
       {mayNotCreate ? (
         <Alert
           palette="danger"
-          title="Нет права создавать проект"
+          title={t('create.forbidden')}
           description={errorText({ code: 'project.create_forbidden' })}
         />
       ) : null}
       {forbidden ? (
-        <Alert palette="danger" title="Нет права создавать проект" description={forbidden} />
+        <Alert palette="danger" title={t('create.forbidden')} description={forbidden} />
       ) : null}
       {submitError ? (
-        <Alert palette="danger" title="Не удалось создать проект" description={submitError} />
+        <Alert palette="danger" title={t('create.failed')} description={submitError} />
       ) : null}
 
       <form onSubmit={onSubmit} noValidate className="flex w-full flex-col gap-5">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[324px_120px]">
-          <Field label="Название" error={errors.name?.message}>
-            <Input placeholder={`${PRODUCT_DISPLAY_NAME} App`} autoFocus {...register('name')} />
-          </Field>
-          <Field label="Ключ" error={errors.key?.message}>
+          <Field label={t('form.name')} error={fieldError(errors.name)}>
             <Input
-              placeholder="PL"
+              placeholder={t('create.namePlaceholder', { product: PRODUCT_DISPLAY_NAME })}
+              autoFocus
+              {...register('name')}
+            />
+          </Field>
+          <Field label={t('form.key')} error={fieldError(errors.key)}>
+            <Input
+              placeholder={t('create.keyPlaceholder')}
               {...keyField}
               autoCapitalize="characters"
               autoComplete="off"
@@ -207,8 +225,12 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
             />
           </Field>
         </div>
-        <Field label="Описание" error={errors.description?.message}>
-          <Textarea placeholder="О чём этот проект" rows={3} {...register('description')} />
+        <Field label={t('form.description')} error={fieldError(errors.description)}>
+          <Textarea
+            placeholder={t('create.descriptionPlaceholder')}
+            rows={3}
+            {...register('description')}
+          />
         </Field>
         <div className="flex justify-end gap-3 pt-1">
           <Button
@@ -219,10 +241,10 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
               router.push(routes.workspace(workspaceSlug));
             }}
           >
-            Отмена
+            {tCommon('actions.cancel')}
           </Button>
           <Button type="submit" loading={createProject.isPending} disabled={mayNotCreate}>
-            Создать проект
+            {t('create.submit')}
           </Button>
         </div>
       </form>
@@ -251,7 +273,24 @@ function mapIssuesToFields(
     // Every sent value is trimmed by the schema, the fields are not.
     const field = issue.path;
     const current = getValues(field)?.trim();
-    if (current === sent[field]) setError(field, { message: errorText(issue) });
+    if (current === sent[field]) setError(field, { type: 'server', message: errorText(issue) });
   }
   return recognised;
+}
+
+/**
+ * The text of a field error in the interface language (the edit form has its own copy: slices
+ * do not import each other). A server message (`type: 'server'`) is already text; a schema
+ * message is a `project.form.validation` key.
+ */
+function useProjectFieldError(): (error: FieldError | undefined) => string | undefined {
+  const t = useTranslations('project.form.validation');
+  return (error) => {
+    if (!error?.message) return undefined;
+    if (error.type === 'server') return error.message;
+    const key = error.message as ProjectValidationKey;
+    if (key === 'nameTooLong') return t(key, { max: PROJECT_NAME_MAX_LENGTH });
+    if (key === 'descriptionTooLong') return t(key, { max: PROJECT_DESCRIPTION_MAX_LENGTH });
+    return t(key);
+  };
 }

@@ -28,3 +28,6 @@ export const Admin: Story = {
     inviterRole: 'ADMIN',
   },
 };
+
+/** The dialog in Russian, whatever the toolbar says. */
+export const OwnerRussian: Story = { args: Owner.args, globals: { locale: 'ru' } };

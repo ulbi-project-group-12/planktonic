@@ -2,10 +2,17 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { useQueryClient } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm, type UseFormGetValues, type UseFormSetError } from 'react-hook-form';
+import {
+  useForm,
+  type FieldError,
+  type UseFormGetValues,
+  type UseFormSetError,
+} from 'react-hook-form';
 import { PRODUCT_SLUG } from '@app/config/product';
+import { WORKSPACE_NAME_MAX_LENGTH } from '@app/contracts';
 import {
   getApiIssues,
   getWorkspaceListQueryKey,
@@ -17,7 +24,11 @@ import {
 } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Progress, Typography } from '@/shared/ui';
-import { workspaceFormSchema, type WorkspaceFormValues } from '../model/form-schema';
+import {
+  workspaceFormSchema,
+  type WorkspaceFormValues,
+  type WorkspaceValidationKey,
+} from '../model/form-schema';
 import { slugify } from '../model/slugify';
 import { InviteMembersStep } from './invite-members-step';
 
@@ -35,6 +46,8 @@ interface CreatedWorkspace {
  */
 export function CreateWorkspaceForm() {
   const router = useRouter();
+  const t = useTranslations('workspace.create');
+  const tCommon = useTranslations('common');
   const errorText = useApiErrorText();
   const queryClient = useQueryClient();
   const createWorkspace = useWorkspaceCreate({
@@ -105,7 +118,7 @@ export function CreateWorkspaceForm() {
           if (getValues('slug') === values.slug) {
             setError(
               'slug',
-              { message: errorText(error, 'workspace.slug_taken') },
+              { type: 'server', message: errorText(error, 'workspace.slug_taken') },
               { shouldFocus: true },
             );
           }
@@ -117,7 +130,7 @@ export function CreateWorkspaceForm() {
           setSubmitError(errorText({ code: 'server.internal' }));
           return;
         }
-        setSubmitError('Проверьте подключение к сети и попробуйте ещё раз.');
+        setSubmitError(tCommon('errors.network'));
       }
     },
     () => {
@@ -126,24 +139,32 @@ export function CreateWorkspaceForm() {
     },
   );
 
+  // A server message (`type: 'server'`) is already text; a schema message is a catalog key.
+  const fieldError = (error: FieldError | undefined) => {
+    if (!error?.message) return undefined;
+    if (error.type === 'server') return error.message;
+    const key = error.message as WorkspaceValidationKey;
+    return key === 'nameTooLong'
+      ? t('validation.nameTooLong', { max: WORKSPACE_NAME_MAX_LENGTH })
+      : t(`validation.${key}`);
+  };
+
   return (
     <>
       <div className="flex flex-col gap-3">
         <Typography size="caption" color="text-secondary">
-          {step === 1
-            ? 'Шаг 1 из 2 — название и адрес'
-            : `Шаг 2 из 2 — ${created?.values.name ?? ''}`}
+          {step === 1 ? t('stepName') : t('stepInvite', { name: created?.values.name ?? '' })}
         </Typography>
         <Progress
           value={step === 1 ? 50 : 100}
-          aria-label={step === 1 ? 'Шаг 1 из 2' : 'Шаг 2 из 2'}
+          aria-label={step === 1 ? t('progressName') : t('progressInvite')}
         />
         <Typography as="h1" size="h3">
-          {step === 1 ? 'Создайте пространство' : 'Пригласите участников'}
+          {step === 1 ? t('titleName') : t('titleInvite')}
         </Typography>
       </div>
       {submitError ? (
-        <Alert palette="danger" title="Не удалось создать пространство" description={submitError} />
+        <Alert palette="danger" title={t('failed')} description={submitError} />
       ) : null}
       {/* The step-1 form stays mounted while hidden, so field values, refs and validation
           state survive stepping back and forth. */}
@@ -153,18 +174,13 @@ export function CreateWorkspaceForm() {
         hidden={step !== 1}
         className="flex w-full flex-col gap-5"
       >
-        <Field label="Название" required error={errors.name?.message}>
-          <Input placeholder="Команда маркетинга" autoFocus {...register('name')} />
+        <Field label={t('name')} required error={fieldError(errors.name)}>
+          <Input placeholder={t('namePlaceholder')} autoFocus {...register('name')} />
         </Field>
-        <Field
-          label="Адрес"
-          required
-          hint="Адрес пространства — латиница, цифры и дефис"
-          error={errors.slug?.message}
-        >
+        <Field label={t('slug')} required hint={t('slugHint')} error={fieldError(errors.slug)}>
           <Input
             prefix={`${PRODUCT_SLUG}.app/`}
-            placeholder="my-team"
+            placeholder={t('slugPlaceholder')}
             {...slugField}
             onChange={(event) => {
               slugEditedRef.current = true;
@@ -181,10 +197,10 @@ export function CreateWorkspaceForm() {
               router.push(routes.workspaces());
             }}
           >
-            Отмена
+            {tCommon('actions.cancel')}
           </Button>
           <Button type="submit" loading={createWorkspace.isPending}>
-            Продолжить
+            {t('continue')}
           </Button>
         </div>
       </form>
@@ -224,7 +240,9 @@ function mapIssuesToFields(
     recognised = true;
     // `sent.name` is trimmed by the schema, the field is not.
     const current = issue.path === 'name' ? getValues('name').trim() : getValues('slug');
-    if (current === sent[issue.path]) setError(issue.path, { message: errorText(issue) });
+    if (current === sent[issue.path]) {
+      setError(issue.path, { type: 'server', message: errorText(issue) });
+    }
   }
   return recognised;
 }

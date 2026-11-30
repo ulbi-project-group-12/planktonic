@@ -2,6 +2,7 @@
 
 import type { WorkspaceRole } from '@app/contracts';
 import { Check, ChevronDown } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import {
   Dropdown,
   DropdownContent,
@@ -11,7 +12,6 @@ import {
 } from '@/shared/ui';
 import { cn } from '@/shared/lib';
 import { ASSIGNABLE_ROLES, type AssignableRole } from '../model/permissions';
-import { WORKSPACE_ROLE_LABEL } from '../model/roles';
 
 interface MemberRoleSelectProps {
   /** Whose role this is — part of the button name, so a screen reader tells the rows apart. */
@@ -28,20 +28,21 @@ interface MemberRoleSelectProps {
  * отдельно" muted under the separator (ownership is a separate action, ADR-0002 §2).
  */
 export function MemberRoleSelect({ memberName, role, disabled, onSelect }: MemberRoleSelectProps) {
+  const t = useTranslations('members');
   return (
     <Dropdown>
       <DropdownTrigger>
         <button
           type="button"
           disabled={disabled}
-          aria-label={`Роль: ${WORKSPACE_ROLE_LABEL[role]}, ${memberName}`}
+          aria-label={t('roster.roleButton', { role: t(`roles.${role}`), name: memberName })}
           className={cn(
             'inline-flex h-6 items-center gap-1 rounded-full bg-sunken px-2.5 text-micro font-bold',
             'text-fg-secondary transition-colors hover:text-fg-primary',
             'disabled:pointer-events-none disabled:opacity-60',
           )}
         >
-          {WORKSPACE_ROLE_LABEL[role]}
+          {t(`roles.${role}`)}
           <ChevronDown className="size-3" aria-hidden />
         </button>
       </DropdownTrigger>
@@ -59,10 +60,10 @@ export function MemberRoleSelect({ memberName, role, disabled, onSelect }: Membe
                 if (!current) onSelect(option);
               }}
             >
-              {WORKSPACE_ROLE_LABEL[option]}
+              {t(`roles.${option}`)}
               {current ? (
                 <>
-                  <span className="sr-only">, текущая роль</span>
+                  <span className="sr-only">{t('roster.currentRole')}</span>
                   <Check className="size-3.5" aria-hidden />
                 </>
               ) : null}
@@ -71,7 +72,7 @@ export function MemberRoleSelect({ memberName, role, disabled, onSelect }: Membe
         })}
         <DropdownSeparator />
         <DropdownItem disabled className="h-auto py-1.5 whitespace-normal">
-          Владелец — передаётся отдельно
+          {t('roster.ownerSeparately')}
         </DropdownItem>
       </DropdownContent>
     </Dropdown>

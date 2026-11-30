@@ -1,11 +1,13 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import { useTranslations } from 'next-intl';
 import { Typography } from '@/shared/ui/typography';
 
 export function WorkspaceSettingsPage() {
+  const t = useTranslations('workspace.settings');
   return (
     <main className="mx-auto flex min-h-[calc(100svh-4rem)] max-w-2xl flex-col justify-center gap-4 p-8">
       <Typography as="h1" size="h3">
-        Скоро здесь будут настройки пространства {PRODUCT_DISPLAY_NAME}
+        {t('title', { product: PRODUCT_DISPLAY_NAME })}
       </Typography>
     </main>
   );

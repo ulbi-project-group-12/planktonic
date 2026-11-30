@@ -41,7 +41,7 @@ describe('CreateProjectForm', () => {
   });
 
   it('renders the header, workspace subtitle, info banner and the fields', async () => {
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     expect(screen.getByRole('heading', { name: 'Новый проект' })).toBeInTheDocument();
     expect(await screen.findByText('В пространстве Alpha Team')).toBeInTheDocument();
@@ -55,7 +55,7 @@ describe('CreateProjectForm', () => {
 
   it('suggests the key from the name until it is edited by hand', async () => {
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Веб приложение');
     expect(keyField()).toHaveValue('VP');
@@ -69,7 +69,7 @@ describe('CreateProjectForm', () => {
 
   it('suggests no key while the name gives less than two characters', async () => {
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'В');
     // "V" alone fails the key pattern: nothing is offered instead of an invalid key.
@@ -83,7 +83,7 @@ describe('CreateProjectForm', () => {
 
   it('keeps a hand-typed key when the suggestion becomes empty', async () => {
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Ве');
     await user.clear(keyField());
@@ -94,7 +94,7 @@ describe('CreateProjectForm', () => {
 
   it('uppercases the key while it is typed and when it is pasted', async () => {
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(keyField(), 'web');
     expect(keyField()).toHaveValue('WEB');
@@ -114,7 +114,7 @@ describe('CreateProjectForm', () => {
 
   it('keeps the caret in place when a letter is typed in the middle of the key', async () => {
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(keyField(), 'wb');
     await user.type(keyField(), 'e', { initialSelectionStart: 1, initialSelectionEnd: 1 });
@@ -127,7 +127,7 @@ describe('CreateProjectForm', () => {
 
   it('sends the uppercased key', async () => {
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Сайт');
     await user.clear(keyField());
@@ -141,7 +141,7 @@ describe('CreateProjectForm', () => {
 
   it('does not restart the suggestion after the field is cleared by hand', async () => {
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Веб приложение');
     await user.clear(keyField());
@@ -162,7 +162,9 @@ describe('CreateProjectForm', () => {
       }),
     );
     const user = userEvent.setup();
-    const { queryClient } = renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    const { queryClient } = renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, {
+      locale: 'ru',
+    });
     // The sidebar loaded the list before the form was opened.
     queryClient.setQueryData(getProjectListQueryKey(SLUG), []);
 
@@ -198,16 +200,14 @@ describe('CreateProjectForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Веб приложение');
     await user.click(submitButton());
 
     await waitFor(() => {
       expect(keyField()).toHaveAttribute('aria-invalid', 'true');
-      expect(keyField()).toHaveAccessibleDescription(
-        'This key is already taken. Choose another one.',
-      );
+      expect(keyField()).toHaveAccessibleDescription('Этот ключ уже занят — придумайте другой');
     });
     expect(keyField()).toHaveFocus();
     expect(push).not.toHaveBeenCalled();
@@ -230,7 +230,7 @@ describe('CreateProjectForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Веб приложение');
     await user.clear(keyField());
@@ -240,9 +240,7 @@ describe('CreateProjectForm', () => {
 
     await waitFor(() => {
       expect(posted).toMatchObject({ key: 'WEB' });
-      expect(keyField()).toHaveAccessibleDescription(
-        'This key is already taken. Choose another one.',
-      );
+      expect(keyField()).toHaveAccessibleDescription('Этот ключ уже занят — придумайте другой');
     });
   });
 
@@ -263,7 +261,7 @@ describe('CreateProjectForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Веб приложение');
     await user.type(descriptionField(), 'О проекте');
@@ -278,13 +276,13 @@ describe('CreateProjectForm', () => {
   it('blocks the submit upfront when the workspace says canCreateProject: false', async () => {
     ensureSessionHandlers();
     sessionStore.setState({ accessToken: 'msw-member-token' });
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await waitFor(() => {
       expect(submitButton()).toBeDisabled();
     });
     expect(
-      screen.getByText('Only workspace owners and admins can create projects.'),
+      screen.getByText('Создавать проекты могут только владельцы и администраторы пространства.'),
     ).toBeInTheDocument();
   });
 
@@ -298,13 +296,15 @@ describe('CreateProjectForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Веб приложение');
     await user.click(submitButton());
 
     expect(
-      await screen.findByText('Only workspace owners and admins can create projects.'),
+      await screen.findByText(
+        'Создавать проекты могут только владельцы и администраторы пространства.',
+      ),
     ).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
@@ -316,12 +316,12 @@ describe('CreateProjectForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Веб приложение');
     await user.click(submitButton());
     expect(
-      await screen.findByText('The server answered with an error. Try again a little later.'),
+      await screen.findByText('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'),
     ).toBeInTheDocument();
 
     server.use(http.post('/api/workspaces/:slug/projects', () => HttpResponse.error()));
@@ -348,7 +348,7 @@ describe('CreateProjectForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Веб приложение');
     await user.click(submitButton());
@@ -385,7 +385,7 @@ describe('CreateProjectForm', () => {
       }),
     );
     const user = userEvent.setup();
-    const { unmount } = renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    const { unmount } = renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Веб приложение');
     await user.click(submitButton());
@@ -409,7 +409,7 @@ describe('CreateProjectForm', () => {
     });
     server.use(http.post('/api/workspaces/:slug/projects', () => pending));
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Веб приложение');
     await user.click(submitButton());
@@ -451,7 +451,7 @@ describe('CreateProjectForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
 
     await user.type(nameField(), 'Веб приложение');
     const form = nameField().closest('form');
@@ -464,5 +464,51 @@ describe('CreateProjectForm', () => {
     });
     expect(posts).toBe(1);
     expect(keyField()).not.toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
+describe('CreateProjectForm — validation messages', () => {
+  beforeEach(async () => {
+    push.mockClear();
+    sessionStore.setState({ accessToken: undefined });
+    await seedWorkspace();
+  });
+
+  it('explains every invalid field in Russian, with the contract limits', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, { locale: 'ru' });
+
+    fireEvent.change(descriptionField(), { target: { value: 'x'.repeat(1001) } });
+    await user.type(keyField(), '1');
+    await user.click(submitButton());
+
+    expect(await screen.findByText('Введите название проекта')).toBeVisible();
+    expect(
+      screen.getByText('Заглавная латиница и цифры, 2–10 символов, начинается с буквы'),
+    ).toBeVisible();
+    expect(screen.getByText('Описание — не длиннее 1000 символов')).toBeVisible();
+
+    fireEvent.change(nameField(), { target: { value: 'x'.repeat(81) } });
+    expect(await screen.findByText('Название — не длиннее 80 символов')).toBeVisible();
+  });
+
+  it('speaks English in English', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />);
+
+    expect(screen.getByRole('heading', { name: 'New project' })).toBeVisible();
+    expect(await screen.findByText('In workspace Alpha Team')).toBeVisible();
+    expect(screen.getByLabelText(/Description/)).toHaveAttribute(
+      'placeholder',
+      'What this project is about',
+    );
+
+    fireEvent.change(screen.getByLabelText(/Description/), {
+      target: { value: 'x'.repeat(1001) },
+    });
+    await user.click(screen.getByRole('button', { name: 'Create project' }));
+
+    expect(await screen.findByText('Enter a project name')).toBeVisible();
+    expect(screen.getByText('Description must be 1000 characters or fewer')).toBeVisible();
   });
 });
