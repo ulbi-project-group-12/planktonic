@@ -10,8 +10,11 @@ import { authRequestEmailLink, signInWithEmailLink } from '@/shared/api';
 export function useRequestEmailLink() {
   const locale = useLocale();
   return useMutation({
-    mutationFn: (email: string) =>
-      authRequestEmailLink({ email }, { headers: { 'accept-language': locale } }),
+    mutationFn: ({ email, next }: { email: string; next?: string }) =>
+      authRequestEmailLink(
+        { email, ...(next ? { next } : {}) },
+        { headers: { 'accept-language': locale } },
+      ),
   });
 }
 

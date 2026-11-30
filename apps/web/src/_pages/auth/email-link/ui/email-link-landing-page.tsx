@@ -15,7 +15,8 @@ import { classifyFailure, type EmailLinkFailure, retryText } from '../model/erro
 import { takeLinkToken } from '../model/link-token';
 import { EmailLinkCard } from './email-link-card';
 
-type LinkState = { status: 'reading' } | { status: 'missing' } | { status: 'ready'; token: string };
+type LinkState =
+  { status: 'reading' } | { status: 'missing' } | { status: 'ready'; token: string; next?: string };
 
 /**
  * The page the emailed link opens. Opening it spends nothing: the token is sent only when the
@@ -38,7 +39,9 @@ export function EmailLinkLandingPage() {
     readRef.current = true;
     // The fragment exists only in the browser, so it is read after hydration.
     const token = takeLinkToken(window.location, window.history);
-    setLink(token ? { status: 'ready', token } : { status: 'missing' });
+    // `next` came from the letter; afterLogin follows it only when it is an address of this app.
+    const next = new URLSearchParams(window.location.search).get('next') ?? undefined;
+    setLink(token ? { status: 'ready', token, next } : { status: 'missing' });
   }, []);
 
   const requestNew = (
@@ -84,7 +87,7 @@ export function EmailLinkLandingPage() {
     setFailure(undefined);
     try {
       await signIn.mutateAsync({ token: link.token });
-      router.push(await destinationAfterSignIn(queryClient));
+      router.push(await destinationAfterSignIn(queryClient, link.next));
     } catch (error) {
       setFailure(classifyFailure(error));
     }

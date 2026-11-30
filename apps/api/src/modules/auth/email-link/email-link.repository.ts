@@ -11,6 +11,9 @@ export interface NewSignInLink {
   expiresAt: Date;
 }
 
+export type CodeOutcome =
+  { outcome: 'used' | 'wrong' | 'locked'; linkId: string } | { outcome: 'none' };
+
 export interface LiveSignInLink {
   id: string;
   userId: string;
@@ -61,49 +64,66 @@ export class EmailLinkRepository {
     });
   }
 
-  /** The user's live link whose code still accepts tries. */
-  findLiveForCode(userId: string, now: Date, maxAttempts: number): Promise<LiveSignInLink | null> {
-    return this.prisma.signInLink.findFirst({
-      where: {
-        userId,
-        usedAt: null,
-        supersededAt: null,
-        expiresAt: { gt: now },
-        codeAttempts: { lt: maxAttempts },
-      },
-      select: { id: true, userId: true, codeHash: true },
-    });
-  }
+  /**
+   * Checks a code against the user's live link and records the outcome, all under a lock on the
+   * user row: concurrent guesses for one user queue up, so none of them reads a wrong-code count
+   * another has not written yet, and the per-link and per-day limits hold exactly.
+   */
+  spendCode(
+    userId: string,
+    options: {
+      maxAttemptsPerLink: number;
+      maxWrongPerDay: number;
+      lookbackMs: number;
+      matches: (link: LiveSignInLink) => boolean;
+    },
+  ): Promise<CodeOutcome> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      const now = new Date();
+      const link = await tx.signInLink.findFirst({
+        where: {
+          userId,
+          usedAt: null,
+          supersededAt: null,
+          expiresAt: { gt: now },
+          codeAttempts: { lt: options.maxAttemptsPerLink },
+        },
+        select: { id: true, userId: true, codeHash: true },
+      });
+      if (!link) return { outcome: 'none' };
 
-  /** Wrong codes entered for the user's links created since `since`. */
-  async wrongCodesSince(userId: string, since: Date): Promise<number> {
-    const result = await this.prisma.signInLink.aggregate({
-      where: { userId, createdAt: { gt: since } },
-      _sum: { codeAttempts: true },
-    });
-    return result._sum.codeAttempts ?? 0;
-  }
-
-  async countWrongCode(id: string): Promise<void> {
-    await this.prisma.signInLink.update({
-      where: { id },
-      data: { codeAttempts: { increment: 1 } },
+      const wrong = await tx.signInLink.aggregate({
+        where: { userId, createdAt: { gt: new Date(now.getTime() - options.lookbackMs) } },
+        _sum: { codeAttempts: true },
+      });
+      if ((wrong._sum.codeAttempts ?? 0) >= options.maxWrongPerDay) {
+        return { outcome: 'locked', linkId: link.id };
+      }
+      if (!options.matches(link)) {
+        await tx.signInLink.update({
+          where: { id: link.id },
+          data: { codeAttempts: { increment: 1 } },
+        });
+        return { outcome: 'wrong', linkId: link.id };
+      }
+      const { count } = await tx.signInLink.updateMany({
+        where: { id: link.id, usedAt: null, supersededAt: null, expiresAt: { gt: new Date() } },
+        data: { usedAt: new Date() },
+      });
+      return count === 1 ? { outcome: 'used', linkId: link.id } : { outcome: 'none' };
     });
   }
 
   /**
-   * Spends the link: one conditional UPDATE, so of two concurrent uses exactly one wins. The code
-   * path passes `maxAttempts`, so a code that ran out of tries cannot be spent; the token can.
+   * Spends the link by its token: one conditional UPDATE, so of two concurrent uses exactly one
+   * wins. The expiry is checked against the time of this statement, not of the request. Wrong
+   * codes never block the token: it has 256 bits and cannot be guessed.
    */
-  async claim(id: string, now: Date, maxAttempts?: number): Promise<boolean> {
+  async claim(id: string): Promise<boolean> {
+    const now = new Date();
     const { count } = await this.prisma.signInLink.updateMany({
-      where: {
-        id,
-        usedAt: null,
-        supersededAt: null,
-        expiresAt: { gt: now },
-        ...(maxAttempts === undefined ? {} : { codeAttempts: { lt: maxAttempts } }),
-      },
+      where: { id, usedAt: null, supersededAt: null, expiresAt: { gt: now } },
       data: { usedAt: now },
     });
     return count === 1;

@@ -8,9 +8,16 @@ import { EMAIL_MAX_LENGTH, type EmailLinkRequest, EmailLinkRequestSchema } from 
 import { useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input } from '@/shared/ui';
 import { useRequestEmailLink } from '../api/email-link';
+import { linkNext } from '../model/link-next';
 import { classifyFailure, type EmailLinkFailure, retryText } from '../model/errors';
 
-export function RequestForm({ onSent }: { onSent: (email: string, minutes?: number) => void }) {
+export function RequestForm({
+  next,
+  onSent,
+}: {
+  next?: string;
+  onSent: (email: string, minutes?: number) => void;
+}) {
   const t = useTranslations('auth');
   const tCommon = useTranslations('common');
   const apiErrorText = useApiErrorText();
@@ -28,7 +35,7 @@ export function RequestForm({ onSent }: { onSent: (email: string, minutes?: numb
   const onSubmit = handleSubmit(async ({ email }) => {
     setFailure(undefined);
     try {
-      const { expiresInMinutes } = await request.mutateAsync(email);
+      const { expiresInMinutes } = await request.mutateAsync({ email, next: linkNext(next) });
       onSent(email, expiresInMinutes);
     } catch (error) {
       setFailure(classifyFailure(error));

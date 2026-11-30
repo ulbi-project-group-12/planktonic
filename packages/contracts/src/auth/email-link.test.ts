@@ -14,6 +14,20 @@ describe('EmailLinkRequestSchema', () => {
     });
   });
 
+  it.each(['/invite/abc', '/workspaces/a?tab=1'])(
+    'accepts the in-app return address %s',
+    (next) => {
+      expect(EmailLinkRequestSchema.parse({ email: 'a@b.co', next }).next).toBe(next);
+    },
+  );
+
+  it.each(['//evil.example', '/\\evil.example', 'https://evil.example', 'invite', '/a b'])(
+    'rejects the return address %j',
+    (next) => {
+      expect(EmailLinkRequestSchema.safeParse({ email: 'a@b.co', next }).success).toBe(false);
+    },
+  );
+
   it('rejects something that is not an address', () => {
     expect(EmailLinkRequestSchema.safeParse({ email: 'ada' }).success).toBe(false);
   });

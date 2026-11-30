@@ -106,7 +106,7 @@ export class EmailLinkService {
   ) {}
 
   async request(
-    { email }: EmailLinkRequest,
+    { email, next }: EmailLinkRequest,
     context: RequestContext,
   ): Promise<EmailLinkRequestResponse> {
     if (!this.mail.enabled) throw apiError(503, 'auth.email_link_unavailable');
@@ -124,49 +124,60 @@ export class EmailLinkService {
     if (!decision.allowed)
       throw tooMany('auth.too_many_email_link_requests', decision.retryAfterMs);
 
-    const user = await this.repository.findActiveUserByEmail(email);
-    let letter: (() => Promise<unknown>) | undefined;
-    if (user) {
-      const userId = user.id;
-      const now = new Date();
-      const id = randomUUIDv7();
-      const token = generateLinkToken();
-      const code = generateLinkCode();
-      await this.repository.replaceLiveLink(
-        {
-          id,
-          userId,
-          tokenHash: hashLinkToken(token),
-          codeHash: hashLinkCode(refreshSecret, id, code),
-          requestIp: context.ip || null,
-          requestUserAgent: context.userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null,
-          expiresAt: new Date(now.getTime() + EMAIL_LINK_LIMITS.ttlMs),
-        },
-        now,
-      );
-      this.logger.log(`Sign-in link issued user=${userId} link=${id}`);
-      const rendered = signInLinkLetter(mailLocaleFrom(context.acceptLanguage), {
-        // The token goes in the fragment: browsers never send it, so it reaches no access log
-        // (Traefik records paths and queries) and no Referer.
-        url: `${appPublicUrl({ APP_PUBLIC_URL: this.config.get('APP_PUBLIC_URL', { infer: true }) })}/login/link#${token}`,
-        code,
-        ttlMinutes: EMAIL_LINK_TTL_MINUTES,
-      });
-      letter = () =>
-        this.mail.send('sign-in-link', {
-          // The address as the account has it: a local part may be case-sensitive.
-          to: user.email,
-          ...rendered,
-          idempotencyKey: `sign-in-link/${id}`,
-        });
-    }
-
+    // Everything that depends on the account (the lookup, the user-row lock, the letter) runs
+    // after the answer, so neither the body nor the timing tells whether the address exists.
+    void this.issueAndSend(email, next, refreshSecret, context).catch(() => {
+      this.logger.warn('Sign-in link could not be issued');
+    });
     const remaining = EMAIL_LINK_LIMITS.minRequestMs - (Date.now() - started);
     if (remaining > 0) await delay(remaining);
-    // After the answer is decided and padded, so the send time cannot tell anything either.
-    // MailService.send never rejects; a lost letter only means the user asks again.
-    if (letter) void letter();
     return { expiresInMinutes: EMAIL_LINK_TTL_MINUTES };
+  }
+
+  private async issueAndSend(
+    email: string,
+    next: string | undefined,
+    refreshSecret: string,
+    context: RequestContext,
+  ): Promise<void> {
+    const user = await this.repository.findActiveUserByEmail(email);
+    if (!user) return;
+    const now = new Date();
+    const id = randomUUIDv7();
+    const token = generateLinkToken();
+    const code = generateLinkCode();
+    await this.repository.replaceLiveLink(
+      {
+        id,
+        userId: user.id,
+        tokenHash: hashLinkToken(token),
+        codeHash: hashLinkCode(refreshSecret, id, code),
+        requestIp: context.ip || null,
+        requestUserAgent: context.userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null,
+        expiresAt: new Date(now.getTime() + EMAIL_LINK_LIMITS.ttlMs),
+      },
+      now,
+    );
+    this.logger.log(`Sign-in link issued user=${user.id} link=${id}`);
+    const origin = appPublicUrl({
+      APP_PUBLIC_URL: this.config.get('APP_PUBLIC_URL', { infer: true }),
+    });
+    // The token goes in the fragment: browsers never send it, so it reaches no access log
+    // (Traefik records paths and queries) and no Referer. `next` is not a secret; the page
+    // checks it again before following it.
+    const query = next ? `?${new URLSearchParams({ next }).toString()}` : '';
+    const rendered = signInLinkLetter(mailLocaleFrom(context.acceptLanguage), {
+      url: `${origin}/login/link${query}#${token}`,
+      code,
+      ttlMinutes: EMAIL_LINK_TTL_MINUTES,
+    });
+    // MailService.send never rejects; a lost letter only means the user asks again.
+    await this.mail.send('sign-in-link', {
+      // The address as the account has it: a local part may be case-sensitive.
+      to: user.email,
+      ...rendered,
+      idempotencyKey: `sign-in-link/${id}`,
+    });
   }
 
   async verify(body: EmailLinkVerifyRequest, context: RequestContext): Promise<IssuedSession> {
@@ -177,51 +188,46 @@ export class EmailLinkService {
     if (!decision.allowed)
       throw tooMany('auth.too_many_email_link_attempts', decision.retryAfterMs);
 
-    const now = new Date();
     const userId =
       'token' in body
-        ? await this.spendToken(body.token, now)
-        : await this.spendCode(body.email, body.code, refreshSecret, now);
+        ? await this.spendToken(body.token)
+        : await this.spendCode(body.email, body.code, refreshSecret);
     if (!userId) throw apiError(400, 'auth.email_link_invalid');
 
-    await this.repository.markEmailVerified(userId, now);
+    await this.repository.markEmailVerified(userId, new Date());
     return this.sessions.issue(userId, context.userAgent);
   }
 
-  private async spendToken(token: string, now: Date): Promise<string | null> {
+  private async spendToken(token: string): Promise<string | null> {
     const link = await this.repository.findByTokenHash(hashLinkToken(token));
-    if (!link || !(await this.repository.claim(link.id, now))) return null;
+    if (!link || !(await this.repository.claim(link.id))) return null;
     this.logger.log(`Sign-in link used user=${link.userId} link=${link.id} via=token`);
     return link.userId;
   }
 
-  private async spendCode(
-    email: string,
-    code: string,
-    secret: string,
-    now: Date,
-  ): Promise<string | null> {
-    const { codeAttemptsPerLink, wrongCodesPerDay } = EMAIL_LINK_LIMITS;
+  private async spendCode(email: string, code: string, secret: string): Promise<string | null> {
     const userId = (await this.repository.findActiveUserByEmail(email))?.id;
-    const link = userId
-      ? await this.repository.findLiveForCode(userId, now, codeAttemptsPerLink)
-      : null;
-    if (!userId || !link) return null;
-
-    if (
-      (await this.repository.wrongCodesSince(userId, new Date(now.getTime() - DAY))) >=
-      wrongCodesPerDay
-    ) {
-      this.logger.warn(`Sign-in codes locked for 24 h user=${userId}: too many wrong codes`);
-      return null;
+    if (!userId) return null;
+    const result = await this.repository.spendCode(userId, {
+      maxAttemptsPerLink: EMAIL_LINK_LIMITS.codeAttemptsPerLink,
+      maxWrongPerDay: EMAIL_LINK_LIMITS.wrongCodesPerDay,
+      // Links live minutes, so every wrong code of the last day sits on a link created no more
+      // than a day plus one lifetime ago.
+      lookbackMs: DAY + EMAIL_LINK_LIMITS.ttlMs,
+      matches: (link) => digestsEqual(hashLinkCode(secret, link.id, code), link.codeHash),
+    });
+    switch (result.outcome) {
+      case 'used':
+        this.logger.log(`Sign-in link used user=${userId} link=${result.linkId} via=code`);
+        return userId;
+      case 'wrong':
+        this.logger.log(`Wrong sign-in code link=${result.linkId}`);
+        return null;
+      case 'locked':
+        this.logger.warn(`Sign-in codes locked for 24 h user=${userId}: too many wrong codes`);
+        return null;
+      case 'none':
+        return null;
     }
-    if (!digestsEqual(hashLinkCode(secret, link.id, code), link.codeHash)) {
-      await this.repository.countWrongCode(link.id);
-      this.logger.log(`Wrong sign-in code link=${link.id}`);
-      return null;
-    }
-    if (!(await this.repository.claim(link.id, now, codeAttemptsPerLink))) return null;
-    this.logger.log(`Sign-in link used user=${userId} link=${link.id} via=code`);
-    return userId;
   }
 }

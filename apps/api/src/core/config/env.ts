@@ -63,7 +63,16 @@ export const envSchema = z.object({
   // Origin of the web app that letters link to, e.g. https://app.example.com. Links are built
   // from this value only, never from the request's Host header. Unset means the local web app,
   // http://localhost:3000, except in production with a real transport, where it is required.
-  APP_PUBLIC_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^https?$/ }).optional()),
+  APP_PUBLIC_URL: z.preprocess(
+    emptyAsUnset,
+    z
+      .url({ protocol: /^https?$/ })
+      // Links append `/login/link?…#…`: a query or fragment here would swallow that path.
+      .refine((value) => !value.includes('?') && !value.includes('#'), {
+        message: 'must be an origin without a query or fragment',
+      })
+      .optional(),
+  ),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(

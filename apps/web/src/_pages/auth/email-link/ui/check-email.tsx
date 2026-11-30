@@ -1,7 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { EMAIL_LINK_CODE_PATTERN } from '@app/contracts';
@@ -9,6 +9,7 @@ import { useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input } from '@/shared/ui';
 import { useEmailLinkSignIn, useRequestEmailLink } from '../api/email-link';
 import { destinationAfterSignIn } from '../model/after-sign-in';
+import { linkNext } from '../model/link-next';
 import { classifyFailure, type EmailLinkFailure, retryText } from '../model/errors';
 
 /** A new letter can be asked for after this pause; the server's own limit stays the real one. */
@@ -32,6 +33,15 @@ export function CheckEmail({
   const [failure, setFailure] = useState<EmailLinkFailure>();
   const [resent, setResent] = useState(false);
   const [pause, setPause] = useState(RESEND_PAUSE_SECONDS);
+  // "Use a different email" unmounts this form: a sign-in that finishes afterwards keeps its
+  // session (the person sent that code on purpose) but must not navigate away from the new form.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (pause <= 0) return;
@@ -45,6 +55,8 @@ export function CheckEmail({
 
   const onSubmit = async (event: { preventDefault: () => void }) => {
     event.preventDefault();
+    // Signed in already: the navigation is under way, and the code is spent.
+    if (signIn.isPending || signIn.isSuccess) return;
     setFailure(undefined);
     const value = code.trim();
     if (!EMAIL_LINK_CODE_PATTERN.test(value)) {
@@ -54,7 +66,8 @@ export function CheckEmail({
     setCodeError(undefined);
     try {
       await signIn.mutateAsync({ email, code: value });
-      router.push(await destinationAfterSignIn(queryClient, next));
+      const destination = await destinationAfterSignIn(queryClient, next);
+      if (mountedRef.current) router.push(destination);
     } catch (error) {
       const kind = classifyFailure(error);
       if (kind.kind === 'invalid') setCodeError(t('emailLink.sent.codeRejected'));
@@ -66,7 +79,7 @@ export function CheckEmail({
     setFailure(undefined);
     setResent(false);
     try {
-      await resend.mutateAsync(email);
+      await resend.mutateAsync({ email, next: linkNext(next) });
       setResent(true);
       setCode('');
       setCodeError(undefined);
@@ -135,7 +148,7 @@ export function CheckEmail({
           type="submit"
           size="l"
           fullWidth
-          loading={signIn.isPending}
+          loading={signIn.isPending || signIn.isSuccess}
           className="text-[15px] leading-6"
         >
           {t('emailLink.sent.submit')}

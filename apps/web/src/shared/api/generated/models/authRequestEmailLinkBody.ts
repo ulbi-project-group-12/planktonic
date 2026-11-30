@@ -11,4 +11,10 @@ export type AuthRequestEmailLinkBody = {
    * @maxLength 254
    */
   email: string;
+  /**
+   * In-app path to open after signing in by the link, e.g. `/invite/abc`.
+   * @maxLength 2048
+   * @pattern ^\/(?![/\\])[^\s]*$
+   */
+  next?: string;
 };

@@ -327,6 +327,15 @@ describe('mail settings (UL-458)', () => {
     ).toContain('SMTP_URL: is required');
   });
 
+  it.each(['https://app.example.com/?ref=mail', 'https://app.example.com/#x'])(
+    'refuses APP_PUBLIC_URL with a query or fragment (%s)',
+    (APP_PUBLIC_URL) => {
+      expect(errorOf({ DATABASE_URL, REDIS_URL, APP_PUBLIC_URL })).toContain(
+        'APP_PUBLIC_URL: must be an origin without a query or fragment',
+      );
+    },
+  );
+
   it('builds links from APP_PUBLIC_URL without a trailing slash, localhost by default', () => {
     expect(appPublicUrl({ APP_PUBLIC_URL: 'https://app.example.com/' })).toBe(
       'https://app.example.com',

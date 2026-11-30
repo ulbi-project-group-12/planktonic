@@ -3,6 +3,20 @@ import { MailDeliveryError, type MailMessage, type MailTransport } from './mail.
 
 const SMTP_TIMEOUT_MS = 10_000;
 
+/**
+ * nodemailer lets URL parameters override the options below, and `?debug=true` or `?logger=true`
+ * would print envelopes and bodies (sign-in codes) to stdout. They are dropped here.
+ */
+export function withoutLogging(url: string): string {
+  const parsed = new URL(url);
+  for (const name of [...parsed.searchParams.keys()]) {
+    if (name.toLowerCase() === 'debug' || name.toLowerCase() === 'logger') {
+      parsed.searchParams.delete(name);
+    }
+  }
+  return parsed.toString();
+}
+
 /** Any SMTP server from SMTP_URL: Mailpit in local development (compose.yaml). */
 export class SmtpMailTransport implements MailTransport {
   readonly name = 'smtp';
@@ -13,7 +27,7 @@ export class SmtpMailTransport implements MailTransport {
     private readonly from: string,
   ) {
     this.transporter = createTransport({
-      url,
+      url: withoutLogging(url),
       connectionTimeout: SMTP_TIMEOUT_MS,
       greetingTimeout: SMTP_TIMEOUT_MS,
       socketTimeout: SMTP_TIMEOUT_MS,

@@ -932,8 +932,8 @@ export const MOCK_EMAIL_LINK_CODE = '123456';
 
 /**
  * Passwordless sign-in (UL-458) over in-memory state. The request answers the api's 202 for any
- * address. Verify accepts any well-formed token once (a second use is the api's single 400) and
- * `MOCK_EMAIL_LINK_CODE` once per handler set.
+ * address and issues that address a fresh `MOCK_EMAIL_LINK_CODE`. Verify accepts any well-formed
+ * token once (a second use is the api's single 400) and the code once per letter.
  */
 function createEmailLinkHandlers() {
   const spent = new Set<string>();
@@ -941,6 +941,8 @@ function createEmailLinkHandlers() {
     http.post('*/api/auth/email-link', async ({ request }) => {
       const parsed = EmailLinkRequestSchema.safeParse(await request.json(), { reportInput: true });
       if (!parsed.success) return validationFailed(parsed.error.issues);
+      // A new letter: its code works again.
+      spent.delete(`code:${parsed.data.email.toLowerCase()}`);
       return HttpResponse.json({ expiresInMinutes: EMAIL_LINK_TTL_MINUTES }, { status: 202 });
     }),
     http.post('*/api/auth/email-link/verify', async ({ request }) => {
@@ -948,7 +950,8 @@ function createEmailLinkHandlers() {
         reportInput: true,
       });
       if (!parsed.success) return validationFailed(parsed.error.issues);
-      const key = 'token' in parsed.data ? parsed.data.token : `code:${parsed.data.code}`;
+      const key =
+        'token' in parsed.data ? parsed.data.token : `code:${parsed.data.email.toLowerCase()}`;
       const valid = 'token' in parsed.data || parsed.data.code === MOCK_EMAIL_LINK_CODE;
       if (!valid || spent.has(key)) {
         return HttpResponse.json(

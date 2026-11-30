@@ -16,6 +16,9 @@ simple HTML) and calls `MailService.send(kind, message)`.
 | `log`      | development, tests            | Nothing is sent; one log line per letter, without recipient, subject or body.              |
 | `disabled` | servers before mail is set up | Nothing is sent; email sign-in answers `503 auth.email_link_unavailable`, the web says so. |
 
+`SMTP_URL` may carry nodemailer options as query parameters; `debug` and `logger` are dropped,
+because they would print letters (and sign-in codes) to the log.
+
 Empty means: `resend` when `RESEND_API_KEY` is set, `smtp` when `SMTP_URL` is set, otherwise `log`.
 
 **Production refuses to start** (env validation, `apps/api/src/core/config/env.ts`) when:
@@ -32,7 +35,7 @@ no mail settings yet starts with email sign-in switched off rather than failing.
 Other variables:
 
 - `MAIL_FROM` — the sender, e.g. `Product <noreply@mail.example.com>`.
-- `APP_PUBLIC_URL` — the web origin letters link to. Links are built from it only, never from the
+- `APP_PUBLIC_URL` — the web origin letters link to (no query or fragment; the api refuses one). Links are built from it only, never from the
   request's `Host` header (no host-header injection). Empty outside production means
   `http://localhost:3000`.
 
@@ -82,10 +85,13 @@ user and link ids, never the token, the code or the address.
 
 ## Passwordless sign-in (UL-458)
 
-- `POST /api/auth/email-link {email}` → always `202 {expiresInMinutes: 15}`, registered address or
-  not, padded to at least 400 ms so the timing does not tell either; the letter goes out after the
-  answer. An unknown or deactivated address gets no letter.
-- The letter has a link `APP_PUBLIC_URL/login/link#<token>` and a 6-digit code. The token sits in
+- `POST /api/auth/email-link {email, next?}` → always `202 {expiresInMinutes: 15}`, registered
+  address or not. Only the rate limits run before the answer (padded to at least 400 ms); the
+  account lookup, issuing the link (which locks the user row) and the letter all run after it, so
+  neither the body nor the timing tells whether the address exists. An unknown or deactivated
+  address gets no letter. `next` is an optional in-app path (`/invite/abc`) that the link carries
+  back as `?next=`; the page checks it again before following it.
+- The letter has a link `APP_PUBLIC_URL/login/link[?next=…]#<token>` and a 6-digit code. The token sits in
   the URL **fragment**, which browsers never send to a server, so it reaches no access log
   (Traefik logs paths and queries), no `Referer` and no analytics. The page reads it, removes it
   from the address bar and spends it only when the user presses **Sign in** (`POST
@@ -101,6 +107,8 @@ user and link ids, never the token, the code or the address.
 - Limits (Redis, shared by all replicas): per address 3 letters / 15 min and 10 / day; per IP
   10 / 15 min and 50 / day; verify 30 tries / 15 min per IP. A link's code dies after 5 wrong
   tries (its link still works); a user's codes stop being checked after 15 wrong tries in 24 h.
+  Checking a code, counting a wrong one and spending the link happen in one transaction that
+  locks the user row, so parallel guesses cannot slip past these limits.
   Above a limit: `429` with `retryAfterSeconds` and `Retry-After`.
 - Accepted risk (as in the tracker's ADR 0021): anyone who knows an address can spend its letter
   limit, so its owner may get no letter for up to a day, and each request cancels the owner's live

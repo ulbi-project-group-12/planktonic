@@ -90,7 +90,7 @@ async function requestLetter(
 }
 
 function tokenOf(letter: MailMessage): string {
-  const token = /\/login\/link#([A-Za-z0-9_-]{43})/.exec(letter.text)?.[1];
+  const token = /\/login\/link(?:\?[^#\s]*)?#([A-Za-z0-9_-]{43})/.exec(letter.text)?.[1];
   if (!token) throw new Error('Expected a link with a token in the letter');
   return token;
 }
@@ -184,6 +184,33 @@ it('signs in by the link once, on either replica, and confirms the address', asy
   await expectInvalid(
     await post('/auth/email-link/verify', { email: EMAIL, code: codeOf(letter) }),
   );
+});
+
+it('spends a link once when its token and code arrive at the same time on two replicas', async () => {
+  const userId = await createUser();
+  const letter = await requestLetter();
+
+  const responses = await Promise.all([
+    post('/auth/email-link/verify', { token: tokenOf(letter) }, { instance: 0 }),
+    post('/auth/email-link/verify', { email: EMAIL, code: codeOf(letter) }, { instance: 1 }),
+  ]);
+  expect(responses.map((response) => response.status).sort()).toEqual([200, 400]);
+  expect(await stand.prisma.session.count({ where: { userId } })).toBe(1);
+});
+
+it('puts the return address into the link, never the token into the query', async () => {
+  await createUser();
+  const before = letters.length;
+  const response = await post('/auth/email-link', { email: EMAIL, next: '/invite/abc' });
+  expect(response.status).toBe(202);
+  await vi.waitFor(() => {
+    expect(letters.length).toBe(before + 1);
+  });
+  const letter = letters.at(-1)!;
+  expect(letter.text).toContain(`/login/link?next=%2Finvite%2Fabc#${tokenOf(letter)}`);
+
+  const external = await post('/auth/email-link', { email: EMAIL, next: '//evil.example' });
+  expect(external.status).toBe(400);
 });
 
 it('signs in by the code once', async () => {

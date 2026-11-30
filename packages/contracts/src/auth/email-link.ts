@@ -16,7 +16,19 @@ export const EMAIL_LINK_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 const email = LoginRequestSchema.shape.email;
 
-export const EmailLinkRequestSchema = z.object({ email });
+/**
+ * An address of the web app (`/invite/abc`) to return to after signing in by the link. Only
+ * paths of this site: the web app checks it again before following it.
+ */
+export const EMAIL_LINK_NEXT_PATTERN = /^\/(?![/\\])[^\s]*$/;
+
+export const EmailLinkRequestSchema = z.object({
+  email,
+  next: z.string().max(2048).regex(EMAIL_LINK_NEXT_PATTERN).optional().meta({
+    description: 'In-app path to open after signing in by the link, e.g. `/invite/abc`.',
+    example: '/invite/abc',
+  }),
+});
 
 export type EmailLinkRequest = z.infer<typeof EmailLinkRequestSchema>;
 

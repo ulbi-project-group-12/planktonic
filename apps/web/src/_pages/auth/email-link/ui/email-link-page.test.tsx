@@ -59,6 +59,32 @@ describe('EmailLinkPage', () => {
     ).toBeDisabled();
   });
 
+  it('sends an in-app return address with the request, and drops another site', async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.post('*/api/auth/email-link', async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ expiresInMinutes: 15 }, { status: 202 });
+      }),
+    );
+    await requestLetter('en', '/invite/abc');
+    await screen.findByRole('heading', { name: 'Check your email' });
+    expect(bodies).toEqual([{ email: 'ada@example.com', next: '/invite/abc' }]);
+  });
+
+  it('ignores a second submit of the spent code while the page navigates', async () => {
+    const user = await requestLetter('en');
+    const code = await screen.findByLabelText('Code from the email');
+    await user.type(code, MOCK_EMAIL_LINK_CODE);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledTimes(1);
+    });
+    // A second submit of the spent code while the page navigates is ignored, not an error.
+    await user.click(screen.getByRole('button', { name: /Sign in/ }));
+    expect(screen.queryByText(/This code is wrong/)).toBeNull();
+  });
+
   it('signs in with the code and goes to the return address', async () => {
     const user = await requestLetter('en', '/workspaces/my-team');
     await user.type(await screen.findByLabelText('Code from the email'), MOCK_EMAIL_LINK_CODE);

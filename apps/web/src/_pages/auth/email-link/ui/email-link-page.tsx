@@ -41,6 +41,7 @@ export function EmailLinkPage({ next }: { next?: string } = {}) {
   return (
     <EmailLinkCard title={t('request.title')} subtitle={t('request.subtitle')}>
       <RequestForm
+        next={next}
         onSent={(email, minutes = EMAIL_LINK_TTL_MINUTES) => {
           setSent({ email, minutes });
         }}

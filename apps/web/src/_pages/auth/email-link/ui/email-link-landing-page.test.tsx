@@ -54,6 +54,25 @@ describe('EmailLinkLandingPage', () => {
     expect(sessionStore.getState().accessToken).toBe('link-access-token');
   });
 
+  it('returns to the in-app address from the link, but never to another site', async () => {
+    openLink(`?next=%2Finvite%2Fabc#${TOKEN}`);
+    const user = userEvent.setup();
+    const { unmount } = renderWithApi(<EmailLinkLandingPage />, { locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/invite/abc');
+    });
+    unmount();
+
+    push.mockClear();
+    openLink(`?next=%2F%2Fevil.example#${'Z'.repeat(43)}`);
+    renderWithApi(<EmailLinkLandingPage />, { locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith(expect.stringMatching(/^\/workspaces/));
+    });
+  });
+
   it('explains a used or expired link in Russian and offers a new one', async () => {
     server.use(
       http.post('*/api/auth/email-link/verify', () =>

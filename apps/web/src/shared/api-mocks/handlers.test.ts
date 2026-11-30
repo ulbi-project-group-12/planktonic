@@ -2,7 +2,7 @@ import { MessageSeq, RegisterResponseSchema } from '@app/contracts';
 import { expect, it, vi } from 'vitest';
 import { getAuthRegisterMockHandler409, getMessagesListResponseMock } from '.';
 import { ApiError, authRegister, messagesList } from '../api';
-import { createApiHandlers } from '.';
+import { createApiHandlers, MOCK_EMAIL_LINK_CODE } from '.';
 import { server } from '../api-mocks-node';
 
 const registration = {
@@ -581,4 +581,21 @@ it('changes a role in one workspace only — a new workspace still gets the seed
     role: string;
   }[];
   expect(members.find((member) => member.userId === MARIA_ID)).toMatchObject({ role: 'ADMIN' });
+});
+
+it('accepts the mock email code once per letter', async () => {
+  const base = 'http://api.example.invalid/api/auth/email-link';
+  const post = (path: string, body: unknown) =>
+    fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const proof = { email: 'ada@example.com', code: MOCK_EMAIL_LINK_CODE };
+
+  expect((await post('', { email: 'ada@example.com' })).status).toBe(202);
+  expect((await post('/verify', proof)).status).toBe(200);
+  expect((await post('/verify', proof)).status).toBe(400);
+  expect((await post('', { email: 'Ada@example.com' })).status).toBe(202);
+  expect((await post('/verify', proof)).status).toBe(200);
 });
