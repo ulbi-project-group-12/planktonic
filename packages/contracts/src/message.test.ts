@@ -77,6 +77,21 @@ describe('GetMessagesQuery', () => {
     },
   );
 
+  it.each(['1', '41', '9223372036854775807'])('accepts beforeSeq %s, kept as a string', (value) => {
+    expect(GetMessagesQuery.parse({ beforeSeq: value }).beforeSeq).toBe(value);
+  });
+
+  it.each(['0', 'abc', '1e2', ' 7', '-1', '01', '', '9223372036854775808', '1'.repeat(40)])(
+    'rejects beforeSeq %j',
+    (value) => {
+      expect(GetMessagesQuery.safeParse({ beforeSeq: value }).success).toBe(false);
+    },
+  );
+
+  it('rejects afterSeq and beforeSeq together', () => {
+    expect(GetMessagesQuery.safeParse({ afterSeq: '10', beforeSeq: '20' }).success).toBe(false);
+  });
+
   it.each([
     ['1', 1],
     ['100', 100],

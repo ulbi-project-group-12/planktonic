@@ -4,6 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
+import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
 
@@ -42,6 +43,17 @@ async function postChannel(body: Record<string, unknown>): Promise<{ id: string 
   return (await response.json()) as { id: string };
 }
 
+async function postMessage(channelId: string, body: string): Promise<void> {
+  const response = await fetch(`http://api.example.invalid/api/channels/${channelId}/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ clientMsgId: uuidv7(), body }),
+  });
+  if (!response.ok) {
+    throw new Error(`postMessage failed: ${String(response.status)} ${await response.text()}`);
+  }
+}
+
 const view = (channelId = CHANNEL_ID) => <ChannelView workspaceSlug={SLUG} channelId={channelId} />;
 
 describe('ChannelView', () => {
@@ -74,6 +86,56 @@ describe('ChannelView', () => {
     expect(await screen.findByRole('heading', { name: 'общий' })).toBeInTheDocument();
     expect(screen.getByText('В пространстве Alpha Team')).toBeInTheDocument();
     expect(screen.getByText('Общие обсуждения')).toBeInTheDocument();
+    expect(await screen.findByText('В канале пока нет сообщений')).toBeInTheDocument();
+  });
+
+  it('shows stored messages with author, time and text', async () => {
+    const channel = await postChannel({ name: 'история' });
+    await postMessage(channel.id, 'Привет из истории');
+    renderWithApi(view(channel.id));
+
+    const text = await screen.findByText('Привет из истории');
+    const item = text.closest('li');
+    expect(item).toHaveTextContent('Ada');
+    expect(item?.querySelector('time')).not.toBeNull();
+    expect(screen.queryByText('В канале пока нет сообщений')).not.toBeInTheDocument();
+  });
+
+  it('sends a message and shows it again after a full remount', async () => {
+    const channel = await postChannel({ name: 'отправка' });
+    const user = userEvent.setup();
+    const first = renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Сообщение');
+    await user.type(input, 'Первое сообщение');
+    await user.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    expect(await screen.findByText('Первое сообщение')).toBeInTheDocument();
+    expect(input).toHaveValue('');
+
+    first.unmount();
+    renderWithApi(view(channel.id));
+    expect(await screen.findByText('Первое сообщение')).toBeInTheDocument();
+  });
+
+  it('keeps the draft and explains a failed send', async () => {
+    const channel = await postChannel({ name: 'ошибки отправки' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Сообщение');
+    await user.type(input, 'Не отправилось');
+    await user.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    expect(
+      await screen.findByText('Не удалось отправить сообщение. Попробуйте ещё раз.'),
+    ).toBeInTheDocument();
+    expect(input).toHaveValue('Не отправилось');
   });
 
   it('answers "not found or no access" for a channel the api does not know', async () => {

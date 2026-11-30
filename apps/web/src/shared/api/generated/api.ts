@@ -82,6 +82,7 @@ import type {
   InviteRevoke404,
   MessagesCreate201,
   MessagesCreate400,
+  MessagesCreate403,
   MessagesCreate404,
   MessagesCreate409,
   MessagesCreateBody,
@@ -848,7 +849,7 @@ export const messagesCreate = async (
 export const getMessagesCreateMutationKey = () => ['messagesCreate'] as const;
 
 export const getMessagesCreateMutationOptions = <
-  TError = ErrorType<MessagesCreate400 | MessagesCreate404 | MessagesCreate409>,
+  TError = ErrorType<MessagesCreate400 | MessagesCreate403 | MessagesCreate404 | MessagesCreate409>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -886,12 +887,12 @@ export const getMessagesCreateMutationOptions = <
 export type MessagesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof messagesCreate>>>;
 export type MessagesCreateMutationBody = MessagesCreateBody;
 export type MessagesCreateMutationError = ErrorType<
-  MessagesCreate400 | MessagesCreate404 | MessagesCreate409
+  MessagesCreate400 | MessagesCreate403 | MessagesCreate404 | MessagesCreate409
 >;
 export type MessagesCreateMutationVariables = { channelId: string; data: MessagesCreateBody };
 
 export const useMessagesCreate = <
-  TError = ErrorType<MessagesCreate400 | MessagesCreate404 | MessagesCreate409>,
+  TError = ErrorType<MessagesCreate400 | MessagesCreate403 | MessagesCreate404 | MessagesCreate409>,
   TContext = unknown,
 >(
   options?: {

@@ -46,12 +46,44 @@ it('restores the default response after a test that overrode it', async () => {
   await expect(authRegister(registration)).resolves.toMatchObject({ name: 'Ada' });
 });
 
-it('generates message sequence numbers the contract accepts', async () => {
+it('generates message sequence numbers the contract accepts', () => {
   for (const message of getMessagesListResponseMock().messages) {
     expect(MessageSeq.safeParse(message.seq).success).toBe(true);
   }
-  const page = await messagesList('019a8f00-0000-7000-8000-000000000001');
-  expect(page.messages.every((message) => MessageSeq.safeParse(message.seq).success)).toBe(true);
+});
+
+it('stores posted messages, pages them and answers a retry with the same row', async () => {
+  await postWorkspace({ name: 'Message Team', slug: 'msg-team' });
+  await postProject('msg-team', { name: 'Web', key: 'WEB' });
+  const createdChannel = await fetch(
+    'http://api.example.invalid/api/workspaces/msg-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'general' }),
+    },
+  );
+  const channel = (await createdChannel.json()) as { id: string };
+  const clientMsgId = '019a8f00-0000-7000-8000-000000000111';
+  const post = () =>
+    fetch(`http://api.example.invalid/api/channels/${channel.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientMsgId, body: 'hello' }),
+    });
+
+  const created = await post();
+  expect(created.status).toBe(201);
+  const message = (await created.json()) as { id: string; seq: string };
+  expect(MessageSeq.safeParse(message.seq).success).toBe(true);
+  const retry = await post();
+  expect(retry.status).toBe(201);
+  expect(await retry.json()).toMatchObject({ id: message.id, seq: message.seq });
+
+  const page = await messagesList(channel.id, { limit: '50' });
+  expect(page.messages).toHaveLength(1);
+  expect(page.messages[0]).toMatchObject({ id: message.id, body: 'hello' });
+  expect(page.hasMore).toBe(false);
 });
 
 // Workspace operations share an in-memory list, so each test uses its own slug.

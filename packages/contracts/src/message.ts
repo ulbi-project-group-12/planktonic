@@ -66,38 +66,52 @@ export const MESSAGES_PAGE_LIMIT = 100;
 /** Largest value of a Postgres `bigint`, the type of `messages.seq`. */
 const SEQ_MAX = 2n ** 63n - 1n;
 
-/**
- * Query of `GET` messages. Both fields arrive as strings (a query string has no numbers), so the
- * schema checks the digits itself instead of coercing: `Number('1e2')` or `Number(' 7 ')` would pass a
- * coercion and mean something the client never sent.
- *
- * - `afterSeq`: only messages with a greater `seq`, oldest first (the reconnect catch-up, UL-130).
- *   A decimal string like `MessageSeq`, but `"0"` is allowed ("after nothing") and it must fit a
- *   Postgres `bigint`, so an absurd value is a 400, not a database error. Absent: the newest page.
- * - `limit`: page size, `1..MESSAGES_PAGE_LIMIT`, default `MESSAGES_PAGE_LIMIT`.
- *
- * Unknown keys are dropped, not rejected: caches and proxies add their own.
- */
-export const GetMessagesQuery = z.object({
-  afterSeq: z
+/** A decimal `seq` cursor in a query string, bounded by the Postgres `bigint` range. */
+const seqQueryParam = (name: string, zero: boolean) =>
+  z
     .string()
-    .regex(/^(0|[1-9][0-9]*)$/, 'afterSeq must be a non-negative integer')
+    .regex(
+      zero ? /^(0|[1-9][0-9]*)$/ : /^[1-9][0-9]*$/,
+      `${name} must be a ${zero ? 'non-negative' : 'positive'} integer`,
+    )
     .max(19)
     // zod runs every check even after the regex fails, so the refine tests the digits again before
     // `BigInt` (which throws on anything else).
     .refine(
       (value) => !/^[0-9]+$/.test(value) || BigInt(value) <= SEQ_MAX,
-      'afterSeq is out of range',
+      `${name} is out of range`,
     )
-    .optional(),
-  limit: z
-    .string()
-    .regex(/^[1-9][0-9]*$/, 'limit must be a positive integer')
-    .max(3)
-    .transform(Number)
-    .pipe(z.number().max(MESSAGES_PAGE_LIMIT))
-    .default(MESSAGES_PAGE_LIMIT),
-});
+    .optional();
+
+/**
+ * Query of `GET` messages. Every field arrives as a string (a query string has no numbers), so the
+ * schema checks the digits itself instead of coercing: `Number('1e2')` or `Number(' 7 ')` would pass a
+ * coercion and mean something the client never sent.
+ *
+ * - `afterSeq`: only messages with a greater `seq`, oldest first (the reconnect catch-up, UL-130).
+ *   `"0"` is allowed ("after nothing").
+ * - `beforeSeq`: only messages with a smaller `seq`, newest first in the database and then reversed
+ *   into the response's oldest-first order (history scrolling, UL-183).
+ * - `afterSeq` and `beforeSeq` are mutually exclusive. Both absent: the newest page.
+ * - `limit`: page size, `1..MESSAGES_PAGE_LIMIT`, default `MESSAGES_PAGE_LIMIT`.
+ *
+ * Unknown keys are dropped, not rejected: caches and proxies add their own.
+ */
+export const GetMessagesQuery = z
+  .object({
+    afterSeq: seqQueryParam('afterSeq', true),
+    beforeSeq: seqQueryParam('beforeSeq', false),
+    limit: z
+      .string()
+      .regex(/^[1-9][0-9]*$/, 'limit must be a positive integer')
+      .max(3)
+      .transform(Number)
+      .pipe(z.number().max(MESSAGES_PAGE_LIMIT))
+      .default(MESSAGES_PAGE_LIMIT),
+  })
+  .refine((query) => query.afterSeq === undefined || query.beforeSeq === undefined, {
+    message: 'afterSeq and beforeSeq cannot be used together',
+  });
 
 /** The query as the client writes it (strings), before parsing. */
 export type GetMessagesQueryInput = z.input<typeof GetMessagesQuery>;
@@ -110,7 +124,8 @@ export type GetMessagesQuery = z.output<typeof GetMessagesQuery>;
  * `hasMore` says the page is not the whole range it was asked for:
  * - with `afterSeq`: more messages newer than the page exist (the client fell too far behind, so
  *   it drops its feed and loads the newest page instead of paging forward, UL-130);
- * - without `afterSeq` (the newest page): older messages exist.
+ * - with `beforeSeq`: older messages exist before the page;
+ * - without either cursor (the newest page): older messages exist.
  */
 export const GetMessagesResponse = z.object({
   messages: z.array(MessageResponse),

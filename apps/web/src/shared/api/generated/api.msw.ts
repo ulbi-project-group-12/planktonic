@@ -71,6 +71,7 @@ import type {
   InviteRevoke404,
   MessagesCreate201,
   MessagesCreate400,
+  MessagesCreate403,
   MessagesCreate404,
   MessagesCreate409,
   MessagesCreateBody,
@@ -507,6 +508,15 @@ export const getMessagesCreateResponseMock400 = (
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
+  ...overrideResponse,
+});
+
+export const getMessagesCreateResponseMock403 = (
+  overrideResponse: Partial<Extract<MessagesCreate403, object>> = {},
+): MessagesCreate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -2251,6 +2261,32 @@ export const getMessagesCreateMockHandler400 = (
             : overrideResponse
           : getMessagesCreateResponseMock400(),
         { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesCreateMockHandler403 = (
+  overrideResponse?:
+    | MessagesCreate403
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+      ) => Promise<MessagesCreate403> | MessagesCreate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, MessagesCreateBody>(
+    '*/api/channels/:channelId/messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesCreateResponseMock403(),
+        { status: 403 },
       );
     },
     options,

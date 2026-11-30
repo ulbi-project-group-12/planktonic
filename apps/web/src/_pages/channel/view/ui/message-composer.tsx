@@ -1,0 +1,52 @@
+import { useState, type SubmitEvent } from 'react';
+import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
+import { uuidv7 } from '@/shared/lib';
+import { Button, Input } from '@/shared/ui';
+import { useSendMessage } from '../model/messages';
+
+interface MessageComposerProps {
+  channelId: string;
+}
+
+/** The temporary one-line composer of UL-183; statuses, retry and Markdown arrive in UL-192/193. */
+export function MessageComposer({ channelId }: MessageComposerProps) {
+  const [draft, setDraft] = useState('');
+  const send = useSendMessage(channelId);
+  const sendDisabled =
+    draft.trim() === '' || draft.length > MESSAGE_BODY_MAX_LENGTH || send.isPending;
+
+  const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (sendDisabled) return;
+    send.mutate(
+      { channelId, data: { clientMsgId: uuidv7(), body: draft } },
+      {
+        onSuccess: () => {
+          setDraft('');
+        },
+      },
+    );
+  };
+
+  return (
+    <form aria-label="Отправить сообщение" className="flex items-end gap-2" onSubmit={onSubmit}>
+      <Input
+        label="Сообщение"
+        value={draft}
+        maxLength={MESSAGE_BODY_MAX_LENGTH}
+        autoComplete="off"
+        placeholder="Напишите сообщение"
+        disabled={send.isPending}
+        status={send.isError ? 'error' : 'default'}
+        message={send.isError ? 'Не удалось отправить сообщение. Попробуйте ещё раз.' : undefined}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          if (send.isError) send.reset();
+        }}
+      />
+      <Button type="submit" disabled={sendDisabled} loading={send.isPending}>
+        Отправить
+      </Button>
+    </form>
+  );
+}

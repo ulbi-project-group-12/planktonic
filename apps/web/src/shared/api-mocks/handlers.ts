@@ -2,6 +2,7 @@ import {
   type AuthSession,
   CreateChannelRequestSchema,
   CreateInviteRequestSchema,
+  CreateMessageBody,
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
   type InviteRole,
@@ -18,8 +19,6 @@ import {
   getAuthRegisterMockHandler,
   getHealthLiveMockHandler,
   getHealthReadyMockHandler,
-  getMessagesCreateMockHandler,
-  getMessagesListMockHandler,
 } from '../api/generated/api.msw';
 import { uuidv7 } from '../lib/uuidv7';
 
@@ -172,6 +171,7 @@ const WORKSPACES_KEY = 'api-mocks.workspaces';
 const INVITES_KEY = 'api-mocks.invites';
 const PROJECTS_KEY = 'api-mocks.projects';
 const CHANNELS_KEY = 'api-mocks.channels';
+const MESSAGES_KEY = 'api-mocks.messages';
 const MEMBERS_KEY = 'api-mocks.members';
 
 function loadMap<V>(key: string): Map<string, V> {
@@ -632,8 +632,8 @@ interface MockChannel {
 function createChannelHandlers(
   workspaces: Map<string, MockWorkspace>,
   projects: Map<string, MockProject>,
+  channels: Map<string, MockChannel>,
 ) {
-  const channels = loadMap<MockChannel>(CHANNELS_KEY);
   // The same map the project handlers write to: a project created a moment ago exists here
   // even when localStorage is unavailable or its write failed (storage is only a backup).
   const projectExists = (slug: string, key: string) => projects.has(`${slug}#${key}`);
@@ -738,6 +738,134 @@ function createChannelHandlers(
   ];
 }
 
+interface MockMessage {
+  id: string;
+  seq: number;
+  channelId: string;
+  authorId: string;
+  clientMsgId: string;
+  body: string;
+  createdAt: string;
+}
+
+function toMessageResponse(message: MockMessage) {
+  return { ...message, seq: String(message.seq) };
+}
+
+/**
+ * Stateful channel messages (UL-183): POST allocates the channel's next seq, GET pages it by
+ * afterSeq/beforeSeq and a retry with the same clientMsgId returns the stored row. The map is in
+ * localStorage like channels themselves, so a browser page reload still shows history.
+ */
+function createMessageHandlers(channels: Map<string, MockChannel>) {
+  const messagesByChannel = loadMap<MockMessage[]>(MESSAGES_KEY);
+  const saveMessages = () => {
+    saveMap(MESSAGES_KEY, messagesByChannel);
+  };
+  const channelNotFound = () =>
+    HttpResponse.json(
+      { statusCode: 404, message: 'Channel not found', error: 'Not Found' },
+      { status: 404 },
+    );
+  const invalidQuery = () =>
+    HttpResponse.json(
+      { statusCode: 400, message: 'Validation failed', error: 'Bad Request' },
+      { status: 400 },
+    );
+  const allMessages = () => [...messagesByChannel.values()].flat();
+
+  return [
+    http.get<{ channelId: string }>('*/api/channels/:channelId/messages', ({ params, request }) => {
+      const channelId = params.channelId;
+      if (!channels.has(channelId)) return channelNotFound();
+      const url = new URL(request.url);
+      const afterSeq = url.searchParams.get('afterSeq');
+      const beforeSeq = url.searchParams.get('beforeSeq');
+      const limitValue = url.searchParams.get('limit');
+      const validAfter = afterSeq === null || /^(0|[1-9][0-9]*)$/.test(afterSeq);
+      const validBefore = beforeSeq === null || /^[1-9][0-9]*$/.test(beforeSeq);
+      const validLimit = limitValue === null || /^[1-9][0-9]{0,2}$/.test(limitValue);
+      const limit = limitValue === null ? 100 : Number(limitValue);
+      if (
+        !validAfter ||
+        !validBefore ||
+        !validLimit ||
+        limit > 100 ||
+        (afterSeq !== null && beforeSeq !== null)
+      ) {
+        return invalidQuery();
+      }
+
+      const sorted = [...(messagesByChannel.get(channelId) ?? [])].sort((a, b) => a.seq - b.seq);
+      let rows = sorted;
+      if (afterSeq !== null) rows = rows.filter((message) => message.seq > Number(afterSeq));
+      if (beforeSeq !== null) rows = rows.filter((message) => message.seq < Number(beforeSeq));
+      const page =
+        afterSeq === null && rows.length > limit
+          ? rows.slice(rows.length - limit)
+          : rows.slice(0, limit);
+      return HttpResponse.json({
+        messages: page.map(toMessageResponse),
+        hasMore: rows.length > limit,
+      });
+    }),
+
+    http.post<{ channelId: string }>(
+      '*/api/channels/:channelId/messages',
+      async ({ params, request }) => {
+        const channelId = params.channelId;
+        if (!channels.has(channelId)) return channelNotFound();
+        const parsed = CreateMessageBody.safeParse(await request.json());
+        if (!parsed.success) {
+          return HttpResponse.json(
+            {
+              statusCode: 400,
+              message: 'Validation failed',
+              issues: parsed.error.issues.map((issue) => ({
+                path: issue.path.join('.'),
+                message: issue.message,
+              })),
+            },
+            { status: 400 },
+          );
+        }
+
+        const key = parsed.data.clientMsgId;
+        const existing = allMessages().find(
+          (message) => message.authorId === currentUser.id && message.clientMsgId === key,
+        );
+        if (existing) {
+          if (existing.channelId !== channelId) {
+            return HttpResponse.json(
+              {
+                statusCode: 409,
+                message: 'clientMsgId was already used in another channel',
+                error: 'Conflict',
+              },
+              { status: 409 },
+            );
+          }
+          return HttpResponse.json(toMessageResponse(existing), { status: 201 });
+        }
+
+        const list = messagesByChannel.get(channelId) ?? [];
+        const message: MockMessage = {
+          id: uuidv7(),
+          seq: (list.at(-1)?.seq ?? 0) + 1,
+          channelId,
+          authorId: currentUser.id,
+          clientMsgId: key,
+          body: parsed.data.body,
+          createdAt: new Date().toISOString(),
+        };
+        messagesByChannel.set(channelId, [...list, message]);
+        saveMessages();
+        return HttpResponse.json(toMessageResponse(message), { status: 201 });
+      },
+    ),
+  ];
+}
+
 /**
  * Auth sessions live here until UL-157 lands the real contracts and the OpenAPI schema gains
  * GET/DELETE /api/auth/sessions — then Orval regenerates the handlers and this block goes.
@@ -824,6 +952,7 @@ export function createApiHandlers() {
   const user = { ...currentUser };
   const workspaces = loadMap<MockWorkspace>(WORKSPACES_KEY);
   const projects = loadMap<MockProject>(PROJECTS_KEY);
+  const channels = loadMap<MockChannel>(CHANNELS_KEY);
   return [
     getAuthLoginMockHandler({ accessToken: 'msw-access-token' }),
     http.post('*/api/auth/refresh', () =>
@@ -844,11 +973,10 @@ export function createApiHandlers() {
       instanceId: 'msw-demo',
     }),
     getHealthReadyMockHandler(),
-    getMessagesCreateMockHandler(),
-    getMessagesListMockHandler(),
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces, projects),
-    ...createChannelHandlers(workspaces, projects),
+    ...createChannelHandlers(workspaces, projects, channels),
+    ...createMessageHandlers(channels),
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),

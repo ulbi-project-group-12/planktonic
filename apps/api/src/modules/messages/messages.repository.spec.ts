@@ -32,7 +32,7 @@ describe('MessagesRepository.create', () => {
     const $transaction = vi.fn();
     const repository = setup(vi.fn().mockResolvedValue(row), $transaction);
 
-    await expect(repository.create(CHANNEL, AUTHOR, KEY, 'hello')).resolves.toEqual({
+    await expect(repository.create(CHANNEL, AUTHOR, KEY, 'hello', () => true)).resolves.toEqual({
       row,
       created: false,
     });
@@ -43,7 +43,7 @@ describe('MessagesRepository.create', () => {
     const findUnique = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row);
     const repository = setup(findUnique, vi.fn().mockRejectedValue(uniqueViolation));
 
-    await expect(repository.create(CHANNEL, AUTHOR, KEY, 'hello')).resolves.toEqual({
+    await expect(repository.create(CHANNEL, AUTHOR, KEY, 'hello', () => true)).resolves.toEqual({
       row,
       created: false,
     });
@@ -55,7 +55,9 @@ describe('MessagesRepository.create', () => {
       vi.fn().mockRejectedValue(uniqueViolation),
     );
 
-    await expect(repository.create(CHANNEL, AUTHOR, KEY, 'hello')).rejects.toBe(uniqueViolation);
+    await expect(repository.create(CHANNEL, AUTHOR, KEY, 'hello', () => true)).rejects.toBe(
+      uniqueViolation,
+    );
   });
 
   it('rethrows any other error as is', async () => {
@@ -63,7 +65,9 @@ describe('MessagesRepository.create', () => {
     const findUnique = vi.fn().mockResolvedValue(null);
     const repository = setup(findUnique, vi.fn().mockRejectedValue(failure));
 
-    await expect(repository.create(CHANNEL, AUTHOR, KEY, 'hello')).rejects.toBe(failure);
+    await expect(repository.create(CHANNEL, AUTHOR, KEY, 'hello', () => true)).rejects.toBe(
+      failure,
+    );
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
 });
