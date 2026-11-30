@@ -134,3 +134,30 @@ it('clears a failed-save banner once a field is edited', async () => {
   await user.type(name, '!');
   expect(screen.queryByText('Не удалось сохранить проект')).not.toBeInTheDocument();
 });
+
+it('returns to the project even if the refetch after saving takes the edit right away', async () => {
+  replace.mockClear();
+  let project = { ...original, canEditProject: true };
+  server.use(
+    http.get(`${url}/${key}`, () => HttpResponse.json(project)),
+    http.patch(`${url}/${key}`, () => {
+      // Saved, and the role is lowered before the client refetches the project.
+      project = { ...original, name: 'Новый сайт', canEditProject: false };
+      return HttpResponse.json({ ...original, name: 'Новый сайт' });
+    }),
+  );
+  const user = userEvent.setup();
+  const { queryClient } = renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+
+  const name = await screen.findByRole('textbox', { name: 'Название' });
+  await user.clear(name);
+  await user.type(name, 'Новый сайт');
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+  await waitFor(() => {
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/workspaces/my-team/projects/WEB');
+  });
+  expect(queryClient.getQueryData(projectKeys.detail(slug, key))).toMatchObject({
+    name: 'Новый сайт',
+  });
+});
