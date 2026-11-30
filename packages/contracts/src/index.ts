@@ -158,6 +158,8 @@ export {
   EmailLinkTokenVerifySchema,
   type EmailLinkVerifyRequest,
   EmailLinkVerifyRequestSchema,
+  type EmailLinkVerifyResponse,
+  EmailLinkVerifyResponseSchema,
 } from './auth/email-link.js';
 export {
   type RefreshResponse,

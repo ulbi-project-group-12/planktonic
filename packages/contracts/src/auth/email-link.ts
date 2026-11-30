@@ -17,15 +17,17 @@ export const EMAIL_LINK_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const email = LoginRequestSchema.shape.email;
 
 /**
- * An address of the web app (`/invite/abc`) to return to after signing in by the link. Only
- * paths of this site: the web app checks it again before following it.
+ * An address of the web app (`/invite/abc`) to return to after signing in by the letter. Only
+ * paths of this site. The api keeps it with the link (never in the emailed URL: it may hold an
+ * invite token) and returns it from verify; the web app checks it again before following it.
  */
 export const EMAIL_LINK_NEXT_PATTERN = /^\/(?![/\\])[^\s]*$/;
 
 export const EmailLinkRequestSchema = z.object({
   email,
   next: z.string().max(2048).regex(EMAIL_LINK_NEXT_PATTERN).optional().meta({
-    description: 'In-app path to open after signing in by the link, e.g. `/invite/abc`.',
+    description:
+      'In-app path to open after signing in by the link or the code, e.g. `/invite/abc`. Stored with the link, returned by verify.',
     example: '/invite/abc',
   }),
 });
@@ -68,6 +70,16 @@ export const EmailLinkVerifyRequestSchema = z.union([
 ]);
 
 export type EmailLinkVerifyRequest = z.infer<typeof EmailLinkVerifyRequestSchema>;
+
+/** The session of a password login, plus the return address stored with the link. */
+export const EmailLinkVerifyResponseSchema = z.object({
+  accessToken: z.string().min(1),
+  next: z.string().optional().meta({
+    description: 'The in-app path the sign-in was requested from, if any (`/invite/abc`).',
+  }),
+});
+
+export type EmailLinkVerifyResponse = z.infer<typeof EmailLinkVerifyResponseSchema>;
 
 /** `429` of either route: too many letters for an address or a client, or too many tries. */
 export const EmailLinkRateLimitResponseSchema = z.object({

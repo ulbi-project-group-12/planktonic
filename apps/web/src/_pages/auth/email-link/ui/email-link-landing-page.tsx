@@ -39,9 +39,7 @@ export function EmailLinkLandingPage() {
     readRef.current = true;
     // The fragment exists only in the browser, so it is read after hydration.
     const token = takeLinkToken(window.location, window.history);
-    // `next` came from the letter; afterLogin follows it only when it is an address of this app.
-    const next = new URLSearchParams(window.location.search).get('next') ?? undefined;
-    setLink(token ? { status: 'ready', token, next } : { status: 'missing' });
+    setLink(token ? { status: 'ready', token } : { status: 'missing' });
   }, []);
 
   const requestNew = (
@@ -86,8 +84,10 @@ export function EmailLinkLandingPage() {
   const onSignIn = async () => {
     setFailure(undefined);
     try {
-      await signIn.mutateAsync({ token: link.token });
-      router.push(await destinationAfterSignIn(queryClient, link.next));
+      // The return address (e.g. an invite) was kept by the api with the link, never put in it:
+      // it can carry a secret, and link addresses reach access logs.
+      const { next } = await signIn.mutateAsync({ token: link.token });
+      router.push(await destinationAfterSignIn(queryClient, next));
     } catch (error) {
       setFailure(classifyFailure(error));
     }

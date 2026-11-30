@@ -12,7 +12,7 @@ export type AuthRequestEmailLinkBody = {
    */
   email: string;
   /**
-   * In-app path to open after signing in by the link, e.g. `/invite/abc`.
+   * In-app path to open after signing in by the link or the code, e.g. `/invite/abc`. Stored with the link, returned by verify.
    * @maxLength 2048
    * @pattern ^\/(?![/\\])[^\s]*$
    */

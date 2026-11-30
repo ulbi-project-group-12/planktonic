@@ -89,9 +89,12 @@ user and link ids, never the token, the code or the address.
   address or not. Only the rate limits run before the answer (padded to at least 400 ms); the
   account lookup, issuing the link (which locks the user row) and the letter all run after it, so
   neither the body nor the timing tells whether the address exists. An unknown or deactivated
-  address gets no letter. `next` is an optional in-app path (`/invite/abc`) that the link carries
-  back as `?next=`; the page checks it again before following it.
-- The letter has a link `APP_PUBLIC_URL/login/link[?next=…]#<token>` and a 6-digit code. The token sits in
+  address gets no letter. `next` is an optional in-app path (`/invite/abc`). The api checks it
+  with the same rule as the web's `routes.afterLogin`, keeps it in `sign_in_links.next_path` and
+  returns it from verify (by link or by code); it is never put into the emailed URL, because an
+  invite path carries the invite token and link paths and queries reach access logs. The web
+  checks it once more before following it.
+- The letter has a link `APP_PUBLIC_URL/login/link#<token>` and a 6-digit code. The token sits in
   the URL **fragment**, which browsers never send to a server, so it reaches no access log
   (Traefik logs paths and queries), no `Referer` and no analytics. The page reads it, removes it
   from the address bar and spends it only when the user presses **Sign in** (`POST

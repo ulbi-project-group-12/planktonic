@@ -2,6 +2,7 @@
 
 import {
   type EmailLinkVerifyRequest,
+  EmailLinkVerifyResponseSchema,
   type LoginRequest,
   LoginResponseSchema,
   LogoutResponseSchema,
@@ -208,20 +209,29 @@ export function ensureSessionHandlers(): void {
   setRefreshHandler(refreshAccessToken);
 }
 
-export function signIn(credentials: LoginRequest): Promise<void> {
-  return startSession(() => authLogin(credentials));
+export async function signIn(credentials: LoginRequest): Promise<void> {
+  await startSession(() => authLogin(credentials));
 }
 
-/** Signs in with the token of an emailed link or with the address and the letter's code. */
-export function signInWithEmailLink(proof: EmailLinkVerifyRequest): Promise<void> {
-  return startSession(() => authVerifyEmailLink(proof));
+/**
+ * Signs in with the token of an emailed link or with the address and the letter's code. Resolves
+ * with the return address the api kept with the link (`/invite/…`), unchecked: callers pass it
+ * through `routes.afterLogin`.
+ */
+export async function signInWithEmailLink(
+  proof: EmailLinkVerifyRequest,
+): Promise<{ next?: string }> {
+  const body = await startSession(() => authVerifyEmailLink(proof));
+  const parsed = EmailLinkVerifyResponseSchema.safeParse(body);
+  return parsed.success && parsed.data.next ? { next: parsed.data.next } : {};
 }
 
 /**
  * Every sign-in method ends here: `request` answers with an access token (and sets the refresh
  * cookie), and the session store takes it over unless a sign-out or another sign-in won the race.
  */
-async function startSession(request: () => Promise<unknown>): Promise<void> {
+async function startSession(request: () => Promise<unknown>): Promise<unknown> {
+  let body: unknown;
   const signedOutFlag = getSignedOutFlag();
   const generation = bumpSessionGeneration();
   await withSessionLock(async () => {
@@ -231,7 +241,8 @@ async function startSession(request: () => Promise<unknown>): Promise<void> {
       return;
     }
     try {
-      const { accessToken } = LoginResponseSchema.parse(await request());
+      body = await request();
+      const { accessToken } = LoginResponseSchema.parse(body);
       if (getSessionGeneration() !== generation) return;
       if (hasNewerSignedOutFlag(signedOutFlag)) {
         sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });
@@ -255,6 +266,7 @@ async function startSession(request: () => Promise<unknown>): Promise<void> {
       throw error;
     }
   });
+  return body;
 }
 
 /**

@@ -8,4 +8,6 @@
 export type AuthVerifyEmailLink200 = {
   /** @minLength 1 */
   accessToken: string;
+  /** The in-app path the sign-in was requested from, if any (`/invite/abc`). */
+  next?: string;
 };

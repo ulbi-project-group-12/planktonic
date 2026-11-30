@@ -9,6 +9,9 @@ model SignInLink {
   codeHash         String    @map("code_hash")
   /// Wrong codes entered for this link; the code stops working at the limit, the token does not.
   codeAttempts     Int       @default(0) @map("code_attempts")
+  /// In-app path to open after signing in (e.g. an invite page). Kept here, never in the link,
+  /// because it can carry a secret (an invite token) and link paths and queries reach access logs.
+  nextPath         String?   @map("next_path")
   requestIp        String?   @map("request_ip")
   requestUserAgent String?   @map("request_user_agent")
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

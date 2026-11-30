@@ -18,6 +18,7 @@ import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
 import { EmailLinkRepository } from './email-link.repository.js';
+import { safeNextPath } from './next-path.js';
 import {
   digestsEqual,
   generateLinkCode,
@@ -54,6 +55,11 @@ export const EMAIL_LINK_LIMITS = {
 } as const;
 
 const USER_AGENT_MAX_LENGTH = 512;
+
+interface Spent {
+  userId: string;
+  nextPath: string | null;
+}
 
 export interface RequestContext {
   ip: string;
@@ -152,6 +158,7 @@ export class EmailLinkService {
         userId: user.id,
         tokenHash: hashLinkToken(token),
         codeHash: hashLinkCode(refreshSecret, id, code),
+        nextPath: safeNextPath(next),
         requestIp: context.ip || null,
         requestUserAgent: context.userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null,
         expiresAt: new Date(now.getTime() + EMAIL_LINK_LIMITS.ttlMs),
@@ -163,11 +170,10 @@ export class EmailLinkService {
       APP_PUBLIC_URL: this.config.get('APP_PUBLIC_URL', { infer: true }),
     });
     // The token goes in the fragment: browsers never send it, so it reaches no access log
-    // (Traefik records paths and queries) and no Referer. `next` is not a secret; the page
-    // checks it again before following it.
-    const query = next ? `?${new URLSearchParams({ next }).toString()}` : '';
+    // (Traefik records paths and queries) and no Referer. `next` stays in the database for the
+    // same reason (an invite path carries the invite token); verify returns it.
     const rendered = signInLinkLetter(mailLocaleFrom(context.acceptLanguage), {
-      url: `${origin}/login/link${query}#${token}`,
+      url: `${origin}/login/link#${token}`,
       code,
       ttlMinutes: EMAIL_LINK_TTL_MINUTES,
     });
@@ -180,7 +186,10 @@ export class EmailLinkService {
     });
   }
 
-  async verify(body: EmailLinkVerifyRequest, context: RequestContext): Promise<IssuedSession> {
+  async verify(
+    body: EmailLinkVerifyRequest,
+    context: RequestContext,
+  ): Promise<IssuedSession & { next?: string }> {
     const { refreshSecret } = this.sessions.secrets();
     const decision = await this.limiter.consume(
       buckets('email-link:verify:ip', context.ip, EMAIL_LINK_LIMITS.verifyPerIp),
@@ -188,24 +197,28 @@ export class EmailLinkService {
     if (!decision.allowed)
       throw tooMany('auth.too_many_email_link_attempts', decision.retryAfterMs);
 
-    const userId =
+    const spent =
       'token' in body
         ? await this.spendToken(body.token)
         : await this.spendCode(body.email, body.code, refreshSecret);
-    if (!userId) throw apiError(400, 'auth.email_link_invalid');
+    if (!spent) throw apiError(400, 'auth.email_link_invalid');
 
-    await this.repository.markEmailVerified(userId, new Date());
-    return this.sessions.issue(userId, context.userAgent);
+    await this.repository.markEmailVerified(spent.userId, new Date());
+    const session = await this.sessions.issue(spent.userId, context.userAgent);
+    // Checked when stored and again here, so a row written under older rules cannot redirect.
+    const next = safeNextPath(spent.nextPath ?? undefined);
+    return next ? { ...session, next } : session;
   }
 
-  private async spendToken(token: string): Promise<string | null> {
+  private async spendToken(token: string): Promise<Spent | null> {
     const link = await this.repository.findByTokenHash(hashLinkToken(token));
-    if (!link || !(await this.repository.claim(link.id))) return null;
+    const spent = link ? await this.repository.claim(link.id) : null;
+    if (!link || !spent) return null;
     this.logger.log(`Sign-in link used user=${link.userId} link=${link.id} via=token`);
-    return link.userId;
+    return { userId: link.userId, nextPath: spent.nextPath };
   }
 
-  private async spendCode(email: string, code: string, secret: string): Promise<string | null> {
+  private async spendCode(email: string, code: string, secret: string): Promise<Spent | null> {
     const userId = (await this.repository.findActiveUserByEmail(email))?.id;
     if (!userId) return null;
     const result = await this.repository.spendCode(userId, {
@@ -219,7 +232,7 @@ export class EmailLinkService {
     switch (result.outcome) {
       case 'used':
         this.logger.log(`Sign-in link used user=${userId} link=${result.linkId} via=code`);
-        return userId;
+        return { userId, nextPath: result.nextPath };
       case 'wrong':
         this.logger.log(`Wrong sign-in code link=${result.linkId}`);
         return null;

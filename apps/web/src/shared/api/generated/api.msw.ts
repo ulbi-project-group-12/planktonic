@@ -452,6 +452,10 @@ export const getAuthVerifyEmailLinkResponseMock = (
   overrideResponse: Partial<Extract<AuthVerifyEmailLink200, object>> = {},
 ): AuthVerifyEmailLink200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -459,6 +463,10 @@ export const getAuthVerifyEmailLinkResponseMock200 = (
   overrideResponse: Partial<Extract<AuthVerifyEmailLink200, object>> = {},
 ): AuthVerifyEmailLink200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 

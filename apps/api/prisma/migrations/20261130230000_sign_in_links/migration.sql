@@ -8,6 +8,7 @@ CREATE TABLE "sign_in_links" (
     "token_hash" TEXT NOT NULL,
     "code_hash" TEXT NOT NULL,
     "code_attempts" INTEGER NOT NULL DEFAULT 0,
+    "next_path" TEXT,
     "request_ip" TEXT,
     "request_user_agent" TEXT,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

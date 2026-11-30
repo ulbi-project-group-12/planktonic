@@ -85,6 +85,15 @@ describe('EmailLinkPage', () => {
     expect(screen.queryByText(/This code is wrong/)).toBeNull();
   });
 
+  it('round-trips an invite return address through the api and the code', async () => {
+    const user = await requestLetter('en', '/invite/secret-token');
+    await user.type(await screen.findByLabelText('Code from the email'), MOCK_EMAIL_LINK_CODE);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/invite/secret-token');
+    });
+  });
+
   it('signs in with the code and goes to the return address', async () => {
     const user = await requestLetter('en', '/workspaces/my-team');
     await user.type(await screen.findByLabelText('Code from the email'), MOCK_EMAIL_LINK_CODE);

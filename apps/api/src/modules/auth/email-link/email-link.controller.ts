@@ -19,8 +19,8 @@ import {
   type EmailLinkVerifyRequest,
   EmailLinkVerifyRequestSchema,
   HttpErrorResponse,
-  type LoginResponse,
-  LoginResponseSchema,
+  type EmailLinkVerifyResponse,
+  EmailLinkVerifyResponseSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
@@ -105,7 +105,11 @@ export class EmailLinkController {
       'Spends the link: a session starts as with a password (access token + refresh cookie).',
     operationId: 'Auth_verifyEmailLink',
   })
-  @ApiZodResponse(200, 'Access token issued', LoginResponseSchema)
+  @ApiZodResponse(
+    200,
+    'Access token issued, with the stored return address',
+    EmailLinkVerifyResponseSchema,
+  )
   @ApiZodResponse(400, 'Invalid, used or expired link or code', HttpErrorResponse)
   @ApiZodResponse(429, 'Too many attempts from this client', EmailLinkRateLimitResponseSchema)
   @ApiZodResponse(503, 'Sign-in is unavailable', HttpErrorResponse)
@@ -114,12 +118,15 @@ export class EmailLinkController {
     @Ip() ip: string,
     @Req() request: HeaderRequest,
     @Res({ passthrough: true }) response: HeaderResponse,
-  ): Promise<LoginResponse> {
+  ): Promise<EmailLinkVerifyResponse> {
     return withRetryAfter(response, async () => {
-      const { accessToken, refreshToken } = await this.service.verify(body, contextOf(ip, request));
+      const { accessToken, refreshToken, next } = await this.service.verify(
+        body,
+        contextOf(ip, request),
+      );
       const secure = process.env.NODE_ENV === 'production';
       response.setHeader('Set-Cookie', refreshCookieValue(refreshToken, secure));
-      return { accessToken };
+      return next ? { accessToken, next } : { accessToken };
     });
   }
 }

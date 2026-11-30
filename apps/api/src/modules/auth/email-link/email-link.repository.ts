@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 
 export interface NewSignInLink {
@@ -6,19 +7,34 @@ export interface NewSignInLink {
   userId: string;
   tokenHash: string;
   codeHash: string;
+  nextPath: string | null;
   requestIp: string | null;
   requestUserAgent: string | null;
   expiresAt: Date;
 }
 
 export type CodeOutcome =
-  { outcome: 'used' | 'wrong' | 'locked'; linkId: string } | { outcome: 'none' };
+  | { outcome: 'used'; linkId: string; nextPath: string | null }
+  | { outcome: 'wrong' | 'locked'; linkId: string }
+  | { outcome: 'none' };
+
+/** A spent link: where the person wanted to go after signing in. */
+export interface SpentLink {
+  nextPath: string | null;
+}
 
 export interface LiveSignInLink {
   id: string;
   userId: string;
   codeHash: string;
 }
+
+// Spending a link. The expiry is compared with the database clock at the moment of the UPDATE
+// (clock_timestamp(), not the request's or the transaction's start), so a link that expires while
+// the request waits for a lock or the database is refused.
+const SPEND = Prisma.sql`UPDATE sign_in_links SET used_at = clock_timestamp()`;
+const STILL_LIVE = Prisma.sql`AND used_at IS NULL AND superseded_at IS NULL
+  AND expires_at > clock_timestamp() RETURNING next_path AS "nextPath"`;
 
 /** Expired links are kept this long (for support questions), then the next request drops them. */
 const KEEP_EXPIRED_MS = 24 * 60 * 60 * 1000;
@@ -107,26 +123,24 @@ export class EmailLinkRepository {
         });
         return { outcome: 'wrong', linkId: link.id };
       }
-      const { count } = await tx.signInLink.updateMany({
-        where: { id: link.id, usedAt: null, supersededAt: null, expiresAt: { gt: new Date() } },
-        data: { usedAt: new Date() },
-      });
-      return count === 1 ? { outcome: 'used', linkId: link.id } : { outcome: 'none' };
+      const [spent] = await tx.$queryRaw<
+        SpentLink[]
+      >`${SPEND} WHERE id = ${link.id}::uuid ${STILL_LIVE}`;
+      return spent
+        ? { outcome: 'used', linkId: link.id, nextPath: spent.nextPath }
+        : { outcome: 'none' };
     });
   }
 
   /**
    * Spends the link by its token: one conditional UPDATE, so of two concurrent uses exactly one
-   * wins. The expiry is checked against the time of this statement, not of the request. Wrong
-   * codes never block the token: it has 256 bits and cannot be guessed.
+   * wins. Wrong codes never block the token: it has 256 bits and cannot be guessed.
    */
-  async claim(id: string): Promise<boolean> {
-    const now = new Date();
-    const { count } = await this.prisma.signInLink.updateMany({
-      where: { id, usedAt: null, supersededAt: null, expiresAt: { gt: now } },
-      data: { usedAt: now },
-    });
-    return count === 1;
+  async claim(id: string): Promise<SpentLink | null> {
+    const [spent] = await this.prisma.$queryRaw<
+      SpentLink[]
+    >`${SPEND} WHERE id = ${id}::uuid ${STILL_LIVE}`;
+    return spent ?? null;
   }
 
   /** The letter reached its owner, so the address is proven (first time only). */

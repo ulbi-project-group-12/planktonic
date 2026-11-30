@@ -198,19 +198,69 @@ it('spends a link once when its token and code arrive at the same time on two re
   expect(await stand.prisma.session.count({ where: { userId } })).toBe(1);
 });
 
-it('puts the return address into the link, never the token into the query', async () => {
-  await createUser();
+const INVITE_NEXT = '/invite/0123456789abcdef-secret-invite-token';
+
+/** Requests a letter that remembers `next`, and waits for it. */
+async function requestLetterWithNext(next: string, instance = 0): Promise<MailMessage> {
   const before = letters.length;
-  const response = await post('/auth/email-link', { email: EMAIL, next: '/invite/abc' });
+  const response = await post('/auth/email-link', { email: EMAIL, next }, { instance });
   expect(response.status).toBe(202);
   await vi.waitFor(() => {
     expect(letters.length).toBe(before + 1);
   });
-  const letter = letters.at(-1)!;
-  expect(letter.text).toContain(`/login/link?next=%2Finvite%2Fabc#${tokenOf(letter)}`);
+  return letters.at(-1)!;
+}
 
-  const external = await post('/auth/email-link', { email: EMAIL, next: '//evil.example' });
-  expect(external.status).toBe(400);
+it('keeps an invite return address with the link and returns it after the link', async () => {
+  await createUser();
+  const letter = await requestLetterWithNext(INVITE_NEXT);
+
+  // The address with its invite token is in neither the letter nor the link.
+  for (const body of [letter.text, letter.html]) expect(body).not.toContain('invite');
+  expect(letter.text).toMatch(/\/login\/link#[A-Za-z0-9_-]{43}\n/);
+  const [row] = await stand.prisma.signInLink.findMany();
+  expect(row!.nextPath).toBe(INVITE_NEXT);
+
+  const response = await post(
+    '/auth/email-link/verify',
+    { token: tokenOf(letter) },
+    { instance: 1 },
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ next: INVITE_NEXT });
+});
+
+it('returns the invite return address after the code too', async () => {
+  await createUser();
+  const letter = await requestLetterWithNext(INVITE_NEXT, 1);
+
+  const response = await post('/auth/email-link/verify', { email: EMAIL, code: codeOf(letter) });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ next: INVITE_NEXT });
+});
+
+it('answers without a return address when none was asked for', async () => {
+  await createUser();
+  const letter = await requestLetter();
+  const response = await post('/auth/email-link/verify', { token: tokenOf(letter) });
+  expect(response.status).toBe(200);
+  expect(await response.json()).not.toHaveProperty('next');
+});
+
+it('refuses another site as the return address and drops a login page', async () => {
+  await createUser();
+  for (const next of ['//evil.example', 'https://evil.example/x', '/\\evil.example']) {
+    const response = await post('/auth/email-link', { email: EMAIL, next });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: 'validation.failed' });
+  }
+  expect(letters).toHaveLength(0);
+
+  // Well-formed but no destination: the letter goes out, verify answers without `next`.
+  const letter = await requestLetterWithNext('/login/link');
+  expect((await stand.prisma.signInLink.findFirstOrThrow()).nextPath).toBeNull();
+  const response = await post('/auth/email-link/verify', { token: tokenOf(letter) });
+  expect(await response.json()).not.toHaveProperty('next');
 });
 
 it('signs in by the code once', async () => {

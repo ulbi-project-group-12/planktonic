@@ -65,8 +65,10 @@ export function CheckEmail({
     }
     setCodeError(undefined);
     try {
-      await signIn.mutateAsync({ email, code: value });
-      const destination = await destinationAfterSignIn(queryClient, next);
+      // The api returns the address the letter was requested from; `next` of this page is the same
+      // request's, kept as a fallback.
+      const result = await signIn.mutateAsync({ email, code: value });
+      const destination = await destinationAfterSignIn(queryClient, result.next ?? next);
       if (mountedRef.current) router.push(destination);
     } catch (error) {
       const kind = classifyFailure(error);
