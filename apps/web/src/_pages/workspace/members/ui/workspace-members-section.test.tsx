@@ -143,8 +143,10 @@ describe('WorkspaceMembersSection — role change', () => {
     renderWithApi(section());
 
     // The owner row stays read-only; the two other rows get dropdowns.
-    await screen.findByText('Александр Касиков');
-    expect(screen.getByRole('button', { name: 'Роль: Админ, Мария Соколова' })).toBeVisible();
+    // The roster and the viewer role arrive in separate requests: wait for the button itself.
+    expect(
+      await screen.findByRole('button', { name: 'Роль: Админ, Мария Соколова' }),
+    ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Роль: Участник, Вера Панова' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Роль: Владелец/ })).not.toBeInTheDocument();
 
