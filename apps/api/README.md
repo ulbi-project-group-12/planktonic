@@ -231,6 +231,12 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   URL loses the `token` and `X-Amz-*` query params and the invite token of
   `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret in its
   path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
+- `redact` is the second net for values a manual log call or a future serializer accidentally
+  includes: authorization/cookie/set-cookie headers, `x-hub-signature-256`, the Telegram secret
+  header and the keys `token`, `password`, `secret`, `apiKey`, `body`, `content`, `prompt` and
+  `completion`, directly on the logged object or one level inside it (`err`, `req`). It is no
+  license to log request objects or message rows: fast-redact paths are not recursive, so the
+  whitelist above stays the primary defence.
 - Levels are pino's numbers (30 info, 40 warn, 50 error). A 5xx response or a response
   stream error is logged at error, everything else at info (a client that hangs up early too). `API_LOG_LEVEL` sets the threshold: one of
   `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.

@@ -1,7 +1,7 @@
 // Request logging shape (STACK §13 "Logs"): one JSON line per event, a request record that
 // keeps only method, the URL with credential-bearing query params and path segments removed,
-// requestId, userId and instanceId. No bodies, no headers: the redact layer of UL-169 adds a second
-// net, but the first defence is that secrets never reach the serializer input at all.
+// requestId, userId and instanceId. No bodies, no headers: redact is a second net, but the
+// first defence is that secrets never reach the serializer input at all.
 import { randomUUID } from 'node:crypto';
 import type { Level, LevelWithSilent } from 'pino';
 import { stdSerializers } from 'pino-http';
@@ -52,6 +52,41 @@ function isSensitiveParam(rawParam: string): boolean {
 const SECRET_PATH_SEGMENTS: readonly RegExp[] = [/^((?:\/api)?\/invites\/)[^/]+/i];
 
 export const REDACTED = '[redacted]';
+
+// Keys whose values are credentials or private user content (STACK §13). The bare path covers
+// a field directly on the logged object; `*.key` covers the same field one object deeper, which
+// is where `err`, `req` or an integration result usually carries it. fast-redact has no recursive
+// `**` operator, so the whitelist serializers stay the first line of defence.
+const SENSITIVE_LOG_KEYS = [
+  'token',
+  'password',
+  'secret',
+  'apiKey',
+  'body',
+  'content',
+  'prompt',
+  'completion',
+] as const;
+
+/**
+ * pino's second net for values a future serializer or a manual log call accidentally includes.
+ * Headers are lowercase because Node lowercases every incoming header name; hyphenated names use
+ * fast-redact's bracket syntax. `set-cookie` is the response half of the cookie credential.
+ */
+export function createLogRedaction() {
+  return {
+    paths: [
+      'req.headers.authorization',
+      'req.headers["proxy-authorization"]',
+      'req.headers.cookie',
+      'res.headers["set-cookie"]',
+      'req.headers["x-hub-signature-256"]',
+      'req.headers["x-telegram-bot-api-secret-token"]',
+      ...SENSITIVE_LOG_KEYS.flatMap((key) => [key, `*.${key}`]),
+    ],
+    censor: REDACTED,
+  };
+}
 
 /** The path with every credential-bearing segment replaced by a placeholder. */
 export function redactSecretPathSegments(path: string): string {
