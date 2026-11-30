@@ -1,0 +1,29 @@
+# Edge routes (UL-164), read by compose.edge.yml through Traefik's file provider.
+#
+# Each stack gets one router for its host names (STAGING_HOSTS, PROD_HOSTS in the edge .env,
+# comma-separated) and one service: that stack's own Traefik, reachable on the `edge` network
+# under the alias <project>-traefik (compose.prod.server.yml). A host list that is empty
+# produces no router. Traefik renders this file as a Go template with Sprig functions.
+http:
+  routers:
+    {{- range $stack := list "staging" "prod" }}
+    {{- $hosts := env (printf "%s_HOSTS" (upper $stack)) | trim }}
+    {{- if $hosts }}
+    {{ $stack }}:
+      rule: "{{ range $i, $h := splitList "," $hosts }}{{ if $i }} || {{ end }}Host(`{{ trim $h }}`){{ end }}"
+      entryPoints:
+        - websecure
+      service: {{ $stack }}
+      tls:
+        certResolver: le
+    {{- end }}
+    {{- end }}
+  services:
+    staging:
+      loadBalancer:
+        servers:
+          - url: http://app-staging-traefik:80
+    prod:
+      loadBalancer:
+        servers:
+          - url: http://app-prod-traefik:80

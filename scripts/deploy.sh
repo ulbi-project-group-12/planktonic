@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Deploy one image tag to the app stack this checkout belongs to (UL-164).
+#
+#   scripts/deploy.sh <image-tag> [--no-pull]     # run in /opt/app/<env> on the server
+#
+# The release workflows check the commit out first and call this script over SSH
+# (.github/workflows/deploy.yml). It can also be run by hand. A GHCR token may be passed on
+# stdin; it is used for one `docker login` in a throw-away config and never stored.
+#
+# Steps, each a gate for the next:
+#   1. write the tag into .env (APP_VERSION) and pull the web and api images;
+#   2. make sure Postgres, Redis, S3 and the stack's Traefik run (no-op when they do);
+#   3. run the one-shot `migrate` service from the new api image. If it fails, nothing else
+#      changes: the old replicas keep serving the old code;
+#   4. replace the api replicas, then web, one generation at a time: start new containers next
+#      to the old ones, wait until every new one is healthy, then stop the old ones. Traefik
+#      only routes to healthy containers, so the site stays up. If a new container does not
+#      become healthy, it is removed and the old ones keep running;
+#   5. check /api/health through the edge.
+# On any failure the previous APP_VERSION goes back into .env, so a later plain `up -d` does not
+# start the failed tag.
+#
+# Exit codes: 0 deployed, 1 a step failed (see the message), 2 bad usage.
+set -euo pipefail
+
+usage() { echo "usage: scripts/deploy.sh <image-tag> [--no-pull]" >&2; exit 2; }
+[[ $# -ge 1 && -n "$1" && "$1" != -* ]] || usage
+tag=$1
+pull=true
+[[ "${2:-}" == --no-pull ]] && pull=false
+[[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "deploy: bad image tag: $tag" >&2; exit 2; }
+
+cd "$(dirname "$0")/.."
+[[ -f .env ]] || { echo "deploy: no .env in $PWD" >&2; exit 2; }
+
+HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
+F=(-f compose.prod.yml -f compose.prod.server.yml)
+dc() { docker compose "${F[@]}" "$@"; }
+log() { printf '%s deploy: %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+env_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
+
+project=$(env_value COMPOSE_PROJECT_NAME)
+[[ -n "$project" ]] || { echo "deploy: set COMPOSE_PROJECT_NAME in .env" >&2; exit 2; }
+docker network inspect edge >/dev/null 2>&1 ||
+  { echo "deploy: the edge network is missing; start compose.edge.yml first" >&2; exit 1; }
+
+log "${project}: tag ${tag}, commit $(git rev-parse --short HEAD 2>/dev/null || echo '?')"
+
+# 1. Tag and images
+previous=$(env_value APP_VERSION)
+set_version() {
+  if grep -q '^APP_VERSION=' .env; then
+    sed -i "s/^APP_VERSION=.*/APP_VERSION=$1/" .env
+  else
+    echo "APP_VERSION=$1" >>.env
+  fi
+}
+restore() { [[ -n "$previous" ]] && set_version "$previous" && log "APP_VERSION back to ${previous}"; }
+trap 'status=$?; ((status == 0)) || restore' EXIT
+set_version "$tag"
+
+if $pull; then
+  token=""
+  [[ -t 0 ]] || token=$(cat)
+  if [[ -n "$token" ]]; then
+    DOCKER_CONFIG=$(mktemp -d)
+    export DOCKER_CONFIG
+    trap 'status=$?; rm -rf "$DOCKER_CONFIG"; ((status == 0)) || restore' EXIT
+    printf '%s' "$token" | docker login ghcr.io -u deploy --password-stdin >/dev/null
+    unset token
+  fi
+  log "pulling web and api"
+  dc pull --quiet web api
+fi
+
+# 2. Infrastructure (no-op when it already runs)
+dc up -d --no-deps --no-recreate --wait postgres redis seaweedfs traefik >/dev/null
+dc up -d --no-deps s3-init >/dev/null
+
+# 3. Migration gate
+log "migrating"
+if ! dc run --rm --no-deps migrate; then
+  echo "deploy: migration failed; the running replicas were not touched" >&2
+  exit 1
+fi
+
+# 4. Rolling replacement
+health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$1" 2>/dev/null || echo gone; }
+
+roll() { # $1 = service, $2 = replicas wanted
+  local svc=$1 want=$2 old new id waited state
+  mapfile -t old < <(dc ps -q "$svc")
+  log "${svc}: starting ${want} new next to ${#old[@]} old"
+  dc up -d --no-deps --no-recreate --scale "${svc}=$((want + ${#old[@]}))" "$svc" >/dev/null
+  mapfile -t new < <(comm -13 <(printf '%s\n' "${old[@]}" | sort) <(dc ps -q "$svc" | sort))
+  for id in "${new[@]}"; do
+    waited=0
+    while state=$(health "$id"); [[ "$state" != healthy ]]; do
+      if [[ "$state" == unhealthy || "$state" == gone ]] || ((waited >= HEALTH_TIMEOUT)); then
+        echo "deploy: ${svc} container ${id:0:12} is ${state} after ${waited}s; rolling back" >&2
+        docker logs --tail 30 "$id" >&2 2>&1 || true
+        docker rm -f "${new[@]}" >/dev/null 2>&1 || true
+        return 1
+      fi
+      sleep 3
+      waited=$((waited + 3))
+    done
+  done
+  if ((${#old[@]})); then
+    log "${svc}: ${#new[@]} new healthy, stopping ${#old[@]} old"
+    docker stop -t 30 "${old[@]}" >/dev/null
+    docker rm "${old[@]}" >/dev/null
+  fi
+}
+
+replicas=$(env_value API_REPLICAS)
+roll api "${replicas:-2}"
+roll web 1
+
+# 5. Check through the edge
+host=$(env_value APP_HOST)
+code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 \
+  --resolve "${host}:443:127.0.0.1" "https://${host}/api/health" || true)
+[[ "$code" == 200 ]] || { echo "deploy: https://${host}/api/health answered ${code}" >&2; exit 1; }
+
+log "${project}: ${tag} is live on ${host}"

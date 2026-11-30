@@ -6,3 +6,4 @@ dist/
 coverage/
 .turbo/
 .devin/
+infra/edge/routes.yml
