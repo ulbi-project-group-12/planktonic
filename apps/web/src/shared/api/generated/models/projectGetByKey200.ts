@@ -13,4 +13,5 @@ export type ProjectGetByKey200 = {
   key: string;
   description: string;
   canCreateChannel: boolean;
+  canEditProject: boolean;
 };

@@ -68,7 +68,7 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
               className={cn(
                 'flex size-6 items-center justify-center rounded-button text-fg-muted outline-none',
                 'hover:bg-sunken hover:text-fg-primary',
-                'focus-visible:ring-3 focus-visible:ring-brand-primary/40',
+                'focus-visible:ring-3 focus-visible:ring-brand-ring',
               )}
             >
               <Plus className="size-4" />

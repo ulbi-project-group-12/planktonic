@@ -4,6 +4,7 @@ import {
   PROJECT_DESCRIPTION_MAX_LENGTH,
   ProjectKey,
   ProjectKeyConflictResponseSchema,
+  UpdateProjectRequestSchema,
 } from './project.js';
 
 describe('ProjectKey', () => {
@@ -41,6 +42,23 @@ describe('CreateProjectRequestSchema', () => {
   ])('rejects invalid project fields', (fields) => {
     expect(
       CreateProjectRequestSchema.safeParse({ name: 'Сайт', key: 'WEB', ...fields }).success,
+    ).toBe(false);
+  });
+});
+
+describe('UpdateProjectRequestSchema', () => {
+  it('trims editable fields and accepts an explicitly cleared description', () => {
+    expect(UpdateProjectRequestSchema.parse({ name: '  Новый сайт  ', description: ' ' })).toEqual({
+      name: 'Новый сайт',
+      description: '',
+    });
+  });
+
+  it('rejects an omitted description and a project key in the request body', () => {
+    expect(UpdateProjectRequestSchema.safeParse({ name: 'Новый сайт' }).success).toBe(false);
+    expect(
+      UpdateProjectRequestSchema.safeParse({ name: 'Новый сайт', description: '', key: 'SITE' })
+        .success,
     ).toBe(false);
   });
 });

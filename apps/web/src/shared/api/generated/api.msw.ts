@@ -92,6 +92,12 @@ import type {
   ProjectList400,
   ProjectList401,
   ProjectList404,
+  ProjectUpdate200,
+  ProjectUpdate400,
+  ProjectUpdate401,
+  ProjectUpdate403,
+  ProjectUpdate404,
+  ProjectUpdateBody,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -1230,6 +1236,7 @@ export const getProjectGetByKeyResponseMock = (
   key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   canCreateChannel: faker.datatype.boolean(),
+  canEditProject: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -1241,6 +1248,7 @@ export const getProjectGetByKeyResponseMock200 = (
   key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   canCreateChannel: faker.datatype.boolean(),
+  canEditProject: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -1269,6 +1277,68 @@ export const getProjectGetByKeyResponseMock401 = (
 export const getProjectGetByKeyResponseMock404 = (
   overrideResponse: Partial<Extract<ProjectGetByKey404, object>> = {},
 ): ProjectGetByKey404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectUpdateResponseMock = (
+  overrideResponse: Partial<Extract<ProjectUpdate200, object>> = {},
+): ProjectUpdate200 => ({
+  id: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+  description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  canCreateChannel: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getProjectUpdateResponseMock200 = (
+  overrideResponse: Partial<Extract<ProjectUpdate200, object>> = {},
+): ProjectUpdate200 => ({
+  id: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+  description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  canCreateChannel: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getProjectUpdateResponseMock400 = (
+  overrideResponse: Partial<Extract<ProjectUpdate400, object>> = {},
+): ProjectUpdate400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getProjectUpdateResponseMock401 = (
+  overrideResponse: Partial<Extract<ProjectUpdate401, object>> = {},
+): ProjectUpdate401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectUpdateResponseMock403 = (
+  overrideResponse: Partial<Extract<ProjectUpdate403, object>> = {},
+): ProjectUpdate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectUpdateResponseMock404 = (
+  overrideResponse: Partial<Extract<ProjectUpdate404, object>> = {},
+): ProjectUpdate404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
@@ -4087,6 +4157,162 @@ export const getProjectGetByKeyMockHandler404 = (
   );
 };
 
+export const getProjectUpdateMockHandler = (
+  overrideResponse?:
+    | ProjectUpdate200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+      ) => Promise<ProjectUpdate200> | ProjectUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, ProjectUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectUpdateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectUpdateMockHandler200 = (
+  overrideResponse?:
+    | ProjectUpdate200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+      ) => Promise<ProjectUpdate200> | ProjectUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, ProjectUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectUpdateResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectUpdateMockHandler400 = (
+  overrideResponse?:
+    | ProjectUpdate400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+      ) => Promise<ProjectUpdate400> | ProjectUpdate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, ProjectUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectUpdateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectUpdateMockHandler401 = (
+  overrideResponse?:
+    | ProjectUpdate401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+      ) => Promise<ProjectUpdate401> | ProjectUpdate401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, ProjectUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectUpdateResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectUpdateMockHandler403 = (
+  overrideResponse?:
+    | ProjectUpdate403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+      ) => Promise<ProjectUpdate403> | ProjectUpdate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, ProjectUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectUpdateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectUpdateMockHandler404 = (
+  overrideResponse?:
+    | ProjectUpdate404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+      ) => Promise<ProjectUpdate404> | ProjectUpdate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, ProjectUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string }, ProjectUpdateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectUpdateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getInviteListMockHandler = (
   overrideResponse?:
     | InviteList200Item[]
@@ -4795,6 +5021,7 @@ export const getApiMock = () => [
   getProjectListMockHandler(),
   getProjectCreateMockHandler(),
   getProjectGetByKeyMockHandler(),
+  getProjectUpdateMockHandler(),
   getInviteListMockHandler(),
   getInviteCreateMockHandler(),
   getInviteGetMockHandler(),

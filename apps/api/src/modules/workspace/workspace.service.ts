@@ -26,6 +26,9 @@ import {
   type ProjectKeyConflictResponse,
   type ProjectResponse,
   ProjectResponseSchema,
+  type ProjectDetailsResponse,
+  ProjectDetailsResponseSchema,
+  type UpdateProjectRequest,
   type WorkspaceDetailsResponse,
   WorkspaceDetailsResponseSchema,
   type WorkspaceMember,
@@ -189,7 +192,48 @@ export class WorkspaceService {
     );
   }
 
-  async getProject(slug: string, key: string, userId: string): Promise<ProjectResponse> {
+  async getProject(slug: string, key: string, userId: string): Promise<ProjectDetailsResponse> {
+    const { workspaceId, project } = await this.findReadableProject(slug, key, userId);
+    const scope = { workspaceId, projectId: project.id };
+    const canEditProject = await this.access.can({ id: userId }, 'project.update', scope);
+    const canCreateChannel = await this.canCreateChannel(userId, workspaceId, project.id);
+    return ProjectDetailsResponseSchema.parse({ ...project, canEditProject, canCreateChannel });
+  }
+
+  async updateProject(
+    slug: string,
+    key: string,
+    input: UpdateProjectRequest,
+    userId: string,
+  ): Promise<ProjectResponse> {
+    const { workspaceId, project } = await this.findReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can({ id: userId }, 'project.update', {
+        workspaceId,
+        projectId: project.id,
+      }))
+    ) {
+      throw new ForbiddenException('Project update forbidden');
+    }
+    const updated = await this.repository.updateProject(
+      workspaceId,
+      project.id,
+      userId,
+      input,
+      (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
+    );
+    if (updated === 'forbidden') throw new ForbiddenException('Project update forbidden');
+    if (!updated) throw new NotFoundException('Project not found');
+    // A workspace admin may edit a project without being its member: the flag is computed, not assumed.
+    const canCreateChannel = await this.canCreateChannel(userId, workspaceId, project.id);
+    return ProjectResponseSchema.parse({ ...updated, canCreateChannel });
+  }
+
+  private canCreateChannel(userId: string, workspaceId: string, projectId: string) {
+    return this.access.can({ id: userId }, 'channel.create', { workspaceId, projectId });
+  }
+
+  private async findReadableProject(slug: string, key: string, userId: string) {
     const workspace = await this.repository.findBySlug(slug);
     const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
     const user = { id: userId };
@@ -203,11 +247,7 @@ export class WorkspaceService {
     ) {
       throw new NotFoundException('Project not found');
     }
-    const canCreateChannel = await this.access.can(user, 'channel.create', {
-      workspaceId: workspace.id,
-      projectId: project.id,
-    });
-    return ProjectResponseSchema.parse({ ...project, canCreateChannel });
+    return { workspaceId: workspace.id, project };
   }
 
   async createProject(

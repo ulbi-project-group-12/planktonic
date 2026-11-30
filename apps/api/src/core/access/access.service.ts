@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { ChannelType, WsRole } from '../../generated/prisma/enums.js';
+import type { ChannelType, ProjectRole, WsRole } from '../../generated/prisma/enums.js';
 import { AccessRepository } from './access.repository.js';
 
 const OWNER = 'OWNER' satisfies WsRole;
@@ -27,6 +27,7 @@ export type Permission =
   | 'workspace.create'
   | 'workspace.invite.accept'
   | 'project.read'
+  | 'project.update'
   | 'channel.read'
   | 'channel.create';
 
@@ -78,15 +79,16 @@ export class AccessService {
   }
 
   async can(user: { id: string }, permission: string, scope: AccessScope = {}): Promise<boolean> {
-    if (permission === 'project.read') {
+    if (permission === 'project.read' || permission === 'project.update') {
       const { workspaceId, projectId } = scope;
       if (!workspaceId || !projectId) return false;
-      const visibility = await this.projectReadScope(user, workspaceId);
-      return (
-        visibility === 'all' ||
-        (visibility === 'member' &&
-          (await this.repository.findProjectRole(user.id, workspaceId, projectId)) !== null)
-      );
+      const role = await this.getWorkspaceRole(user, workspaceId);
+      if (!role) return false;
+      if (role === OWNER || role === ADMIN) return true;
+      const projectRole = await this.repository.findProjectRole(user.id, workspaceId, projectId);
+      return permission === 'project.update'
+        ? this.canUpdateProject(role, projectRole)
+        : projectRole !== null;
     }
 
     if (permission === 'workspace.create') {
@@ -145,6 +147,11 @@ export class AccessService {
       default:
         return true;
     }
+  }
+
+  /** The `project.update` row of ADR-0002 §3 for roles already read under a row lock. */
+  canUpdateProject(workspaceRole: WsRole, projectRole: ProjectRole | null): boolean {
+    return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole === ADMIN;
   }
 
   /** The `project.create` row of the matrix for a role already read under a row lock. */

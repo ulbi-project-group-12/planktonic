@@ -76,6 +76,7 @@ export const routes = {
   // Projects
   projectCreate: (slug: string) => `${ws(slug)}/projects/create`,
   project: (slug: string, key: string) => project(slug, key),
+  projectEdit: (slug: string, key: string) => `${project(slug, key)}/edit`,
   projectMembers: (slug: string, key: string) => `${project(slug, key)}/members`,
 
   // Channels: a channel belongs to the workspace (ADR-0003), so its address has no project key.
