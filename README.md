@@ -65,8 +65,9 @@ The install also enables the husky pre-commit hook.
 ## Development seed data
 
 `pnpm db:seed` creates the development fixtures on a clean database and is safe to re-run: it
-updates the same rows instead of creating duplicates. The seed refuses to run with
-`NODE_ENV=production`; every password below is development-only.
+updates the same rows instead of creating duplicates. The seed runs only with `NODE_ENV` unset,
+empty, `development` or `test`, so `production` (or a typo) is refused; every password below is
+development-only.
 
 | Email                  | Password              | Workspace `dev` role | Project `DEV` role |
 | ---------------------- | --------------------- | -------------------- | ------------------ |

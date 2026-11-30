@@ -25,8 +25,8 @@ but the commands below that call vitest directly do not.
 the documented dev-only passwords, workspace `dev` (`owner@users.invalid` is the owner,
 `member@users.invalid` a member), project `DEV`, both users' project memberships and one test
 channel, `00000000-0000-7000-8000-000000000001`. The credentials are in the root README's
-[Development seed data](../../README.md#development-seed-data). The seed refuses to run with
-`NODE_ENV=production`.
+[Development seed data](../../README.md#development-seed-data). The seed runs only with
+`NODE_ENV` unset, empty, `development` or `test`.
 
 Then `pnpm dev` (web + api) or `pnpm --filter @app/api dev` (api only) runs it in watch mode on
 http://127.0.0.1:3001/api. With the api running, try the messages endpoints:

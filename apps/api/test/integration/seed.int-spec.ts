@@ -45,7 +45,8 @@ describe('development seed', () => {
   it('creates the documented users, workspace and project, and a second run adds nothing', async () => {
     await seed();
     const first = await counts();
-    await seed();
+    // Empty NODE_ENV, as `.env.example` leaves it, means development.
+    await seed({ NODE_ENV: '' });
     expect(await counts()).toEqual(first);
     // resetData's placeholder author is the seed's owner (same id), so two users in all.
     expect(first).toEqual({
@@ -88,14 +89,18 @@ describe('development seed', () => {
     expect((await login('member@users.invalid', 'member-dev-password')).status).toBe(200);
   }, 60_000);
 
-  it('refuses to run with NODE_ENV=production and writes nothing', async () => {
-    const before = await counts();
-    const failure: unknown = await seed({ NODE_ENV: 'production' }).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(failure).toBeInstanceOf(Error);
-    expect((failure as { stderr: string }).stderr).toContain('must not run in production');
-    expect(await counts()).toEqual(before);
-  }, 30_000);
+  it.each(['production', 'prod', 'staging'])(
+    'refuses to run with NODE_ENV=%s and writes nothing',
+    async (nodeEnv) => {
+      const before = await counts();
+      const failure: unknown = await seed({ NODE_ENV: nodeEnv }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as { stderr: string }).stderr).toContain('must not run in production');
+      expect(await counts()).toEqual(before);
+    },
+    30_000,
+  );
 });

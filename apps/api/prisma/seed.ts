@@ -52,8 +52,14 @@ async function upsertUser(prisma: PrismaClient, user: SeedUser) {
 }
 
 async function main(): Promise<void> {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('The development seed must not run in production');
+  // The api's rule (src/core/config/env.ts): unset or empty NODE_ENV means development. Anything
+  // else than development or test, a typo included, is refused before connecting.
+  const nodeEnv = process.env.NODE_ENV ?? '';
+  if (!['', 'development', 'test'].includes(nodeEnv)) {
+    throw new Error(
+      `The development seed must not run in production (NODE_ENV=${nodeEnv}); ` +
+        'it runs only with NODE_ENV unset, development or test',
+    );
   }
   const connectionString = process.env.DATABASE_URL;
   if (connectionString === undefined) {
