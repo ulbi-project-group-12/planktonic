@@ -1,7 +1,7 @@
 'use client';
 
 import type { WorkspaceRole } from '@app/contracts';
-import { isApiError, type WorkspaceListMembers200Item } from '@/shared/api';
+import { hasApiStatus, isApiError, type WorkspaceListMembers200Item } from '@/shared/api';
 import { Avatar, Chip, Table, type TableColumn } from '@/shared/ui';
 import { useChangeMemberRole } from '../api/change-member-role';
 import { canChangeMemberRole, type AssignableRole } from '../model/permissions';
@@ -9,6 +9,24 @@ import { WORKSPACE_ROLE_LABEL } from '../model/roles';
 import { MemberRoleSelect } from './member-role-select';
 
 type MemberRow = WorkspaceListMembers200Item;
+
+/**
+ * What a refused change means to the owner. 403/404/409 say the roster on screen is stale
+ * (the row changed, the member left, the viewer is no longer the owner) — the list is
+ * refetched on settle, so the message says so instead of inviting a retry that fails again.
+ */
+function roleChangeErrorMessage(error: unknown): string {
+  if (hasApiStatus(error, 409)) {
+    return 'Роль этого участника только что изменили. Список обновлён.';
+  }
+  if (hasApiStatus(error, 404)) {
+    return 'Участник больше не состоит в пространстве. Список обновлён.';
+  }
+  if (hasApiStatus(error, 403)) return 'Менять роли может только владелец пространства.';
+  return isApiError(error)
+    ? 'Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'
+    : 'Проверьте подключение к сети и попробуйте ещё раз.';
+}
 
 interface MembersTableProps {
   members: MemberRow[];
@@ -22,7 +40,7 @@ interface MembersTableProps {
  * The member roster of the members mockup: an avatar + name column and a role pill on the
  * right — the owner gets the brand chip, read-only roles a neutral chip, and rows the
  * viewer may edit a dropdown between ADMIN and MEMBER (ADR-0002 §2). A failed change keeps
- * the row as it was: the list only updates through invalidation on success.
+ * the row as the server holds it: the list only updates through the refetch after the request.
  */
 export function MembersTable({ members, workspaceSlug, viewerRole, onError }: MembersTableProps) {
   const changeRole = useChangeMemberRole(workspaceSlug);
@@ -33,11 +51,7 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
     changeRole
       .mutateAsync({ slug: workspaceSlug, userId: member.userId, data: { role } })
       .catch((error: unknown) => {
-        onError(
-          isApiError(error)
-            ? 'Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'
-            : 'Проверьте подключение к сети и попробуйте ещё раз.',
-        );
+        onError(roleChangeErrorMessage(error));
       });
   };
 

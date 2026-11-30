@@ -185,4 +185,54 @@ describe('WorkspaceMembersSection — role change', () => {
     // The row keeps the former role — no optimistic flip on failure.
     expect(screen.getByRole('button', { name: 'Роль: Админ' })).toBeEnabled();
   });
+
+  it('refetches the roster after a 409 and shows the role the server holds', async () => {
+    // Another tab demoted Мария first: the server row is MEMBER, the screen still says ADMIN.
+    const members = roster.map((item) => ({ ...item }));
+    let listCalls = 0;
+    mockViewerRole('OWNER');
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/members`, () => {
+        listCalls += 1;
+        return HttpResponse.json(members);
+      }),
+      http.patch(`*/api/workspaces/${SLUG}/members/:userId/role`, () => {
+        const maria = members.find((item) => item.name === 'Мария Соколова');
+        if (maria) maria.role = 'MEMBER';
+        return HttpResponse.json(
+          { statusCode: 409, message: 'Workspace member changed concurrently' },
+          { status: 409 },
+        );
+      }),
+    );
+    renderWithApi(section());
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Роль: Админ' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Участник' }));
+
+    expect(
+      await screen.findByText('Роль этого участника только что изменили. Список обновлён.'),
+    ).toBeVisible();
+    expect(await screen.findAllByRole('button', { name: 'Роль: Участник' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Роль: Админ' })).not.toBeInTheDocument();
+    expect(listCalls).toBe(2);
+  });
+
+  it('explains a 403 instead of a generic server error', async () => {
+    mockViewerRole('OWNER');
+    mockMembers(roster);
+    server.use(
+      http.patch(`*/api/workspaces/${SLUG}/members/:userId/role`, () =>
+        HttpResponse.json({ statusCode: 403, message: 'Role change forbidden' }, { status: 403 }),
+      ),
+    );
+    renderWithApi(section());
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Роль: Админ' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Участник' }));
+
+    expect(
+      await screen.findByText('Менять роли может только владелец пространства.'),
+    ).toBeVisible();
+  });
 });
