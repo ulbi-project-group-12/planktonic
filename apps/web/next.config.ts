@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import type { NextConfig } from 'next';
+import createNextIntlPlugin from 'next-intl/plugin';
 
 // The monorepo root: standalone tracing and Turbopack both need to see packages/ and the
 // root node_modules, so the server lands at .next/standalone/apps/web/server.js.
@@ -36,4 +37,7 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// next-intl reads the request's language and catalogs from the shared i18n segment (UL-450).
+const withNextIntl = createNextIntlPlugin('./src/shared/i18n/request.ts');
+
+export default withNextIntl(nextConfig);

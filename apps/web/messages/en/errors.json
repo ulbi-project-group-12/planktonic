@@ -1,0 +1,8 @@
+{
+  "globalError": {
+    "title": "Something went wrong",
+    "description": "{product} couldn’t load the page.",
+    "digest": "Error code: {digest}",
+    "retry": "Try again"
+  }
+}
