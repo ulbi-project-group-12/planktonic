@@ -19,10 +19,14 @@ pnpm db:seed
 
 `generate` writes the Prisma client to `src/generated/prisma` (git-ignored), which the seed
 imports. `@app/contracts` is read from its built `dist/index.js` at runtime. Turbo builds
-contracts and runs `generate` before `dev`, `build` and `test`, but `db:seed` and the commands
-below that call vitest directly do not.
-`pnpm db:seed` (`prisma db seed`, run by `tsx`) upserts one test user and one test channel,
-`00000000-0000-7000-8000-000000000001`.
+contracts and runs `generate` before `dev`, `build` and `test`; `db:seed` runs `generate` itself,
+but the commands below that call vitest directly do not.
+`pnpm db:seed` (`prisma db seed`, run by `tsx`) upserts the development fixtures: two users with
+the documented dev-only passwords, workspace `dev` (`owner@users.invalid` is the owner,
+`member@users.invalid` a member), project `DEV`, both users' project memberships and one test
+channel, `00000000-0000-7000-8000-000000000001`. The credentials are in the root README's
+[Development seed data](../../README.md#development-seed-data). The seed runs only with
+`NODE_ENV` unset, empty, `development` or `test`.
 
 Then `pnpm dev` (web + api) or `pnpm --filter @app/api dev` (api only) runs it in watch mode on
 http://127.0.0.1:3001/api. With the api running, try the messages endpoints:
@@ -266,7 +270,7 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 | `generate`         | `prisma generate`                                               |
 | `db:migrate`       | `prisma migrate deploy` (committed migrations)                  |
 | `db:migrate:dev`   | `prisma migrate dev` (new migration, interactive)               |
-| `db:seed`          | `prisma db seed` (test user and channel)                        |
+| `db:seed`          | `prisma generate`, then `prisma db seed` (development fixtures) |
 | `typecheck`        | `tsc --noEmit`                                                  |
 | `lint`             | ESLint with the `nest()` preset, `--max-warnings=0`             |
 | `test`             | `vitest run`                                                    |
