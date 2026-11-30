@@ -59,7 +59,8 @@ export class ChannelsRepository {
    * A `PUBLIC` channel of the project and its creator as `Channel ADMIN` (ADR-0002 §1) in one
    * transaction. The project membership is re-read under a row lock: the creator may have been
    * removed since the service checked `channel.create`, and a row written after their removal
-   * would leave them a channel they can still administrate.
+   * would leave them a channel they can still administrate. The user row is share-locked too, so
+   * a deactivation (П-2) waits for this transaction instead of slipping in before the insert.
    *
    * Returns `undefined` when the membership is gone (the caller answers 404), `null` when the
    * name is taken (a 409 field error), the channel row otherwise.
@@ -77,7 +78,7 @@ export class ChannelsRepository {
           JOIN users u ON u.id = pm.user_id
           WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${userId}::uuid
             AND u.deactivated_at IS NULL
-          FOR UPDATE OF pm
+          FOR UPDATE OF pm FOR SHARE OF u
         `;
         if (!membership) return undefined;
         return tx.channel.create({
