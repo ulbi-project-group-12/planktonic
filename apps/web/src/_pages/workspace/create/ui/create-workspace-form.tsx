@@ -12,6 +12,8 @@ import {
   hasApiStatus,
   isApiError,
   useWorkspaceCreate,
+  type ApiIssue,
+  useApiErrorText,
 } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Progress, Typography } from '@/shared/ui';
@@ -33,6 +35,7 @@ interface CreatedWorkspace {
  */
 export function CreateWorkspaceForm() {
   const router = useRouter();
+  const errorText = useApiErrorText();
   const queryClient = useQueryClient();
   const createWorkspace = useWorkspaceCreate({
     mutation: {
@@ -102,16 +105,16 @@ export function CreateWorkspaceForm() {
           if (getValues('slug') === values.slug) {
             setError(
               'slug',
-              { message: 'Этот адрес уже занят — придумайте другой' },
+              { message: errorText(error, 'workspace.slug_taken') },
               { shouldFocus: true },
             );
           }
           return;
         }
         if (isApiError(error)) {
-          if (mapIssuesToFields(error, values, getValues, setError)) return;
+          if (mapIssuesToFields(error, values, getValues, setError, errorText)) return;
           // The api answered, so the connection is fine: do not send the user to check it.
-          setSubmitError('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.');
+          setSubmitError(errorText({ code: 'server.internal' }));
           return;
         }
         setSubmitError('Проверьте подключение к сети и попробуйте ещё раз.');
@@ -202,7 +205,8 @@ export function CreateWorkspaceForm() {
 }
 
 /**
- * Maps `{ issues: [{ path, message }] }` from a 400 onto the matching fields.
+ * Maps `{ issues: [{ path, code, message }] }` from a 400 onto the matching fields, as text in
+ * the interface language (`errors.api.*`).
  * An issue is about the value that was sent: when the user has changed the field during the
  * request, it is recognised but not shown. Returns false when the error carries no
  * recognisable field issues — the caller shows the general banner then.
@@ -212,6 +216,7 @@ function mapIssuesToFields(
   sent: WorkspaceFormValues,
   getValues: UseFormGetValues<WorkspaceFormValues>,
   setError: UseFormSetError<WorkspaceFormValues>,
+  errorText: (issue: ApiIssue) => string,
 ): boolean {
   let recognised = false;
   for (const issue of getApiIssues(error)) {
@@ -219,7 +224,7 @@ function mapIssuesToFields(
     recognised = true;
     // `sent.name` is trimmed by the schema, the field is not.
     const current = issue.path === 'name' ? getValues('name').trim() : getValues('slug');
-    if (current === sent[issue.path]) setError(issue.path, { message: issue.message });
+    if (current === sent[issue.path]) setError(issue.path, { message: errorText(issue) });
   }
   return recognised;
 }

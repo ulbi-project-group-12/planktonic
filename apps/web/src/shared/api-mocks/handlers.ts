@@ -9,6 +9,8 @@ import {
   ChangeWorkspaceMemberRoleRequestSchema,
   UpdateMeRequestSchema,
   UpdateProjectRequestSchema,
+  toValidationIssue,
+  type ValidationErrorResponse,
   type WorkspaceMember,
 } from '@app/contracts';
 import { HttpResponse, http } from 'msw';
@@ -21,6 +23,17 @@ import {
   getHealthReadyMockHandler,
 } from '../api/generated/api.msw';
 import { uuidv7 } from '../lib/uuidv7';
+
+/** The api's validation 400 (`app.setup.ts`): issue codes from the contracts (UL-452). */
+function validationFailed(issues: readonly z.core.$ZodIssue[]) {
+  const body: ValidationErrorResponse = {
+    statusCode: 400,
+    code: 'validation.failed',
+    message: 'Validation failed',
+    issues: issues.map((issue) => toValidationIssue(issue)),
+  };
+  return HttpResponse.json(body, { status: 400 });
+}
 
 interface MockWorkspace {
   id: string;
@@ -53,25 +66,16 @@ function createEmailVerificationHandlers() {
 
   return [
     http.post('*/api/auth/verify-email', async ({ request }) => {
-      const parsed = VerifyEmailRequest.safeParse(await request.json());
+      const parsed = VerifyEmailRequest.safeParse(await request.json(), { reportInput: true });
       if (!parsed.success) {
-        return HttpResponse.json(
-          {
-            statusCode: 400,
-            message: 'Validation failed',
-            issues: parsed.error.issues.map((issue) => ({
-              path: issue.path.join('.'),
-              message: issue.message,
-            })),
-          },
-          { status: 400 },
-        );
+        return validationFailed(parsed.error.issues);
       }
       const { token } = parsed.data;
       if (consumedTokens.has(token) || token === 'used') {
         return HttpResponse.json(
           {
             statusCode: 409,
+            code: 'request.conflict',
             message: 'Email verification link has already been used',
             error: 'Conflict',
           },
@@ -83,6 +87,7 @@ function createEmailVerificationHandlers() {
         return HttpResponse.json(
           {
             statusCode: 410,
+            code: 'resource.gone',
             message: 'Email verification link has expired or is invalid',
             error: 'Gone',
           },
@@ -101,6 +106,7 @@ function createEmailVerificationHandlers() {
         return HttpResponse.json(
           {
             statusCode: 429,
+            code: 'request.too_many',
             message: 'Too many requests',
             error: 'Too Many Requests',
             retryAfterSec,
@@ -140,7 +146,7 @@ function unavailableMockInvite(invite: MockInvite | undefined) {
     return HttpResponse.json(
       {
         statusCode: 404,
-        code: 'invite_not_found',
+        code: 'invite.not_found',
         message: 'Invite not found',
         error: 'Not Found',
       },
@@ -148,10 +154,10 @@ function unavailableMockInvite(invite: MockInvite | undefined) {
     );
   }
   const code = invite.used
-    ? 'invite_consumed'
+    ? 'invite.consumed'
     : invite.revoked
-      ? 'invite_revoked'
-      : 'invite_expired';
+      ? 'invite.revoked'
+      : 'invite.expired';
   return HttpResponse.json(
     { statusCode: 410, code, message: 'Invite is no longer valid', error: 'Gone' },
     { status: 410 },
@@ -206,24 +212,21 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
           canCreateProject: !isMember(request),
         });
       return HttpResponse.json(
-        { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
+        {
+          statusCode: 404,
+          code: 'workspace.not_found',
+          message: 'Workspace not found',
+          error: 'Not Found',
+        },
         { status: 404 },
       );
     }),
     http.post('*/api/workspaces', async ({ request }) => {
-      const parsed = CreateWorkspaceRequestSchema.safeParse(await request.json());
+      const parsed = CreateWorkspaceRequestSchema.safeParse(await request.json(), {
+        reportInput: true,
+      });
       if (!parsed.success) {
-        return HttpResponse.json(
-          {
-            statusCode: 400,
-            message: 'Validation failed',
-            issues: parsed.error.issues.map((issue) => ({
-              path: issue.path.join('.'),
-              message: issue.message,
-            })),
-          },
-          { status: 400 },
-        );
+        return validationFailed(parsed.error.issues);
       }
       const { name, slug } = parsed.data;
       if (workspaces.has(slug)) {
@@ -231,9 +234,12 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
         return HttpResponse.json(
           {
             statusCode: 409,
+            code: 'workspace.slug_taken',
             message: `Workspace slug "${slug}" is already taken`,
             error: 'Conflict',
-            issues: [{ path: 'slug', message: 'This slug is already taken' }],
+            issues: [
+              { path: 'slug', code: 'workspace.slug_taken', message: 'This slug is already taken' },
+            ],
           },
           { status: 409 },
         );
@@ -244,10 +250,17 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
       return HttpResponse.json(workspace, { status: 201 });
     }),
     http.post('*/api/workspaces/:slug/invites', async ({ request, params }) => {
-      const parsed = CreateInviteRequestSchema.safeParse(await request.json());
+      const parsed = CreateInviteRequestSchema.safeParse(await request.json(), {
+        reportInput: true,
+      });
       if (!parsed.success) {
         return HttpResponse.json(
-          { statusCode: 400, message: 'Validation failed', error: 'Bad Request' },
+          {
+            statusCode: 400,
+            code: 'validation.failed',
+            message: 'Validation failed',
+            error: 'Bad Request',
+          },
           { status: 400 },
         );
       }
@@ -271,13 +284,23 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
       const workspace = workspaces.get(String(params.slug));
       if (!workspace) {
         return HttpResponse.json(
-          { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
+          {
+            statusCode: 404,
+            code: 'workspace.not_found',
+            message: 'Workspace not found',
+            error: 'Not Found',
+          },
           { status: 404 },
         );
       }
       if (isMember(request)) {
         return HttpResponse.json(
-          { statusCode: 403, message: 'Invitation list forbidden', error: 'Forbidden' },
+          {
+            statusCode: 403,
+            code: 'invite.list_forbidden',
+            message: 'Invitation list forbidden',
+            error: 'Forbidden',
+          },
           { status: 403 },
         );
       }
@@ -297,13 +320,23 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
       const invite = [...invites.values()].find(({ id }) => id === params.inviteId);
       if (!invite) {
         return HttpResponse.json(
-          { statusCode: 404, message: 'Invite not found', error: 'Not Found' },
+          {
+            statusCode: 404,
+            code: 'invite.not_found',
+            message: 'Invite not found',
+            error: 'Not Found',
+          },
           { status: 404 },
         );
       }
       if (isMember(request)) {
         return HttpResponse.json(
-          { statusCode: 403, message: 'Invitation revocation forbidden', error: 'Forbidden' },
+          {
+            statusCode: 403,
+            code: 'invite.revoke_forbidden',
+            message: 'Invitation revocation forbidden',
+            error: 'Forbidden',
+          },
           { status: 403 },
         );
       }
@@ -354,7 +387,12 @@ function isMember(request: Request): boolean {
 
 const workspaceNotFound = () =>
   HttpResponse.json(
-    { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
+    {
+      statusCode: 404,
+      code: 'workspace.not_found',
+      message: 'Workspace not found',
+      error: 'Not Found',
+    },
     { status: 404 },
   );
 
@@ -398,19 +436,11 @@ function createProjectHandlers(
       return HttpResponse.json(items);
     }),
     http.post<{ slug: string }>('*/api/workspaces/:slug/projects', async ({ params, request }) => {
-      const parsed = CreateProjectRequestSchema.safeParse(await request.json());
+      const parsed = CreateProjectRequestSchema.safeParse(await request.json(), {
+        reportInput: true,
+      });
       if (!parsed.success) {
-        return HttpResponse.json(
-          {
-            statusCode: 400,
-            message: 'Validation failed',
-            issues: parsed.error.issues.map((issue) => ({
-              path: issue.path.join('.'),
-              message: issue.message,
-            })),
-          },
-          { status: 400 },
-        );
+        return validationFailed(parsed.error.issues);
       }
       const workspace = workspaces.get(params.slug);
       if (!workspace) return workspaceNotFound();
@@ -418,6 +448,7 @@ function createProjectHandlers(
         return HttpResponse.json(
           {
             statusCode: 403,
+            code: 'project.create_forbidden',
             message: 'You cannot create projects in this workspace',
             error: 'Forbidden',
           },
@@ -430,9 +461,12 @@ function createProjectHandlers(
         return HttpResponse.json(
           {
             statusCode: 409,
+            code: 'project.key_taken',
             message: `Project key "${key}" is already taken`,
             error: 'Conflict',
-            issues: [{ path: 'key', message: 'This key is already taken' }],
+            issues: [
+              { path: 'key', code: 'project.key_taken', message: 'This key is already taken' },
+            ],
           },
           { status: 409 },
         );
@@ -456,7 +490,12 @@ function createProjectHandlers(
         const project = projects.get(projectId(params.slug, params.key));
         if (!project) {
           return HttpResponse.json(
-            { statusCode: 404, message: 'Project not found', error: 'Not Found' },
+            {
+              statusCode: 404,
+              code: 'project.not_found',
+              message: 'Project not found',
+              error: 'Not Found',
+            },
             { status: 404 },
           );
         }
@@ -469,31 +508,33 @@ function createProjectHandlers(
     http.patch<{ slug: string; key: string }>(
       '*/api/workspaces/:slug/projects/:key',
       async ({ params, request }) => {
-        const parsed = UpdateProjectRequestSchema.safeParse(await request.json());
+        const parsed = UpdateProjectRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
         if (!parsed.success) {
-          return HttpResponse.json(
-            {
-              statusCode: 400,
-              message: 'Validation failed',
-              issues: parsed.error.issues.map((issue) => ({
-                path: issue.path.join('.'),
-                message: issue.message,
-              })),
-            },
-            { status: 400 },
-          );
+          return validationFailed(parsed.error.issues);
         }
         const id = projectId(params.slug, params.key);
         const project = projects.get(id);
         if (!workspaces.has(params.slug) || !project) {
           return HttpResponse.json(
-            { statusCode: 404, message: 'Project not found', error: 'Not Found' },
+            {
+              statusCode: 404,
+              code: 'project.not_found',
+              message: 'Project not found',
+              error: 'Not Found',
+            },
             { status: 404 },
           );
         }
         if (isMember(request)) {
           return HttpResponse.json(
-            { statusCode: 403, message: 'Project update forbidden', error: 'Forbidden' },
+            {
+              statusCode: 403,
+              code: 'project.update_forbidden',
+              message: 'Project update forbidden',
+              error: 'Forbidden',
+            },
             { status: 403 },
           );
         }
@@ -570,29 +611,31 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
         // ADR-0002 §2: only the owner passes the role gate.
         if (isMember(request)) {
           return HttpResponse.json(
-            { statusCode: 403, message: 'Role change forbidden', error: 'Forbidden' },
+            {
+              statusCode: 403,
+              code: 'workspace.role_change_forbidden',
+              message: 'Role change forbidden',
+              error: 'Forbidden',
+            },
             { status: 403 },
           );
         }
-        const parsed = ChangeWorkspaceMemberRoleRequestSchema.safeParse(await request.json());
+        const parsed = ChangeWorkspaceMemberRoleRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
         if (!parsed.success) {
-          return HttpResponse.json(
-            {
-              statusCode: 400,
-              message: 'Validation failed',
-              issues: parsed.error.issues.map((issue) => ({
-                path: issue.path.join('.'),
-                message: issue.message,
-              })),
-            },
-            { status: 400 },
-          );
+          return validationFailed(parsed.error.issues);
         }
         const list = membersOf(params.slug);
         const member = list.find((item) => item.userId === params.userId);
         if (!member) {
           return HttpResponse.json(
-            { statusCode: 404, message: 'Workspace member not found', error: 'Not Found' },
+            {
+              statusCode: 404,
+              code: 'workspace.member_not_found',
+              message: 'Workspace member not found',
+              error: 'Not Found',
+            },
             { status: 404 },
           );
         }
@@ -602,7 +645,12 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
           (member.role === 'MEMBER' && newRole === 'ADMIN');
         if (!allowed) {
           return HttpResponse.json(
-            { statusCode: 403, message: 'Role change forbidden', error: 'Forbidden' },
+            {
+              statusCode: 403,
+              code: 'workspace.role_change_forbidden',
+              message: 'Role change forbidden',
+              error: 'Forbidden',
+            },
             { status: 403 },
           );
         }
@@ -640,17 +688,32 @@ function createChannelHandlers(
 
   const workspaceNotFound = () =>
     HttpResponse.json(
-      { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
+      {
+        statusCode: 404,
+        code: 'workspace.not_found',
+        message: 'Workspace not found',
+        error: 'Not Found',
+      },
       { status: 404 },
     );
   const projectNotFound = () =>
     HttpResponse.json(
-      { statusCode: 404, message: 'Project not found', error: 'Not Found' },
+      {
+        statusCode: 404,
+        code: 'project.not_found',
+        message: 'Project not found',
+        error: 'Not Found',
+      },
       { status: 404 },
     );
   const channelNotFound = () =>
     HttpResponse.json(
-      { statusCode: 404, message: 'Channel not found', error: 'Not Found' },
+      {
+        statusCode: 404,
+        code: 'channel.not_found',
+        message: 'Channel not found',
+        error: 'Not Found',
+      },
       { status: 404 },
     );
   const toChannelResponse = (channel: MockChannel) => ({
@@ -678,19 +741,11 @@ function createChannelHandlers(
     http.post<{ slug: string; key: string }>(
       '*/api/workspaces/:slug/projects/:key/channels',
       async ({ params, request }) => {
-        const parsed = CreateChannelRequestSchema.safeParse(await request.json());
+        const parsed = CreateChannelRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
         if (!parsed.success) {
-          return HttpResponse.json(
-            {
-              statusCode: 400,
-              message: 'Validation failed',
-              issues: parsed.error.issues.map((issue) => ({
-                path: issue.path.join('.'),
-                message: issue.message,
-              })),
-            },
-            { status: 400 },
-          );
+          return validationFailed(parsed.error.issues);
         }
         if (!workspaces.get(params.slug)) return workspaceNotFound();
         if (!projectExists(params.slug, params.key)) return projectNotFound();
@@ -705,9 +760,12 @@ function createChannelHandlers(
           return HttpResponse.json(
             {
               statusCode: 409,
+              code: 'channel.name_taken',
               message: `Channel name "${name}" is already taken`,
               error: 'Conflict',
-              issues: [{ path: 'name', message: 'This name is already taken' }],
+              issues: [
+                { path: 'name', code: 'channel.name_taken', message: 'This name is already taken' },
+              ],
             },
             { status: 409 },
           );
@@ -764,12 +822,22 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
   };
   const channelNotFound = () =>
     HttpResponse.json(
-      { statusCode: 404, message: 'Channel not found', error: 'Not Found' },
+      {
+        statusCode: 404,
+        code: 'channel.not_found',
+        message: 'Channel not found',
+        error: 'Not Found',
+      },
       { status: 404 },
     );
   const invalidQuery = () =>
     HttpResponse.json(
-      { statusCode: 400, message: 'Validation failed', error: 'Bad Request' },
+      {
+        statusCode: 400,
+        code: 'validation.failed',
+        message: 'Validation failed',
+        error: 'Bad Request',
+      },
       { status: 400 },
     );
   const allMessages = () => [...messagesByChannel.values()].flat();
@@ -817,17 +885,7 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
         if (!channels.has(channelId)) return channelNotFound();
         const parsed = CreateMessageBody.safeParse(await request.json());
         if (!parsed.success) {
-          return HttpResponse.json(
-            {
-              statusCode: 400,
-              message: 'Validation failed',
-              issues: parsed.error.issues.map((issue) => ({
-                path: issue.path.join('.'),
-                message: issue.message,
-              })),
-            },
-            { status: 400 },
-          );
+          return validationFailed(parsed.error.issues);
         }
 
         const key = parsed.data.clientMsgId;
@@ -839,6 +897,7 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
             return HttpResponse.json(
               {
                 statusCode: 409,
+                code: 'message.client_msg_id_reused',
                 message: 'clientMsgId was already used in another channel',
                 error: 'Conflict',
               },
@@ -918,14 +977,23 @@ function createAuthSessionHandlers() {
       const session = sessions[index];
       if (session === undefined) {
         return HttpResponse.json(
-          { statusCode: 404, message: 'Session not found', error: 'Not Found' },
+          {
+            statusCode: 404,
+            code: 'resource.not_found',
+            message: 'Session not found',
+            error: 'Not Found',
+          },
           { status: 404 },
         );
       }
       if (session.isCurrent) {
         // The API contract: one's own session ends through sign-out, never through the list.
         return HttpResponse.json(
-          { statusCode: 400, message: 'The current session can only be ended by signing out' },
+          {
+            statusCode: 400,
+            code: 'request.invalid',
+            message: 'The current session can only be ended by signing out',
+          },
           { status: 400 },
         );
       }
@@ -992,19 +1060,9 @@ export function createApiHandlers() {
 function createUserHandlers(user: typeof currentUser) {
   return [
     http.patch('*/api/users/me', async ({ request }) => {
-      const parsed = UpdateMeRequestSchema.safeParse(await request.json());
+      const parsed = UpdateMeRequestSchema.safeParse(await request.json(), { reportInput: true });
       if (!parsed.success) {
-        return HttpResponse.json(
-          {
-            statusCode: 400,
-            message: 'Validation failed',
-            issues: parsed.error.issues.map((issue) => ({
-              path: issue.path.join('.'),
-              message: issue.message,
-            })),
-          },
-          { status: 400 },
-        );
+        return validationFailed(parsed.error.issues);
       }
       user.name = parsed.data.name ?? user.name;
       user.tz = parsed.data.tz ?? user.tz;

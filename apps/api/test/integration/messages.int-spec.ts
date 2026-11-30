@@ -92,7 +92,9 @@ describe('messages against Postgres', () => {
       data: { archivedAt: new Date('2026-12-01T00:00:00.000Z') },
     });
 
-    expect((await post(channelId, 'hello')).status).toBe(403);
+    const denied = await post(channelId, 'hello');
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'message.send_forbidden' });
     expect((await getMessages(stand.apps[0]!, channelId)).status).toBe(200);
     expect(await lastSeq(channelId)).toBe(0n);
   });

@@ -1,4 +1,4 @@
-// Таблица каналов
+// Channels table
 enum ChannelType {
   PUBLIC
   PRIVATE
@@ -18,11 +18,11 @@ enum ChannelRole {
 model Channel {
   id          String      @id @default(dbgenerated("uuidv7()")) @db.Uuid
   workspaceId String      @map("workspace_id") @db.Uuid
-  /// NULL у DM и GROUP: они живут в пространстве без проекта.
+  /// NULL for DM and GROUP: they live in the workspace, outside any project.
   projectId   String?     @map("project_id") @db.Uuid
   type        ChannelType
-  /// NULL у DM и GROUP: имени нет. Имена PUBLIC/PRIVATE уникальны в пространстве без учёта
-  /// регистра — частичный индекс channels_workspace_named_name_key в миграции (ADR-0003).
+  /// NULL for DM and GROUP: they have no name. PUBLIC/PRIVATE names are unique in the workspace,
+  /// case-insensitively: the partial index channels_workspace_named_name_key in the migration (ADR-0003).
   name        String?
   description String      @default("")
   /// Last `seq` handed out in this channel; 0 before the first message (UL-125, UL-212).

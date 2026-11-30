@@ -1,44 +1,41 @@
 'use client';
 
-import { InviteGoneResponseSchema } from '@app/contracts';
 import { useRouter } from 'next/navigation';
-import { isApiError } from '@/shared/api';
+import { useTranslations } from 'next-intl';
+import { isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Link, Skeleton, Spinner, Typography } from '@/shared/ui';
-import { WORKSPACE_ROLE_LABEL } from '@/widgets/invite-member';
 import { useAcceptInvite, useInvite } from '../api/invite';
 
 interface InviteAcceptanceProps {
   token: string;
 }
 
-const inviteGoneTitles = {
-  invite_expired: 'Срок действия ссылки истёк',
-  invite_consumed: 'Ссылка уже использована',
-  invite_revoked: 'Приглашение отозвано',
-} as const;
-
-function unavailableInviteTitle(error: unknown): string | undefined {
+/** The title of a dead link: the api's code (`invite.expired`, ...) in the interface language. */
+function unavailableInviteTitle(
+  error: unknown,
+  errorText: ReturnType<typeof useApiErrorText>,
+): string | undefined {
   if (!isApiError(error)) return;
-  if (error.status === 404) return 'Приглашение не найдено';
-  if (error.status === 410) {
-    const result = InviteGoneResponseSchema.safeParse(error.body);
-    return result.success ? inviteGoneTitles[result.data.code] : 'Ссылка больше не действует';
-  }
+  if (error.status === 404) return errorText(error, 'invite.not_found');
+  if (error.status === 410) return errorText(error, 'resource.gone');
 }
 
 export function InviteAcceptance({ token }: InviteAcceptanceProps) {
+  const t = useTranslations('invite');
+  const tCommon = useTranslations('common');
   const router = useRouter();
   const invite = useInvite(token);
   const accept = useAcceptInvite(token);
+  const errorText = useApiErrorText();
 
   if (accept.data?.outcome === 'already_member') {
     return (
       <div className="flex flex-col gap-4">
         <Typography as="h1" size="h3">
-          Вы уже участник этого пространства
+          {t('alreadyMember')}
         </Typography>
-        <Link href={routes.workspace(accept.data.workspaceSlug)}>Открыть пространство</Link>
+        <Link href={routes.workspace(accept.data.workspaceSlug)}>{t('openWorkspace')}</Link>
       </div>
     );
   }
@@ -50,26 +47,21 @@ export function InviteAcceptance({ token }: InviteAcceptanceProps) {
     return (
       <div className="flex items-center gap-2" role="status">
         <Spinner size="s" />
-        <Typography color="text-secondary">Открываем пространство…</Typography>
+        <Typography color="text-secondary">{t('opening')}</Typography>
       </div>
     );
   }
 
   const unavailableTitle =
-    unavailableInviteTitle(accept.error) ?? unavailableInviteTitle(invite.error);
+    unavailableInviteTitle(accept.error, errorText) ??
+    unavailableInviteTitle(invite.error, errorText);
   if (unavailableTitle) {
-    return (
-      <Alert
-        palette="danger"
-        title={unavailableTitle}
-        description="Попросите отправить новое приглашение."
-      />
-    );
+    return <Alert palette="danger" title={unavailableTitle} description={t('askForNew')} />;
   }
 
   if (invite.isPending) {
     return (
-      <div className="flex flex-col gap-4" role="status" aria-label="Загрузка приглашения">
+      <div className="flex flex-col gap-4" role="status" aria-label={t('loading')}>
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-6 w-64" />
         <Skeleton className="h-10 w-40" />
@@ -81,10 +73,10 @@ export function InviteAcceptance({ token }: InviteAcceptanceProps) {
     return (
       <Alert
         palette="danger"
-        title="Не удалось загрузить приглашение"
-        description="Проверьте подключение и попробуйте ещё раз."
+        title={t('loadFailed')}
+        description={tCommon('errors.connection')}
         action={{
-          label: 'Попробовать ещё раз',
+          label: t('tryAgain'),
           onClick: () => {
             void invite.refetch();
           },
@@ -99,21 +91,17 @@ export function InviteAcceptance({ token }: InviteAcceptanceProps) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <Typography as="h1" size="h3">
-          Вас приглашают в пространство
+          {t('title')}
         </Typography>
         <Typography as="p" size="h4">
           {data.workspaceName}
         </Typography>
         <Typography as="p" color="text-secondary">
-          Ваша роль: {WORKSPACE_ROLE_LABEL[data.role]}
+          {t('yourRole', { role: t(`roles.${data.role}`) })}
         </Typography>
       </div>
       {accept.isError && (
-        <Alert
-          palette="danger"
-          title="Не удалось принять приглашение"
-          description="Попробуйте ещё раз или запросите новую ссылку."
-        />
+        <Alert palette="danger" title={t('acceptFailed')} description={t('acceptFailedHint')} />
       )}
       <div className="flex items-center gap-2">
         <Button
@@ -128,7 +116,7 @@ export function InviteAcceptance({ token }: InviteAcceptanceProps) {
             });
           }}
         >
-          {accept.isPending ? 'Присоединяем…' : 'Присоединиться'}
+          {accept.isPending ? t('joining') : t('join')}
         </Button>
         {accept.isPending && <Spinner size="s" />}
       </div>

@@ -2,31 +2,40 @@
 
 import { useState, type SyntheticEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type FieldError } from 'react-hook-form';
 import { Eye, EyeOff } from 'lucide-react';
 import { PASSWORD_MIN_LENGTH, RegisterRequestSchema, type RegisterRequest } from '@app/contracts';
-import { getApiIssues, hasApiStatus, isApiError, useAuthRegister } from '@/shared/api';
+import {
+  getApiIssues,
+  hasApiStatus,
+  isApiError,
+  useAuthRegister,
+  useApiErrorText,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Checkbox, Field, Input } from '@/shared/ui';
-import { EMAIL_TAKEN_MESSAGE, validationMessage, type RegisterField } from '../model/messages';
+import { validationMessage, type RegisterField } from '../model/messages';
 
 const FIELDS: readonly RegisterField[] = ['name', 'email', 'password', 'confirmPassword'];
 
 function PasswordVisibilityButton({
   visible,
-  label,
+  showLabel,
+  hideLabel,
   onToggle,
 }: {
   visible: boolean;
-  label: string;
+  showLabel: string;
+  hideLabel: string;
   onToggle: () => void;
 }) {
   return (
     <button
       type="button"
       // The name says what a press does; an aria-pressed on top would announce the state twice.
-      aria-label={`${visible ? 'Скрыть' : 'Показать'} ${label}`}
+      aria-label={visible ? hideLabel : showLabel}
       className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:outline-none"
       onMouseDown={(event) => {
         event.preventDefault();
@@ -51,7 +60,10 @@ function PasswordVisibilityButton({
  * schema and checked on submit together with it.
  */
 export function RegisterForm({ next }: { next?: string } = {}) {
+  const t = useTranslations('auth');
+  const tCommon = useTranslations('common');
   const router = useRouter();
+  const apiErrorText = useApiErrorText();
   const registerUser = useAuthRegister();
   const [submitError, setSubmitError] = useState<string>();
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -89,7 +101,7 @@ export function RegisterForm({ next }: { next?: string } = {}) {
           if (currentValue('email') === values.email) {
             setError(
               'email',
-              { type: 'server', message: EMAIL_TAKEN_MESSAGE },
+              { type: 'server', message: apiErrorText(error, 'auth.email_taken') },
               { shouldFocus: true },
             );
           }
@@ -104,14 +116,18 @@ export function RegisterForm({ next }: { next?: string } = {}) {
             recognised = true;
             // Same as the 409: an issue about a value the user has already changed is not shown.
             if (currentValue(field) !== values[field]) continue;
-            setError(field, { type: 'server', message: issue.message }, { shouldFocus: !focused });
+            setError(
+              field,
+              { type: 'server', message: apiErrorText(issue) },
+              { shouldFocus: !focused },
+            );
             focused = true;
           }
           // The api answered, so the connection is fine: do not send the user to check it.
-          if (!recognised) setSubmitError('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.');
+          if (!recognised) setSubmitError(apiErrorText({ code: 'server.internal' }));
           return;
         }
-        setSubmitError('Проверьте подключение к сети и попробуйте ещё раз.');
+        setSubmitError(tCommon('errors.network'));
       }
     },
     () => {
@@ -128,37 +144,41 @@ export function RegisterForm({ next }: { next?: string } = {}) {
 
   const errorText = (field: RegisterField, error: FieldError | undefined) => {
     if (!error) return undefined;
-    return error.type === 'server' ? error.message : validationMessage(field, error.type);
+    return error.type === 'server' ? error.message : validationMessage(t, field, error.type);
   };
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex w-full flex-col gap-5">
       {submitError ? (
-        <Alert palette="danger" title="Не удалось зарегистрироваться" description={submitError} />
+        <Alert palette="danger" title={t('register.form.failed')} description={submitError} />
       ) : null}
       {/* The mockup shows no required markers: every field is required, aria-required says so. */}
-      <Field label="Имя" error={errorText('name', errors.name)}>
+      <Field label={t('register.form.name')} error={errorText('name', errors.name)}>
         <Input
           autoComplete="name"
-          placeholder="Ада Лавлейс"
+          placeholder={t('register.form.namePlaceholder')}
           aria-required
           autoFocus
           {...register('name')}
         />
       </Field>
-      <Field label="Email" error={errorText('email', errors.email)}>
+      <Field label={t('fields.email')} error={errorText('email', errors.email)}>
         <Input
           type="email"
           autoComplete="email"
-          placeholder="you@company.com"
+          placeholder={t('fields.emailPlaceholder')}
           aria-required
           {...register('email')}
         />
       </Field>
       <Field
-        label="Пароль"
+        label={t('fields.password')}
         // The length error says the same thing, so the hint steps aside for an error.
-        hint={errors.password ? undefined : `Не короче ${String(PASSWORD_MIN_LENGTH)} символов`}
+        hint={
+          errors.password
+            ? undefined
+            : t('register.form.passwordHint', { min: PASSWORD_MIN_LENGTH })
+        }
         error={errorText('password', errors.password)}
       >
         <Input
@@ -170,7 +190,8 @@ export function RegisterForm({ next }: { next?: string } = {}) {
           action={
             <PasswordVisibilityButton
               visible={passwordVisible}
-              label="пароль"
+              showLabel={t('passwordToggle.showPassword')}
+              hideLabel={t('passwordToggle.hidePassword')}
               onToggle={() => {
                 setPasswordVisible((visible) => !visible);
               }}
@@ -179,7 +200,10 @@ export function RegisterForm({ next }: { next?: string } = {}) {
           {...register('password')}
         />
       </Field>
-      <Field label="Повторите пароль" error={errorText('confirmPassword', errors.confirmPassword)}>
+      <Field
+        label={t('register.form.confirmPassword')}
+        error={errorText('confirmPassword', errors.confirmPassword)}
+      >
         <Input
           type={confirmPasswordVisible ? 'text' : 'password'}
           autoComplete="new-password"
@@ -189,7 +213,8 @@ export function RegisterForm({ next }: { next?: string } = {}) {
           action={
             <PasswordVisibilityButton
               visible={confirmPasswordVisible}
-              label="повтор пароля"
+              showLabel={t('passwordToggle.showConfirmPassword')}
+              hideLabel={t('passwordToggle.hideConfirmPassword')}
               onToggle={() => {
                 setConfirmPasswordVisible((visible) => !visible);
               }}
@@ -200,7 +225,7 @@ export function RegisterForm({ next }: { next?: string } = {}) {
       </Field>
       <div className="flex flex-col gap-1.5">
         <Checkbox
-          label="Соглашаюсь с условиями использования"
+          label={t('register.form.terms')}
           checked={termsAccepted}
           onCheckedChange={(checked) => {
             setTermsAccepted(checked);
@@ -211,7 +236,7 @@ export function RegisterForm({ next }: { next?: string } = {}) {
         />
         {termsError ? (
           <p id="register-terms-error" className="text-caption text-danger">
-            Нужно согласие с условиями использования
+            {t('register.form.termsRequired')}
           </p>
         ) : null}
       </div>
@@ -222,7 +247,7 @@ export function RegisterForm({ next }: { next?: string } = {}) {
         disabled={!termsAccepted}
         className="w-full"
       >
-        Создать аккаунт
+        {t('register.form.submit')}
       </Button>
     </form>
   );

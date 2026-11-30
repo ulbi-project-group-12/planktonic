@@ -8,7 +8,7 @@
 export type InviteAccept410Code = (typeof InviteAccept410Code)[keyof typeof InviteAccept410Code];
 
 export const InviteAccept410Code = {
-  invite_expired: 'invite_expired',
-  invite_consumed: 'invite_consumed',
-  invite_revoked: 'invite_revoked',
+  inviteexpired: 'invite.expired',
+  inviteconsumed: 'invite.consumed',
+  inviterevoked: 'invite.revoked',
 } as const;

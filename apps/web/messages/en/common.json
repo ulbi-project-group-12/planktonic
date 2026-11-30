@@ -1,0 +1,18 @@
+{
+  "localeSwitcher": {
+    "label": "Language",
+    "names": {
+      "en": "English",
+      "ru": "Русский"
+    }
+  },
+  "actions": {
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "save": "Save"
+  },
+  "errors": {
+    "network": "Check your internet connection and try again.",
+    "connection": "Check your connection and try again."
+  }
+}

@@ -26,7 +26,7 @@ describe('VerifyLinkCard', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<VerifyLinkCard token="link-token" />);
+    renderWithApi(<VerifyLinkCard token="link-token" />, { locale: 'ru' });
 
     expect(await screen.findByText('Email подтверждён')).toBeVisible();
     expect(posted).toEqual({ token: 'link-token' });
@@ -43,7 +43,7 @@ describe('VerifyLinkCard', () => {
         return HttpResponse.json({ status: 'confirmed' });
       }),
     );
-    renderWithApi(<VerifyLinkCard token="link-token" />);
+    renderWithApi(<VerifyLinkCard token="link-token" />, { locale: 'ru' });
 
     await screen.findByText('Email подтверждён');
     expect(calls).toBe(1);
@@ -51,10 +51,10 @@ describe('VerifyLinkCard', () => {
 
   it('reads a second open of the same link as already used', async () => {
     // 'valid' is consumed on the first confirm; a remount asks again and gets the 409.
-    renderWithApi(<VerifyLinkCard token="valid" />);
+    renderWithApi(<VerifyLinkCard token="valid" />, { locale: 'ru' });
     await screen.findByText('Email подтверждён');
 
-    renderWithApi(<VerifyLinkCard token="valid" />);
+    renderWithApi(<VerifyLinkCard token="valid" />, { locale: 'ru' });
     await waitFor(() => {
       expect(screen.getAllByText('Ссылка уже использована')).not.toHaveLength(0);
     });
@@ -62,7 +62,7 @@ describe('VerifyLinkCard', () => {
 
   it('shows the dead-link outcome for an expired token and offers a new letter', async () => {
     const user = userEvent.setup();
-    renderWithApi(<VerifyLinkCard token="expired" />);
+    renderWithApi(<VerifyLinkCard token="expired" />, { locale: 'ru' });
 
     expect(await screen.findByText('Ссылка недействительна')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Запросить новую ссылку' }));
@@ -70,7 +70,7 @@ describe('VerifyLinkCard', () => {
   });
 
   it('treats an unknown token as a dead link', async () => {
-    renderWithApi(<VerifyLinkCard token="no-such-token" />);
+    renderWithApi(<VerifyLinkCard token="no-such-token" />, { locale: 'ru' });
 
     expect(await screen.findByText('Ссылка недействительна')).toBeVisible();
   });
@@ -84,7 +84,7 @@ describe('VerifyLinkCard', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<VerifyLinkCard token="link-token" />);
+    renderWithApi(<VerifyLinkCard token="link-token" />, { locale: 'ru' });
 
     const banner = await screen.findByRole('alert');
     expect(banner).toHaveTextContent('Не удалось подтвердить email');
@@ -101,8 +101,29 @@ describe('VerifyLinkCard', () => {
         HttpResponse.json({ statusCode: 500, message: 'Internal server error' }, { status: 500 }),
       ),
     );
-    renderWithApi(<VerifyLinkCard token="link-token" />);
+    renderWithApi(<VerifyLinkCard token="link-token" />, { locale: 'ru' });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Сервер ответил ошибкой');
+  });
+});
+
+describe('VerifyLinkCard in English', () => {
+  it.each([
+    { status: 200, title: 'Email confirmed', action: 'Sign in' },
+    { status: 409, title: 'This link has already been used', action: 'Sign in' },
+    { status: 410, title: 'This link is no longer valid', action: 'Request a new link' },
+    { status: 500, title: 'Couldn’t confirm your email', action: 'Retry' },
+  ])('words the $status outcome in English', async ({ status, title, action }) => {
+    server.use(
+      http.post('*/api/auth/verify-email', () =>
+        status === 200
+          ? HttpResponse.json({ status: 'confirmed' })
+          : HttpResponse.json({ statusCode: status }, { status }),
+      ),
+    );
+    renderWithApi(<VerifyLinkCard token={`en-${String(status)}`} />, { locale: 'en' });
+
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(screen.getByRole('button', { name: action })).toBeVisible();
   });
 });

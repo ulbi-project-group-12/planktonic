@@ -1,9 +1,4 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   type GetMessagesQuery,
   type GetMessagesResponse,
@@ -11,6 +6,7 @@ import {
   type MessageResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import { apiError } from '../../core/errors/api-error.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { channelRoom } from '../../core/realtime/rooms.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
@@ -66,22 +62,22 @@ export class MessagesService {
   ): Promise<CreateMessageResult> {
     const channel = await this.access.assertCanRead({ id: authorId }, channelId);
     if (!(await this.access.can({ id: authorId }, 'channel.message.send', { channel }))) {
-      throw new ForbiddenException('Cannot send messages to this channel');
+      throw apiError(403, 'message.send_forbidden');
     }
     const result = await this.repository.create(channelId, authorId, clientMsgId, body, (facts) =>
       this.access.canSendMessageFacts(facts),
     );
     if (result === null) {
-      throw new NotFoundException('Channel not found');
+      throw apiError(404, 'channel.not_found');
     }
     if (result === 'forbidden') {
-      throw new ForbiddenException('Cannot send messages to this channel');
+      throw apiError(403, 'message.send_forbidden');
     }
     // A key is per message, so a "retry" into another channel is a client bug, not a retry.
     // The path keeps its letter case (ChannelMessagesParams) and Postgres returns lowercase: compare
     // lowercased.
     if (!result.created && result.row.channelId !== channelId.toLowerCase()) {
-      throw new ConflictException('clientMsgId was already used in another channel');
+      throw apiError(409, 'message.client_msg_id_reused');
     }
     const message = toResponse(result.row);
     if (result.created) {

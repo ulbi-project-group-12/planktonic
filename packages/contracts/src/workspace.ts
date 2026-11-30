@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { HttpErrorResponse } from './errors.js';
+import { HttpErrorResponse, ValidationIssue } from './errors.js';
 
 export const WorkspaceRoleSchema = z.enum(['MEMBER', 'ADMIN', 'OWNER']);
 
@@ -16,6 +16,7 @@ export const WorkspaceSlug = z
   .regex(WORKSPACE_SLUG_PATTERN, { error: 'Expected a workspace slug like my-team' })
   .refine((slug) => !(RESERVED_WORKSPACE_SLUGS as readonly string[]).includes(slug), {
     error: 'This slug is reserved',
+    params: { code: 'workspace.slug_reserved' },
   })
   .brand<'WorkspaceSlug'>();
 
@@ -31,7 +32,10 @@ export const CreateWorkspaceRequestSchema = z.object({
     .min(1)
     .max(WORKSPACE_NAME_MAX_LENGTH)
     // PostgreSQL text cannot store U+0000: without this check the insert fails with a 500.
-    .refine((name) => !name.includes('\u0000'), 'Name must not contain a null character'),
+    .refine((name) => !name.includes('\u0000'), {
+      error: 'Name must not contain a null character',
+      params: { code: 'validation.null_character' },
+    }),
   slug: WorkspaceSlug,
 });
 
@@ -62,7 +66,8 @@ export type WorkspaceSlugParams = z.infer<typeof WorkspaceSlugParamsSchema>;
 
 export const WorkspaceSlugConflictResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(409),
-  issues: z.array(z.object({ path: z.literal('slug'), message: z.string() })).min(1),
+  code: z.literal('workspace.slug_taken'),
+  issues: z.array(ValidationIssue.extend({ path: z.literal('slug') })).min(1),
 });
 
 export type WorkspaceSlugConflictResponse = z.infer<typeof WorkspaceSlugConflictResponseSchema>;

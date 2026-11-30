@@ -231,7 +231,9 @@ describe('CreateWorkspaceForm', () => {
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     await user.click(continueButton());
 
-    expect(await screen.findByText('Этот адрес уже занят — придумайте другой')).toBeVisible();
+    expect(
+      await screen.findByText('This address is already taken. Choose another one.'),
+    ).toBeVisible();
     // Keyboard and screen-reader users land on the field they have to fix.
     expect(screen.getByLabelText(/Адрес/)).toHaveFocus();
     expect(screen.queryByText('Пригласите участников')).not.toBeInTheDocument();
@@ -252,14 +254,16 @@ describe('CreateWorkspaceForm', () => {
 
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     await user.click(continueButton());
-    expect(await screen.findByText('Этот адрес уже занят — придумайте другой')).toBeVisible();
+    expect(
+      await screen.findByText('This address is already taken. Choose another one.'),
+    ).toBeVisible();
 
     await user.type(screen.getByLabelText(/Название/), ' 2');
 
     expect(screen.getByLabelText(/Адрес/)).toHaveValue('my-team-2');
     await waitFor(() => {
       expect(
-        screen.queryByText('Этот адрес уже занят — придумайте другой'),
+        screen.queryByText('This address is already taken. Choose another one.'),
       ).not.toBeInTheDocument();
     });
   });
@@ -289,7 +293,9 @@ describe('CreateWorkspaceForm', () => {
 
     await waitFor(() => expect(submit).toBeEnabled());
     expect(screen.getByLabelText(/Адрес/)).toHaveValue('my-team-2');
-    expect(screen.queryByText('Этот адрес уже занят — придумайте другой')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('This address is already taken. Choose another one.'),
+    ).not.toBeInTheDocument();
   });
 
   it('puts the field issues of a 400 next to their fields', async () => {
@@ -360,7 +366,7 @@ describe('CreateWorkspaceForm', () => {
     await user.click(continueButton());
 
     const banner = await screen.findByRole('alert');
-    expect(banner).toHaveTextContent('Сервер ответил ошибкой');
+    expect(banner).toHaveTextContent('The server answered with an error');
     expect(banner).not.toHaveTextContent('подключение к сети');
   });
 

@@ -24,7 +24,7 @@ describe('AcceptInviteOutcomeSchema', () => {
 describe('invite error responses', () => {
   const notFound = {
     statusCode: 404,
-    code: 'invite_not_found',
+    code: 'invite.not_found',
     message: 'Invite not found',
     error: 'Not Found',
   };
@@ -34,7 +34,7 @@ describe('invite error responses', () => {
     expect(InviteNotFoundResponseSchema.parse(notFound)).toEqual(notFound);
   });
 
-  it.each(['invite_expired', 'invite_consumed', 'invite_revoked'])(
+  it.each(['invite.expired', 'invite.consumed', 'invite.revoked'])(
     'accepts a 410 with code %s',
     (code) => {
       const response = { ...gone, code };
@@ -47,7 +47,7 @@ describe('invite error responses', () => {
       false,
     );
     expect(
-      InviteNotFoundResponseSchema.safeParse({ ...notFound, code: 'invite_expired' }).success,
+      InviteNotFoundResponseSchema.safeParse({ ...notFound, code: 'invite.expired' }).success,
     ).toBe(false);
   });
 });

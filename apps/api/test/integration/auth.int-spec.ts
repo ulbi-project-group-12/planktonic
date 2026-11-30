@@ -165,7 +165,11 @@ it('returns the authenticated profile and rejects the token after account deacti
     headers: { authorization: `Bearer ${accessToken}` },
   });
   expect(rejected.status).toBe(401);
-  expect(await rejected.json()).toEqual({ statusCode: 401, message: 'Unauthorized' });
+  expect(await rejected.json()).toEqual({
+    statusCode: 401,
+    code: 'auth.unauthorized',
+    message: 'Unauthorized',
+  });
 });
 
 async function failLogin(email: string, instance: number): Promise<Response> {
@@ -187,6 +191,7 @@ it.each([true, false])(
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({
         statusCode: 401,
+        code: 'auth.invalid_credentials',
         message: 'Invalid email or password',
         error: 'Unauthorized',
       });
@@ -196,6 +201,7 @@ it.each([true, false])(
     expect(limited.status).toBe(429);
     expect(await limited.json()).toEqual({
       statusCode: 429,
+      code: 'auth.too_many_login_attempts',
       message: 'Too many login attempts',
       retryAfterSeconds: 1,
     });

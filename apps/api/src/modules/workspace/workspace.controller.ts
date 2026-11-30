@@ -60,7 +60,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   list(@CurrentUser() user: AuthenticatedUser): Promise<ListWorkspacesResponse> {
     return this.workspaceService.listForUser(user.id);
@@ -74,7 +74,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
   getBySlug(
@@ -92,7 +92,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
   listMembers(
@@ -111,7 +111,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(403, 'Member removal forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Workspace or member not found', HttpErrorResponse)
@@ -134,7 +134,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(403, 'Role change forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Workspace or member not found', HttpErrorResponse)
@@ -161,7 +161,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
   listProjects(
@@ -179,7 +179,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
   getProject(
@@ -197,7 +197,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(403, 'Project update forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
@@ -217,7 +217,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(403, 'Project creation forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
@@ -238,7 +238,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(403, 'Invitation list forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
@@ -257,7 +257,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(403, 'Invitation creation forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
@@ -278,7 +278,7 @@ export class WorkspaceController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(409, 'Workspace slug is already in use', WorkspaceSlugConflictResponseSchema)
   create(

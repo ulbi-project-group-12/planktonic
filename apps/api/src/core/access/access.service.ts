@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type {
   ChannelRole,
   ChannelType,
@@ -6,6 +6,7 @@ import type {
   WsRole,
 } from '../../generated/prisma/enums.js';
 import { AccessRepository } from './access.repository.js';
+import { apiError } from '../errors/api-error.js';
 
 const OWNER = 'OWNER' satisfies WsRole;
 const ADMIN = 'ADMIN' satisfies WsRole;
@@ -266,7 +267,7 @@ export class AccessService {
   async assertCanRead(user: { id: string }, channelId: string) {
     const channel = await this.repository.findChannel(channelId);
     if (!channel || !(await this.canReadChannel(user, channel))) {
-      throw new NotFoundException('Channel not found');
+      throw apiError(404, 'channel.not_found');
     }
     return channel;
   }

@@ -1,9 +1,11 @@
-import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { Typography } from '@/shared/ui';
+import { useTranslations } from 'next-intl';
+import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { LandingCta } from './landing-cta';
 
 /** The closing call to action before the footer. */
 export function CtaSection() {
+  const t = useTranslations('landing.closing');
   return (
     <section className="border-b border-line">
       <div className="mx-auto max-w-6xl px-4 py-12 desktop-s:px-6 desktop-s:py-20">
@@ -15,10 +17,10 @@ export function CtaSection() {
             color="on-brand"
             className="max-w-2xl tracking-[-0.015em] desktop-s:text-h2"
           >
-            Соберите команду в {PRODUCT_DISPLAY_NAME}
+            {t('title', { product: PRODUCT_DISPLAY_NAME })}
           </Typography>
           <Typography as="p" size="body-l" color="on-brand" className="max-w-xl opacity-80">
-            Создайте пространство за минуту и пригласите команду ссылкой
+            {t('lead')}
           </Typography>
           {/* secondary sits on bg-sunken, which reads on the brand fill in both themes. */}
           <LandingCta variant="secondary" />

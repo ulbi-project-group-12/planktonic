@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { useStore } from 'zustand';
 import { restoreSession, sessionStore } from '@/shared/api';
 import { routes } from '@/shared/config';
@@ -26,8 +27,6 @@ function waitForRestore(): Promise<void> {
 }
 
 interface LandingCtaProps {
-  /** Button label; «Зарегистрироваться» almost everywhere. */
-  label?: string;
   size?: ButtonProps['size'];
   variant?: ButtonProps['variant'];
   fullWidth?: boolean;
@@ -42,12 +41,12 @@ interface LandingCtaProps {
  * the answer is usually already known; otherwise the button waits for it.
  */
 export function LandingCta({
-  label = 'Зарегистрироваться',
   size = 'l',
   variant = 'solid',
   fullWidth = false,
   className,
 }: LandingCtaProps) {
+  const t = useTranslations('landing.cta');
   const router = useRouter();
   const accessToken = useStore(sessionStore, (state) => state.accessToken);
   const [deciding, setDeciding] = useState(false);
@@ -76,8 +75,8 @@ export function LandingCta({
         if (state.restoreStatus === 'error') {
           toast({
             palette: 'danger',
-            title: 'Не удалось проверить сессию',
-            description: 'Проверьте подключение к сети и попробуйте ещё раз.',
+            title: t('sessionErrorTitle'),
+            description: t('sessionErrorDescription'),
           });
           return;
         }
@@ -104,7 +103,7 @@ export function LandingCta({
         handleClick();
       }}
     >
-      {label}
+      {t('signUp')}
     </Button>
   );
 }
@@ -115,12 +114,13 @@ export function LandingLoginButton({
   size = 'l',
   className,
 }: Pick<LandingCtaProps, 'size' | 'className'>) {
+  const t = useTranslations('landing.cta');
   return (
     <Link
       href={routes.login()}
       className={buttonClassName({ variant: 'secondary', size, className })}
     >
-      Войти
+      {t('logIn')}
     </Link>
   );
 }

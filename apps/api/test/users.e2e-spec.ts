@@ -110,7 +110,11 @@ describe('PATCH /api/users/me', () => {
     const response = await patchMe({ name: 'Grace' }, false);
 
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ statusCode: 401, message: 'Unauthorized' });
+    expect(await response.json()).toEqual({
+      statusCode: 401,
+      code: 'auth.unauthorized',
+      message: 'Unauthorized',
+    });
     expect(updateProfile).not.toHaveBeenCalled();
   });
 });

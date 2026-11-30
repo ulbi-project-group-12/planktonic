@@ -20,7 +20,7 @@ describe('InviteAcceptance', () => {
 
   it('shows a skeleton while the invite loads', () => {
     server.use(http.get('/api/invites/:token', () => new Promise(() => {})));
-    renderWithApi(<InviteAcceptance token="tok" />);
+    renderWithApi(<InviteAcceptance token="tok" />, { locale: 'ru' });
     expect(screen.getByRole('status')).toBeInTheDocument();
   });
 
@@ -38,7 +38,7 @@ describe('InviteAcceptance', () => {
         HttpResponse.json({ workspaceSlug: 'demo-hq', outcome: 'joined' }),
       ),
     );
-    renderWithApi(<InviteAcceptance token="tok42" />);
+    renderWithApi(<InviteAcceptance token="tok42" />, { locale: 'ru' });
 
     expect(await screen.findByText('Demo HQ')).toBeInTheDocument();
     expect(screen.getByText('Ваша роль: Участник')).toBeInTheDocument();
@@ -68,7 +68,7 @@ describe('InviteAcceptance', () => {
         HttpResponse.json({ workspaceSlug: 'demo-hq', outcome: 'joined' }),
       ),
     );
-    renderWithApi(<InviteAcceptance token="tok9" />);
+    renderWithApi(<InviteAcceptance token="tok9" />, { locale: 'ru' });
     await screen.findByText('Demo HQ');
 
     await user.click(screen.getByRole('button', { name: 'Присоединиться' }));
@@ -93,7 +93,7 @@ describe('InviteAcceptance', () => {
         HttpResponse.json({ workspaceSlug: 'demo-hq', outcome: 'joined' }),
       ),
     );
-    const { queryClient } = renderWithApi(<InviteAcceptance token="tok7" />);
+    const { queryClient } = renderWithApi(<InviteAcceptance token="tok7" />, { locale: 'ru' });
     // The list was loaded before the join and does not have the new workspace.
     queryClient.setQueryData(getWorkspaceListQueryKey(), []);
     await screen.findByText('Demo HQ');
@@ -114,12 +114,12 @@ describe('InviteAcceptance', () => {
       ),
       http.post('/api/invites/tok410/accept', () =>
         HttpResponse.json(
-          { statusCode: 410, code: 'invite_consumed', message: 'Gone', error: 'Gone' },
+          { statusCode: 410, code: 'invite.consumed', message: 'Gone', error: 'Gone' },
           { status: 410 },
         ),
       ),
     );
-    renderWithApi(<InviteAcceptance token="tok410" />);
+    renderWithApi(<InviteAcceptance token="tok410" />, { locale: 'ru' });
     await screen.findByText('Demo HQ');
 
     await user.click(screen.getByRole('button', { name: 'Присоединиться' }));
@@ -139,7 +139,7 @@ describe('InviteAcceptance', () => {
         HttpResponse.json({ statusCode: 503 }, { status: 503 }),
       ),
     );
-    renderWithApi(<InviteAcceptance token="tok503" />);
+    renderWithApi(<InviteAcceptance token="tok503" />, { locale: 'ru' });
     await screen.findByText('Demo HQ');
 
     await user.click(screen.getByRole('button', { name: 'Присоединиться' }));
@@ -163,7 +163,7 @@ describe('InviteAcceptance', () => {
             });
       }),
     );
-    renderWithApi(<InviteAcceptance token="tok500" />);
+    renderWithApi(<InviteAcceptance token="tok500" />, { locale: 'ru' });
 
     expect(await screen.findByText('Не удалось загрузить приглашение')).toBeInTheDocument();
     expect(screen.queryByText(/Ссылка недействительна/)).not.toBeInTheDocument();
@@ -175,9 +175,9 @@ describe('InviteAcceptance', () => {
   });
 
   it.each([
-    { status: 404, code: 'invite_not_found', title: 'Приглашение не найдено' },
-    { status: 410, code: 'invite_expired', title: 'Срок действия ссылки истёк' },
-    { status: 410, code: 'invite_revoked', title: 'Приглашение отозвано' },
+    { status: 404, code: 'invite.not_found', title: 'Invitation not found' },
+    { status: 410, code: 'invite.expired', title: 'The link has expired' },
+    { status: 410, code: 'invite.revoked', title: 'The invitation has been revoked' },
   ])('shows $title for a preview with $code', async ({ status, code, title }) => {
     server.use(
       http.get('/api/invites/dead', () =>
@@ -187,9 +187,10 @@ describe('InviteAcceptance', () => {
         ),
       ),
     );
-    renderWithApi(<InviteAcceptance token="dead" />);
+    renderWithApi(<InviteAcceptance token="dead" />, { locale: 'en' });
     expect(await screen.findByText(title)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Присоединиться' })).not.toBeInTheDocument();
+    expect(screen.getByText('Ask for a new invitation.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Join' })).not.toBeInTheDocument();
   });
 
   it('shows a link to the workspace for an existing member without navigating automatically', async () => {
@@ -202,7 +203,7 @@ describe('InviteAcceptance', () => {
         HttpResponse.json({ workspaceSlug: 'demo-hq', outcome: 'already_member' }),
       ),
     );
-    renderWithApi(<InviteAcceptance token="member" />);
+    renderWithApi(<InviteAcceptance token="member" />, { locale: 'ru' });
     await user.click(await screen.findByRole('button', { name: 'Присоединиться' }));
     expect(await screen.findByText('Вы уже участник этого пространства')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Открыть пространство' })).toHaveAttribute(
@@ -210,5 +211,37 @@ describe('InviteAcceptance', () => {
       '/workspaces/demo-hq',
     );
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe('InviteAcceptance in English', () => {
+  it.each([
+    { role: 'OWNER', en: 'Owner', ru: 'Владелец' },
+    { role: 'ADMIN', en: 'Admin', ru: 'Админ' },
+    { role: 'MEMBER', en: 'Member', ru: 'Участник' },
+  ] as const)('names the $role role in both languages', async ({ role, en, ru }) => {
+    server.use(
+      http.get('/api/invites/role', () =>
+        HttpResponse.json({ workspaceName: 'Demo HQ', workspaceSlug: 'demo-hq', role }),
+      ),
+    );
+    const { unmount } = renderWithApi(<InviteAcceptance token="role" />, { locale: 'en' });
+    expect(await screen.findByText(`Your role: ${en}`)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'You’re invited to a workspace' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Join' })).toBeEnabled();
+    unmount();
+
+    renderWithApi(<InviteAcceptance token="role" />, { locale: 'ru' });
+    expect(await screen.findByText(`Ваша роль: ${ru}`)).toBeInTheDocument();
+  });
+
+  it('offers a retry in English when the invite fails to load', async () => {
+    server.use(
+      http.get('/api/invites/flaky', () => HttpResponse.json({ statusCode: 503 }, { status: 503 })),
+    );
+    renderWithApi(<InviteAcceptance token="flaky" />, { locale: 'en' });
+    expect(await screen.findByText('Couldn’t load the invitation')).toBeVisible();
+    expect(screen.getByText('Check your connection and try again.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
   });
 });

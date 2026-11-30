@@ -111,7 +111,7 @@ describe('CreateChannelForm', () => {
     await waitFor(() => {
       expect(nameField()).toHaveAttribute('aria-invalid', 'true');
       expect(nameField()).toHaveAccessibleDescription(
-        'Это название уже занято — придумайте другое',
+        'This name is already taken. Choose another one.',
       );
     });
     expect(nameField()).toHaveFocus();
@@ -164,9 +164,7 @@ describe('CreateChannelForm', () => {
     await waitFor(() => {
       expect(submitButton()).toBeDisabled();
     });
-    expect(
-      screen.getByText('Создавать каналы могут только участники проекта.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Only project members can create channels.')).toBeInTheDocument();
   });
 
   it('shows the forbidden banner when the api still answers 403', async () => {
@@ -185,7 +183,7 @@ describe('CreateChannelForm', () => {
     await user.click(submitButton());
 
     expect(
-      await screen.findByText('Создавать каналы могут только участники проекта.'),
+      await screen.findByText('Only project members can create channels.'),
     ).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
@@ -202,7 +200,7 @@ describe('CreateChannelForm', () => {
     await user.type(nameField(), 'общий');
     await user.click(submitButton());
     expect(
-      await screen.findByText('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'),
+      await screen.findByText('The server answered with an error. Try again a little later.'),
     ).toBeInTheDocument();
 
     server.use(http.post(createUrl, () => HttpResponse.error()));

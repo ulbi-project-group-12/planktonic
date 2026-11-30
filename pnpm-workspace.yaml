@@ -15,6 +15,8 @@ updateNotifier: false
 # Install-script approvals (D-06): true runs the package's build script, false skips it.
 # Anything unlisted fails the install with ERR_PNPM_IGNORED_BUILDS.
 allowBuilds:
+  # next-intl's message extractor watcher; it ships prebuilt binaries, we don't use the extractor.
+  '@parcel/watcher': false
   '@prisma/engines': true
   '@scarf/scarf': false
   '@swc/core': true
@@ -72,6 +74,7 @@ catalog:
   msw: 3.0.4
   nestjs-pino: 5.3.1
   next: 16.4.5
+  next-intl: 4.15.1
   orval: 8.47.0
   pg: 8.23.1
   pino: 10.4.0

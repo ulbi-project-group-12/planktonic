@@ -121,7 +121,11 @@ it('refuses a request without a token and the token of a deactivated user', asyn
 
   const anonymous = await patchMe({ name: 'Lovelace' });
   expect(anonymous.status).toBe(401);
-  expect(await anonymous.json()).toEqual({ statusCode: 401, message: 'Unauthorized' });
+  expect(await anonymous.json()).toEqual({
+    statusCode: 401,
+    code: 'auth.unauthorized',
+    message: 'Unauthorized',
+  });
 
   const deactivated = await stand.prisma.user.update({
     where: { id: ada.id },
@@ -129,7 +133,11 @@ it('refuses a request without a token and the token of a deactivated user', asyn
   });
   const rejected = await patchMe({ name: 'Lovelace' }, ada.id);
   expect(rejected.status).toBe(401);
-  expect(await rejected.json()).toEqual({ statusCode: 401, message: 'Unauthorized' });
+  expect(await rejected.json()).toEqual({
+    statusCode: 401,
+    code: 'auth.unauthorized',
+    message: 'Unauthorized',
+  });
 
   await expect(stand.prisma.user.findUniqueOrThrow({ where: { id: ada.id } })).resolves.toEqual(
     deactivated,

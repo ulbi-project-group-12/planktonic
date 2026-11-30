@@ -1,0 +1,11 @@
+{
+  "metadata": {
+    "description": "The work messenger for development teams."
+  },
+  "themeSwitcher": {
+    "trigger": "Color theme",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  }
+}

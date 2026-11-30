@@ -1,4 +1,4 @@
-// Таблица сообщений
+// Messages table
 model Message {
   id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   channelId   String   @map("channel_id") @db.Uuid

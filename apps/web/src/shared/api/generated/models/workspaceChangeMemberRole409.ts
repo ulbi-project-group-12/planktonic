@@ -4,6 +4,8 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ErrorCode } from './errorCode';
+import type { ErrorParams } from './errorParams';
 
 export type WorkspaceChangeMemberRole409 = {
   /**
@@ -11,6 +13,8 @@ export type WorkspaceChangeMemberRole409 = {
    * @maximum 9007199254740991
    */
   statusCode: number;
+  code: ErrorCode;
+  params?: ErrorParams;
   message: string;
   error: string;
 };
