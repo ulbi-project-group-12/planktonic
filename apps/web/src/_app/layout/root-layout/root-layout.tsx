@@ -5,14 +5,16 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
+import { NextIntlClientProvider } from 'next-intl';
+import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { THEME_STORAGE_KEY } from '@/features/theme-switch';
-import { DEFAULT_LOCALE, getRequestOrigin, parseLocale } from '@/shared/lib';
+import { LOCALE_TAGS } from '@/shared/i18n';
+import { getRequestOrigin } from '@/shared/lib';
 import { Toaster } from '@/shared/ui/toast';
 import { TooltipProvider } from '@/shared/ui/tooltip';
 import '../../styles/globals.css';
 import { ApiProviders } from '../api-providers';
-import { LANDING_LOCALE_HEADER } from '../../proxy';
 import { getThemeInitScript } from './theme-init-script';
 
 /**
@@ -21,18 +23,19 @@ import { getThemeInitScript } from './theme-init-script';
  * build-time env. A `NEXT_PUBLIC_*` value would be frozen into the image at build time.
  */
 export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('layout.metadata');
   return {
     title: PRODUCT_DISPLAY_NAME,
-    description: 'Work messenger for development teams.',
+    description: t('description'),
     metadataBase: new URL(getRequestOrigin(await headers())),
   };
 }
 
 export async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
-  // The app is Russian; only the landing at `/` can be English, and the proxy says which.
-  const lang = parseLocale((await headers()).get(LANDING_LOCALE_HEADER)) ?? DEFAULT_LOCALE;
+  // The request's language (UL-450): profile → switcher cookie → Accept-Language → en.
+  const locale = await getLocale();
   return (
-    <html lang={lang} suppressHydrationWarning>
+    <html lang={LOCALE_TAGS[locale].lang} suppressHydrationWarning>
       <head>
         {/* The inline script must execute before the first paint to avoid a theme flash.
             It is generated from a static, self-contained function and contains no user input. */}
@@ -43,11 +46,15 @@ export async function RootLayout({ children }: Readonly<{ children: ReactNode }>
         />
       </head>
       <body>
-        {/* Radix Tooltip throws outside a provider: one for the whole app. */}
-        <ApiProviders>
-          <TooltipProvider>{children}</TooltipProvider>
-        </ApiProviders>
-        <Toaster />
+        {/* Client components get the locale, this locale's messages and the formats from
+            the request config. */}
+        <NextIntlClientProvider>
+          {/* Radix Tooltip throws outside a provider: one for the whole app. */}
+          <ApiProviders>
+            <TooltipProvider>{children}</TooltipProvider>
+          </ApiProviders>
+          <Toaster />
+        </NextIntlClientProvider>
       </body>
     </html>
   );

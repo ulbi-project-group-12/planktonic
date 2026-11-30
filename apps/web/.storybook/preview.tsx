@@ -1,9 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { Decorator, Preview } from '@storybook/nextjs-vite';
+import { NextIntlClientProvider } from 'next-intl';
 // Tailwind 4 + the design tokens: the same globals the root layout loads.
 import '../src/_app/styles/globals.css';
 import { createQueryClient } from '../src/shared/api';
+import { formats, isLocale } from '../src/shared/i18n';
+import { messages } from '../src/shared/i18n/messages';
 import { TooltipProvider } from '../src/shared/ui/tooltip';
 
 const ApiDecorator: Decorator = (Story) => {
@@ -14,6 +17,22 @@ const ApiDecorator: Decorator = (Story) => {
         <Story />
       </TooltipProvider>
     </QueryClientProvider>
+  );
+};
+
+/** The root layout's i18n provider, in the toolbar's language (UL-450). */
+const IntlDecorator: Decorator = (Story, context) => {
+  const locale = isLocale(context.globals.locale) ? context.globals.locale : 'en';
+  return (
+    <NextIntlClientProvider
+      key={locale}
+      locale={locale}
+      messages={messages[locale]}
+      formats={formats}
+      timeZone="UTC"
+    >
+      <Story />
+    </NextIntlClientProvider>
   );
 };
 
@@ -61,11 +80,24 @@ const preview: Preview = {
         dynamicTitle: true,
       },
     },
+    locale: {
+      description: 'UI language for all stories',
+      toolbar: {
+        title: 'Language',
+        icon: 'globe',
+        items: [
+          { value: 'en', title: 'English' },
+          { value: 'ru', title: 'Русский' },
+        ],
+        dynamicTitle: true,
+      },
+    },
   },
   initialGlobals: {
     theme: 'light',
+    locale: 'en',
   },
-  decorators: [ThemeDecorator, ApiDecorator],
+  decorators: [ThemeDecorator, ApiDecorator, IntlDecorator],
 };
 
 export default preview;

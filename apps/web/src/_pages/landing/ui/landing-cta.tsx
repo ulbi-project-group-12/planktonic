@@ -3,12 +3,12 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { useStore } from 'zustand';
 import { restoreSession, sessionStore } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, buttonClassName, type ButtonProps } from '@/shared/ui/button';
 import { toast } from '@/shared/ui/toast';
-import type { LandingDictionary } from '../config/dictionaries';
 
 /** Waits until the silent refresh in flight settles (the token is remembered per tab). */
 function waitForRestore(): Promise<void> {
@@ -27,11 +27,6 @@ function waitForRestore(): Promise<void> {
 }
 
 interface LandingCtaProps {
-  /** The button label and the session-error toast, in the landing's language. */
-  labels: Pick<
-    LandingDictionary['cta'],
-    'signUp' | 'sessionErrorTitle' | 'sessionErrorDescription'
-  >;
   size?: ButtonProps['size'];
   variant?: ButtonProps['variant'];
   fullWidth?: boolean;
@@ -46,12 +41,12 @@ interface LandingCtaProps {
  * the answer is usually already known; otherwise the button waits for it.
  */
 export function LandingCta({
-  labels,
   size = 'l',
   variant = 'solid',
   fullWidth = false,
   className,
 }: LandingCtaProps) {
+  const t = useTranslations('landing.cta');
   const router = useRouter();
   const accessToken = useStore(sessionStore, (state) => state.accessToken);
   const [deciding, setDeciding] = useState(false);
@@ -80,8 +75,8 @@ export function LandingCta({
         if (state.restoreStatus === 'error') {
           toast({
             palette: 'danger',
-            title: labels.sessionErrorTitle,
-            description: labels.sessionErrorDescription,
+            title: t('sessionErrorTitle'),
+            description: t('sessionErrorDescription'),
           });
           return;
         }
@@ -108,7 +103,7 @@ export function LandingCta({
         handleClick();
       }}
     >
-      {labels.signUp}
+      {t('signUp')}
     </Button>
   );
 }
@@ -116,16 +111,16 @@ export function LandingCta({
 /** «Войти» — a link to the login in the button look, for the header and the hero: a real
  *  anchor, so the context menu, «open in a new tab» and screen readers all work natively. */
 export function LandingLoginButton({
-  label,
   size = 'l',
   className,
-}: Pick<LandingCtaProps, 'size' | 'className'> & { label: string }) {
+}: Pick<LandingCtaProps, 'size' | 'className'>) {
+  const t = useTranslations('landing.cta');
   return (
     <Link
       href={routes.login()}
       className={buttonClassName({ variant: 'secondary', size, className })}
     >
-      {label}
+      {t('logIn')}
     </Link>
   );
 }

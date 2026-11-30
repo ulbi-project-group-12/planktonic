@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { GitPullRequest } from 'lucide-react';
 import { Avatar, Typography } from '@/shared/ui';
-import type { LandingDictionary } from '../config/dictionaries';
+import { useTranslations } from 'next-intl';
+import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { LandingCta, LandingLoginButton } from './landing-cta';
 
 function MockMessage({
@@ -34,7 +35,8 @@ function MockMessage({
  * a task is created from the message, the PR arrives from GitHub. Pure markup on the
  * design tokens, no interactivity: an illustration, not a prototype.
  */
-function ChatMockup({ t }: Readonly<{ t: LandingDictionary['mockup'] }>) {
+function ChatMockup() {
+  const t = useTranslations('landing.mockup');
   return (
     <div
       aria-hidden
@@ -42,17 +44,17 @@ function ChatMockup({ t }: Readonly<{ t: LandingDictionary['mockup'] }>) {
     >
       <div className="flex items-center gap-2 border-b border-line pb-3">
         <Typography weight="700" size="body-s">
-          {t.channel}
+          {t('channel')}
         </Typography>
         <Typography size="caption" color="text-muted">
-          {t.members}
+          {t('members')}
         </Typography>
       </div>
-      <MockMessage name={t.first.name} time={t.first.time}>
-        {t.first.text}
+      <MockMessage name={t('first.name')} time={t('first.time')}>
+        {t('first.text')}
       </MockMessage>
-      <MockMessage name={t.second.name} time={t.second.time}>
-        {t.second.text}
+      <MockMessage name={t('second.name')} time={t('second.time')}>
+        {t('second.text')}
       </MockMessage>
       <div className="ml-11 flex flex-col gap-1 rounded-xl border border-line bg-sunken px-3 py-2">
         <div className="flex items-center gap-2">
@@ -65,17 +67,17 @@ function ChatMockup({ t }: Readonly<{ t: LandingDictionary['mockup'] }>) {
             PL-42
           </Typography>
           <Typography size="caption" weight="700">
-            {t.task.title}
+            {t('task.title')}
           </Typography>
         </div>
         <Typography size="caption" color="text-secondary">
-          {t.task.meta}
+          {t('task.meta')}
         </Typography>
       </div>
-      <MockMessage name="GitHub" time={t.github.time}>
+      <MockMessage name="GitHub" time={t('github.time')}>
         <span className="inline-flex items-center gap-1">
           <GitPullRequest className="inline size-4 text-success" aria-hidden />
-          {t.github.text}
+          {t('github.text')}
         </span>
       </MockMessage>
     </div>
@@ -83,15 +85,8 @@ function ChatMockup({ t }: Readonly<{ t: LandingDictionary['mockup'] }>) {
 }
 
 /** Hero: the promise, the main CTA and the product scenario in one screen. */
-export function HeroSection({
-  t,
-  mockup,
-  cta,
-}: Readonly<{
-  t: LandingDictionary['hero'];
-  mockup: LandingDictionary['mockup'];
-  cta: LandingDictionary['cta'];
-}>) {
+export function HeroSection() {
+  const t = useTranslations('landing.hero');
   return (
     <section className="border-b border-line">
       <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-12 desktop-s:grid-cols-2 desktop-s:gap-16 desktop-s:px-6 desktop-s:py-20">
@@ -102,20 +97,20 @@ export function HeroSection({
             weight="700"
             className="tracking-[-0.02em] desktop-s:text-h1"
           >
-            {t.title}
+            {t('title')}
           </Typography>
           <Typography as="p" size="body-l" color="text-secondary" className="max-w-xl">
-            {t.lead}
+            {t('lead', { product: PRODUCT_DISPLAY_NAME })}
           </Typography>
           <div className="flex flex-wrap items-center gap-3">
-            <LandingCta labels={cta} />
-            <LandingLoginButton label={cta.logIn} />
+            <LandingCta />
+            <LandingLoginButton />
           </div>
           <Typography as="p" size="caption" color="text-muted">
-            {t.note}
+            {t('note')}
           </Typography>
         </div>
-        <ChatMockup t={mockup} />
+        <ChatMockup />
       </div>
     </section>
   );

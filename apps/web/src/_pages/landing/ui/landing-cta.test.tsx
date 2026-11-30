@@ -1,15 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { routes } from '@/shared/config';
 import { Toaster } from '@/shared/ui/toast';
-import { landingDictionaries } from '../config/dictionaries';
+import { renderWithIntl } from '@/shared/lib/testing';
 import { LandingCta, LandingLoginButton } from './landing-cta';
 
-const labels = landingDictionaries.ru.cta;
+const render = (ui: ReactElement) => renderWithIntl(ui, { locale: 'ru' });
 
 const push = vi.fn();
 
@@ -27,6 +28,7 @@ function resetSession() {
   sessionStore.setState({ accessToken: undefined, restoreStatus: 'idle', signedOut: false });
 }
 
+// The Russian copy keeps the UL-153 assertions as they were; English has its own block.
 describe('LandingCta', () => {
   beforeEach(() => {
     push.mockClear();
@@ -41,7 +43,7 @@ describe('LandingCta', () => {
   it('sends a guest to the registration', async () => {
     server.use(refreshRejected());
     const user = userEvent.setup();
-    render(<LandingCta labels={labels} />);
+    render(<LandingCta />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
 
@@ -53,7 +55,7 @@ describe('LandingCta', () => {
   it('sends a signed-in visitor to the app', async () => {
     // The default mock answers the refresh with a token, so the restore on mount signs in.
     const user = userEvent.setup();
-    render(<LandingCta labels={labels} />);
+    render(<LandingCta />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
 
@@ -65,7 +67,7 @@ describe('LandingCta', () => {
   it('goes straight to the app when the session is already in memory', async () => {
     sessionStore.setState({ accessToken: 'test-token', restoreStatus: 'done' });
     const user = userEvent.setup();
-    render(<LandingCta labels={labels} />);
+    render(<LandingCta />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
 
@@ -78,7 +80,7 @@ describe('LandingCta', () => {
     const user = userEvent.setup();
     render(
       <>
-        <LandingCta labels={labels} />
+        <LandingCta />
         <Toaster />
       </>,
     );
@@ -93,7 +95,7 @@ describe('LandingCta', () => {
   it('retries the restore on the next click after a network error', async () => {
     server.use(http.post('*/api/auth/refresh', () => HttpResponse.error()));
     const user = userEvent.setup();
-    render(<LandingCta labels={labels} />);
+    render(<LandingCta />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
     await waitFor(() => {
@@ -114,7 +116,7 @@ describe('LandingCta', () => {
   });
 });
 
-describe('LandingCta in English', () => {
+describe('LandingCta in English (the default)', () => {
   beforeEach(() => {
     push.mockClear();
     resetSession();
@@ -123,9 +125,9 @@ describe('LandingCta in English', () => {
   it('speaks the landing language, including the session error', async () => {
     server.use(http.post('*/api/auth/refresh', () => HttpResponse.error()));
     const user = userEvent.setup();
-    render(
+    renderWithIntl(
       <>
-        <LandingCta labels={landingDictionaries.en.cta} />
+        <LandingCta />
         <Toaster />
       </>,
     );
@@ -139,7 +141,7 @@ describe('LandingCta in English', () => {
 
 describe('LandingLoginButton', () => {
   it('is a real link to the login page', () => {
-    render(<LandingLoginButton label={labels.logIn} />);
+    render(<LandingLoginButton />);
 
     const link = screen.getByRole('link', { name: 'Войти' });
     expect(link).toHaveAttribute('href', routes.login());

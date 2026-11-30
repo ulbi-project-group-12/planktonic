@@ -8,9 +8,10 @@ import { LandingPage } from './landing-page';
 const meta = {
   title: 'Pages/Landing',
   component: LandingPage,
-  parameters: { layout: 'fullscreen', nextjs: { appDirectory: true } },
-  args: { locale: 'ru' },
-  argTypes: { locale: { control: 'inline-radio', options: ['ru', 'en'] } },
+  parameters: {
+    layout: 'fullscreen',
+    nextjs: { appDirectory: true, navigation: { pathname: '/' } },
+  },
 } satisfies Meta<typeof LandingPage>;
 
 export default meta;
@@ -32,7 +33,8 @@ const withApiMocks = (...handlers: RequestHandler[]): NonNullable<Story['loaders
   },
 ];
 
-/** A guest: the refresh is rejected, so the call to action leads to the registration. */
+/** A guest in English (the default): the refresh is rejected, so the call to action leads to
+ *  the registration. */
 export const Guest: Story = {
   loaders: withApiMocks(
     http.post('*/api/auth/refresh', () =>
@@ -44,14 +46,8 @@ export const Guest: Story = {
 /** The default mock restores a session, so the call to action leads to the app. */
 export const SignedIn: Story = { loaders: withApiMocks() };
 
-/** The English landing (UL-449) for a guest: what a visitor with an English browser sees. */
-export const GuestEnglish: Story = {
-  args: { locale: 'en' },
-  loaders: Guest.loaders,
-};
+/** The Russian landing (UL-449) for a guest: what a visitor with a Russian browser sees. */
+export const GuestRussian: Story = { globals: { locale: 'ru' }, loaders: Guest.loaders };
 
-/** The English landing for a signed-in visitor. */
-export const SignedInEnglish: Story = {
-  args: { locale: 'en' },
-  loaders: withApiMocks(),
-};
+/** The Russian landing for a signed-in visitor. */
+export const SignedInRussian: Story = { globals: { locale: 'ru' }, loaders: withApiMocks() };
