@@ -13,6 +13,8 @@ model User {
   createdInvites       Invite[]
   projectMemberships   ProjectMember[]
   sessions             Session[]
+  createdChannels      Channel[]
+  channelMemberships   ChannelMember[]
 
   @@map("users")
 }

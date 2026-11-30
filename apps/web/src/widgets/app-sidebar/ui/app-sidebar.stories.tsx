@@ -44,10 +44,31 @@ interface ProjectStub {
   name: string;
   key: string;
   description: string;
+  canCreateChannel: boolean;
 }
 
 const projectListHandler = (items: ProjectStub[]) =>
   http.get('*/api/workspaces/:slug/projects', () => HttpResponse.json(items));
+
+interface ChannelStub {
+  id: string;
+  name: string;
+  description: string;
+  type: 'PUBLIC' | 'PRIVATE';
+}
+
+const channelListHandler = (key: string, items: ChannelStub[]) =>
+  http.get(`*/api/workspaces/:slug/projects/${key}/channels`, () => HttpResponse.json(items));
+
+const GENERAL_CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e01';
+
+const webChannels: ChannelStub[] = [
+  { id: GENERAL_CHANNEL_ID, name: 'общий', description: '', type: 'PUBLIC' },
+  { id: '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e02', name: 'релизы', description: '', type: 'PUBLIC' },
+];
+
+/** A channel list per story project: WEB has two channels, MOB none. */
+const channelHandlers = [channelListHandler('WEB', webChannels), channelListHandler('MOB', [])];
 
 /** The create right comes from the workspace details, not the project list (UL-146). */
 const workspaceDetailsHandler = (canCreateProject: boolean) =>
@@ -62,8 +83,8 @@ const workspaceDetailsHandler = (canCreateProject: boolean) =>
   );
 
 const projects: ProjectStub[] = [
-  { id: 'p1', name: 'Веб-приложение', key: 'WEB', description: '' },
-  { id: 'p2', name: 'Мобильное приложение', key: 'MOB', description: '' },
+  { id: 'p1', name: 'Веб-приложение', key: 'WEB', description: '', canCreateChannel: true },
+  { id: 'p2', name: 'Мобильное приложение', key: 'MOB', description: '', canCreateChannel: true },
 ];
 
 /** The sidebar shows the projects section only inside a workspace route. */
@@ -86,6 +107,7 @@ export const WithCurrentWorkspace: Story = {
     workspaceListHandler,
     workspaceDetailsHandler(true),
     projectListHandler(projects),
+    ...channelHandlers,
   ),
   parameters: inWorkspace(),
 };
@@ -95,6 +117,7 @@ export const WithProjects: Story = {
     workspaceListHandler,
     workspaceDetailsHandler(true),
     projectListHandler(projects),
+    ...channelHandlers,
   ),
   parameters: inWorkspace(),
 };
@@ -104,8 +127,19 @@ export const ActiveProject: Story = {
     workspaceListHandler,
     workspaceDetailsHandler(true),
     projectListHandler(projects),
+    ...channelHandlers,
   ),
   parameters: inWorkspace('/workspaces/alpha-team/projects/WEB'),
+};
+
+export const ActiveChannel: Story = {
+  loaders: withApiMocks(
+    workspaceListHandler,
+    workspaceDetailsHandler(true),
+    projectListHandler(projects),
+    ...channelHandlers,
+  ),
+  parameters: inWorkspace(`/workspaces/alpha-team/channels/${GENERAL_CHANNEL_ID}`),
 };
 
 export const EmptyProjects: Story = {
@@ -132,6 +166,7 @@ export const NoCreateRight: Story = {
     workspaceListHandler,
     workspaceDetailsHandler(false),
     projectListHandler(projects),
+    ...channelHandlers,
   ),
   parameters: inWorkspace(),
 };

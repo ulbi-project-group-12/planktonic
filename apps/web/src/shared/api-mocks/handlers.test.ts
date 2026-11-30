@@ -1,5 +1,5 @@
 import { MessageSeq, RegisterResponseSchema } from '@app/contracts';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { getAuthRegisterMockHandler409, getMessagesListResponseMock } from '.';
 import { ApiError, authRegister, messagesList } from '../api';
 import { createApiHandlers } from '.';
@@ -424,6 +424,27 @@ it('keeps projects usable across a fresh handler set (a new page load)', async (
     expect(await list.json()).toMatchObject([{ key: 'WEB' }]);
   } finally {
     server.resetHandlers(...createApiHandlers());
+  }
+});
+
+it('opens channels in a project created while localStorage refuses writes', async () => {
+  await postWorkspace({ name: 'Channel Team Storage', slug: 'chan-storage' });
+  // Storage full or blocked: the project lives only in the in-memory map of this handler set.
+  const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Quota exceeded', 'QuotaExceededError');
+  });
+  try {
+    expect((await postProject('chan-storage', { name: 'Web', key: 'WEB' })).status).toBe(201);
+    const channels = 'http://api.example.invalid/api/workspaces/chan-storage/projects/WEB/channels';
+    expect((await fetch(channels)).status).toBe(200);
+    const created = await fetch(channels, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'General' }),
+    });
+    expect(created.status).toBe(201);
+  } finally {
+    setItem.mockRestore();
   }
 });
 

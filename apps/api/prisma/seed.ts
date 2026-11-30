@@ -1,14 +1,15 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { argon2id, hash } from 'argon2';
+import { ChannelRole, ChannelType, ProjectRole, WsRole } from '../src/generated/prisma/client.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
-import { ProjectRole, WsRole } from '../src/generated/prisma/enums.js';
 
-// Fixed ids keep the seed idempotent: Channel.name is not unique.
+// Fixed ids keep the seed idempotent: Channel.name is not unique. The workspace and project ids
+// predate the member user, so databases seeded before UL-156 are updated in place.
 const TEST_CHANNEL_ID = '00000000-0000-7000-8000-000000000001';
 const OWNER_USER_ID = '00000000-0000-7000-8000-000000000002';
-const MEMBER_USER_ID = '00000000-0000-7000-8000-000000000003';
-const WORKSPACE_ID = '00000000-0000-7000-8000-000000000004';
-const PROJECT_ID = '00000000-0000-7000-8000-000000000005';
+const WORKSPACE_ID = '00000000-0000-7000-8000-000000000003';
+const PROJECT_ID = '00000000-0000-7000-8000-000000000004';
+const MEMBER_USER_ID = '00000000-0000-7000-8000-000000000005';
 
 interface SeedUser {
   id: string;
@@ -114,9 +115,18 @@ async function main(): Promise<void> {
     const channel = await prisma.channel.upsert({
       where: { id: TEST_CHANNEL_ID },
       update: {},
-      create: { id: TEST_CHANNEL_ID, name: 'general', description: 'Test channel' },
+      create: {
+        id: TEST_CHANNEL_ID,
+        workspaceId: workspace.id,
+        projectId: project.id,
+        type: ChannelType.PUBLIC,
+        name: 'general',
+        description: 'Test channel',
+        createdById: owner.id,
+        members: { create: { userId: owner.id, role: ChannelRole.ADMIN } },
+      },
     });
-    console.log(`Seeded channel ${channel.name} (${channel.id})`);
+    console.log(`Seeded channel ${channel.name ?? 'unnamed'} (${channel.id})`);
   } finally {
     await prisma.$disconnect();
   }

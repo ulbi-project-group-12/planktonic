@@ -1,0 +1,11 @@
+# Refreshes the Cloudflare ranges once a week (UL-163).
+[Unit]
+Description=Weekly refresh of the Cloudflare ranges for cloudflare-only.sh
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

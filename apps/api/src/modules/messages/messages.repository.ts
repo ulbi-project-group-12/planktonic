@@ -33,11 +33,6 @@ function isUniqueViolation(error: unknown): boolean {
 export class MessagesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async channelExists(channelId: string): Promise<boolean> {
-    const count = await this.prisma.channel.count({ where: { id: channelId } });
-    return count > 0;
-  }
-
   /**
    * Newest `take` messages of the channel, oldest first. The caller asks for one more row than it
    * returns to learn whether older ones exist without a second query.

@@ -10,7 +10,8 @@ import {
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
-import { DEFAULT_AUTHOR_ID } from './default-author.js';
+import type { AuthenticatedUser } from '../auth/auth.request.js';
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { MessagesService } from './messages.service.js';
 
 /** HTTP adapter only (STACK §3.1): validation here, rules in MessagesService. */
@@ -29,10 +30,11 @@ export class MessagesController {
   async create(
     @Param({ schema: ChannelMessagesParams }) { channelId }: ChannelMessagesParams,
     @Body({ schema: CreateMessageBody }) body: CreateMessageBody,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<MessageResponse> {
     const { message } = await this.messagesService.create(
       channelId,
-      DEFAULT_AUTHOR_ID,
+      user.id,
       body.clientMsgId,
       body.body,
     );
@@ -47,7 +49,8 @@ export class MessagesController {
   list(
     @Param({ schema: ChannelMessagesParams }) { channelId }: ChannelMessagesParams,
     @Query({ schema: GetMessagesQuery }) query: GetMessagesQuery,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<GetMessagesResponse> {
-    return this.messagesService.list(channelId, query);
+    return this.messagesService.list(channelId, user.id, query);
   }
 }

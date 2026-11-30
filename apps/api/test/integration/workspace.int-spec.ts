@@ -122,6 +122,7 @@ it('lists and opens only projects visible to the current workspace member', asyn
     name: 'Website',
     description: 'Company website',
     canEditProject: false,
+    canCreateChannel: true,
   });
   const ownerDetails = await get(DEFAULT_AUTHOR_ID, '/WEB');
   expect(ownerDetails.status).toBe(200);
@@ -175,6 +176,7 @@ it('lets a project admin edit its name and description and rejects a project mem
     key: 'WEB',
     name: 'New website',
     description: '',
+    canCreateChannel: true,
   });
 
   const repository = app.get(WorkspaceRepository);
@@ -244,7 +246,10 @@ it('lets a workspace admin outside the project edit it, hides it from other memb
   expect(ValidationErrorResponse.parse(await tooLong.json()).issues).toEqual([
     expect.objectContaining({ path: 'name' }),
   ]);
-  expect((await patch(admin!.id, { name: 'Site', description: 'New' })).status).toBe(200);
+  const edited = await patch(admin!.id, { name: 'Site', description: 'New' });
+  expect(edited.status).toBe(200);
+  // Editing rights do not make the workspace admin a project member: no channel creation.
+  expect(ProjectResponseSchema.parse(await edited.json()).canCreateChannel).toBe(false);
   expect(await stand.prisma.project.findUniqueOrThrow({ where: { id: project.id } })).toMatchObject(
     { name: 'Site', description: 'New' },
   );

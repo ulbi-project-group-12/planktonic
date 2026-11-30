@@ -1,5 +1,20 @@
 export { TICKET_KEY_PATTERN, TicketKey } from './ticket-key.js';
-export { ChannelId } from './channel.js';
+export {
+  CHANNEL_DESCRIPTION_MAX_LENGTH,
+  CHANNEL_NAME_MAX_LENGTH,
+  type ChannelIdParams,
+  ChannelIdParamsSchema,
+  ChannelId,
+  type ChannelNameConflictResponse,
+  ChannelNameConflictResponseSchema,
+  type ChannelResponse,
+  ChannelResponseSchema,
+  ChannelType,
+  type CreateChannelRequest,
+  CreateChannelRequestSchema,
+  type ListChannelsResponse,
+  ListChannelsResponseSchema,
+} from './channel.js';
 export {
   type CreateProjectRequest,
   CreateProjectRequestSchema,

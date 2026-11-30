@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WsRole } from '../../generated/prisma/enums.js';
 import type { AccessRepository } from './access.repository.js';
@@ -13,6 +14,9 @@ describe('AccessService', () => {
     findWorkspaceRole: vi.fn<AccessRepository['findWorkspaceRole']>(),
     isActiveUser: vi.fn<AccessRepository['isActiveUser']>(),
     findProjectRole: vi.fn<AccessRepository['findProjectRole']>(),
+    findChannel: vi.fn<AccessRepository['findChannel']>(),
+    findChannelRole: vi.fn<AccessRepository['findChannelRole']>(),
+    listReadableChannelIds: vi.fn<AccessRepository['listReadableChannelIds']>(),
   };
   const service = new AccessService(repository as unknown as AccessRepository);
 
@@ -20,6 +24,9 @@ describe('AccessService', () => {
     repository.findWorkspaceRole.mockReset().mockResolvedValue(null);
     repository.isActiveUser.mockReset().mockResolvedValue(true);
     repository.findProjectRole.mockReset().mockResolvedValue(null);
+    repository.findChannel.mockReset().mockResolvedValue(null);
+    repository.findChannelRole.mockReset().mockResolvedValue(null);
+    repository.listReadableChannelIds.mockReset().mockResolvedValue([]);
   });
 
   it('looks up the role for the given user and workspace', async () => {
@@ -221,4 +228,109 @@ describe('AccessService', () => {
       await expect(service.can(user, 'workspace.invite.accept', context)).resolves.toBe(expected);
     },
   );
+
+  const channel = { id: 'channel', workspaceId, projectId: 'project' } as const;
+
+  it.each([
+    ['PUBLIC', MEMBER, 'MEMBER', null, true],
+    ['PUBLIC', ADMIN, null, null, false],
+    // A channel_members row grants nothing on a PUBLIC channel (ADR-0002 §4).
+    ['PUBLIC', MEMBER, null, 'MEMBER', false],
+    // A project_members row left behind does not outlive the workspace membership.
+    ['PUBLIC', null, 'MEMBER', null, false],
+    ['PRIVATE', MEMBER, 'MEMBER', 'MEMBER', true],
+    ['PRIVATE', MEMBER, 'MEMBER', null, false],
+    ['PRIVATE', ADMIN, null, 'MEMBER', false],
+    ['DM', MEMBER, null, 'MEMBER', true],
+    ['DM', MEMBER, null, null, false],
+    ['GROUP', MEMBER, null, 'MEMBER', true],
+    ['GROUP', null, null, 'MEMBER', false],
+  ] as const)(
+    'channel.read on %s: ws %s, project %s, channel %s → %s',
+    async (type, role, projectRole, channelRole, allowed) => {
+      const row = { ...channel, type };
+      repository.findChannel.mockResolvedValue({
+        ...row,
+        name: 'c',
+        description: '',
+        archivedAt: null,
+      });
+      repository.findWorkspaceRole.mockResolvedValue(role);
+      repository.findProjectRole.mockResolvedValue(projectRole);
+      repository.findChannelRole.mockResolvedValue(channelRole);
+
+      await expect(service.can(user, 'channel.read', { channelId: 'channel' })).resolves.toBe(
+        allowed,
+      );
+      // An already-loaded row saves the fetch.
+      await expect(service.can(user, 'channel.read', { channel: row })).resolves.toBe(allowed);
+    },
+  );
+
+  it('denies channel.read for a missing channel and for a DM or GROUP without a project', async () => {
+    await expect(service.can(user, 'channel.read', { channelId: 'missing' })).resolves.toBe(false);
+    repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+    repository.findChannelRole.mockResolvedValue('MEMBER');
+    for (const type of ['PUBLIC', 'PRIVATE'] as const) {
+      const loose = { ...channel, type, projectId: null };
+      await expect(service.can(user, 'channel.read', { channel: loose })).resolves.toBe(false);
+    }
+  });
+
+  it.each([
+    [MEMBER, 'MEMBER', true],
+    [MEMBER, 'ADMIN', true],
+    [ADMIN, null, false],
+    [OWNER, null, false],
+    [MEMBER, null, false],
+    [null, 'MEMBER', false],
+  ] as const)('channel.create for ws %s and project %s: %s', async (role, projectRole, allowed) => {
+    repository.findWorkspaceRole.mockResolvedValue(role);
+    repository.findProjectRole.mockResolvedValue(projectRole);
+    const createScope = { workspaceId, projectId: 'project' };
+    await expect(service.can(user, 'channel.create', createScope)).resolves.toBe(allowed);
+  });
+
+  it('denies channel.create without both the workspace and the project', async () => {
+    repository.findWorkspaceRole.mockResolvedValue(OWNER);
+    await expect(service.can(user, 'channel.create', scope)).resolves.toBe(false);
+    await expect(service.can(user, 'channel.create', { projectId: 'project' })).resolves.toBe(
+      false,
+    );
+    expect(repository.findWorkspaceRole).not.toHaveBeenCalled();
+  });
+
+  it('assertCanRead returns a readable channel and throws 404 for missing or unreadable', async () => {
+    const row = {
+      ...channel,
+      type: 'PUBLIC' as const,
+      name: 'c',
+      description: '',
+      archivedAt: null,
+    };
+    repository.findChannel.mockResolvedValue(row);
+    repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+    repository.findProjectRole.mockResolvedValue('MEMBER');
+    await expect(service.assertCanRead(user, 'channel')).resolves.toEqual(row);
+
+    repository.findChannel.mockResolvedValue(null);
+    await expect(service.assertCanRead(user, 'channel')).rejects.toBeInstanceOf(NotFoundException);
+
+    repository.findChannel.mockResolvedValue(row);
+    repository.findProjectRole.mockResolvedValue(null);
+    await expect(service.assertCanRead(user, 'channel')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('lists readable channel ids only inside a workspace the user belongs to', async () => {
+    await expect(service.listReadableChannelIds(user, workspaceId)).resolves.toEqual([]);
+    expect(repository.listReadableChannelIds).not.toHaveBeenCalled();
+
+    repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+    repository.listReadableChannelIds.mockResolvedValue([{ id: 'a' }, { id: 'b' }]);
+    await expect(service.listReadableChannelIds(user, workspaceId, 'project')).resolves.toEqual([
+      'a',
+      'b',
+    ]);
+    expect(repository.listReadableChannelIds).toHaveBeenCalledWith(user.id, workspaceId, 'project');
+  });
 });

@@ -1,0 +1,72 @@
+# HTTPS for the server (UL-163). Runbook: docs/server-setup.md.
+#
+#   docker compose -f compose.prod.yml -f compose.prod.tls.yml up -d
+#
+# Adds on top of compose.prod.yml:
+# - the `websecure` entrypoint on 443 and a Let's Encrypt resolver (HTTP-01 challenge on port 80);
+# - a permanent redirect from http to https on the `web` entrypoint (the ACME challenge router
+#   still answers on 80 first);
+# - two hosts: LANDING_HOST (web only) and APP_HOST (web, /api and /socket.io); LANDING_HOST
+#   defaults to APP_HOST, which is how staging runs. www -> apex is a Cloudflare redirect rule;
+# - Cloudflare as a trusted proxy, so X-Forwarded-For keeps the visitor's address.
+#
+# The local run (docs/prod-compose.md) does not use this file and stays on plain HTTP.
+
+services:
+  traefik:
+    # Compose replaces `command` instead of merging it, so the base flags are repeated here.
+    # Keep the first block in sync with compose.prod.yml.
+    command:
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.constraints=Label(`com.docker.compose.project`,`${COMPOSE_PROJECT_NAME}`)
+      - --providers.docker.network=${COMPOSE_PROJECT_NAME}_edge
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.transport.respondingtimeouts.idletimeout=180s
+      - --entrypoints.web.transport.lifecycle.gracetimeout=30s
+      - --entrypoints.internal.address=:8082
+      - --ping=true
+      - --ping.entrypoint=internal
+      - --metrics.prometheus=true
+      - --metrics.prometheus.entrypoint=internal
+      - --accesslog=true
+      - --accesslog.format=json
+      # --- HTTPS (this file) ---
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.web.http.redirections.entrypoint.permanent=true
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.transport.respondingtimeouts.idletimeout=180s
+      - --entrypoints.websecure.transport.lifecycle.gracetimeout=30s
+      # Traefik keeps X-Forwarded-For only from Cloudflare's ranges (CLOUDFLARE_IPS in .env) and
+      # overwrites it for anyone else.
+      - --entrypoints.web.forwardedheaders.trustedips=${CLOUDFLARE_IPS:?set CLOUDFLARE_IPS}
+      - --entrypoints.websecure.forwardedheaders.trustedips=${CLOUDFLARE_IPS:?set CLOUDFLARE_IPS}
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL:-}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.le.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+    ports:
+      # Always 443: the http->https redirect targets the entrypoint's own port, and the server
+      # firewall (infra/server/cloudflare-only.sh) filters only 80 and 443.
+      - '0.0.0.0:443:443'
+    volumes:
+      - letsencrypt:/letsencrypt
+  web:
+    labels:
+      - traefik.http.routers.web.rule=Host(`${APP_HOST:?set APP_HOST}`) || Host(`${LANDING_HOST:-${APP_HOST}}`)
+      - traefik.http.routers.web.entrypoints=websecure
+      - traefik.http.routers.web.tls.certresolver=le
+
+  api:
+    labels:
+      # Until web serves only the landing on LANDING_HOST (and sends the CTA to APP_HOST), the
+      # landing host is a full copy of the app, so /api and /socket.io answer there too.
+      - traefik.http.routers.api.rule=(Host(`${APP_HOST:?set APP_HOST}`) || Host(`${LANDING_HOST:-${APP_HOST}}`)) && (Path(`/api`) || PathPrefix(`/api/`) || PathPrefix(`/socket.io/`))
+      - traefik.http.routers.api.entrypoints=websecure
+      - traefik.http.routers.api.tls.certresolver=le
+
+volumes:
+  letsencrypt:
