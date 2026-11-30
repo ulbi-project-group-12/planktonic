@@ -12,4 +12,5 @@ export type ProjectGetByKey200 = {
   /** @pattern ^[A-Z][A-Z0-9]{1,9}$ */
   key: string;
   description: string;
+  canEditProject: boolean;
 };

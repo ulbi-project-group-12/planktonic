@@ -1,0 +1,72 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { expect, it, vi } from 'vitest';
+import { projectKeys, useProjects } from '@/entities/project';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
+import { ProjectEditor } from './project-editor';
+
+const replace = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
+
+const slug = 'my-team';
+const key = 'WEB';
+const url = `/api/workspaces/${slug}/projects`;
+const original = {
+  id: '019a8f00-0000-7000-8000-000000000004',
+  key,
+  name: 'Сайт',
+  description: 'Старое описание',
+};
+
+function ProjectList() {
+  const projects = useProjects(slug);
+  return <output>{projects.data?.[0]?.name}</output>;
+}
+
+it('blocks a direct visit when the server denies edit access', async () => {
+  server.use(
+    http.get(`${url}/${key}`, () => HttpResponse.json({ ...original, canEditProject: false })),
+  );
+  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+  expect(await screen.findByText('Нет права редактировать проект')).toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Название' })).not.toBeInTheDocument();
+});
+
+it('updates both project queries after saving and returns to the project', async () => {
+  let project = original;
+  server.use(
+    http.get(`${url}/${key}`, () => HttpResponse.json({ ...project, canEditProject: true })),
+    http.get(url, () => HttpResponse.json([project])),
+    http.patch(`${url}/${key}`, async ({ request }) => {
+      const body: unknown = await request.json();
+      expect(body).toEqual({ name: 'Новый сайт', description: '' });
+      project = { ...original, name: 'Новый сайт', description: '' };
+      return HttpResponse.json(project);
+    }),
+  );
+  const user = userEvent.setup();
+  const { queryClient } = renderWithApi(
+    <>
+      <ProjectList />
+      <ProjectEditor workspaceSlug={slug} projectKey={key} />
+    </>,
+  );
+
+  const name = await screen.findByRole('textbox', { name: 'Название' });
+  expect(name).toHaveValue(original.name);
+  await user.clear(name);
+  await user.type(name, 'Новый сайт');
+  await user.clear(screen.getByRole('textbox', { name: 'Описание' }));
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+  await waitFor(() => {
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/workspaces/my-team/projects/WEB');
+  });
+  expect(screen.getByText('Новый сайт')).toBeInTheDocument();
+  expect(queryClient.getQueryData(projectKeys.detail(slug, key))).toEqual({
+    ...project,
+    canEditProject: true,
+  });
+});

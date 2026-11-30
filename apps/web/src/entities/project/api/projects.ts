@@ -5,6 +5,7 @@ import {
   useProjectCreate,
   useProjectGetByKey,
   useProjectList,
+  useProjectUpdate,
 } from '@/shared/api';
 
 /** Generated query keys (UL-146), under the entity's names for cache work outside hooks. */
@@ -17,8 +18,22 @@ export function useProjects(slug: string) {
   return useProjectList(slug);
 }
 
-export function useProject(slug: string, key: string) {
-  return useProjectGetByKey(slug, key);
+export function useProject(slug: string, key: string, refetchOnMount?: 'always') {
+  return useProjectGetByKey(slug, key, { query: { refetchOnMount } });
+}
+
+export function useUpdateProject(slug: string, key: string) {
+  const queryClient = useQueryClient();
+  return useProjectUpdate({
+    mutation: {
+      onSuccess: async () => {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: projectKeys.detail(slug, key) }),
+          queryClient.invalidateQueries({ queryKey: projectKeys.list(slug) }),
+        ]);
+      },
+    },
+  });
 }
 
 /**

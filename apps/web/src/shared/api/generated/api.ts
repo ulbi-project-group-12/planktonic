@@ -89,6 +89,12 @@ import type {
   ProjectList400,
   ProjectList401,
   ProjectList404,
+  ProjectUpdate200,
+  ProjectUpdate400,
+  ProjectUpdate401,
+  ProjectUpdate403,
+  ProjectUpdate404,
+  ProjectUpdateBody,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -2242,6 +2248,115 @@ export function useProjectGetByKey<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getProjectUpdateUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}`;
+};
+
+/**
+ * @summary Update a workspace project
+ */
+export const projectUpdate = async (
+  slug: string,
+  key: string,
+  projectUpdateBody: ProjectUpdateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ProjectUpdate200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ProjectUpdate200>(getProjectUpdateUrl(slug, key), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(projectUpdateBody),
+  });
+};
+
+export const getProjectUpdateMutationKey = () => ['projectUpdate'] as const;
+
+export const getProjectUpdateMutationOptions = <
+  TError = ErrorType<ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof projectUpdate>>,
+    TError,
+    ProjectUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof projectUpdate>>,
+  TError,
+  ProjectUpdateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getProjectUpdateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof projectUpdate>>,
+    ProjectUpdateMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return projectUpdate(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProjectUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof projectUpdate>>>;
+export type ProjectUpdateMutationBody = ProjectUpdateBody;
+export type ProjectUpdateMutationError = ErrorType<
+  ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404
+>;
+export type ProjectUpdateMutationVariables = { slug: string; key: string; data: ProjectUpdateBody };
+
+/** @summary Update a workspace project */
+export const useProjectUpdate = <
+  TError = ErrorType<ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof projectUpdate>>,
+      TError,
+      ProjectUpdateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof projectUpdate>>,
+  TError,
+  ProjectUpdateMutationVariables,
+  TContext
+> => {
+  return useMutation(getProjectUpdateMutationOptions(options), queryClient);
+};
 
 export const getInviteListUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/invites`;

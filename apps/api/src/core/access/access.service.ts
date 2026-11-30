@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { WsRole } from '../../generated/prisma/enums.js';
+import type { ProjectRole, WsRole } from '../../generated/prisma/enums.js';
 import { AccessRepository } from './access.repository.js';
 
 const OWNER = 'OWNER' satisfies WsRole;
@@ -23,7 +23,11 @@ const workspaceRoles = {
 type WorkspacePermission = keyof typeof workspaceRoles;
 
 export type Permission =
-  WorkspacePermission | 'workspace.create' | 'workspace.invite.accept' | 'project.read';
+  | WorkspacePermission
+  | 'workspace.create'
+  | 'workspace.invite.accept'
+  | 'project.read'
+  | 'project.update';
 
 export interface AccessScope {
   workspaceId?: string;
@@ -39,7 +43,6 @@ function isWorkspacePermission(permission: string): permission is WorkspacePermi
   return Object.hasOwn(workspaceRoles, permission);
 }
 
-/** An owner invites admins and members; an admin invites members only (ADR-0002 §2). */
 function invitationRoleAllowed(role: WsRole, targetRole: WsRole | undefined): boolean {
   return targetRole === MEMBER || (role === OWNER && targetRole === ADMIN);
 }
@@ -62,15 +65,16 @@ export class AccessService {
   }
 
   async can(user: { id: string }, permission: string, scope: AccessScope = {}): Promise<boolean> {
-    if (permission === 'project.read') {
+    if (permission === 'project.read' || permission === 'project.update') {
       const { workspaceId, projectId } = scope;
       if (!workspaceId || !projectId) return false;
-      const visibility = await this.projectReadScope(user, workspaceId);
-      return (
-        visibility === 'all' ||
-        (visibility === 'member' &&
-          (await this.repository.findProjectRole(user.id, workspaceId, projectId)) !== null)
-      );
+      const role = await this.getWorkspaceRole(user, workspaceId);
+      if (!role) return false;
+      if (role === OWNER || role === ADMIN) return true;
+      const projectRole = await this.repository.findProjectRole(user.id, workspaceId, projectId);
+      return permission === 'project.update'
+        ? this.canUpdateProject(role, projectRole)
+        : projectRole !== null;
     }
 
     if (permission === 'workspace.create') {
@@ -116,12 +120,14 @@ export class AccessService {
     }
   }
 
-  /** The `project.create` row of the matrix for a role already read under a row lock. */
+  canUpdateProject(workspaceRole: WsRole, projectRole: ProjectRole | null): boolean {
+    return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole === ADMIN;
+  }
+
   canCreateProject(role: WsRole | null): boolean {
     return role !== null && workspaceRoles['project.create'].some((allowed) => allowed === role);
   }
 
-  /** The `workspace.invite.create` row of the matrix for a role already read under a row lock. */
   canCreateInvite(role: WsRole | null, targetRole: WsRole | undefined): boolean {
     return (
       role !== null &&

@@ -174,6 +174,24 @@ describe('AccessService', () => {
     },
   );
 
+  it.each([
+    [OWNER, null, true],
+    [ADMIN, null, true],
+    [MEMBER, 'ADMIN', true],
+    [MEMBER, 'MEMBER', false],
+    [MEMBER, null, false],
+    [null, 'ADMIN', false],
+  ] as const)(
+    'project.update for workspace role %s and project role %s: allowed %s',
+    async (role, projectRole, allowed) => {
+      repository.findWorkspaceRole.mockResolvedValue(role);
+      repository.findProjectRole.mockResolvedValue(projectRole);
+      await expect(
+        service.can(user, 'project.update', { ...scope, projectId: 'project' }),
+      ).resolves.toBe(allowed);
+    },
+  );
+
   it('denies project.read without both the workspace and the project', async () => {
     repository.findWorkspaceRole.mockResolvedValue(OWNER);
     await expect(service.can(user, 'project.read', scope)).resolves.toBe(false);

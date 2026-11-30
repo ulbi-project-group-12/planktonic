@@ -5,6 +5,7 @@ import {
   CreateProjectRequestSchema,
   type InviteRole,
   UpdateMeRequestSchema,
+  UpdateProjectRequestSchema,
 } from '@app/contracts';
 import { HttpResponse, http } from 'msw';
 import { z } from 'zod';
@@ -438,7 +439,7 @@ function createProjectHandlers(workspaces: Map<string, MockWorkspace>) {
     }),
     http.get<{ slug: string; key: string }>(
       '*/api/workspaces/:slug/projects/:key',
-      ({ params }) => {
+      ({ params, request }) => {
         const workspace = workspaces.get(params.slug);
         if (!workspace) return workspaceNotFound();
         const project = projects.get(projectId(params.slug, params.key));
@@ -448,7 +449,47 @@ function createProjectHandlers(workspaces: Map<string, MockWorkspace>) {
             { status: 404 },
           );
         }
-        return HttpResponse.json(toProjectResponse(project));
+        return HttpResponse.json({
+          ...toProjectResponse(project),
+          canEditProject: !isMember(request),
+        });
+      },
+    ),
+    http.patch<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key',
+      async ({ params, request }) => {
+        const parsed = UpdateProjectRequestSchema.safeParse(await request.json());
+        if (!parsed.success) {
+          return HttpResponse.json(
+            {
+              statusCode: 400,
+              message: 'Validation failed',
+              issues: parsed.error.issues.map((issue) => ({
+                path: issue.path.join('.'),
+                message: issue.message,
+              })),
+            },
+            { status: 400 },
+          );
+        }
+        const id = projectId(params.slug, params.key);
+        const project = projects.get(id);
+        if (!workspaces.has(params.slug) || !project) {
+          return HttpResponse.json(
+            { statusCode: 404, message: 'Project not found', error: 'Not Found' },
+            { status: 404 },
+          );
+        }
+        if (isMember(request)) {
+          return HttpResponse.json(
+            { statusCode: 403, message: 'Project update forbidden', error: 'Forbidden' },
+            { status: 403 },
+          );
+        }
+        const updated = { ...project, ...parsed.data };
+        projects.set(id, updated);
+        saveMap(PROJECTS_KEY, projects);
+        return HttpResponse.json(toProjectResponse(updated));
       },
     ),
   ];

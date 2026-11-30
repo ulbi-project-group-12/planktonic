@@ -6,6 +6,7 @@ import {
   ListWorkspacesResponseSchema,
   LoginResponseSchema,
   ProjectKeyConflictResponseSchema,
+  ProjectDetailsResponseSchema,
   ProjectResponseSchema,
   ValidationErrorResponse,
   WorkspaceResponseSchema,
@@ -115,14 +116,95 @@ it('lists and opens only projects visible to the current workspace member', asyn
   ]);
   const details = await get(member.id, '/WEB');
   expect(details.status).toBe(200);
-  expect(ProjectResponseSchema.parse(await details.json())).toEqual({
+  expect(ProjectDetailsResponseSchema.parse(await details.json())).toEqual({
     id: visible.id,
     key: 'WEB',
     name: 'Website',
     description: 'Company website',
+    canEditProject: false,
   });
+  const ownerDetails = await get(DEFAULT_AUTHOR_ID, '/WEB');
+  expect(ownerDetails.status).toBe(200);
+  expect(ProjectDetailsResponseSchema.parse(await ownerDetails.json()).canEditProject).toBe(true);
   expect((await get(member.id, '/MOBILE')).status).toBe(404);
   expect((await get(member.id, '/MISSING')).status).toBe(404);
+});
+
+it('lets a project admin edit its name and description and rejects a project member', async () => {
+  const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
+  const member = await stand.prisma.user.create({
+    data: { name: 'Editor', email: 'project-editor@users.invalid', passwordHash: '!' },
+  });
+  await stand.prisma.workspaceMember.create({
+    data: { workspaceId: workspace.id, userId: member.id, role: WsRole.MEMBER },
+  });
+  const project = await stand.prisma.project.create({
+    data: {
+      workspaceId: workspace.id,
+      key: 'WEB',
+      name: 'Website',
+      description: 'Original description',
+      members: { create: { userId: member.id, role: ProjectRole.MEMBER } },
+    },
+  });
+  const app = stand.apps[0]!;
+  const url = `${await app.getUrl()}/api/workspaces/${workspace.slug}/projects/${project.key}`;
+  const authorizationHeader = await authorization(app, member.id);
+  const update = () =>
+    fetch(url, {
+      method: 'PATCH',
+      headers: { authorization: authorizationHeader, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: '  New website  ', description: '' }),
+    });
+  expect((await update()).status).toBe(403);
+  expect(await stand.prisma.project.findUniqueOrThrow({ where: { id: project.id } })).toMatchObject(
+    {
+      name: project.name,
+      description: project.description,
+    },
+  );
+
+  await stand.prisma.projectMember.update({
+    where: { projectId_userId: { projectId: project.id, userId: member.id } },
+    data: { role: ProjectRole.ADMIN },
+  });
+  const response = await update();
+  expect(response.status).toBe(200);
+  expect(ProjectResponseSchema.parse(await response.json())).toEqual({
+    id: project.id,
+    key: 'WEB',
+    name: 'New website',
+    description: '',
+  });
+
+  const repository = app.get(WorkspaceRepository);
+  const writeProject = repository.updateProject.bind(repository);
+  const pendingUpdate = vi
+    .spyOn(repository, 'updateProject')
+    .mockImplementationOnce(async (...args) => {
+      await stand.prisma.projectMember.update({
+        where: { projectId_userId: { projectId: project.id, userId: member.id } },
+        data: { role: ProjectRole.MEMBER },
+      });
+      return writeProject(...args);
+    });
+  try {
+    const rejected = await fetch(url, {
+      method: 'PATCH',
+      headers: { authorization: authorizationHeader, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Must not be saved', description: 'Must not be saved' }),
+    });
+    expect(pendingUpdate).toHaveBeenCalledOnce();
+    expect(rejected.status).toBe(403);
+    expect(
+      await stand.prisma.project.findUniqueOrThrow({ where: { id: project.id } }),
+    ).toMatchObject({
+      name: 'New website',
+      description: '',
+    });
+  } finally {
+    pendingUpdate.mockRestore();
+  }
 });
 
 it('lists projects by name, ignoring case, Cyrillic before Latin, then by key', async () => {
