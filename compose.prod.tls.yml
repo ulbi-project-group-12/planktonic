@@ -60,6 +60,9 @@ services:
 
   api:
     labels:
+      # Until web serves only the landing on LANDING_HOST (and sends the CTA to APP_HOST), the
+      # landing host is a full copy of the app, so /api and /socket.io answer there too.
+      - traefik.http.routers.api.rule=(Host(`${APP_HOST:?set APP_HOST}`) || Host(`${LANDING_HOST:-${APP_HOST}}`)) && (Path(`/api`) || PathPrefix(`/api/`) || PathPrefix(`/socket.io/`))
       - traefik.http.routers.api.entrypoints=websecure
       - traefik.http.routers.api.tls.certresolver=le
 
