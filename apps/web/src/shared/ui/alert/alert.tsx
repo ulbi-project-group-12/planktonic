@@ -8,15 +8,31 @@ type AlertPalette = (typeof alertPalettes)[number];
 
 /** Banners per the mockup: fill {pal}.subtle, border and title in the palette color.
  *  warning/info titles use the -hover step in the light theme: the raw hues fail AA
- *  on the blended subtle backgrounds (3.3 and 4.49). */
-const paletteClasses: Record<AlertPalette, { box: string; title: string }> = {
-  success: { box: 'border-success bg-success-subtle', title: 'text-success' },
+ *  on the blended subtle backgrounds (3.3 and 4.49).
+ *  Focus rings of the close cross take the title color: they sit on the tinted fill,
+ *  where the shared --*-ring tokens (tuned for surface/app/sunken) drop to 2.8-2.95:1;
+ *  the title steps are AA text on that fill, so the ring keeps 3:1+ (WCAG 1.4.11). */
+const paletteClasses: Record<AlertPalette, { box: string; title: string; ring: string }> = {
+  success: {
+    box: 'border-success bg-success-subtle',
+    title: 'text-success',
+    ring: 'focus-visible:ring-success',
+  },
   warning: {
     box: 'border-warning bg-warning-subtle',
     title: 'text-warning-hover dark:text-warning',
+    ring: 'focus-visible:ring-warning-hover dark:focus-visible:ring-warning',
   },
-  danger: { box: 'border-danger bg-danger-subtle', title: 'text-danger' },
-  info: { box: 'border-info bg-info-subtle', title: 'text-info-hover dark:text-info' },
+  danger: {
+    box: 'border-danger bg-danger-subtle',
+    title: 'text-danger',
+    ring: 'focus-visible:ring-danger',
+  },
+  info: {
+    box: 'border-info bg-info-subtle',
+    title: 'text-info-hover dark:text-info',
+    ring: 'focus-visible:ring-info-hover dark:focus-visible:ring-info',
+  },
 };
 
 const paletteIcons: Record<AlertPalette, typeof CircleCheck> = {
@@ -58,7 +74,7 @@ function Alert({
   className,
 }: AlertProps) {
   const Icon = paletteIcons[palette];
-  const { box, title: titleColor } = paletteClasses[palette];
+  const { box, title: titleColor, ring } = paletteClasses[palette];
 
   return (
     <div
@@ -83,7 +99,8 @@ function Alert({
             data-slot="alert-action"
             onClick={action.onClick}
             className={cn(
-              'w-fit cursor-pointer text-left text-body-s leading-5 font-bold hover:underline',
+              'w-fit cursor-pointer rounded-sm text-left text-body-s leading-5 font-bold outline-none hover:underline',
+              'focus-visible:ring-3 focus-visible:ring-current',
               titleColor,
             )}
           >
@@ -97,7 +114,10 @@ function Alert({
           data-slot="alert-close"
           aria-label="Закрыть"
           onClick={onClose}
-          className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-muted transition-colors outline-none hover:bg-surface hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-ring"
+          className={cn(
+            'flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-muted transition-colors outline-none hover:bg-surface hover:text-fg-primary focus-visible:ring-3',
+            ring,
+          )}
         >
           <X className="size-3.5" />
         </button>
