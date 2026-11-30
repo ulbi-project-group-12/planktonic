@@ -6,6 +6,7 @@ import { InstanceModule } from '../instance/instance.module.js';
 import { INSTANCE_ID } from '../instance/instance-id.provider.js';
 import {
   completionLogLevel,
+  createLogRedaction,
   createSerializers,
   generateRequestId,
   isLivenessProbe,
@@ -55,6 +56,7 @@ import {
             autoLogging: { ignore: isLivenessProbe },
             customLogLevel: completionLogLevel,
             serializers,
+            redact: createLogRedaction(),
             customSuccessObject: (req: LoggingRequest, _res: unknown, value: object) =>
               withCompletionReq(req, value),
             customErrorObject: (req: LoggingRequest, _res: unknown, _err: unknown, value: object) =>
