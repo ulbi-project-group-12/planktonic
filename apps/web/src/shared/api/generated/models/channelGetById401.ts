@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ErrorCode } from './errorCode';
 
 export type ChannelGetById401 = {
   /**
@@ -11,5 +12,6 @@ export type ChannelGetById401 = {
    * @maximum 9007199254740991
    */
   statusCode: number;
+  code: ErrorCode;
   message: string;
 };

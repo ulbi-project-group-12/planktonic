@@ -13,9 +13,9 @@ interface InviteAcceptanceProps {
 }
 
 const inviteGoneTitles = {
-  invite_expired: 'Срок действия ссылки истёк',
-  invite_consumed: 'Ссылка уже использована',
-  invite_revoked: 'Приглашение отозвано',
+  'invite.expired': 'Срок действия ссылки истёк',
+  'invite.consumed': 'Ссылка уже использована',
+  'invite.revoked': 'Приглашение отозвано',
 } as const;
 
 function unavailableInviteTitle(error: unknown): string | undefined {

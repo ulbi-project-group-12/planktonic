@@ -1,9 +1,10 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConflictException } from '@nestjs/common';
 import { CreateWorkspaceRequestSchema, WorkspaceSlugConflictResponseSchema } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { WorkspaceRepository } from './workspace.repository.js';
 import { WorkspaceService } from './workspace.service.js';
+import { apiError } from '../../core/errors/api-error.js';
 
 const input = CreateWorkspaceRequestSchema.parse({ name: 'My team', slug: 'my-team' });
 const userId = 'user-id';
@@ -102,7 +103,7 @@ describe('WorkspaceService.getBySlugForUser', () => {
       can.mockResolvedValue(false);
 
       await expect(service.getBySlugForUser(input.slug, userId)).rejects.toThrow(
-        new NotFoundException('Workspace not found'),
+        apiError(404, 'workspace.not_found'),
       );
       expect(getWorkspaceRole).not.toHaveBeenCalled();
     },
@@ -129,7 +130,7 @@ describe('WorkspaceService.create', () => {
     if (!(error instanceof ConflictException)) throw error;
     expect(error.getStatus()).toBe(409);
     expect(WorkspaceSlugConflictResponseSchema.parse(error.getResponse()).issues).toEqual([
-      { path: 'slug', message: 'This slug is already taken' },
+      { path: 'slug', code: 'workspace.slug_taken', message: 'This slug is already taken' },
     ]);
   });
 
@@ -169,7 +170,7 @@ describe('WorkspaceService.listMembers', () => {
       can.mockResolvedValue(false);
 
       await expect(service.listMembers(input.slug, userId)).rejects.toThrow(
-        new NotFoundException('Workspace not found'),
+        apiError(404, 'workspace.not_found'),
       );
       expect(listMembers).not.toHaveBeenCalled();
     },
@@ -217,7 +218,7 @@ describe('WorkspaceService.removeMember', () => {
       can.mockResolvedValue(false);
 
       await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow(
-        new NotFoundException('Workspace not found'),
+        apiError(404, 'workspace.not_found'),
       );
       expect(getWorkspaceRole).not.toHaveBeenCalled();
       expect(removeMember).not.toHaveBeenCalled();
@@ -231,7 +232,7 @@ describe('WorkspaceService.removeMember', () => {
     getWorkspaceRole.mockResolvedValue(null);
 
     await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow(
-      new NotFoundException('Workspace member not found'),
+      apiError(404, 'workspace.member_not_found'),
     );
     expect(removeMember).not.toHaveBeenCalled();
   });
@@ -243,14 +244,19 @@ describe('WorkspaceService.removeMember', () => {
     getWorkspaceRole.mockResolvedValue('OWNER');
 
     await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow(
-      new ForbiddenException('Member removal forbidden'),
+      apiError(403, 'workspace.member_remove_forbidden'),
     );
     expect(removeMember).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['forbidden', new ForbiddenException('Member removal forbidden')],
-    ['conflict', new ConflictException('Workspace membership changed concurrently')],
+    ['forbidden', apiError(403, 'workspace.member_remove_forbidden')],
+    [
+      'conflict',
+      apiError(409, 'workspace.member_changed', {
+        message: 'Workspace membership changed concurrently',
+      }),
+    ],
   ] as const)('maps the %s outcome of the locked re-check to its error', async (outcome, error) => {
     const { service, findBySlug, can, getWorkspaceRole, removeMember } = setup();
     findBySlug.mockResolvedValue(workspace);
@@ -301,7 +307,7 @@ describe('WorkspaceService.changeMemberRole', () => {
       can.mockResolvedValue(false);
 
       await expect(service.changeMemberRole(input.slug, userId, targetId, 'ADMIN')).rejects.toThrow(
-        new NotFoundException('Workspace not found'),
+        apiError(404, 'workspace.not_found'),
       );
       expect(getWorkspaceRole).not.toHaveBeenCalled();
       expect(changeMemberRole).not.toHaveBeenCalled();
@@ -315,7 +321,7 @@ describe('WorkspaceService.changeMemberRole', () => {
     getWorkspaceRole.mockResolvedValue(null);
 
     await expect(service.changeMemberRole(input.slug, userId, targetId, 'ADMIN')).rejects.toThrow(
-      new NotFoundException('Workspace member not found'),
+      apiError(404, 'workspace.member_not_found'),
     );
     expect(changeMemberRole).not.toHaveBeenCalled();
   });
@@ -327,7 +333,7 @@ describe('WorkspaceService.changeMemberRole', () => {
     getWorkspaceRole.mockResolvedValue('OWNER');
 
     await expect(service.changeMemberRole(input.slug, userId, targetId, 'ADMIN')).rejects.toThrow(
-      new ForbiddenException('Role change forbidden'),
+      apiError(403, 'workspace.role_change_forbidden'),
     );
     expect(changeMemberRole).not.toHaveBeenCalled();
   });
@@ -340,7 +346,7 @@ describe('WorkspaceService.changeMemberRole', () => {
     changeMemberRole.mockResolvedValue(undefined);
 
     await expect(service.changeMemberRole(input.slug, userId, targetId, 'ADMIN')).rejects.toThrow(
-      new ConflictException('Workspace member changed concurrently'),
+      apiError(409, 'workspace.member_changed'),
     );
   });
 });
@@ -393,11 +399,11 @@ describe('WorkspaceService.listInvites', () => {
     can.mockImplementation((_user, permission) => Promise.resolve(permission === 'workspace.read'));
 
     await expect(service.listInvites(input.slug, userId)).rejects.toThrow(
-      new ForbiddenException('Invitation list forbidden'),
+      apiError(403, 'invite.list_forbidden'),
     );
     can.mockResolvedValue(false);
     await expect(service.listInvites(input.slug, userId)).rejects.toThrow(
-      new NotFoundException('Workspace not found'),
+      apiError(404, 'workspace.not_found'),
     );
     expect(listActiveInvites).not.toHaveBeenCalled();
   });
@@ -427,13 +433,13 @@ describe('WorkspaceService.revokeInvite', () => {
     const { service, findInviteById, can, revokeInvite } = setup();
     findInviteById.mockResolvedValue(null);
     await expect(service.revokeInvite(invite.id, userId)).rejects.toThrow(
-      new NotFoundException('Invite not found'),
+      apiError(404, 'invite.not_found'),
     );
 
     findInviteById.mockResolvedValue(invite);
     can.mockResolvedValue(false);
     await expect(service.revokeInvite(invite.id, userId)).rejects.toThrow(
-      new NotFoundException('Invite not found'),
+      apiError(404, 'invite.not_found'),
     );
     expect(revokeInvite).not.toHaveBeenCalled();
   });
@@ -444,7 +450,7 @@ describe('WorkspaceService.revokeInvite', () => {
     can.mockImplementation((_user, permission) => Promise.resolve(permission === 'workspace.read'));
 
     await expect(service.revokeInvite(invite.id, userId)).rejects.toThrow(
-      new ForbiddenException('Invitation revocation forbidden'),
+      apiError(403, 'invite.revoke_forbidden'),
     );
     expect(revokeInvite).not.toHaveBeenCalled();
   });

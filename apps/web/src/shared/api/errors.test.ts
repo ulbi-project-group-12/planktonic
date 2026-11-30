@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getAuthRegisterMockHandler400, getAuthRegisterMockHandler409 } from '../api-mocks';
 import { server } from '../api-mocks-node';
-import { getApiIssues, hasApiStatus, isApiError } from './errors';
+import { getApiErrorCode, getApiIssues, hasApiStatus, isApiError } from './errors';
 import { authRegister } from './generated/api';
 import { ApiError } from './http-client';
 
@@ -58,17 +58,28 @@ describe('getApiIssues', () => {
     server.use(
       getAuthRegisterMockHandler400({
         statusCode: 400,
+        code: 'validation.failed',
         message: 'Validation failed',
         issues: [
-          { path: 'password', message: 'Too short' },
-          { path: 'confirmPassword', message: 'Passwords do not match' },
+          {
+            path: 'password',
+            code: 'auth.password_too_short',
+            params: { minimum: 15 },
+            message: 'Too short',
+          },
+          { path: 'confirmPassword', code: 'auth.passwords_mismatch', message: 'Do not match' },
         ],
       }),
     );
 
     expect(getApiIssues(await failure(authRegister(registration)))).toEqual([
-      { path: 'password', message: 'Too short' },
-      { path: 'confirmPassword', message: 'Passwords do not match' },
+      {
+        path: 'password',
+        code: 'auth.password_too_short',
+        params: { minimum: 15 },
+        message: 'Too short',
+      },
+      { path: 'confirmPassword', code: 'auth.passwords_mismatch', message: 'Do not match' },
     ]);
   });
 
@@ -76,14 +87,18 @@ describe('getApiIssues', () => {
     server.use(
       getAuthRegisterMockHandler409({
         statusCode: 409,
+        code: 'auth.email_taken',
         message: 'Email is taken',
-        issues: [{ path: 'email', message: 'Email is taken' }],
+        issues: [{ path: 'email', code: 'auth.email_taken', message: 'Email is taken' }],
       }),
     );
 
     const error = await failure(authRegister(registration));
     expect(hasApiStatus(error, 409)).toBe(true);
-    expect(getApiIssues(error)).toEqual([{ path: 'email', message: 'Email is taken' }]);
+    expect(getApiIssues(error)).toEqual([
+      { path: 'email', code: 'auth.email_taken', message: 'Email is taken' },
+    ]);
+    expect(getApiErrorCode(error)).toEqual({ code: 'auth.email_taken' });
   });
 
   it('accepts issues with any status', () => {

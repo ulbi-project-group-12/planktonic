@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { AuthLogin400Code } from './authLogin400Code';
 import type { AuthLogin400IssuesItem } from './authLogin400IssuesItem';
 import type { AuthLogin400StatusCode } from './authLogin400StatusCode';
 
 export type AuthLogin400 = {
   statusCode: AuthLogin400StatusCode;
+  code: AuthLogin400Code;
   message: string;
   issues: AuthLogin400IssuesItem[];
 };

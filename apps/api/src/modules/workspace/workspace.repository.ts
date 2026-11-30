@@ -153,7 +153,7 @@ export class WorkspaceRepository {
 
   /**
    * Projects by name the way a Russian reader expects a list: case-insensitive, in the ICU
-   * Russian collation (Cyrillic, then Latin, "ё" next to "е") whatever locale the database
+   * Russian collation (Cyrillic, then Latin, "yo" sorted next to "ye") whatever locale the database
    * was created with; the key, unique in a workspace, breaks ties. Prisma's `orderBy` can
    * express neither the case folding nor the collation, hence the raw query.
    * `can_create_channel` marks the rows the user belongs to (the `channel.create` rule); in a

@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ChannelList400Code } from './channelList400Code';
 import type { ChannelList400IssuesItem } from './channelList400IssuesItem';
 import type { ChannelList400StatusCode } from './channelList400StatusCode';
 
 export type ChannelList400 = {
   statusCode: ChannelList400StatusCode;
+  code: ChannelList400Code;
   message: string;
   issues: ChannelList400IssuesItem[];
 };

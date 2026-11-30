@@ -70,12 +70,16 @@ it('documents the registration request and current responses', async () => {
         },
         400: {
           content: {
-            'application/json': { schema: { required: ['statusCode', 'message', 'issues'] } },
+            'application/json': {
+              schema: { required: ['statusCode', 'code', 'message', 'issues'] },
+            },
           },
         },
         409: {
           content: {
-            'application/json': { schema: { required: ['statusCode', 'message', 'issues'] } },
+            'application/json': {
+              schema: { required: ['statusCode', 'code', 'message', 'issues'] },
+            },
           },
         },
       },

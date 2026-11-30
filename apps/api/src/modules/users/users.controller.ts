@@ -27,7 +27,7 @@ export class UsersController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   updateMe(
     @Body({ schema: UpdateMeRequestSchema }) body: UpdateMeRequest,

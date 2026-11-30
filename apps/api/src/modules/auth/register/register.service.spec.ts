@@ -45,7 +45,9 @@ describe('RegisterService.register', () => {
       issues: [
         {
           path: 'password',
-          message: 'Этот пароль слишком распространён или встречался в утечках. Выберите другой.',
+          code: 'auth.password_compromised',
+          message:
+            'This password is too common or has appeared in a data breach. Choose another one.',
         },
       ],
     });
@@ -77,7 +79,7 @@ describe('RegisterService.register', () => {
     const error = (await registration.catch((failure: unknown) => failure)) as ConflictException;
     expect(error.getStatus()).toBe(409);
     expect(RegisterConflictResponseSchema.parse(error.getResponse()).issues).toEqual([
-      { path: 'email', message: 'Email is already in use' },
+      { path: 'email', code: 'auth.email_taken', message: 'Email is already in use' },
     ]);
   });
 

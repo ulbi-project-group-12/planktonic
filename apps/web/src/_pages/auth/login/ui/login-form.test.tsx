@@ -41,6 +41,7 @@ describe('LoginForm', () => {
         HttpResponse.json(
           {
             statusCode: 429,
+            code: 'auth.too_many_login_attempts',
             message: 'Too many login attempts',
             retryAfterSeconds: 60,
           },
@@ -64,7 +65,12 @@ describe('LoginForm', () => {
     server.use(
       http.post('*/api/auth/login', () =>
         HttpResponse.json(
-          { statusCode: 429, message: 'Too many login attempts', retryAfterSeconds: 1 },
+          {
+            statusCode: 429,
+            code: 'auth.too_many_login_attempts',
+            message: 'Too many login attempts',
+            retryAfterSeconds: 1,
+          },
           { status: 429 },
         ),
       ),

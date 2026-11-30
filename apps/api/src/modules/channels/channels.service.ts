@@ -1,9 +1,4 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
   type ChannelNameConflictResponse,
   type ChannelResponse,
@@ -11,10 +6,12 @@ import {
   type CreateChannelRequest,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
+  fieldConflictIssue,
 } from '@app/contracts';
 import type { ChannelType } from '../../generated/prisma/enums.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { ChannelsRepository } from './channels.repository.js';
+import { apiError } from '../../core/errors/api-error.js';
 
 interface ChannelRow {
   id: string;
@@ -61,7 +58,7 @@ export class ChannelsService {
         projectId: project.id,
       }))
     ) {
-      throw new NotFoundException('Project not found');
+      throw apiError(404, 'project.not_found');
     }
     return { user, workspace, project };
   }
@@ -86,7 +83,7 @@ export class ChannelsService {
         projectId: project.id,
       }))
     ) {
-      throw new ForbiddenException('Channel creation forbidden');
+      throw apiError(403, 'channel.create_forbidden');
     }
 
     const channel = await this.repository.createPublicChannel(
@@ -95,13 +92,14 @@ export class ChannelsService {
       input,
       userId,
     );
-    if (channel === undefined) throw new NotFoundException('Project not found');
+    if (channel === undefined) throw apiError(404, 'project.not_found');
     if (channel === null) {
       const response: ChannelNameConflictResponse = {
         statusCode: 409,
+        code: 'channel.name_taken',
         message: 'Channel name is already in use',
         error: 'Conflict',
-        issues: [{ path: 'name', message: 'This name is already taken' }],
+        issues: [fieldConflictIssue('name', 'channel.name_taken')],
       };
       throw new ConflictException(response);
     }
@@ -113,7 +111,7 @@ export class ChannelsService {
     const workspace = await this.repository.findWorkspaceBySlug(slug);
     // An id minted under another workspace answers 404 under this slug.
     if (workspace?.id !== channel.workspaceId) {
-      throw new NotFoundException('Channel not found');
+      throw apiError(404, 'channel.not_found');
     }
     return ChannelResponseSchema.parse(toResponse(channel));
   }

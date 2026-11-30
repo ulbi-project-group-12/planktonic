@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ProjectList400Code } from './projectList400Code';
 import type { ProjectList400IssuesItem } from './projectList400IssuesItem';
 import type { ProjectList400StatusCode } from './projectList400StatusCode';
 
 export type ProjectList400 = {
   statusCode: ProjectList400StatusCode;
+  code: ProjectList400Code;
   message: string;
   issues: ProjectList400IssuesItem[];
 };

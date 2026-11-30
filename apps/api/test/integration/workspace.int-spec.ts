@@ -505,7 +505,7 @@ it('preserves existing roles and consumes an invite for only one concurrent join
     workspaceSlug: workspace.slug,
     outcome: 'joined',
   });
-  expect(await responses[1 - winner]!.json()).toMatchObject({ code: 'invite_consumed' });
+  expect(await responses[1 - winner]!.json()).toMatchObject({ code: 'invite.consumed' });
   expect(
     await stand.prisma.workspaceMember.findMany({ where: { workspaceId: workspace.id } }),
   ).toEqual(
@@ -520,7 +520,7 @@ it('preserves existing roles and consumes an invite for only one concurrent join
   expect((await stand.prisma.invite.findFirstOrThrow()).consumedAt).toBeInstanceOf(Date);
   const consumed = await preview();
   expect(consumed.status).toBe(410);
-  expect(await consumed.json()).toMatchObject({ code: 'invite_consumed' });
+  expect(await consumed.json()).toMatchObject({ code: 'invite.consumed' });
 });
 
 it('revokes workspace access immediately and removes only that workspace’s project memberships', async () => {
@@ -1239,7 +1239,7 @@ it('lets a guest register, sign in and join through the link, which then reads a
   // The same person reopening the spent link is told it was used, not let in a second time.
   for (const response of [await fetch(inviteUrl, { headers }), await accept()]) {
     expect(response.status).toBe(410);
-    expect(await response.json()).toMatchObject({ code: 'invite_consumed' });
+    expect(await response.json()).toMatchObject({ code: 'invite.consumed' });
   }
   expect(await stand.prisma.workspaceMember.count({ where: { workspaceId: workspace.id } })).toBe(
     2,
@@ -1279,8 +1279,8 @@ describe('invite refusals', () => {
   }
 
   it.each([
-    ['invite_expired', { expiresAt: new Date(Date.now() - 1_000) }],
-    ['invite_revoked', { revokedAt: new Date() }],
+    ['invite.expired', { expiresAt: new Date(Date.now() - 1_000) }],
+    ['invite.revoked', { revokedAt: new Date() }],
   ])('answers 410 with %s on preview and accept', async (code, data) => {
     const { workspace, preview, accept } = await setupInvite();
     await stand.prisma.invite.updateMany({ data });
@@ -1300,7 +1300,7 @@ describe('invite refusals', () => {
 
     for (const response of [await preview('unknown-token'), await accept('unknown-token')]) {
       expect(response.status).toBe(404);
-      expect(await response.json()).toMatchObject({ code: 'invite_not_found' });
+      expect(await response.json()).toMatchObject({ code: 'invite.not_found' });
     }
   });
 
@@ -1391,7 +1391,7 @@ describe('POST /api/workspaces', () => {
     expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
     const conflict = responses.find(({ status }) => status === 409)!;
     expect(WorkspaceSlugConflictResponseSchema.parse(await conflict.json()).issues).toEqual([
-      { path: 'slug', message: 'This slug is already taken' },
+      { path: 'slug', code: 'workspace.slug_taken', message: 'This slug is already taken' },
     ]);
     expect(await stand.prisma.workspace.count()).toBe(1);
     expect(await stand.prisma.workspaceMember.count()).toBe(1);

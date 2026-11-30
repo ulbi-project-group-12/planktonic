@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { WorkspaceGetBySlug400Code } from './workspaceGetBySlug400Code';
 import type { WorkspaceGetBySlug400IssuesItem } from './workspaceGetBySlug400IssuesItem';
 import type { WorkspaceGetBySlug400StatusCode } from './workspaceGetBySlug400StatusCode';
 
 export type WorkspaceGetBySlug400 = {
   statusCode: WorkspaceGetBySlug400StatusCode;
+  code: WorkspaceGetBySlug400Code;
   message: string;
   issues: WorkspaceGetBySlug400IssuesItem[];
 };

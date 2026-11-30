@@ -89,9 +89,10 @@ describe('WorkspaceSlugParamsSchema', () => {
 describe('WorkspaceSlugConflictResponseSchema', () => {
   const conflict = {
     statusCode: 409,
+    code: 'workspace.slug_taken',
     message: 'Workspace slug is already taken',
     error: 'Conflict',
-    issues: [{ path: 'slug', message: 'This slug is already taken' }],
+    issues: [{ path: 'slug', code: 'workspace.slug_taken', message: 'This slug is already taken' }],
   };
 
   it('accepts a 409 response with a slug field error', () => {

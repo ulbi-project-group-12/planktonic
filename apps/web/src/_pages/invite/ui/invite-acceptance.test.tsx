@@ -114,7 +114,7 @@ describe('InviteAcceptance', () => {
       ),
       http.post('/api/invites/tok410/accept', () =>
         HttpResponse.json(
-          { statusCode: 410, code: 'invite_consumed', message: 'Gone', error: 'Gone' },
+          { statusCode: 410, code: 'invite.consumed', message: 'Gone', error: 'Gone' },
           { status: 410 },
         ),
       ),
@@ -175,9 +175,9 @@ describe('InviteAcceptance', () => {
   });
 
   it.each([
-    { status: 404, code: 'invite_not_found', title: 'Приглашение не найдено' },
-    { status: 410, code: 'invite_expired', title: 'Срок действия ссылки истёк' },
-    { status: 410, code: 'invite_revoked', title: 'Приглашение отозвано' },
+    { status: 404, code: 'invite.not_found', title: 'Приглашение не найдено' },
+    { status: 410, code: 'invite.expired', title: 'Срок действия ссылки истёк' },
+    { status: 410, code: 'invite.revoked', title: 'Приглашение отозвано' },
   ])('shows $title for a preview with $code', async ({ status, code, title }) => {
     server.use(
       http.get('/api/invites/dead', () =>

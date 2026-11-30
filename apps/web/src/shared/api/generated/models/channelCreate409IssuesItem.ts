@@ -5,8 +5,12 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { ChannelCreate409IssuesItemPath } from './channelCreate409IssuesItemPath';
+import type { ErrorCode } from './errorCode';
+import type { ErrorParams } from './errorParams';
 
 export type ChannelCreate409IssuesItem = {
   path: ChannelCreate409IssuesItemPath;
+  code: ErrorCode;
+  params?: ErrorParams;
   message: string;
 };

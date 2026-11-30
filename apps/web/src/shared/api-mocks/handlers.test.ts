@@ -32,8 +32,11 @@ it('mocks registration through the default handler set without a backend', async
 it('lets one test replace a response with a generated error handler', async () => {
   const body = {
     statusCode: 409 as const,
+    code: 'auth.email_taken' as const,
     message: 'Email is taken',
-    issues: [{ path: 'email' as const, message: 'Email is taken' }],
+    issues: [
+      { path: 'email' as const, code: 'auth.email_taken' as const, message: 'Email is taken' },
+    ],
   };
   server.use(getAuthRegisterMockHandler409(body));
 
@@ -121,7 +124,7 @@ it('keeps an invite usable across a fresh handler set (a new page load)', async 
     expect(await accept.json()).toMatchObject({ outcome: 'joined' });
     const dead = await fetch(`http://api.example.invalid/api/invites/${token}`);
     expect(dead.status).toBe(410);
-    expect(await dead.json()).toMatchObject({ code: 'invite_consumed' });
+    expect(await dead.json()).toMatchObject({ code: 'invite.consumed' });
   } finally {
     server.resetHandlers(...createApiHandlers());
   }

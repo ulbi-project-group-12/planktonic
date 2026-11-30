@@ -1,9 +1,10 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { z } from 'zod';
 import type { Env } from '../../../core/config/env.js';
 import { SessionRepository } from '../session/session.repository.js';
+import { apiError } from '../../../core/errors/api-error.js';
 
 const refreshClaims = z.object({ sub: z.uuid(), sid: z.uuid(), exp: z.int().positive() });
 
@@ -18,7 +19,7 @@ export class LogoutService {
   async logout(refreshToken: string | undefined): Promise<void> {
     if (!refreshToken) return;
     const secret = this.config.get('JWT_REFRESH_SECRET', { infer: true });
-    if (!secret) throw new ServiceUnavailableException('Logout is unavailable');
+    if (!secret) throw apiError(503, 'service.unavailable', { message: 'Logout is unavailable' });
 
     let payload: unknown;
     try {

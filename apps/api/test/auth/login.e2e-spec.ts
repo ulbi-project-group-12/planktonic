@@ -84,6 +84,7 @@ describe('POST /api/auth/login', () => {
     expect(response.headers.get('retry-after')).toBe('2');
     expect(await response.json()).toEqual({
       statusCode: 429,
+      code: 'auth.too_many_login_attempts',
       message: 'Too many login attempts',
       retryAfterSeconds: 2,
     });
