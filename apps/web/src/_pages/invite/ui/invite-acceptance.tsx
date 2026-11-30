@@ -1,8 +1,7 @@
 'use client';
 
-import { InviteGoneResponseSchema } from '@app/contracts';
 import { useRouter } from 'next/navigation';
-import { isApiError } from '@/shared/api';
+import { isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Link, Skeleton, Spinner, Typography } from '@/shared/ui';
 import { WORKSPACE_ROLE_LABEL } from '@/widgets/invite-member';
@@ -12,25 +11,21 @@ interface InviteAcceptanceProps {
   token: string;
 }
 
-const inviteGoneTitles = {
-  invite_expired: 'Срок действия ссылки истёк',
-  invite_consumed: 'Ссылка уже использована',
-  invite_revoked: 'Приглашение отозвано',
-} as const;
-
-function unavailableInviteTitle(error: unknown): string | undefined {
+/** The title of a dead link: the api's code (`invite.expired`, ...) in the interface language. */
+function unavailableInviteTitle(
+  error: unknown,
+  errorText: ReturnType<typeof useApiErrorText>,
+): string | undefined {
   if (!isApiError(error)) return;
-  if (error.status === 404) return 'Приглашение не найдено';
-  if (error.status === 410) {
-    const result = InviteGoneResponseSchema.safeParse(error.body);
-    return result.success ? inviteGoneTitles[result.data.code] : 'Ссылка больше не действует';
-  }
+  if (error.status === 404) return errorText(error, 'invite.not_found');
+  if (error.status === 410) return errorText(error, 'resource.gone');
 }
 
 export function InviteAcceptance({ token }: InviteAcceptanceProps) {
   const router = useRouter();
   const invite = useInvite(token);
   const accept = useAcceptInvite(token);
+  const errorText = useApiErrorText();
 
   if (accept.data?.outcome === 'already_member') {
     return (
@@ -56,7 +51,8 @@ export function InviteAcceptance({ token }: InviteAcceptanceProps) {
   }
 
   const unavailableTitle =
-    unavailableInviteTitle(accept.error) ?? unavailableInviteTitle(invite.error);
+    unavailableInviteTitle(accept.error, errorText) ??
+    unavailableInviteTitle(invite.error, errorText);
   if (unavailableTitle) {
     return (
       <Alert

@@ -12,5 +12,3 @@ export function validationMessage(field: LoginField, type: string | undefined): 
       return 'Введите пароль';
   }
 }
-
-export const INVALID_CREDENTIALS_MESSAGE = 'Неверный email или пароль';

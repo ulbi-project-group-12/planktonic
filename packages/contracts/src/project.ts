@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { HttpErrorResponse } from './errors.js';
+import { HttpErrorResponse, ValidationIssue } from './errors.js';
 import { WorkspaceSlugParamsSchema } from './workspace.js';
 
 export const PROJECT_KEY_PATTERN = /^[A-Z][A-Z0-9]{1,9}$/;
@@ -19,16 +19,19 @@ const projectName = z
   .trim()
   .min(1)
   .max(PROJECT_NAME_MAX_LENGTH)
-  .refine((name) => !name.includes('\u0000'), 'Name must not contain a null character');
+  .refine((name) => !name.includes('\u0000'), {
+    error: 'Name must not contain a null character',
+    params: { code: 'validation.null_character' },
+  });
 
 const projectDescription = z
   .string()
   .trim()
   .max(PROJECT_DESCRIPTION_MAX_LENGTH)
-  .refine(
-    (description) => !description.includes('\u0000'),
-    'Description must not contain a null character',
-  );
+  .refine((description) => !description.includes('\u0000'), {
+    error: 'Description must not contain a null character',
+    params: { code: 'validation.null_character' },
+  });
 
 export const CreateProjectRequestSchema = z.object({
   name: projectName,
@@ -72,7 +75,8 @@ export type ProjectKeyParams = z.infer<typeof ProjectKeyParamsSchema>;
 
 export const ProjectKeyConflictResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(409),
-  issues: z.array(z.object({ path: z.literal('key'), message: z.string() })).min(1),
+  code: z.literal('project.key_taken'),
+  issues: z.array(ValidationIssue.extend({ path: z.literal('key') })).min(1),
 });
 
 export type ProjectKeyConflictResponse = z.infer<typeof ProjectKeyConflictResponseSchema>;

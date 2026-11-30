@@ -41,6 +41,7 @@ describe('LoginForm', () => {
         HttpResponse.json(
           {
             statusCode: 429,
+            code: 'auth.too_many_login_attempts',
             message: 'Too many login attempts',
             retryAfterSeconds: 60,
           },
@@ -64,7 +65,12 @@ describe('LoginForm', () => {
     server.use(
       http.post('*/api/auth/login', () =>
         HttpResponse.json(
-          { statusCode: 429, message: 'Too many login attempts', retryAfterSeconds: 1 },
+          {
+            statusCode: 429,
+            code: 'auth.too_many_login_attempts',
+            message: 'Too many login attempts',
+            retryAfterSeconds: 1,
+          },
           { status: 429 },
         ),
       ),
@@ -228,7 +234,7 @@ describe('LoginForm', () => {
     await user.click(submit());
 
     const banner = await screen.findByRole('alert');
-    expect(banner).toHaveTextContent('Неверный email или пароль');
+    expect(banner).toHaveTextContent('Wrong email or password');
     expect(push).not.toHaveBeenCalled();
     expect(sessionStore.getState().accessToken).toBeUndefined();
   });
@@ -340,7 +346,7 @@ describe('LoginForm', () => {
     await user.click(submit());
 
     const banner = await screen.findByRole('alert');
-    expect(banner).toHaveTextContent('Сервер ответил ошибкой');
+    expect(banner).toHaveTextContent('The server answered with an error');
     expect(banner).not.toHaveTextContent('подключение к сети');
   });
 

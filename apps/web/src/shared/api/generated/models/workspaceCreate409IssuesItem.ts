@@ -4,9 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ErrorCode } from './errorCode';
+import type { ErrorParams } from './errorParams';
 import type { WorkspaceCreate409IssuesItemPath } from './workspaceCreate409IssuesItemPath';
 
 export type WorkspaceCreate409IssuesItem = {
   path: WorkspaceCreate409IssuesItemPath;
+  code: ErrorCode;
+  params?: ErrorParams;
   message: string;
 };

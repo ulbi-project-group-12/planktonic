@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { getApiIssues, isApiError } from '@/shared/api';
+import { getApiIssues, isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Avatar, Button, Field, Input, Select } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useUpdateProfile, type ProfileMe } from '../api/profile';
@@ -47,6 +47,8 @@ export function ProfileForm({ initial }: { initial: ProfileMe }) {
     resetOptions: { keepDirtyValues: true },
   });
 
+  const apiErrorText = useApiErrorText();
+
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(undefined);
     try {
@@ -62,11 +64,15 @@ export function ProfileForm({ initial }: { initial: ProfileMe }) {
         for (const issue of getApiIssues(error)) {
           const field = FIELDS.find((name) => name === issue.path);
           if (!field) continue;
-          setError(field, { type: 'server', message: issue.message }, { shouldFocus: !recognised });
+          setError(
+            field,
+            { type: 'server', message: apiErrorText(issue) },
+            { shouldFocus: !recognised },
+          );
           recognised = true;
         }
         if (!recognised) {
-          setSubmitError('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.');
+          setSubmitError(apiErrorText({ code: 'server.internal' }));
         }
         return;
       }

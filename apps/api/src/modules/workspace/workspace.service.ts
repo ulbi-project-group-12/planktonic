@@ -1,10 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
   type AcceptInviteOutcome,
   AcceptInviteOutcomeSchema,
@@ -36,10 +31,12 @@ import {
   type WorkspaceResponse,
   WorkspaceResponseSchema,
   type WorkspaceSlugConflictResponse,
+  fieldConflictIssue,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
+import { apiError } from '../../core/errors/api-error.js';
 
 const INVITE_TTL_MS = 24 * 60 * 60 * 1_000;
 
@@ -65,10 +62,10 @@ export class WorkspaceService {
       !workspace ||
       !(await this.access.can({ id: userId }, 'workspace.read', { workspaceId: workspace.id }))
     ) {
-      throw new NotFoundException('Workspace not found');
+      throw apiError(404, 'workspace.not_found');
     }
     const role = await this.access.getWorkspaceRole({ id: userId }, workspace.id);
-    if (!role) throw new NotFoundException('Workspace not found');
+    if (!role) throw apiError(404, 'workspace.not_found');
     const canCreateProject = await this.access.can({ id: userId }, 'project.create', {
       workspaceId: workspace.id,
     });
@@ -80,9 +77,10 @@ export class WorkspaceService {
     if (!workspace) {
       const response: WorkspaceSlugConflictResponse = {
         statusCode: 409,
+        code: 'workspace.slug_taken',
         message: 'Workspace slug is already in use',
         error: 'Conflict',
-        issues: [{ path: 'slug', message: 'This slug is already taken' }],
+        issues: [fieldConflictIssue('slug', 'workspace.slug_taken')],
       };
       throw new ConflictException(response);
     }
@@ -97,7 +95,7 @@ export class WorkspaceService {
         workspaceId: workspace.id,
       }))
     ) {
-      throw new NotFoundException('Workspace not found');
+      throw apiError(404, 'workspace.not_found');
     }
 
     const members = await this.repository.listMembers(workspace.id);
@@ -113,14 +111,14 @@ export class WorkspaceService {
       !workspace ||
       !(await this.access.can(actor, 'workspace.read', { workspaceId: workspace.id }))
     ) {
-      throw new NotFoundException('Workspace not found');
+      throw apiError(404, 'workspace.not_found');
     }
 
     const workspaceId = workspace.id;
     const targetRole = await this.access.getWorkspaceRole({ id: targetUserId }, workspaceId);
-    if (!targetRole) throw new NotFoundException('Workspace member not found');
+    if (!targetRole) throw apiError(404, 'workspace.member_not_found');
     if (!(await this.access.can(actor, 'workspace.member.remove', { workspaceId, targetRole }))) {
-      throw new ForbiddenException('Member removal forbidden');
+      throw apiError(403, 'workspace.member_remove_forbidden');
     }
 
     const outcome = await this.repository.removeMember(
@@ -130,9 +128,11 @@ export class WorkspaceService {
       actorId,
       (actorRole) => this.access.canRemoveWorkspaceMember(actorRole, targetRole),
     );
-    if (outcome === 'forbidden') throw new ForbiddenException('Member removal forbidden');
+    if (outcome === 'forbidden') throw apiError(403, 'workspace.member_remove_forbidden');
     if (outcome === 'conflict') {
-      throw new ConflictException('Workspace membership changed concurrently');
+      throw apiError(409, 'workspace.member_changed', {
+        message: 'Workspace membership changed concurrently',
+      });
     }
   }
 
@@ -148,12 +148,12 @@ export class WorkspaceService {
       !workspace ||
       !(await this.access.can(actor, 'workspace.read', { workspaceId: workspace.id }))
     ) {
-      throw new NotFoundException('Workspace not found');
+      throw apiError(404, 'workspace.not_found');
     }
 
     const workspaceId = workspace.id;
     const targetRole = await this.access.getWorkspaceRole({ id: targetUserId }, workspaceId);
-    if (!targetRole) throw new NotFoundException('Workspace member not found');
+    if (!targetRole) throw apiError(404, 'workspace.member_not_found');
     if (
       !(await this.access.can(actor, 'workspace.member.role.change', {
         workspaceId,
@@ -161,7 +161,7 @@ export class WorkspaceService {
         newRole,
       }))
     ) {
-      throw new ForbiddenException('Role change forbidden');
+      throw apiError(403, 'workspace.role_change_forbidden');
     }
 
     const updated = await this.repository.changeMemberRole(
@@ -170,7 +170,7 @@ export class WorkspaceService {
       targetRole,
       newRole,
     );
-    if (!updated) throw new ConflictException('Workspace member changed concurrently');
+    if (!updated) throw apiError(409, 'workspace.member_changed');
     return WorkspaceMemberSchema.parse({
       userId: updated.userId,
       name: updated.user.name,
@@ -180,9 +180,9 @@ export class WorkspaceService {
 
   async listProjects(slug: string, userId: string): Promise<ListProjectsResponse> {
     const workspace = await this.repository.findBySlug(slug);
-    if (!workspace) throw new NotFoundException('Workspace not found');
+    if (!workspace) throw apiError(404, 'workspace.not_found');
     const scope = await this.access.projectReadScope({ id: userId }, workspace.id);
-    if (!scope) throw new NotFoundException('Workspace not found');
+    if (!scope) throw apiError(404, 'workspace.not_found');
     const projects = await this.repository.listProjects(workspace.id, userId, scope === 'member');
     return ListProjectsResponseSchema.parse(
       projects.map(({ can_create_channel, ...project }) => ({
@@ -213,7 +213,7 @@ export class WorkspaceService {
         projectId: project.id,
       }))
     ) {
-      throw new ForbiddenException('Project update forbidden');
+      throw apiError(403, 'project.update_forbidden');
     }
     const updated = await this.repository.updateProject(
       workspaceId,
@@ -222,8 +222,8 @@ export class WorkspaceService {
       input,
       (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
     );
-    if (updated === 'forbidden') throw new ForbiddenException('Project update forbidden');
-    if (!updated) throw new NotFoundException('Project not found');
+    if (updated === 'forbidden') throw apiError(403, 'project.update_forbidden');
+    if (!updated) throw apiError(404, 'project.not_found');
     // A workspace admin may edit a project without being its member: the flag is computed, not assumed.
     const canCreateChannel = await this.canCreateChannel(userId, workspaceId, project.id);
     return ProjectResponseSchema.parse({ ...updated, canCreateChannel });
@@ -245,7 +245,7 @@ export class WorkspaceService {
         projectId: project.id,
       }))
     ) {
-      throw new NotFoundException('Project not found');
+      throw apiError(404, 'project.not_found');
     }
     return { workspaceId: workspace.id, project };
   }
@@ -261,10 +261,10 @@ export class WorkspaceService {
       !workspace ||
       !(await this.access.can(user, 'workspace.read', { workspaceId: workspace.id }))
     ) {
-      throw new NotFoundException('Workspace not found');
+      throw apiError(404, 'workspace.not_found');
     }
     if (!(await this.access.can(user, 'project.create', { workspaceId: workspace.id }))) {
-      throw new ForbiddenException('Project creation forbidden');
+      throw apiError(403, 'project.create_forbidden');
     }
 
     const project = await this.repository.createProjectWithAdmin(
@@ -273,14 +273,15 @@ export class WorkspaceService {
       userId,
       (role) => this.access.canCreateProject(role),
     );
-    if (project === undefined) throw new NotFoundException('Workspace not found');
-    if (project === 'forbidden') throw new ForbiddenException('Project creation forbidden');
+    if (project === undefined) throw apiError(404, 'workspace.not_found');
+    if (project === 'forbidden') throw apiError(403, 'project.create_forbidden');
     if (!project) {
       const response: ProjectKeyConflictResponse = {
         statusCode: 409,
+        code: 'project.key_taken',
         message: 'Project key is already in use',
         error: 'Conflict',
-        issues: [{ path: 'key', message: 'This key is already taken' }],
+        issues: [fieldConflictIssue('key', 'project.key_taken')],
       };
       throw new ConflictException(response);
     }
@@ -294,15 +295,15 @@ export class WorkspaceService {
     role: InviteRole,
   ): Promise<CreateInviteResponse> {
     const workspace = await this.repository.findBySlug(slug);
-    if (!workspace) throw new NotFoundException('Workspace not found');
+    if (!workspace) throw apiError(404, 'workspace.not_found');
 
     const user = { id: userId };
     const scope = { workspaceId: workspace.id, targetRole: role };
     const refuse = async (): Promise<never> => {
       if (!(await this.access.can(user, 'workspace.read', scope))) {
-        throw new NotFoundException('Workspace not found');
+        throw apiError(404, 'workspace.not_found');
       }
-      throw new ForbiddenException('Invitation creation forbidden');
+      throw apiError(403, 'invite.create_forbidden');
     };
     if (!(await this.access.can(user, 'workspace.invite.create', scope))) await refuse();
 
@@ -325,7 +326,7 @@ export class WorkspaceService {
 
   async listInvites(slug: string, userId: string): Promise<ListInvitesResponse> {
     const workspace = await this.repository.findBySlug(slug);
-    if (!workspace) throw new NotFoundException('Workspace not found');
+    if (!workspace) throw apiError(404, 'workspace.not_found');
 
     const user = { id: userId };
     if (
@@ -335,9 +336,9 @@ export class WorkspaceService {
       }))
     ) {
       if (!(await this.access.can(user, 'workspace.read', { workspaceId: workspace.id }))) {
-        throw new NotFoundException('Workspace not found');
+        throw apiError(404, 'workspace.not_found');
       }
-      throw new ForbiddenException('Invitation list forbidden');
+      throw apiError(403, 'invite.list_forbidden');
     }
 
     const actorRole = await this.access.getWorkspaceRole(user, workspace.id);
@@ -354,7 +355,7 @@ export class WorkspaceService {
 
   async revokeInvite(inviteId: string, userId: string): Promise<void> {
     const invite = await this.repository.findInviteById(inviteId);
-    if (!invite) throw new NotFoundException('Invite not found');
+    if (!invite) throw apiError(404, 'invite.not_found');
 
     const user = { id: userId };
     if (
@@ -364,9 +365,9 @@ export class WorkspaceService {
       }))
     ) {
       if (!(await this.access.can(user, 'workspace.read', { workspaceId: invite.workspaceId }))) {
-        throw new NotFoundException('Invite not found');
+        throw apiError(404, 'invite.not_found');
       }
-      throw new ForbiddenException('Invitation revocation forbidden');
+      throw apiError(403, 'invite.revoke_forbidden');
     }
 
     await this.repository.revokeInvite(inviteId);
@@ -388,7 +389,7 @@ export class WorkspaceService {
     const allowed = await this.access.can({ id: userId }, 'workspace.invite.accept', {
       invitation: { valid: true, email: null },
     });
-    if (!allowed) throw new ForbiddenException('Invitation acceptance forbidden');
+    if (!allowed) throw apiError(403, 'invite.accept_forbidden');
 
     return AcceptInviteOutcomeSchema.parse(await this.repository.acceptInvite(tokenHash, userId));
   }

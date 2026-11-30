@@ -1,9 +1,11 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import type {
-  RegisterConflictResponse,
-  RegisterRequest,
-  RegisterResponse,
-  ValidationErrorResponse,
+import {
+  errorMessage,
+  fieldConflictIssue,
+  type RegisterConflictResponse,
+  type RegisterRequest,
+  type RegisterResponse,
+  type ValidationErrorResponse,
 } from '@app/contracts';
 import { argon2id, hash } from 'argon2';
 import { PasswordBreachService } from './password-breach.service.js';
@@ -20,13 +22,9 @@ export class RegisterService {
     if (await this.passwordBreach.isBlocked(password)) {
       const response: ValidationErrorResponse = {
         statusCode: 400,
+        code: 'validation.failed',
         message: 'Validation failed',
-        issues: [
-          {
-            path: 'password',
-            message: 'Этот пароль слишком распространён или встречался в утечках. Выберите другой.',
-          },
-        ],
+        issues: [fieldConflictIssue('password', 'auth.password_compromised')],
       };
       throw new BadRequestException(response);
     }
@@ -34,11 +32,11 @@ export class RegisterService {
     const passwordHash = await hash(password, { type: argon2id });
     const user = await this.repository.create(name, email, passwordHash);
     if (user === null) {
-      const message = 'Email is already in use';
       const response: RegisterConflictResponse = {
         statusCode: 409,
-        message,
-        issues: [{ path: 'email', message }],
+        code: 'auth.email_taken',
+        message: errorMessage('auth.email_taken'),
+        issues: [fieldConflictIssue('email', 'auth.email_taken')],
       };
       throw new ConflictException(response);
     }

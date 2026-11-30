@@ -205,7 +205,9 @@ describe('CreateProjectForm', () => {
 
     await waitFor(() => {
       expect(keyField()).toHaveAttribute('aria-invalid', 'true');
-      expect(keyField()).toHaveAccessibleDescription('Этот ключ уже занят — придумайте другой');
+      expect(keyField()).toHaveAccessibleDescription(
+        'This key is already taken. Choose another one.',
+      );
     });
     expect(keyField()).toHaveFocus();
     expect(push).not.toHaveBeenCalled();
@@ -238,7 +240,9 @@ describe('CreateProjectForm', () => {
 
     await waitFor(() => {
       expect(posted).toMatchObject({ key: 'WEB' });
-      expect(keyField()).toHaveAccessibleDescription('Этот ключ уже занят — придумайте другой');
+      expect(keyField()).toHaveAccessibleDescription(
+        'This key is already taken. Choose another one.',
+      );
     });
   });
 
@@ -280,7 +284,7 @@ describe('CreateProjectForm', () => {
       expect(submitButton()).toBeDisabled();
     });
     expect(
-      screen.getByText('Создавать проекты могут только владельцы и администраторы пространства.'),
+      screen.getByText('Only workspace owners and admins can create projects.'),
     ).toBeInTheDocument();
   });
 
@@ -300,9 +304,7 @@ describe('CreateProjectForm', () => {
     await user.click(submitButton());
 
     expect(
-      await screen.findByText(
-        'Создавать проекты могут только владельцы и администраторы пространства.',
-      ),
+      await screen.findByText('Only workspace owners and admins can create projects.'),
     ).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
@@ -319,7 +321,7 @@ describe('CreateProjectForm', () => {
     await user.type(nameField(), 'Веб приложение');
     await user.click(submitButton());
     expect(
-      await screen.findByText('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'),
+      await screen.findByText('The server answered with an error. Try again a little later.'),
     ).toBeInTheDocument();
 
     server.use(http.post('/api/workspaces/:slug/projects', () => HttpResponse.error()));

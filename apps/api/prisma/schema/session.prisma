@@ -1,4 +1,4 @@
-// Таблица сессий устройств (UL-141).
+// Device sessions table (UL-141).
 model Session {
   id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   userId           String    @map("user_id") @db.Uuid

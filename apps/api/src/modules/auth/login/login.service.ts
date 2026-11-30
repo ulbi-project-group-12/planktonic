@@ -1,10 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  HttpException,
-  Injectable,
-  ServiceUnavailableException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { LoginRequest } from '@app/contracts';
@@ -14,6 +9,7 @@ import { LoginAttemptsConnection } from './login-attempts.connection.js';
 import type { AttemptOutcome } from './login-attempts.store.js';
 import { LoginRepository } from './login.repository.js';
 import { SessionRepository } from '../session/session.repository.js';
+import { apiError } from '../../../core/errors/api-error.js';
 
 // Match registration's Argon2id cost even when the account has no usable password.
 const DUMMY_PASSWORD_HASH =
@@ -45,7 +41,7 @@ export class LoginService {
     const accessSecret = this.config.get('JWT_ACCESS_SECRET', { infer: true });
     const refreshSecret = this.config.get('JWT_REFRESH_SECRET', { infer: true });
     if (!accessSecret || !refreshSecret) {
-      throw new ServiceUnavailableException('Login is unavailable');
+      throw apiError(503, 'service.unavailable', { message: 'Login is unavailable' });
     }
 
     const admission = await this.attempts.run((store) => store.begin(email, ip));
@@ -53,6 +49,7 @@ export class LoginService {
       throw new HttpException(
         {
           statusCode: 429,
+          code: 'auth.too_many_login_attempts',
           message: 'Too many login attempts',
           retryAfterSeconds: Math.ceil(admission.retryAfterMs / 1000),
         },
@@ -67,7 +64,7 @@ export class LoginService {
       const matches = await verify(passwordHash ?? DUMMY_PASSWORD_HASH, password);
       if (!user || !passwordHash || !matches) {
         outcome = 'failure';
-        throw new UnauthorizedException('Invalid email or password');
+        throw apiError(401, 'auth.invalid_credentials');
       }
 
       const sessionId = randomUUID();

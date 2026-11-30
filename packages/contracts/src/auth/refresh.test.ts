@@ -20,6 +20,7 @@ describe('refresh contract', () => {
     expect(
       RefreshUnauthorizedResponseSchema.parse({
         statusCode: 401,
+        code: 'auth.unauthorized',
         message: 'Unauthorized',
         error: 'Unauthorized',
       }),
@@ -30,6 +31,7 @@ describe('refresh contract', () => {
     expect(
       RefreshUnauthorizedResponseSchema.safeParse({
         statusCode: 401,
+        code: 'auth.unauthorized',
         message: 'Session expired',
         error: 'Unauthorized',
       }).success,
@@ -40,6 +42,7 @@ describe('refresh contract', () => {
     expect(
       RefreshUnavailableResponseSchema.parse({
         statusCode: 503,
+        code: 'service.unavailable',
         message: 'Refresh is unavailable',
         error: 'Service Unavailable',
       }),

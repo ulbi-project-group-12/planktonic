@@ -53,7 +53,9 @@ it('documents the login request and responses', async () => {
         },
         400: {
           content: {
-            'application/json': { schema: { required: ['statusCode', 'message', 'issues'] } },
+            'application/json': {
+              schema: { required: ['statusCode', 'code', 'message', 'issues'] },
+            },
           },
         },
         401: {
@@ -64,7 +66,7 @@ it('documents the login request and responses', async () => {
         429: {
           content: {
             'application/json': {
-              schema: { required: ['statusCode', 'message', 'retryAfterSeconds'] },
+              schema: { required: ['statusCode', 'code', 'message', 'retryAfterSeconds'] },
             },
           },
         },

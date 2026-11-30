@@ -22,5 +22,3 @@ export function validationMessage(field: RegisterField, type: string | undefined
       return 'Пароли не совпадают';
   }
 }
-
-export const EMAIL_TAKEN_MESSAGE = 'Этот email уже зарегистрирован — войдите или укажите другой';

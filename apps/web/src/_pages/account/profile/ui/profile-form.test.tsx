@@ -218,7 +218,7 @@ describe('ProfileForm', () => {
     await user.click(submitButton());
 
     expect(
-      await screen.findByText('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'),
+      await screen.findByText('The server answered with an error. Try again a little later.'),
     ).toBeInTheDocument();
   });
 });

@@ -7,7 +7,13 @@ import { useForm, type UseFormGetValues, type UseFormSetError } from 'react-hook
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { useCreateProject } from '@/entities/project';
 import { useWorkspace } from '@/entities/workspace';
-import { getApiIssues, hasApiStatus, isApiError } from '@/shared/api';
+import {
+  getApiIssues,
+  hasApiStatus,
+  isApiError,
+  type ApiIssue,
+  useApiErrorText,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Textarea, Typography } from '@/shared/ui';
 import { projectFormSchema, type ProjectFormValues } from '../model/form-schema';
@@ -26,6 +32,7 @@ interface CreateProjectFormProps {
  */
 export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
   const router = useRouter();
+  const errorText = useApiErrorText();
   const workspace = useWorkspace(workspaceSlug);
   const createProject = useCreateProject(workspaceSlug);
   const [submitError, setSubmitError] = useState<string>();
@@ -102,20 +109,20 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
           if (getValues('key').trim() === values.key) {
             setError(
               'key',
-              { message: 'Этот ключ уже занят — придумайте другой' },
+              { message: errorText(error, 'project.key_taken') },
               { shouldFocus: true },
             );
           }
           return;
         }
         if (hasApiStatus(error, 403)) {
-          setForbidden('Создавать проекты могут только владельцы и администраторы пространства.');
+          setForbidden(errorText(error, 'project.create_forbidden'));
           return;
         }
         if (isApiError(error)) {
-          if (mapIssuesToFields(error, values, getValues, setError)) return;
+          if (mapIssuesToFields(error, values, getValues, setError, errorText)) return;
           // The api answered, so the connection is fine: do not send the user to check it.
-          setSubmitError('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.');
+          setSubmitError(errorText({ code: 'server.internal' }));
           return;
         }
         setSubmitError('Проверьте подключение к сети и попробуйте ещё раз.');
@@ -161,7 +168,7 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
         <Alert
           palette="danger"
           title="Нет права создавать проект"
-          description="Создавать проекты могут только владельцы и администраторы пространства."
+          description={errorText({ code: 'project.create_forbidden' })}
         />
       ) : null}
       {forbidden ? (
@@ -224,7 +231,8 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
 }
 
 /**
- * Maps `{ issues: [{ path, message }] }` from a 400 onto the matching fields.
+ * Maps `{ issues: [{ path, code, message }] }` from a 400 onto the matching fields, as text in
+ * the interface language (`errors.api.*`).
  * An issue is about the value that was sent: when the user has changed the field during the
  * request, it is recognised but not shown. Returns false when the error carries no
  * recognisable field issues — the caller shows the general banner then.
@@ -234,6 +242,7 @@ function mapIssuesToFields(
   sent: ProjectFormValues,
   getValues: UseFormGetValues<ProjectFormValues>,
   setError: UseFormSetError<ProjectFormValues>,
+  errorText: (issue: ApiIssue) => string,
 ): boolean {
   let recognised = false;
   for (const issue of getApiIssues(error)) {
@@ -242,7 +251,7 @@ function mapIssuesToFields(
     // Every sent value is trimmed by the schema, the fields are not.
     const field = issue.path;
     const current = getValues(field)?.trim();
-    if (current === sent[field]) setError(field, { message: issue.message });
+    if (current === sent[field]) setError(field, { message: errorText(issue) });
   }
   return recognised;
 }

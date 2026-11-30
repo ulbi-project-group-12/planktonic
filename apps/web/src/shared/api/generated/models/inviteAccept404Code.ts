@@ -8,5 +8,5 @@
 export type InviteAccept404Code = (typeof InviteAccept404Code)[keyof typeof InviteAccept404Code];
 
 export const InviteAccept404Code = {
-  invite_not_found: 'invite_not_found',
+  invitenot_found: 'invite.not_found',
 } as const;

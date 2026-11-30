@@ -1,15 +1,38 @@
-import { ValidationErrorResponse } from '@app/contracts';
+import { ErrorParams } from '@app/contracts';
+import { z } from 'zod';
 import { ApiError } from './http-client';
 
-/** One server-side problem with a request: `path` names the field (`email`, `items.0.name`). */
+/**
+ * One server-side problem with a request: `path` names the field (`email`, `items.0.name`),
+ * `code` (from the contracts' `ERROR_MESSAGES`) says what is wrong, `params` fill its text and
+ * `message` is the api's English fallback.
+ */
 export interface ApiIssue {
   path: string;
+  code?: string;
+  params?: ErrorParams;
   message: string;
 }
 
 // Only the `issues` part of the contract: the validation 400 and field conflicts such as the 409
-// on registration both carry it, so any status with a well-formed list is accepted.
-const IssuesBody = ValidationErrorResponse.pick({ issues: true });
+// on registration both carry it, so any status with a well-formed list is accepted. `code` is read
+// as any string, so a code newer than this build still keeps its issue on the field.
+const IssuesBody = z.object({
+  issues: z.array(
+    z.object({
+      path: z.string(),
+      code: z.string().optional(),
+      params: ErrorParams.optional(),
+      message: z.string(),
+    }),
+  ),
+});
+
+const CodedBody = z.object({
+  code: z.string(),
+  params: ErrorParams.optional(),
+  message: z.string().optional(),
+});
 
 /**
  * Narrows a hook or mutation error to an HTTP error answered by the api. Network failures and
@@ -36,4 +59,18 @@ export function getApiIssues(error: unknown): ApiIssue[] {
   if (!isApiError(error)) return [];
   const parsed = IssuesBody.safeParse(error.body);
   return parsed.success ? parsed.data.issues : [];
+}
+
+/**
+ * The error code the api sent (`workspace.not_found`, `validation.failed`, ...) with its params
+ * and English `message`,
+ * for looking the text up in the `errors` dictionary. `undefined` for a network failure or a body
+ * without a code.
+ */
+export function getApiErrorCode(
+  error: unknown,
+): { code: string; params?: ErrorParams; message?: string } | undefined {
+  if (!isApiError(error)) return undefined;
+  const parsed = CodedBody.safeParse(error.body);
+  return parsed.success ? parsed.data : undefined;
 }

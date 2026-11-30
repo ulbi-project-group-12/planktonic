@@ -6,7 +6,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type UseFormGetValues, type UseFormSetError } from 'react-hook-form';
 import { useCreateChannel } from '@/entities/channel';
 import { useProject } from '@/entities/project';
-import { getApiIssues, hasApiStatus, isApiError } from '@/shared/api';
+import {
+  getApiIssues,
+  hasApiStatus,
+  isApiError,
+  type ApiIssue,
+  useApiErrorText,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Textarea, Typography } from '@/shared/ui';
 import { channelFormSchema, type ChannelFormValues } from '../model/form-schema';
@@ -24,6 +30,7 @@ interface CreateChannelFormProps {
  */
 export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFormProps) {
   const router = useRouter();
+  const errorText = useApiErrorText();
   const project = useProject(workspaceSlug, projectKey);
   const createChannel = useCreateChannel(workspaceSlug, projectKey);
   const [submitError, setSubmitError] = useState<string>();
@@ -85,20 +92,20 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
           if (getValues('name').trim() === values.name) {
             setError(
               'name',
-              { message: 'Это название уже занято — придумайте другое' },
+              { message: errorText(error, 'channel.name_taken') },
               { shouldFocus: true },
             );
           }
           return;
         }
         if (hasApiStatus(error, 403)) {
-          setForbidden('Создавать каналы могут только участники проекта.');
+          setForbidden(errorText(error, 'channel.create_forbidden'));
           return;
         }
         if (isApiError(error)) {
-          if (mapIssuesToFields(error, values, getValues, setError)) return;
+          if (mapIssuesToFields(error, values, getValues, setError, errorText)) return;
           // The api answered, so the connection is fine: do not send the user to check it.
-          setSubmitError('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.');
+          setSubmitError(errorText({ code: 'server.internal' }));
           return;
         }
         setSubmitError('Проверьте подключение к сети и попробуйте ещё раз.');
@@ -128,7 +135,7 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
         <Alert
           palette="danger"
           title="Нет права создавать канал"
-          description="Создавать каналы могут только участники проекта."
+          description={errorText({ code: 'channel.create_forbidden' })}
         />
       ) : null}
       {forbidden ? (
@@ -166,7 +173,8 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
 }
 
 /**
- * Maps `{ issues: [{ path, message }] }` from a 400 onto the matching fields.
+ * Maps `{ issues: [{ path, code, message }] }` from a 400 onto the matching fields, as text in
+ * the interface language (`errors.api.*`).
  * An issue is about the value that was sent: when the user has changed the field during the
  * request, it is recognised but not shown. Returns false when the error carries no
  * recognisable field issues — the caller shows the general banner then.
@@ -176,6 +184,7 @@ function mapIssuesToFields(
   sent: ChannelFormValues,
   getValues: UseFormGetValues<ChannelFormValues>,
   setError: UseFormSetError<ChannelFormValues>,
+  errorText: (issue: ApiIssue) => string,
 ): boolean {
   let recognised = false;
   for (const issue of getApiIssues(error)) {
@@ -184,7 +193,7 @@ function mapIssuesToFields(
     // Every sent value is trimmed by the schema, the fields are not.
     const field = issue.path;
     const current = getValues(field)?.trim();
-    if (current === sent[field]) setError(field, { message: issue.message });
+    if (current === sent[field]) setError(field, { message: errorText(issue) });
   }
   return recognised;
 }

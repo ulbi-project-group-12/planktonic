@@ -6,10 +6,16 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type FieldError } from 'react-hook-form';
 import { Eye, EyeOff } from 'lucide-react';
 import { PASSWORD_MIN_LENGTH, RegisterRequestSchema, type RegisterRequest } from '@app/contracts';
-import { getApiIssues, hasApiStatus, isApiError, useAuthRegister } from '@/shared/api';
+import {
+  getApiIssues,
+  hasApiStatus,
+  isApiError,
+  useAuthRegister,
+  useApiErrorText,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Checkbox, Field, Input } from '@/shared/ui';
-import { EMAIL_TAKEN_MESSAGE, validationMessage, type RegisterField } from '../model/messages';
+import { validationMessage, type RegisterField } from '../model/messages';
 
 const FIELDS: readonly RegisterField[] = ['name', 'email', 'password', 'confirmPassword'];
 
@@ -52,6 +58,7 @@ function PasswordVisibilityButton({
  */
 export function RegisterForm({ next }: { next?: string } = {}) {
   const router = useRouter();
+  const apiErrorText = useApiErrorText();
   const registerUser = useAuthRegister();
   const [submitError, setSubmitError] = useState<string>();
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -89,7 +96,7 @@ export function RegisterForm({ next }: { next?: string } = {}) {
           if (currentValue('email') === values.email) {
             setError(
               'email',
-              { type: 'server', message: EMAIL_TAKEN_MESSAGE },
+              { type: 'server', message: apiErrorText(error, 'auth.email_taken') },
               { shouldFocus: true },
             );
           }
@@ -104,11 +111,15 @@ export function RegisterForm({ next }: { next?: string } = {}) {
             recognised = true;
             // Same as the 409: an issue about a value the user has already changed is not shown.
             if (currentValue(field) !== values[field]) continue;
-            setError(field, { type: 'server', message: issue.message }, { shouldFocus: !focused });
+            setError(
+              field,
+              { type: 'server', message: apiErrorText(issue) },
+              { shouldFocus: !focused },
+            );
             focused = true;
           }
           // The api answered, so the connection is fine: do not send the user to check it.
-          if (!recognised) setSubmitError('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.');
+          if (!recognised) setSubmitError(apiErrorText({ code: 'server.internal' }));
           return;
         }
         setSubmitError('Проверьте подключение к сети и попробуйте ещё раз.');

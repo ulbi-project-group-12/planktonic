@@ -5,8 +5,12 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { AuthRegister409IssuesItemPath } from './authRegister409IssuesItemPath';
+import type { ErrorCode } from './errorCode';
+import type { ErrorParams } from './errorParams';
 
 export type AuthRegister409IssuesItem = {
   path: AuthRegister409IssuesItemPath;
+  code: ErrorCode;
+  params?: ErrorParams;
   message: string;
 };

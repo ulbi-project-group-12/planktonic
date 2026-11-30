@@ -39,7 +39,7 @@ export class ChannelsController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(403, 'Channel creation forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
@@ -63,7 +63,7 @@ export class ChannelsController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
   listChannels(
@@ -81,7 +81,7 @@ export class ChannelsController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(404, 'Channel not found', HttpErrorResponse)
   getChannel(

@@ -122,7 +122,19 @@ export {
   MessageNewEvent,
   type ServerToClientEvents,
 } from './realtime.js';
-export { HttpErrorResponse, ValidationErrorResponse } from './errors.js';
+export {
+  ERROR_CODES,
+  ERROR_MESSAGES,
+  ErrorCode,
+  ErrorParams,
+  errorMessage,
+  fieldConflictIssue,
+  HttpErrorResponse,
+  isErrorCode,
+  ValidationErrorResponse,
+  ValidationIssue,
+} from './errors.js';
+export { toValidationIssue, zodIssueCode, type ZodIssueWithInput } from './validation-issue.js';
 export { HealthResponse } from './health.js';
 export {
   type LoginRequest,

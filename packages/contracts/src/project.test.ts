@@ -64,17 +64,22 @@ describe('UpdateProjectRequestSchema', () => {
 });
 
 it('requires a key field issue for a project key conflict', () => {
-  const error = { statusCode: 409, message: 'Key taken', error: 'Conflict' };
+  const error = {
+    statusCode: 409,
+    code: 'project.key_taken',
+    message: 'Key taken',
+    error: 'Conflict',
+  };
   expect(
     ProjectKeyConflictResponseSchema.safeParse({
       ...error,
-      issues: [{ path: 'key', message: 'Taken' }],
+      issues: [{ path: 'key', code: 'project.key_taken', message: 'Taken' }],
     }).success,
   ).toBe(true);
   expect(
     ProjectKeyConflictResponseSchema.safeParse({
       ...error,
-      issues: [{ path: 'name', message: 'Taken' }],
+      issues: [{ path: 'name', code: 'project.key_taken', message: 'Taken' }],
     }).success,
   ).toBe(false);
 });

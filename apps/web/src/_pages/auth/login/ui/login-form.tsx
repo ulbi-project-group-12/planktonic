@@ -11,11 +11,17 @@ import {
   LoginRequestSchema,
   type LoginRequest,
 } from '@app/contracts';
-import { getApiIssues, getWorkspaceListQueryOptions, hasApiStatus, isApiError } from '@/shared/api';
+import {
+  getApiIssues,
+  getWorkspaceListQueryOptions,
+  hasApiStatus,
+  isApiError,
+  useApiErrorText,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Link } from '@/shared/ui';
 import { useSignIn } from '../api/sign-in';
-import { INVALID_CREDENTIALS_MESSAGE, validationMessage, type LoginField } from '../model/messages';
+import { validationMessage, type LoginField } from '../model/messages';
 
 const MIN_NOTICE_MS = 20_000;
 const waitTime = new Intl.RelativeTimeFormat('ru');
@@ -60,6 +66,7 @@ export function LoginForm({ next }: { next?: string } = {}) {
   // Counts edits of the credentials: the fields stay editable during the request, and "invalid
   // email or password" is about the values that were sent, not about ones typed since.
   const editsRef = useRef(0);
+  const apiErrorText = useApiErrorText();
 
   const onSubmit = handleSubmit(
     async (values) => {
@@ -83,7 +90,8 @@ export function LoginForm({ next }: { next?: string } = {}) {
         router.push(workspaces?.length === 0 ? routes.workspaceCreate() : destination);
       } catch (error) {
         if (hasApiStatus(error, 401)) {
-          if (editsRef.current === editsAtSubmit) setSubmitError(INVALID_CREDENTIALS_MESSAGE);
+          if (editsRef.current === editsAtSubmit)
+            setSubmitError(apiErrorText(error, 'auth.invalid_credentials'));
           return;
         }
         if (isApiError(error) && error.status === 429) {
@@ -101,12 +109,12 @@ export function LoginForm({ next }: { next?: string } = {}) {
             if (!field) continue;
             setError(
               field,
-              { type: 'server', message: issue.message },
+              { type: 'server', message: apiErrorText(issue) },
               { shouldFocus: !recognised },
             );
             recognised = true;
           }
-          if (!recognised) setSubmitError('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.');
+          if (!recognised) setSubmitError(apiErrorText({ code: 'server.internal' }));
           return;
         }
         setSubmitError('Проверьте подключение к сети и попробуйте ещё раз.');

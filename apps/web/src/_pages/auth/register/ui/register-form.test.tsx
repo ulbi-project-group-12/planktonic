@@ -173,7 +173,7 @@ describe('RegisterForm', () => {
     await fill(user);
     await user.click(submit());
 
-    expect(await screen.findByText(/Этот email уже зарегистрирован/)).toBeVisible();
+    expect(await screen.findByText(/This email is already registered/)).toBeVisible();
     expect(screen.getByLabelText(/Email/)).toHaveFocus();
     expect(push).not.toHaveBeenCalled();
   });
@@ -214,7 +214,7 @@ describe('RegisterForm', () => {
     await user.click(submit());
 
     const banner = await screen.findByRole('alert');
-    expect(banner).toHaveTextContent('Сервер ответил ошибкой');
+    expect(banner).toHaveTextContent('The server answered with an error');
     expect(banner).not.toHaveTextContent('подключение к сети');
   });
 
@@ -263,7 +263,7 @@ describe('RegisterForm', () => {
     await waitFor(() => {
       expect(submit()).toBeEnabled();
     });
-    expect(screen.queryByText(/Этот email уже зарегистрирован/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/This email is already registered/)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Email/)).toHaveValue('ada@example.com.org');
     expect(push).not.toHaveBeenCalled();
   });

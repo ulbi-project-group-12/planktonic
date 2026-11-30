@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { AuthLogin429Code } from './authLogin429Code';
 import type { AuthLogin429Message } from './authLogin429Message';
 import type { AuthLogin429StatusCode } from './authLogin429StatusCode';
 
 export type AuthLogin429 = {
   statusCode: AuthLogin429StatusCode;
+  code: AuthLogin429Code;
   message: AuthLogin429Message;
   /**
    * @maximum 9007199254740991
