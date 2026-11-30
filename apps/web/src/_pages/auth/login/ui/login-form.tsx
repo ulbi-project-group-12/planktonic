@@ -175,7 +175,7 @@ export function LoginForm({ next }: { next?: string } = {}) {
                 type="button"
                 aria-label={passwordVisible ? 'Скрыть пароль' : 'Показать пароль'}
                 aria-pressed={passwordVisible}
-                className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-2 focus-visible:ring-brand-primary/40 focus-visible:outline-none"
+                className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:outline-none"
                 onMouseDown={(event) => {
                   event.preventDefault();
                 }}

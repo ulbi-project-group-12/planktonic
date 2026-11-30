@@ -67,7 +67,7 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
         ) : null}
         <Link
           href={routes.workspaces()}
-          className="flex items-center gap-2 rounded-button px-2 py-1 text-fg-primary outline-none focus-visible:ring-3 focus-visible:ring-brand-primary/40"
+          className="flex items-center gap-2 rounded-button px-2 py-1 text-fg-primary outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
         >
           <span className="flex size-8 items-center justify-center rounded-button bg-brand-primary text-caption font-bold text-on-brand">
             pl
@@ -88,7 +88,7 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
             <Button
               variant="secondary"
               size="m"
-              className="shrink gap-0 pl-0 pr-0 desktop-s:gap-1.5 desktop-s:pl-1.5"
+              className="shrink gap-0 border-transparent bg-transparent pl-0 pr-0 hover:border-transparent hover:bg-transparent active:border-transparent active:bg-transparent desktop-s:gap-1.5 desktop-s:border-line desktop-s:bg-sunken desktop-s:pl-1.5 desktop-s:pr-1.5 desktop-s:hover:border-line desktop-s:hover:bg-line desktop-s:active:border-line-strong desktop-s:active:bg-line-strong"
               aria-label={
                 isPending
                   ? 'Загрузка меню пользователя'

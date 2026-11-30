@@ -10,7 +10,7 @@ export function AuthLayout({ children }: Readonly<{ children: ReactNode }>) {
       <header className="flex h-16 items-center justify-between border-b border-line bg-surface px-4">
         <Link
           href={routes.home()}
-          className="flex items-center gap-2 rounded-button px-2 py-1 text-fg-primary outline-none focus-visible:ring-3 focus-visible:ring-brand-primary/40"
+          className="flex items-center gap-2 rounded-button px-2 py-1 text-fg-primary outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
         >
           <span className="flex size-8 items-center justify-center rounded-button bg-brand-primary text-caption font-bold text-on-brand">
             pl

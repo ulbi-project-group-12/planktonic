@@ -82,16 +82,16 @@ function Input({
           if (event.target !== field) field?.focus();
         }}
         className={cn(
-          'flex h-10 cursor-text items-center gap-2 rounded-button border border-line bg-surface px-3 transition-colors',
+          'flex h-10 cursor-text items-center gap-2 rounded-button border border-line-input bg-surface px-3 transition-colors',
           'has-disabled:cursor-not-allowed',
           'focus-within:ring-3',
           'has-disabled:bg-sunken',
           // Focus keeps the status color: error/success keep their ring, otherwise brand.
           status === 'error'
-            ? 'border-danger focus-within:border-danger focus-within:ring-danger/40'
+            ? 'border-danger focus-within:border-danger focus-within:ring-danger-ring'
             : status === 'success'
-              ? 'border-success focus-within:border-success focus-within:ring-success/40'
-              : 'focus-within:border-brand-primary focus-within:ring-brand-primary/40',
+              ? 'border-success focus-within:border-success focus-within:ring-success-ring'
+              : 'focus-within:border-brand-primary focus-within:ring-brand-ring',
           className,
         )}
       >

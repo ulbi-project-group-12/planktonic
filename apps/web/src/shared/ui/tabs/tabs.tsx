@@ -86,7 +86,7 @@ function Tabs({ tabs, value, onValueChange, variant = 'underline', className }: 
             data-keyboard-input={keyboardInput || undefined}
             className={cn(
               'inline-flex cursor-pointer items-center gap-2 font-bold outline-none transition-all select-none',
-              'data-[keyboard-input=true]:focus-visible:ring-3 data-[keyboard-input=true]:focus-visible:ring-brand-primary/40',
+              'data-[keyboard-input=true]:focus-visible:ring-3 data-[keyboard-input=true]:focus-visible:ring-brand-ring',
               isPill
                 ? 'rounded-md px-4 py-2 text-base text-fg-secondary hover:bg-surface/60 hover:text-fg-primary active:bg-surface data-[state=active]:bg-surface data-[state=active]:text-fg-primary data-[state=active]:shadow-sm'
                 : 'relative rounded-t-lg px-4 py-2.5 text-base text-fg-secondary hover:bg-sunken/70 hover:text-fg-primary active:bg-sunken data-[state=active]:text-brand-text',

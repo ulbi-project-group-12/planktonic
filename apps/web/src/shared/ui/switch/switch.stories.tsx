@@ -32,7 +32,7 @@ function SwitchSpec() {
       </Card>
       <p className="text-[11px] text-fg-muted">
         Трек 40 × 24 · knob 20, inset 2 · включён — brand без рамки, выключен — bg/sunken +
-        border/default · фокус — кольцо brand/40 · отключён — opacity 45%
+        border/default · фокус — кольцо brand/ring · отключён — opacity 45%
       </p>
     </div>
   );

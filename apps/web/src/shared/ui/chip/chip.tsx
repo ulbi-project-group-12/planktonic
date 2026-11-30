@@ -85,7 +85,7 @@ function Chip({
           type="button"
           aria-label="Убрать"
           onClick={onRemove}
-          className="-mr-1 pointer-events-auto inline-flex cursor-pointer items-center justify-center rounded-full p-px opacity-60 transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-brand-primary/40 focus-visible:outline-none"
+          className="-mr-1 pointer-events-auto inline-flex cursor-pointer items-center justify-center rounded-full p-px opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-current focus-visible:outline-none"
         >
           <X className="size-3" />
         </button>

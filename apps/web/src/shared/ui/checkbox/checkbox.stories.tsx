@@ -31,8 +31,8 @@ function CheckboxSpec() {
         </div>
       </Card>
       <p className="text-[11px] text-fg-muted">
-        Бокс 20 × 20 · radius/s 4 · отметка — Check 14 на brand · фокус — кольцо brand/40 · отключён
-        — opacity 45%
+        Бокс 20 × 20 · radius/s 4 · отметка — Check 14 на brand · фокус — кольцо brand/ring ·
+        отключён — opacity 45%
       </p>
     </div>
   );

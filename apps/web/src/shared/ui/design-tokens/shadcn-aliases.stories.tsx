@@ -46,10 +46,10 @@ const aliases: { name: string; token: string; swatch: string }[] = [
   },
   {
     name: 'input',
-    token: 'border.default',
+    token: 'border.input',
     swatch: 'border-2 border-input bg-card text-card-foreground',
   },
-  { name: 'ring', token: 'brand.primary', swatch: 'ring-3 ring-ring bg-card text-card-foreground' },
+  { name: 'ring', token: 'brand.ring', swatch: 'ring-3 ring-ring bg-card text-card-foreground' },
 ];
 
 function ThemeAliases({ theme }: { theme: 'light' | 'dark' }) {

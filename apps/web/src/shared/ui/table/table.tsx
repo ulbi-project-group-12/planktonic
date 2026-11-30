@@ -355,7 +355,7 @@ function Table<T>({
                 <button
                   type="button"
                   disabled={loading}
-                  className="flex min-w-0 items-center gap-1 uppercase outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex min-w-0 items-center gap-1 uppercase outline-none focus-visible:ring-2 focus-visible:ring-brand-ring disabled:cursor-not-allowed disabled:opacity-60"
                   onClick={(event) => {
                     event.stopPropagation();
                     toggleSort(column);
@@ -443,7 +443,7 @@ function Table<T>({
               className={cn(
                 'h-11',
                 onRowClick &&
-                  'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40',
+                  'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-ring',
               )}
               onClick={() => {
                 onRowClick?.(row);
@@ -513,7 +513,7 @@ function Table<T>({
                         <button
                           type="button"
                           aria-label={actionLabel}
-                          className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-primary/40 focus-visible:outline-none"
+                          className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-ring focus-visible:outline-none"
                         >
                           <MoreHorizontal className="size-4" />
                         </button>

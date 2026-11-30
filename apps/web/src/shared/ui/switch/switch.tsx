@@ -49,7 +49,7 @@ function Switch({
         {...rest}
         className={cn(
           'inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full border p-0.5 transition-colors outline-none',
-          'focus-visible:ring-3 focus-visible:ring-brand-primary/40',
+          'focus-visible:ring-3 focus-visible:ring-brand-ring',
           'border-line data-[state=unchecked]:bg-sunken',
           'data-[state=checked]:border-transparent data-[state=checked]:bg-brand-primary',
           'disabled:cursor-not-allowed disabled:opacity-45',
