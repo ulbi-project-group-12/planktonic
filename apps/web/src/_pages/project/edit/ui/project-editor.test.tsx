@@ -116,3 +116,21 @@ it('refreshes the cached edit right when saving is forbidden', async () => {
     });
   });
 });
+
+it('clears a failed-save banner once a field is edited', async () => {
+  server.use(
+    http.get(`${url}/${key}`, () => HttpResponse.json({ ...original, canEditProject: true })),
+    http.patch(`${url}/${key}`, () =>
+      HttpResponse.json({ statusCode: 500, message: 'Internal server error' }, { status: 500 }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+
+  const name = await screen.findByRole('textbox', { name: 'Название' });
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByText('Не удалось сохранить проект')).toBeInTheDocument();
+
+  await user.type(name, '!');
+  expect(screen.queryByText('Не удалось сохранить проект')).not.toBeInTheDocument();
+});

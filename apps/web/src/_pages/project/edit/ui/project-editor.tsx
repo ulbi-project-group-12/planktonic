@@ -73,6 +73,11 @@ function ProjectEditForm({
     defaultValues: { name: initialValues.name, description: initialValues.description },
   });
 
+  // A failed save's banner belongs to the values that were sent: editing a field clears it.
+  const clearSaveError = () => {
+    if (update.isError) update.reset();
+  };
+
   if (hasApiStatus(update.error, 403)) {
     return (
       <>
@@ -105,14 +110,14 @@ function ProjectEditForm({
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_120px]">
           <Field label="Название" error={errors.name?.message}>
-            <Input {...register('name')} />
+            <Input {...register('name', { onChange: clearSaveError })} />
           </Field>
           <Field label="Ключ">
             <Input value={projectKey} readOnly />
           </Field>
         </div>
         <Field label="Описание" error={errors.description?.message}>
-          <Textarea rows={3} {...register('description')} />
+          <Textarea rows={3} {...register('description', { onChange: clearSaveError })} />
         </Field>
         <div className="flex justify-end gap-3">
           <Link href={back} className={buttonClassName({ variant: 'secondary' })}>
