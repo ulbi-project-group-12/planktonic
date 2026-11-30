@@ -1,0 +1,96 @@
+# Deploy one image tag to one stack on the server (UL-164). Called by staging.yml (every
+# green push to main) and release.yml (every published release); never run on its own.
+#
+# Over SSH as the `deploy` user it checks the stack's checkout (/opt/app/<stack>) out at the
+# commit being deployed, then runs scripts/deploy.sh from that commit: pull, migrate as a
+# separate gate, replace the replicas one generation at a time, check /api/health. Runbook:
+# docs/server-setup.md, "Deploys".
+#
+# Secrets (repository secrets; the repository is public, so the GitHub environments named
+# below exist on GitHub Free and record every deploy):
+#   DEPLOY_HOST         the server address
+#   DEPLOY_KNOWN_HOSTS  the server's host key line(s), as `ssh-keyscan` prints them
+#   DEPLOY_SSH_KEY      private key of the `deploy` user, used only by this workflow
+# GHCR: the job's own GITHUB_TOKEN (packages: read) goes to the server on stdin for one pull.
+# It expires when the job ends, so no registry credential lives on the server.
+name: deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: staging or production
+        required: true
+        type: string
+      ref:
+        description: full commit sha to check out on the server
+        required: true
+        type: string
+      image_tag:
+        description: image tag to run, e.g. sha-<commit> or v0.1.0
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: read
+    environment:
+      name: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - name: check inputs
+        shell: bash
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          REF: ${{ inputs.ref }}
+          TAG: ${{ inputs.image_tag }}
+        run: |
+          case "$ENVIRONMENT" in
+            staging) stack=staging ;;
+            production) stack=prod ;;
+            *) echo "::error::environment must be staging or production"; exit 1 ;;
+          esac
+          [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::ref must be a full commit sha"; exit 1; }
+          [[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "::error::bad image tag"; exit 1; }
+          echo "STACK=$stack" >> "$GITHUB_ENV"
+
+      - name: ssh key
+        shell: bash
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          [[ -n "$KEY" && -n "$KNOWN_HOSTS" ]] || { echo "::error::DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS must be set"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: deploy
+        shell: bash
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          REF: ${{ inputs.ref }}
+          TAG: ${{ inputs.image_tag }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ -n "$HOST" ]] || { echo "::error::DEPLOY_HOST must be set"; exit 1; }
+          started=$SECONDS
+          # The remote command is fixed; only the validated sha, tag and stack name are inserted.
+          printf '%s' "$TOKEN" | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
+            "deploy@${HOST}" \
+            "set -e; cd /opt/app/${STACK}; git fetch -q --tags origin; git checkout -q --detach ${REF}; scripts/deploy.sh ${TAG}"
+          echo "Deployed ${TAG} to ${STACK} in $((SECONDS - started))s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: forget the key
+        if: always()
+        shell: bash
+        run: rm -f ~/.ssh/deploy_key
