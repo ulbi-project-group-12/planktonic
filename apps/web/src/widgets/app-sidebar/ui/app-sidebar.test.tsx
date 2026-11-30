@@ -196,7 +196,10 @@ describe('project section', () => {
     renderWithApi(<AppSidebar />);
 
     await screen.findByRole('link', { name: 'Альфа' });
-    const links = within(screen.getByRole('navigation', { name: 'Проекты' })).getAllByRole('link');
+    const links = within(screen.getByRole('navigation', { name: 'Проекты' }))
+      .getAllByRole('link')
+      // The "Создать канал" links sit next to project rows — they are not project links.
+      .filter((link) => !link.getAttribute('href')?.endsWith('/channels/create'));
     expect(links.map((link) => link.textContent)).toEqual(['Альфа', 'Яблоко', 'beta']);
   });
 
@@ -253,5 +256,104 @@ describe('project section', () => {
         screen.queryByRole('region', { name: 'Проекты пространства' }),
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('channel section', () => {
+  async function postChannel(
+    slug: string,
+    key: string,
+    body: Record<string, unknown>,
+  ): Promise<{ id: string }> {
+    const response = await fetch(
+      `http://api.example.invalid/api/workspaces/${slug}/projects/${key}/channels`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    );
+    return (await response.json()) as { id: string };
+  }
+
+  it('nests the project channels under it and marks the active one', async () => {
+    await postWorkspace({ name: 'Chan Team', slug: 'chan-team' });
+    await postProject('chan-team', { name: 'Web App', key: 'WEB' });
+    await postProject('chan-team', { name: 'Mobile', key: 'MOB' });
+    const general = await postChannel('chan-team', 'WEB', { name: 'общий' });
+    await postChannel('chan-team', 'WEB', { name: 'релизы' });
+    params = { workspaceSlug: 'chan-team' };
+    pathname = `/workspaces/chan-team/channels/${general.id}`;
+    renderWithApi(<AppSidebar />);
+
+    const channels = await screen.findByRole('navigation', { name: 'Каналы проекта' });
+    expect(within(channels).getByRole('link', { name: /общий/ })).toHaveAttribute(
+      'href',
+      `/workspaces/chan-team/channels/${general.id}`,
+    );
+    expect(within(channels).getByRole('link', { name: /общий/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(channels).getByRole('link', { name: /релизы/ })).toBeInTheDocument();
+
+    // The channels sit inside the project tree, not in the flat "Каналы" stub section.
+    const projects = screen.getByRole('navigation', { name: 'Проекты' });
+    expect(projects.contains(channels)).toBe(true);
+    // "Mobile" has no channels: an empty project renders no channel list at all.
+    const channelNavs = within(projects).getAllByRole('navigation', {
+      name: 'Каналы проекта',
+    });
+    expect(channelNavs).toHaveLength(1);
+  });
+
+  it('shows the channel-create link when the project allows it', async () => {
+    await postWorkspace({ name: 'Plus Team', slug: 'plus-team' });
+    await postProject('plus-team', { name: 'Web App', key: 'WEB' });
+    params = { workspaceSlug: 'plus-team' };
+    renderWithApi(<AppSidebar />);
+
+    const createLink = await screen.findByRole('link', { name: 'Создать канал в Web App' });
+    expect(createLink).toHaveAttribute(
+      'href',
+      '/workspaces/plus-team/projects/WEB/channels/create',
+    );
+  });
+
+  it('hides the channel-create link when the project answers canCreateChannel: false', async () => {
+    await postWorkspace({ name: 'Readonly Team', slug: 'readonly-team' });
+    await postProject('readonly-team', { name: 'Web App', key: 'WEB' });
+    server.use(
+      http.get('/api/workspaces/readonly-team/projects', () =>
+        HttpResponse.json([
+          {
+            id: 'p-1',
+            name: 'Web App',
+            key: 'WEB',
+            description: '',
+            canCreateChannel: false,
+          },
+        ]),
+      ),
+    );
+    params = { workspaceSlug: 'readonly-team' };
+    renderWithApi(<AppSidebar />);
+
+    expect(await screen.findByRole('link', { name: 'Web App' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Создать канал/ })).not.toBeInTheDocument();
+  });
+
+  it('tells quietly when the channel list fails to load', async () => {
+    await postWorkspace({ name: 'Chan Err Team', slug: 'chan-err-team' });
+    await postProject('chan-err-team', { name: 'Web App', key: 'WEB' });
+    server.use(
+      http.get('/api/workspaces/chan-err-team/projects/WEB/channels', () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    params = { workspaceSlug: 'chan-err-team' };
+    renderWithApi(<AppSidebar />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить каналы');
   });
 });

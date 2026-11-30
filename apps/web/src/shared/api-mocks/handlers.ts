@@ -1,5 +1,6 @@
 import {
   type AuthSession,
+  CreateChannelRequestSchema,
   CreateInviteRequestSchema,
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
@@ -17,6 +18,7 @@ import {
   getMessagesCreateMockHandler,
   getMessagesListMockHandler,
 } from '../api/generated/api.msw';
+import { uuidv7 } from '../lib/uuidv7';
 
 interface MockWorkspace {
   id: string;
@@ -166,6 +168,7 @@ function mockInviteIsActive(invite: MockInvite): boolean {
 const WORKSPACES_KEY = 'api-mocks.workspaces';
 const INVITES_KEY = 'api-mocks.invites';
 const PROJECTS_KEY = 'api-mocks.projects';
+const CHANNELS_KEY = 'api-mocks.channels';
 
 function loadMap<V>(key: string): Map<string, V> {
   if (typeof localStorage === 'undefined') return new Map();
@@ -352,6 +355,9 @@ function toProjectResponse(project: MockProject) {
     name: project.name,
     key: project.key,
     description: project.description,
+    // The mock has no project-membership model: every caller answers "yes" here, so both
+    // roles exercise the "+" affordance. A test that needs "no" overrides the handler.
+    canCreateChannel: true,
   };
 }
 
@@ -449,6 +455,128 @@ function createProjectHandlers(workspaces: Map<string, MockWorkspace>) {
           );
         }
         return HttpResponse.json(toProjectResponse(project));
+      },
+    ),
+  ];
+}
+
+interface MockChannel {
+  id: string;
+  workspaceSlug: string;
+  projectKey: string;
+  name: string;
+  description: string;
+  type: 'PUBLIC';
+}
+
+/**
+ * Channel mocks mirror the UL-178 contract: a project-scoped list, create and get-by-id.
+ * The api hides a channel from a caller outside its project; the mock has no membership
+ * model, so every caller is treated as a member — visibility itself is covered by the
+ * api's integration tests. Channel ids are UUIDv7, like the database makes them.
+ */
+function createChannelHandlers(workspaces: Map<string, MockWorkspace>) {
+  const channels = loadMap<MockChannel>(CHANNELS_KEY);
+  // Projects live in the project handlers' map; a fresh read per request sees the projects
+  // created after this handler set was built (the maps are persisted to localStorage).
+  const projectExists = (slug: string, key: string) =>
+    loadMap<MockProject>(PROJECTS_KEY).has(`${slug}#${key}`);
+
+  const workspaceNotFound = () =>
+    HttpResponse.json(
+      { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
+      { status: 404 },
+    );
+  const projectNotFound = () =>
+    HttpResponse.json(
+      { statusCode: 404, message: 'Project not found', error: 'Not Found' },
+      { status: 404 },
+    );
+  const channelNotFound = () =>
+    HttpResponse.json(
+      { statusCode: 404, message: 'Channel not found', error: 'Not Found' },
+      { status: 404 },
+    );
+  const toChannelResponse = (channel: MockChannel) => ({
+    id: channel.id,
+    name: channel.name,
+    description: channel.description,
+    type: channel.type,
+  });
+
+  return [
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/channels',
+      ({ params }) => {
+        if (!workspaces.get(params.slug)) return workspaceNotFound();
+        if (!projectExists(params.slug, params.key)) return projectNotFound();
+        const items = [...channels.values()]
+          .filter(
+            (channel) => channel.workspaceSlug === params.slug && channel.projectKey === params.key,
+          )
+          .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
+          .map(toChannelResponse);
+        return HttpResponse.json(items);
+      },
+    ),
+    http.post<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/channels',
+      async ({ params, request }) => {
+        const parsed = CreateChannelRequestSchema.safeParse(await request.json());
+        if (!parsed.success) {
+          return HttpResponse.json(
+            {
+              statusCode: 400,
+              message: 'Validation failed',
+              issues: parsed.error.issues.map((issue) => ({
+                path: issue.path.join('.'),
+                message: issue.message,
+              })),
+            },
+            { status: 400 },
+          );
+        }
+        if (!workspaces.get(params.slug)) return workspaceNotFound();
+        if (!projectExists(params.slug, params.key)) return projectNotFound();
+        const { name, description } = parsed.data;
+        // The api's partial index: unique name, case-insensitive, per workspace.
+        const taken = [...channels.values()].some(
+          (channel) =>
+            channel.workspaceSlug === params.slug &&
+            channel.name.localeCompare(name, 'ru', { sensitivity: 'accent' }) === 0,
+        );
+        if (taken) {
+          return HttpResponse.json(
+            {
+              statusCode: 409,
+              message: `Channel name "${name}" is already taken`,
+              error: 'Conflict',
+              issues: [{ path: 'name', message: 'This name is already taken' }],
+            },
+            { status: 409 },
+          );
+        }
+        const channel: MockChannel = {
+          id: uuidv7(),
+          workspaceSlug: params.slug,
+          projectKey: params.key,
+          name,
+          description,
+          type: 'PUBLIC',
+        };
+        channels.set(channel.id, channel);
+        saveMap(CHANNELS_KEY, channels);
+        return HttpResponse.json(toChannelResponse(channel), { status: 201 });
+      },
+    ),
+    http.get<{ slug: string; channelId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId',
+      ({ params }) => {
+        if (!workspaces.get(params.slug)) return workspaceNotFound();
+        const channel = channels.get(params.channelId);
+        // An id minted under another workspace answers 404 under this slug, like the api.
+        if (channel?.workspaceSlug !== params.slug) return channelNotFound();
+        return HttpResponse.json(toChannelResponse(channel));
       },
     ),
   ];
@@ -563,6 +691,7 @@ export function createApiHandlers() {
     getMessagesListMockHandler(),
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces),
+    ...createChannelHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
     ...createUserHandlers(user),
