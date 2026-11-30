@@ -1,1 +1,4 @@
-export { LandingPage as default, landingMetadata as metadata } from '@/_pages/landing';
+export {
+  LandingRoute as default,
+  generateLandingMetadata as generateMetadata,
+} from '@/_pages/landing';

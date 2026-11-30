@@ -6,7 +6,10 @@ import { sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { routes } from '@/shared/config';
 import { Toaster } from '@/shared/ui/toast';
+import { landingDictionaries } from '../config/dictionaries';
 import { LandingCta, LandingLoginButton } from './landing-cta';
+
+const labels = landingDictionaries.ru.cta;
 
 const push = vi.fn();
 
@@ -38,7 +41,7 @@ describe('LandingCta', () => {
   it('sends a guest to the registration', async () => {
     server.use(refreshRejected());
     const user = userEvent.setup();
-    render(<LandingCta />);
+    render(<LandingCta labels={labels} />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
 
@@ -50,7 +53,7 @@ describe('LandingCta', () => {
   it('sends a signed-in visitor to the app', async () => {
     // The default mock answers the refresh with a token, so the restore on mount signs in.
     const user = userEvent.setup();
-    render(<LandingCta />);
+    render(<LandingCta labels={labels} />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
 
@@ -62,7 +65,7 @@ describe('LandingCta', () => {
   it('goes straight to the app when the session is already in memory', async () => {
     sessionStore.setState({ accessToken: 'test-token', restoreStatus: 'done' });
     const user = userEvent.setup();
-    render(<LandingCta />);
+    render(<LandingCta labels={labels} />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
 
@@ -75,7 +78,7 @@ describe('LandingCta', () => {
     const user = userEvent.setup();
     render(
       <>
-        <LandingCta />
+        <LandingCta labels={labels} />
         <Toaster />
       </>,
     );
@@ -90,7 +93,7 @@ describe('LandingCta', () => {
   it('retries the restore on the next click after a network error', async () => {
     server.use(http.post('*/api/auth/refresh', () => HttpResponse.error()));
     const user = userEvent.setup();
-    render(<LandingCta />);
+    render(<LandingCta labels={labels} />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
     await waitFor(() => {
@@ -111,9 +114,32 @@ describe('LandingCta', () => {
   });
 });
 
+describe('LandingCta in English', () => {
+  beforeEach(() => {
+    push.mockClear();
+    resetSession();
+  });
+
+  it('speaks the landing language, including the session error', async () => {
+    server.use(http.post('*/api/auth/refresh', () => HttpResponse.error()));
+    const user = userEvent.setup();
+    render(
+      <>
+        <LandingCta labels={landingDictionaries.en.cta} />
+        <Toaster />
+      </>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Sign up' }));
+
+    expect(await screen.findByText('Couldn’t check your session')).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+});
+
 describe('LandingLoginButton', () => {
   it('is a real link to the login page', () => {
-    render(<LandingLoginButton />);
+    render(<LandingLoginButton label={labels.logIn} />);
 
     const link = screen.getByRole('link', { name: 'Войти' });
     expect(link).toHaveAttribute('href', routes.login());

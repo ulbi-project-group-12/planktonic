@@ -8,6 +8,7 @@ import { restoreSession, sessionStore } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, buttonClassName, type ButtonProps } from '@/shared/ui/button';
 import { toast } from '@/shared/ui/toast';
+import type { LandingDictionary } from '../config/dictionaries';
 
 /** Waits until the silent refresh in flight settles (the token is remembered per tab). */
 function waitForRestore(): Promise<void> {
@@ -26,8 +27,11 @@ function waitForRestore(): Promise<void> {
 }
 
 interface LandingCtaProps {
-  /** Button label; «Зарегистрироваться» almost everywhere. */
-  label?: string;
+  /** The button label and the session-error toast, in the landing's language. */
+  labels: Pick<
+    LandingDictionary['cta'],
+    'signUp' | 'sessionErrorTitle' | 'sessionErrorDescription'
+  >;
   size?: ButtonProps['size'];
   variant?: ButtonProps['variant'];
   fullWidth?: boolean;
@@ -42,7 +46,7 @@ interface LandingCtaProps {
  * the answer is usually already known; otherwise the button waits for it.
  */
 export function LandingCta({
-  label = 'Зарегистрироваться',
+  labels,
   size = 'l',
   variant = 'solid',
   fullWidth = false,
@@ -76,8 +80,8 @@ export function LandingCta({
         if (state.restoreStatus === 'error') {
           toast({
             palette: 'danger',
-            title: 'Не удалось проверить сессию',
-            description: 'Проверьте подключение к сети и попробуйте ещё раз.',
+            title: labels.sessionErrorTitle,
+            description: labels.sessionErrorDescription,
           });
           return;
         }
@@ -104,7 +108,7 @@ export function LandingCta({
         handleClick();
       }}
     >
-      {label}
+      {labels.signUp}
     </Button>
   );
 }
@@ -112,15 +116,16 @@ export function LandingCta({
 /** «Войти» — a link to the login in the button look, for the header and the hero: a real
  *  anchor, so the context menu, «open in a new tab» and screen readers all work natively. */
 export function LandingLoginButton({
+  label,
   size = 'l',
   className,
-}: Pick<LandingCtaProps, 'size' | 'className'>) {
+}: Pick<LandingCtaProps, 'size' | 'className'> & { label: string }) {
   return (
     <Link
       href={routes.login()}
       className={buttonClassName({ variant: 'secondary', size, className })}
     >
-      Войти
+      {label}
     </Link>
   );
 }

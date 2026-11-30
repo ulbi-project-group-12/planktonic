@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { GitPullRequest } from 'lucide-react';
-import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { Avatar, Typography } from '@/shared/ui';
+import type { LandingDictionary } from '../config/dictionaries';
 import { LandingCta, LandingLoginButton } from './landing-cta';
 
 function MockMessage({
@@ -34,7 +34,7 @@ function MockMessage({
  * a task is created from the message, the PR arrives from GitHub. Pure markup on the
  * design tokens, no interactivity: an illustration, not a prototype.
  */
-function ChatMockup() {
+function ChatMockup({ t }: Readonly<{ t: LandingDictionary['mockup'] }>) {
   return (
     <div
       aria-hidden
@@ -42,18 +42,17 @@ function ChatMockup() {
     >
       <div className="flex items-center gap-2 border-b border-line pb-3">
         <Typography weight="700" size="body-s">
-          # разработка
+          {t.channel}
         </Typography>
         <Typography size="caption" color="text-muted">
-          4 участника
+          {t.members}
         </Typography>
       </div>
-      <MockMessage name="Анна Смирнова" time="12:41">
-        Приложение падает при загрузке аватаров у новых пользователей. У кого-нибудь
-        воспроизводится?
+      <MockMessage name={t.first.name} time={t.first.time}>
+        {t.first.text}
       </MockMessage>
-      <MockMessage name="Игорь Волков" time="12:43">
-        Да, воспроизвёл. Создаю задачу прямо из этого сообщения.
+      <MockMessage name={t.second.name} time={t.second.time}>
+        {t.second.text}
       </MockMessage>
       <div className="ml-11 flex flex-col gap-1 rounded-xl border border-line bg-sunken px-3 py-2">
         <div className="flex items-center gap-2">
@@ -66,17 +65,17 @@ function ChatMockup() {
             PL-42
           </Typography>
           <Typography size="caption" weight="700">
-            Починить загрузку аватаров
+            {t.task.title}
           </Typography>
         </div>
         <Typography size="caption" color="text-secondary">
-          Игорь Волков · В работе · ветка fix/avatars
+          {t.task.meta}
         </Typography>
       </div>
-      <MockMessage name="GitHub" time="12:58">
+      <MockMessage name="GitHub" time={t.github.time}>
         <span className="inline-flex items-center gap-1">
           <GitPullRequest className="inline size-4 text-success" aria-hidden />
-          PR #128 открыт: fix avatar upload — ветка fix/avatars
+          {t.github.text}
         </span>
       </MockMessage>
     </div>
@@ -84,7 +83,15 @@ function ChatMockup() {
 }
 
 /** Hero: the promise, the main CTA and the product scenario in one screen. */
-export function HeroSection() {
+export function HeroSection({
+  t,
+  mockup,
+  cta,
+}: Readonly<{
+  t: LandingDictionary['hero'];
+  mockup: LandingDictionary['mockup'];
+  cta: LandingDictionary['cta'];
+}>) {
   return (
     <section className="border-b border-line">
       <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-12 desktop-s:grid-cols-2 desktop-s:gap-16 desktop-s:px-6 desktop-s:py-20">
@@ -95,21 +102,20 @@ export function HeroSection() {
             weight="700"
             className="tracking-[-0.02em] desktop-s:text-h1"
           >
-            Обсуждения, задачи и код — в одном месте
+            {t.title}
           </Typography>
           <Typography as="p" size="body-l" color="text-secondary" className="max-w-xl">
-            {PRODUCT_DISPLAY_NAME} — рабочий мессенджер для команд разработки: каналы и ветки
-            обсуждений, задачи прямо из переписки, канбан и интеграция с GitHub.
+            {t.lead}
           </Typography>
           <div className="flex flex-wrap items-center gap-3">
-            <LandingCta />
-            <LandingLoginButton />
+            <LandingCta labels={cta} />
+            <LandingLoginButton label={cta.logIn} />
           </div>
           <Typography as="p" size="caption" color="text-muted">
-            Создайте пространство за минуту и пригласите команду ссылкой
+            {t.note}
           </Typography>
         </div>
-        <ChatMockup />
+        <ChatMockup t={mockup} />
       </div>
     </section>
   );

@@ -9,6 +9,8 @@ const meta = {
   title: 'Pages/Landing',
   component: LandingPage,
   parameters: { layout: 'fullscreen', nextjs: { appDirectory: true } },
+  args: { locale: 'ru' },
+  argTypes: { locale: { control: 'inline-radio', options: ['ru', 'en'] } },
 } satisfies Meta<typeof LandingPage>;
 
 export default meta;
@@ -41,3 +43,15 @@ export const Guest: Story = {
 
 /** The default mock restores a session, so the call to action leads to the app. */
 export const SignedIn: Story = { loaders: withApiMocks() };
+
+/** The English landing (UL-449) for a guest: what a visitor with an English browser sees. */
+export const GuestEnglish: Story = {
+  args: { locale: 'en' },
+  loaders: Guest.loaders,
+};
+
+/** The English landing for a signed-in visitor. */
+export const SignedInEnglish: Story = {
+  args: { locale: 'en' },
+  loaders: withApiMocks(),
+};
