@@ -207,6 +207,49 @@ it('lets a project admin edit its name and description and rejects a project mem
   }
 });
 
+it('lets a workspace admin outside the project edit it, hides it from other members', async () => {
+  const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
+  const [admin, outsider] = await Promise.all(
+    ['ws-admin', 'outsider'].map((name) =>
+      stand.prisma.user.create({
+        data: { name, email: `${name}@users.invalid`, passwordHash: '!' },
+      }),
+    ),
+  );
+  await stand.prisma.workspaceMember.createMany({
+    data: [
+      { workspaceId: workspace.id, userId: admin!.id, role: WsRole.ADMIN },
+      { workspaceId: workspace.id, userId: outsider!.id, role: WsRole.MEMBER },
+    ],
+  });
+  const project = await stand.prisma.project.create({
+    data: { workspaceId: workspace.id, key: 'WEB', name: 'Website', description: 'Old' },
+  });
+  const app = stand.apps[0]!;
+  const url = `${await app.getUrl()}/api/workspaces/${workspace.slug}/projects/${project.key}`;
+  const patch = async (userId: string, body: unknown) =>
+    fetch(url, {
+      method: 'PATCH',
+      headers: {
+        authorization: await authorization(app, userId),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+  // A workspace member outside the project does not learn that it exists.
+  expect((await patch(outsider!.id, { name: 'Hidden', description: '' })).status).toBe(404);
+  const tooLong = await patch(admin!.id, { name: 'x'.repeat(81), description: '' });
+  expect(tooLong.status).toBe(400);
+  expect(ValidationErrorResponse.parse(await tooLong.json()).issues).toEqual([
+    expect.objectContaining({ path: 'name' }),
+  ]);
+  expect((await patch(admin!.id, { name: 'Site', description: 'New' })).status).toBe(200);
+  expect(await stand.prisma.project.findUniqueOrThrow({ where: { id: project.id } })).toMatchObject(
+    { name: 'Site', description: 'New' },
+  );
+});
+
 it('lists projects by name, ignoring case, Cyrillic before Latin, then by key', async () => {
   const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
   // Keys are in the reverse of the expected name order, so ordering by key would fail.
