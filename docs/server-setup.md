@@ -1,8 +1,8 @@
-# Server setup (UL-163)
+# Server setup (UL-163, UL-164)
 
-How the production server was prepared and first started by hand. Every step can be repeated
-on a fresh Ubuntu 24.04 VPS. The stack itself is described in [prod-compose.md](prod-compose.md);
-release deploys (UL-164) build on what is set up here.
+How the server was prepared, how its stacks are laid out, and how deploys reach it. Every step
+can be repeated on a fresh Ubuntu 24.04 VPS. The app stack itself is described in
+[prod-compose.md](prod-compose.md).
 
 ## The server
 
@@ -14,19 +14,22 @@ because Cloudflare hides it.
 | -------- | ------------------------------------------------------------------------- |
 | Host     | VPS, 6 vCPU, 12 GB RAM, 200 GB SSD, Ubuntu 24.04 LTS                      |
 | Address  | `<server-ip>`                                                             |
-| Domains  | `staging.<domain>` (the app), `<domain>` (landing), `www` → `<domain>`    |
-| Later    | `app.<domain>` for production, promoted from staging (UL-164)             |
+| Domains  | `app.<domain>` production, `staging.<domain>` staging, `<domain>` landing |
+| www      | `www.<domain>` → `<domain>`, a Cloudflare redirect rule                   |
 | DNS, CDN | Cloudflare, every record proxied (orange cloud), SSL mode `Full (strict)` |
 | Login    | `deploy` by SSH key only; root and passwords are off                      |
-| App      | `/opt/app`, a clone of this repository                                    |
+| App      | `/opt/app/{edge,staging,prod}`, three clones of this repository           |
 
 ## Who has access
 
 - **SSH:** only the `deploy` user, only by key. The lead holds the key. To add someone, append
   their public key to `/home/deploy/.ssh/authorized_keys`; to remove them, delete the line.
-- **`.env`:** `/opt/app/.env`, mode 600, owner `deploy`. It is created on the server and
-  never leaves it: the secrets are generated there (see step 5) and are not in git, CI or chat.
-  Anyone with SSH access can read it.
+- **`.env`:** one per clone (`/opt/app/<stack>/.env`), mode 600, owner `deploy`. Each is created
+  on the server and never leaves it: the secrets are generated there (see step 5), staging and
+  production have different ones, and none is in git, CI or chat. Anyone with SSH access can
+  read them.
+- **GitHub Actions:** the deploy workflow logs in as `deploy` with its own key (repository secret
+  `DEPLOY_SSH_KEY`, see "Deploys"). Removing its line from `authorized_keys` stops all deploys.
 - **Cloudflare:** the lead's account. DNS changes go through the lead.
 
 ## Open ports
@@ -48,9 +51,27 @@ Docker leaves the `DOCKER-USER` chain to the admin; the script hangs a chain of 
 off it, and everything else on 80/443 is dropped. A visitor who finds the IP gets no answer.
 
 The same gap applies to any other port: **a new `ports:` entry in a compose file is open to the
-internet**, whatever `ufw` says. Only Traefik publishes ports, and only on 80 and 443 — keep it
-that way, or add the port to `PORTS` in `cloudflare-only.sh`. For the same reason `HTTP_PORT`
-must stay `80` on the server, and `compose.prod.tls.yml` publishes HTTPS on 443 only.
+internet**, whatever `ufw` says. Only the edge publishes ports, and only 80 and 443 — keep it
+that way, or add the port to `PORTS` in `cloudflare-only.sh`. The app stacks publish nothing on
+the server (`compose.prod.server.yml` resets their Traefik's `ports`).
+
+## Layout
+
+```text
+Cloudflare ──► :80/:443  edge         /opt/app/edge     compose.edge.yml       (TLS, Let's Encrypt)
+                          ├─ app.<domain>             ──► app-prod     /opt/app/prod
+                          └─ staging.<domain>, <domain> ──► app-staging  /opt/app/staging
+each app stack: its own Traefik (sticky cookie, health checks) → web, api ×2, Postgres, Redis, S3
+```
+
+- **The edge** (`compose.edge.yml`, project `edge`) is the only thing that publishes ports. It
+  terminates TLS, gets certificates from Let's Encrypt over HTTP-01, and sends each host to one
+  stack. Which hosts go where is set in `/opt/app/edge/.env` (`EDGE_STACKS`, `<NAME>_HOSTS`) and
+  rendered by `infra/edge/routes.yml`. It reaches the stacks over the Docker network `edge`.
+- **An app stack** (`compose.prod.yml` + `compose.prod.server.yml`) publishes nothing. Its
+  project name comes from `COMPOSE_PROJECT_NAME` in its `.env`, so volumes, networks and
+  containers of staging and production never mix.
+- Each clone is checked out at the commit it runs. A deploy moves it (see "Deploys").
 
 ## Steps
 
@@ -127,35 +148,50 @@ sudo systemctl restart docker
 sudo usermod -aG docker deploy   # log in again for the group to apply
 ```
 
-### 5. The app and `.env`
+### 5. The clones and their `.env`
 
 ```bash
 sudo install -d -o deploy -g deploy -m 750 /opt/app
-git clone https://github.com/<owner>/<repo>.git /opt/app
-cd /opt/app
-umask 077 && cp .env.prod.example .env
+for stack in edge staging prod; do git clone https://github.com/<owner>/<repo>.git /opt/app/$stack; done
 ```
 
-Fill in `.env` on the server. Every secret is generated there, e.g.
+**Edge** (`/opt/app/edge/.env`, mode 600):
+
+| Variable          | Value                                                         |
+| ----------------- | ------------------------------------------------------------- |
+| `CLOUDFLARE_IPS`  | the line from `.env.prod.example`                             |
+| `EDGE_STACKS`     | `staging,prod` — every stack behind the edge, comma-separated |
+| `STAGING_HOSTS`   | `staging.<domain>,<domain>` (comma-separated)                 |
+| `PROD_HOSTS`      | `app.<domain>`                                                |
+| `<NAME>_UPSTREAM` | optional; default `http://app-<name>-traefik:80`              |
+| `ACME_CA_SERVER`  | Let's Encrypt staging first (step 8), then empty              |
+
+Another service on the same server (not part of this repo) gets behind the edge the same way:
+join the `edge` network, add its name to `EDGE_STACKS`, set `<NAME>_HOSTS` and
+`<NAME>_UPSTREAM`, add the DNS record, and recreate the edge.
+
+**Each app stack** (`/opt/app/staging/.env`, `/opt/app/prod/.env`): start from
+`umask 077 && cp .env.prod.example .env` and generate every secret there, e.g.
 `sed -i "s/^POSTGRES_PASSWORD=\$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env`, for
 `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`,
 `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. The rest:
 
-| Variable                 | Value on the server                |
-| ------------------------ | ---------------------------------- |
-| `APP_HOST`               | `staging.<domain>`                 |
-| `LANDING_HOST`           | `<domain>` (empty = `APP_HOST`)    |
-| `HTTP_BIND`, `HTTP_PORT` | `0.0.0.0`, `80`                    |
-| `STICKY_COOKIE_SECURE`   | `true`                             |
-| `ACME_CA_SERVER`         | staging first (step 8), then empty |
-| `DOCKER_GID`             | `stat -c %g /var/run/docker.sock`  |
+| Variable               | staging                                                      | prod                            |
+| ---------------------- | ------------------------------------------------------------ | ------------------------------- |
+| `COMPOSE_PROJECT_NAME` | `app-staging`                                                | `app-prod`                      |
+| `IMAGE_PREFIX`         | `ghcr.io/<owner>/<repo>`                                     | the same                        |
+| `APP_HOST`             | `staging.<domain>`                                           | `app.<domain>`                  |
+| `LANDING_HOST`         | `<domain>` while it is listed in `STAGING_HOSTS`, else empty | empty, or `<domain>` once moved |
+| `STICKY_COOKIE_SECURE` | `true`                                                       | `true`                          |
+| `DOCKER_GID`           | `stat -c %g /var/run/docker.sock`                            | the same                        |
 
-`chmod 600 .env` at the end.
+`APP_VERSION` is written by the deploy. A host must be in exactly one stack: moving the landing
+to production means editing `LANDING_HOST` in both stacks and both lists in the edge `.env`.
 
 ### 6. Cloudflare-only 80/443
 
 ```bash
-cd /opt/app
+cd /opt/app/edge
 sudo install -m 755 infra/server/cloudflare-only.sh /usr/local/sbin/
 sudo install -m 644 infra/server/cloudflare-only.service infra/server/cloudflare-only.timer /etc/systemd/system/
 sudo systemctl daemon-reload
@@ -173,7 +209,7 @@ rule out.
 ### 7. DNS and Cloudflare
 
 - A records `<domain>`, `staging.<domain>`, `www.<domain>` and
-  `app.<domain>` → the server IP, proxied. `app.` answers 526 until production runs.
+  `app.<domain>` → the server IP, proxied.
 - **www → apex** is a Cloudflare redirect rule (Rules → Redirect Rules, 301, path and query kept),
   not a Traefik router: Traefik would ask Let's Encrypt for `www` on every stack, staging too.
 - **SSL/TLS mode:** `Full (strict)` once the Let's Encrypt certificate is issued (step 8). Until
@@ -183,29 +219,26 @@ rule out.
 
 ### 8. First start
 
-The first manual start builds the images on the server (`compose.prod.build.yml`). Release
-deploys (UL-164) pull them from ghcr instead.
-
 ```bash
-cd /opt/app
-F="-f compose.prod.yml -f compose.prod.tls.yml"
-docker compose $F -f compose.prod.build.yml build
-docker compose $F up -d
+cd /opt/app/edge && docker compose -f compose.edge.yml up -d
 ```
 
-Let's Encrypt limits failed attempts per hour, so the first certificate comes from its
-**staging** CA (`ACME_CA_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory`). Check
-that Traefik got it, then switch to production:
+Let's Encrypt limits failed attempts per hour, so the first certificates come from its
+**staging** CA (`ACME_CA_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory` in the
+edge `.env`). Check that the edge got them, then switch to production:
 
 ```bash
-docker compose $F logs traefik | grep -i acme          # no errors
-docker compose $F exec traefik cat /letsencrypt/acme.json | grep -c '"main"'   # 1 or more
+docker compose -f compose.edge.yml logs traefik | grep -i acme    # no errors
 sed -i 's|^ACME_CA_SERVER=.*|ACME_CA_SERVER=|' .env
-docker compose $F down traefik && docker volume rm app-prod_letsencrypt
-docker compose $F up -d
+docker compose -f compose.edge.yml down && docker volume rm edge_letsencrypt
+docker compose -f compose.edge.yml up -d
 ```
 
-Removing the volume drops the staging certificate; otherwise Traefik keeps it.
+Removing the volume drops the staging certificates; otherwise Traefik keeps them. The app
+stacks start with their first deploy (below). To start one by hand from images built on the
+server: `cd /opt/app/staging` (or `prod`), then
+`docker compose -f compose.prod.yml -f compose.prod.server.yml -f compose.prod.build.yml build`
+with `IMAGE_PREFIX=app` in that `.env`, then `scripts/deploy.sh local --no-pull`.
 
 ### 9. Checks
 
@@ -217,21 +250,68 @@ scripts/check-sticky.sh https://staging.<domain>                # PASS
 curl -s --max-time 5 -o /dev/null -w '%{http_code}\n' --resolve staging.<domain>:443:<server-ip> https://staging.<domain>/   # 000: direct access dropped
 ```
 
-The origin certificate is checked with
+The edge certificate is checked with
 `openssl s_client -connect 127.0.0.1:443 -servername staging.<domain> </dev/null | openssl x509 -noout -issuer -dates`
 on the server.
+
+## Deploys
+
+| Trigger                         | Workflow      | Stack      | Image tag           |
+| ------------------------------- | ------------- | ---------- | ------------------- |
+| `ci` passes on a push to `main` | `staging.yml` | staging    | `sha-<full commit>` |
+| a GitHub Release is published   | `release.yml` | production | the release tag     |
+
+Both call `deploy.yml`, which logs in over SSH and runs, in `/opt/app/<stack>`:
+
+```bash
+git fetch --tags origin && git checkout --detach <commit> && scripts/deploy.sh <tag>
+```
+
+`scripts/deploy.sh`:
+
+1. writes the tag into `.env` (`APP_VERSION`) and pulls the web and api images. The workflow's
+   own `GITHUB_TOKEN` comes in on stdin for that one pull; no registry credential stays on the
+   server;
+2. makes sure Postgres, Redis, S3 and the stack's Traefik run;
+3. runs `migrate` (`prisma migrate deploy`) from the new api image, **once, before any replica
+   changes**. Two replicas migrating at start-up would race; a failed migration stops the
+   deploy here and the old replicas keep serving;
+4. replaces the api replicas, then web, one generation at a time: new containers start next to
+   the old ones, and the old ones stop only when every new one is healthy. A new container that
+   does not become healthy is removed and the old ones stay;
+5. checks `https://<APP_HOST>/api/health` through the edge.
+
+On failure the previous `APP_VERSION` goes back into `.env`. A redeploy under load answered
+every request (70 of 70 with 200 while api and web were replaced).
+
+**Promotion.** Staging always runs the newest green `main`. Production runs only what a human
+releases: publish a GitHub Release for a commit that has been on staging. A rollback is a
+release (or a re-run of the release workflow) of the previous tag.
+
+**Secrets** (repository → Settings → Secrets and variables → Actions):
+
+| Secret               | Value                                                                           |
+| -------------------- | ------------------------------------------------------------------------------- |
+| `DEPLOY_HOST`        | the server address                                                              |
+| `DEPLOY_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 <server-ip>`, checked against the server                |
+| `DEPLOY_SSH_KEY`     | a private key made only for CI, its public half in `deploy`'s `authorized_keys` |
+
+The repository is public, so GitHub Environments work on the Free plan: every deploy shows up
+under the `staging` and `production` environments.
+
+**By hand** (same steps, e.g. while GitHub is down): `ssh deploy@<server-ip>`, then
+`cd /opt/app/<stack> && git fetch --tags && git checkout --detach <commit> && scripts/deploy.sh <tag>`,
+piping a token with `read:packages` on stdin if the packages are private.
 
 ## Known gaps
 
 - **The landing host is a full copy of the app** for now: `/api` and `/socket.io` are routed on
   `LANDING_HOST` too, because the landing's CTA links to the same host. Once web serves only the
-  landing there and links to `APP_HOST`, drop that router rule in `compose.prod.tls.yml`.
-- **One stack per server.** Each stack publishes 80/443 itself, so a production stack next to
-  staging needs a shared edge in front of both (UL-164).
+  landing there and links to `APP_HOST`, drop that router rule in `compose.prod.server.yml`.
 
-- **Visitor IP in the api.** Cloudflare puts the visitor in `X-Forwarded-For`, and Traefik keeps
-  it (trusted ranges), but the api trusts one proxy hop (`trust proxy 1`), so `req.ip` is a
-  Cloudflare address. Rate limits by IP need the api to trust two hops when behind Cloudflare.
-- **Images are built on the server** for this first start. UL-164 switches to pulling release
-  images from ghcr, which needs a read token on the server.
+- **Visitor IP in the api.** Cloudflare puts the visitor in `X-Forwarded-For` and both Traefiks
+  keep the chain, but the api trusts one proxy hop (`trust proxy 1`), so `req.ip` is the edge's
+  address. Rate limits by IP need the api to trust three hops (stack Traefik, edge, Cloudflare).
+- **Edge updates are manual:** `cd /opt/app/edge && git pull && docker compose -f compose.edge.yml up -d`.
+  Deploys never touch the edge.
 - **Backups** are not set up here: the provider snapshot is not a database backup.

@@ -23,8 +23,8 @@ everything else goes to web. A request for any other host name gets 404.
 ## Ports and networks
 
 - **Published:** Traefik's HTTP entrypoint only, on `HTTP_BIND:HTTP_PORT` (`127.0.0.1:58180` by
-  default; the server sets `0.0.0.0` and `80`). On the server `compose.prod.tls.yml` adds HTTPS on
-  443; see [server-setup.md](server-setup.md).
+  default). On the server the stack publishes nothing: `compose.prod.server.yml` puts it behind
+  the shared edge, which owns 80/443 and TLS; see [server-setup.md](server-setup.md).
 - **Not published:** Postgres 5432, Redis 6379, SeaweedFS 8333/8888/9333, the api 3001 and its
   metrics listener 9464, the web 3000, and Traefik's internal entrypoint 8082 (`/ping` and its
   Prometheus `/metrics`).
@@ -124,16 +124,13 @@ file: a missing one stops `up` and names the variable.
 
 ## Images and deploying a tag
 
-`release.yml` pushes `ghcr.io/<owner>/<slug>-web` and `ghcr.io/<owner>/<slug>-api`, each tagged
-with the release tag. On the server `IMAGE_PREFIX=ghcr.io/<owner>/<slug>` is set once in `.env`,
-and a deploy changes `APP_VERSION` there to the release tag, then runs:
-
-```bash
-docker compose -f compose.prod.yml pull &&
-  docker compose -f compose.prod.yml run --rm migrate &&
-  docker compose -f compose.prod.yml up -d &&
-  scripts/check-sticky.sh https://<domain>
-```
+`release.yml` pushes `ghcr.io/<owner>/<slug>-web` and `ghcr.io/<owner>/<slug>-api` tagged with
+the release tag, and `staging.yml` pushes the same names tagged `sha-<commit>` for every green
+`main`. On the server `IMAGE_PREFIX=ghcr.io/<owner>/<slug>` is set once in `.env`. Deploys run
+`scripts/deploy.sh <tag>`, called by the workflows over SSH (see
+[server-setup.md](server-setup.md#deploys)). It does what the rules below require, in order:
+write the tag into `.env`, pull, `migrate` as a gate, then replace the replicas one generation at
+a time and check `/api/health`.
 
 - **Write the tag into `.env`,** do not pass `APP_VERSION=...` inline: a later plain
   `docker compose up -d` would otherwise go back to the tag in the file.
@@ -148,16 +145,18 @@ docker compose -f compose.prod.yml pull &&
 - **Rollback after a successful deploy** is the same steps with the previous tag. Migrations are
   expand/contract, so the previous api still works on the newer schema, and `migrate` from the
   older image finds nothing to apply.
-- `up -d` recreates both replicas at once. Updating them one at a time is UL-164's job; this
-  file guarantees that Traefik routes only to a replica that is healthy (`/api/health` every 5 s,
-  and a new container gets traffic after its first healthy probe).
+- A bare `up -d` recreates both replicas at once. `scripts/deploy.sh` starts the new replicas
+  next to the old ones and stops the old ones only when the new ones are healthy; this file
+  guarantees that Traefik routes only to a replica that is healthy (`/api/health` every 5 s, and
+  a new container gets traffic after its first healthy probe).
 
 ### When a migration fails
 
 Migrations that completed before the failing one stay applied, and Prisma records the failing
 one as failed. Until that record is settled every `prisma migrate deploy` stops with an error,
 from any tag, so switching back to the previous tag and repeating the chain does not work. The
-previous api is still running; do not run `up -d`. Then:
+previous api is still running (`scripts/deploy.sh` stopped before touching it); do not run
+`up -d`. Then:
 
 1. Read the error (`run --rm migrate` prints it) and look at what the failed migration really
    changed: its SQL may have been applied partly.
@@ -169,7 +168,7 @@ previous api is still running; do not run `up -d`. Then:
      node_modules/.bin/prisma migrate resolve --rolled-back <migration_name>   # or --applied
    ```
 
-3. Fix the migration in a new release if it was rolled back, then run the deploy chain again.
+3. Fix the migration in a new release if it was rolled back, then deploy again.
 
 Take a database backup before a release that carries a risky migration.
 

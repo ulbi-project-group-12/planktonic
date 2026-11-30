@@ -152,17 +152,16 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
 
+  # UL-164: deploy the release tag to production. deploy.yml checks the tagged commit out on
+  # the server and runs scripts/deploy.sh: pull, migrate as a separate gate, replace the
+  # replicas one generation at a time, check /api/health.
   deploy:
     needs: images
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions: {}
-    # environment: production # TODO(Phase 4): GitHub Free cannot configure environments on private repos
-    steps:
-      # TODO(Phase 4): replace this stub with the real deploy once the server exists.
-      - run: |
-          echo "Deploy is a stub until Phase 4 (server). Planned steps:"
-          echo "  1. docker compose pull"
-          echo "  2. one-shot migrate service (prisma migrate deploy)"
-          echo "  3. docker compose up -d (api replicas: 2)"
-          echo "  4. smoke GET /api/health (liveness) on each replica; /api/health/ready checks the database"
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      packages: read
+    with:
+      environment: production
+      ref: ${{ github.sha }}
+      image_tag: ${{ github.event.release.tag_name }}
+    secrets: inherit

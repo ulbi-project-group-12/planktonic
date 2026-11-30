@@ -1,0 +1,81 @@
+# The server's edge (UL-164). Runbook: docs/server-setup.md.
+#
+#   docker compose -f compose.edge.yml up -d        # in /opt/app/edge, with its own .env
+#
+# One Traefik on ports 80 and 443 in front of every app stack on the server (staging and
+# production). It terminates TLS with Let's Encrypt, trusts X-Forwarded-For only from
+# Cloudflare, and sends each host to that stack's own Traefik, which keeps the sticky cookie
+# and the replica health checks (compose.prod.server.yml). The routes live in
+# infra/edge/routes.yml and take their host names from this file's environment.
+#
+# The stacks reach the edge over the external network `edge`, created here.
+
+name: edge
+
+services:
+  traefik:
+    image: traefik:v3.7.17@sha256:f4bb143d1135a579b630ed491e17ec50f6f7c9c6a30585ff3d385471d2a86f5a # built 2026-11-05
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
+    command:
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.web.http.redirections.entrypoint.permanent=true
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.transport.respondingtimeouts.idletimeout=180s
+      - --entrypoints.websecure.transport.lifecycle.gracetimeout=30s
+      # X-Forwarded-For is kept only from Cloudflare's ranges and overwritten for anyone else.
+      - --entrypoints.web.forwardedheaders.trustedips=${CLOUDFLARE_IPS:?set CLOUDFLARE_IPS}
+      - --entrypoints.websecure.forwardedheaders.trustedips=${CLOUDFLARE_IPS:?set CLOUDFLARE_IPS}
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL:-}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.le.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --entrypoints.internal.address=:8082
+      - --ping=true
+      - --ping.entrypoint=internal
+      - --accesslog=true
+      - --accesslog.format=json
+    # The stacks and their hosts: EDGE_STACKS, <NAME>_HOSTS, <NAME>_UPSTREAM (infra/edge/routes.yml).
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      # Always 80 and 443: the redirect targets the entrypoint's own port, and the server
+      # firewall (infra/server/cloudflare-only.sh) filters only these two.
+      - '0.0.0.0:80:80'
+      - '0.0.0.0:443:443'
+    volumes:
+      - ./infra/edge:/etc/traefik/dynamic:ro
+      - letsencrypt:/letsencrypt
+    networks:
+      - edge
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8082/ping']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 35s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+networks:
+  edge:
+    name: edge
+
+volumes:
+  letsencrypt:
