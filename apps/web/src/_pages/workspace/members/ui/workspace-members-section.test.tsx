@@ -242,7 +242,9 @@ describe('WorkspaceMembersSection — role change', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Участник' }));
 
     expect(
-      await screen.findByText('Менять роли может только владелец пространства.'),
+      await screen.findByText(
+        'Нет прав на это изменение, или роль участника уже другая. Список обновлён.',
+      ),
     ).toBeVisible();
   });
 });

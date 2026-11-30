@@ -22,7 +22,10 @@ function roleChangeErrorMessage(error: unknown): string {
   if (hasApiStatus(error, 404)) {
     return 'Участник больше не состоит в пространстве. Список обновлён.';
   }
-  if (hasApiStatus(error, 403)) return 'Менять роли может только владелец пространства.';
+  // The api also answers 403 when the row already holds the chosen role (changed elsewhere).
+  if (hasApiStatus(error, 403)) {
+    return 'Нет прав на это изменение, или роль участника уже другая. Список обновлён.';
+  }
   return isApiError(error)
     ? 'Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'
     : 'Проверьте подключение к сети и попробуйте ещё раз.';
