@@ -24,10 +24,11 @@ const KEEP_EXPIRED_MS = 24 * 60 * 60 * 1000;
 export class EmailLinkRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findActiveUserIdByEmail(email: string): Promise<string | null> {
-    const [user] = await this.prisma.$queryRaw<{ id: string }[]>`
-      SELECT id FROM users WHERE lower(email) = lower(${email}) AND deactivated_at IS NULL`;
-    return user?.id ?? null;
+  /** The active account with this address (case-insensitive), with the address as stored. */
+  async findActiveUserByEmail(email: string): Promise<{ id: string; email: string } | null> {
+    const [user] = await this.prisma.$queryRaw<{ id: string; email: string }[]>`
+      SELECT id, email FROM users WHERE lower(email) = lower(${email}) AND deactivated_at IS NULL`;
+    return user ?? null;
   }
 
   /**

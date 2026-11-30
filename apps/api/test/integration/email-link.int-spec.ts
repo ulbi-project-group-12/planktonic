@@ -147,7 +147,8 @@ it('answers the same for a registered and an unknown address, and mails only the
     expect(letters).toHaveLength(1);
   });
   const letter = letters[0]!;
-  expect(letter.to).toBe('Ada@Example.com');
+  // To the address as stored, not as typed.
+  expect(letter.to).toBe('ada@example.com');
   expect(letter.subject).toContain(codeOf(letter));
   expect(letter.html).toContain(`#${tokenOf(letter)}`);
 

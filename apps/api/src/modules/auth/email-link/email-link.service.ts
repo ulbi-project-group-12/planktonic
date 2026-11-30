@@ -124,9 +124,10 @@ export class EmailLinkService {
     if (!decision.allowed)
       throw tooMany('auth.too_many_email_link_requests', decision.retryAfterMs);
 
-    const userId = await this.repository.findActiveUserIdByEmail(email);
+    const user = await this.repository.findActiveUserByEmail(email);
     let letter: (() => Promise<unknown>) | undefined;
-    if (userId) {
+    if (user) {
+      const userId = user.id;
       const now = new Date();
       const id = randomUUIDv7();
       const token = generateLinkToken();
@@ -153,7 +154,8 @@ export class EmailLinkService {
       });
       letter = () =>
         this.mail.send('sign-in-link', {
-          to: email,
+          // The address as the account has it: a local part may be case-sensitive.
+          to: user.email,
           ...rendered,
           idempotencyKey: `sign-in-link/${id}`,
         });
@@ -200,7 +202,7 @@ export class EmailLinkService {
     now: Date,
   ): Promise<string | null> {
     const { codeAttemptsPerLink, wrongCodesPerDay } = EMAIL_LINK_LIMITS;
-    const userId = await this.repository.findActiveUserIdByEmail(email);
+    const userId = (await this.repository.findActiveUserByEmail(email))?.id;
     const link = userId
       ? await this.repository.findLiveForCode(userId, now, codeAttemptsPerLink)
       : null;
