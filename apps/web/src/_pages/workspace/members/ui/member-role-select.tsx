@@ -14,6 +14,8 @@ import { ASSIGNABLE_ROLES, type AssignableRole } from '../model/permissions';
 import { WORKSPACE_ROLE_LABEL } from '../model/roles';
 
 interface MemberRoleSelectProps {
+  /** Whose role this is — part of the button name, so a screen reader tells the rows apart. */
+  memberName: string;
   role: WorkspaceRole;
   /** Another role change is already in flight. */
   disabled: boolean;
@@ -25,14 +27,14 @@ interface MemberRoleSelectProps {
  * assignable roles: the current one highlighted with a check, "Владелец — передаётся
  * отдельно" muted under the separator (ownership is a separate action, ADR-0002 §2).
  */
-export function MemberRoleSelect({ role, disabled, onSelect }: MemberRoleSelectProps) {
+export function MemberRoleSelect({ memberName, role, disabled, onSelect }: MemberRoleSelectProps) {
   return (
     <Dropdown>
       <DropdownTrigger>
         <button
           type="button"
           disabled={disabled}
-          aria-label={`Роль: ${WORKSPACE_ROLE_LABEL[role]}`}
+          aria-label={`Роль: ${WORKSPACE_ROLE_LABEL[role]}, ${memberName}`}
           className={cn(
             'inline-flex h-6 items-center gap-1 rounded-full bg-sunken px-2.5 text-micro font-bold',
             'text-fg-secondary transition-colors hover:text-fg-primary',
@@ -58,7 +60,12 @@ export function MemberRoleSelect({ role, disabled, onSelect }: MemberRoleSelectP
               }}
             >
               {WORKSPACE_ROLE_LABEL[option]}
-              {current ? <Check className="size-3.5" aria-hidden /> : null}
+              {current ? (
+                <>
+                  <span className="sr-only">, текущая роль</span>
+                  <Check className="size-3.5" aria-hidden />
+                </>
+              ) : null}
             </DropdownItem>
           );
         })}

@@ -77,6 +77,7 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
         if (canChangeMemberRole(viewerRole, member.role)) {
           return (
             <MemberRoleSelect
+              memberName={member.name}
               role={member.role}
               disabled={changeRole.isPending}
               onSelect={(role) => {

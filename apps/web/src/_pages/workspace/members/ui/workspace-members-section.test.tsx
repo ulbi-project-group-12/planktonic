@@ -144,16 +144,20 @@ describe('WorkspaceMembersSection — role change', () => {
 
     // The owner row stays read-only; the two other rows get dropdowns.
     await screen.findByText('Александр Касиков');
-    expect(screen.getByRole('button', { name: 'Роль: Админ' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Роль: Участник' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Роль: Владелец' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Роль: Админ, Мария Соколова' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Роль: Участник, Вера Панова' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Роль: Владелец/ })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Роль: Админ' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Участник' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Роль: Админ, Мария Соколова' }));
+    // The current role is announced, not only drawn with a check mark.
+    expect(await screen.findByRole('menuitem', { name: 'Админ, текущая роль' })).toBeVisible();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Участник' }));
 
     // After the PATCH the list is invalidated and refetched — the row shows the new role.
-    expect(await screen.findByRole('button', { name: 'Роль: Участник' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Роль: Админ' })).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Роль: Участник, Мария Соколова' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Роль: Админ/ })).not.toBeInTheDocument();
   });
 
   it('keeps every row read-only for a member viewer', async () => {
@@ -178,12 +182,14 @@ describe('WorkspaceMembersSection — role change', () => {
     );
     renderWithApi(section());
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Роль: Админ' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Роль: Админ, Мария Соколова' }),
+    );
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Участник' }));
 
     expect(await screen.findByText('Не удалось изменить роль')).toBeVisible();
     // The row keeps the former role — no optimistic flip on failure.
-    expect(screen.getByRole('button', { name: 'Роль: Админ' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Роль: Админ, Мария Соколова' })).toBeEnabled();
   });
 
   it('refetches the roster after a 409 and shows the role the server holds', async () => {
@@ -207,14 +213,16 @@ describe('WorkspaceMembersSection — role change', () => {
     );
     renderWithApi(section());
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Роль: Админ' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Роль: Админ, Мария Соколова' }),
+    );
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Участник' }));
 
     expect(
       await screen.findByText('Роль этого участника только что изменили. Список обновлён.'),
     ).toBeVisible();
-    expect(await screen.findAllByRole('button', { name: 'Роль: Участник' })).toHaveLength(2);
-    expect(screen.queryByRole('button', { name: 'Роль: Админ' })).not.toBeInTheDocument();
+    expect(await screen.findAllByRole('button', { name: /^Роль: Участник/ })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /^Роль: Админ/ })).not.toBeInTheDocument();
     expect(listCalls).toBe(2);
   });
 
@@ -228,7 +236,9 @@ describe('WorkspaceMembersSection — role change', () => {
     );
     renderWithApi(section());
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Роль: Админ' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Роль: Админ, Мария Соколова' }),
+    );
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Участник' }));
 
     expect(
