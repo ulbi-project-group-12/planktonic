@@ -37,12 +37,15 @@ pnpm install --frozen-lockfile
 cp .env.example .env
 pnpm services:up
 pnpm db:migrate
+pnpm db:seed
 pnpm dev
 ```
 
 - `pnpm services:up` starts Postgres, Redis and SeaweedFS (S3) in the background. It returns once
   all three are healthy and the one-shot `s3-init` job has created the dev bucket.
 - `pnpm db:migrate` applies the committed database migrations.
+- `pnpm db:seed` upserts the development fixtures: two users, workspace `dev`, project `DEV` and
+  the test channel.
 - `pnpm dev` starts the web app and the api together and keeps running.
 
 Then open:
@@ -58,6 +61,17 @@ The two api replicas behind Traefik are opt-in (compose profile `realtime`); see
 [API replicas and Traefik](#api-replicas-and-traefik-ul-123).
 
 The install also enables the husky pre-commit hook.
+
+## Development seed data
+
+`pnpm db:seed` creates the development fixtures on a clean database and is safe to re-run: it
+updates the same rows instead of creating duplicates. The seed refuses to run with
+`NODE_ENV=production`; every password below is development-only.
+
+| Email                  | Password              | Workspace `dev` role | Project `DEV` role |
+| ---------------------- | --------------------- | -------------------- | ------------------ |
+| `owner@users.invalid`  | `owner-dev-password`  | `OWNER`              | `ADMIN`            |
+| `member@users.invalid` | `member-dev-password` | `MEMBER`             | `MEMBER`           |
 
 ## Local services
 
