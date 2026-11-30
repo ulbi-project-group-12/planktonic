@@ -4,8 +4,10 @@ import {
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
   type InviteRole,
+  ChangeWorkspaceMemberRoleRequestSchema,
   UpdateMeRequestSchema,
   UpdateProjectRequestSchema,
+  type WorkspaceMember,
 } from '@app/contracts';
 import { HttpResponse, http } from 'msw';
 import { z } from 'zod';
@@ -167,6 +169,7 @@ function mockInviteIsActive(invite: MockInvite): boolean {
 const WORKSPACES_KEY = 'api-mocks.workspaces';
 const INVITES_KEY = 'api-mocks.invites';
 const PROJECTS_KEY = 'api-mocks.projects';
+const MEMBERS_KEY = 'api-mocks.members';
 
 function loadMap<V>(key: string): Map<string, V> {
   if (typeof localStorage === 'undefined') return new Map();
@@ -346,6 +349,12 @@ function isMember(request: Request): boolean {
   return request.headers.get('authorization') === MEMBER_BEARER;
 }
 
+const workspaceNotFound = () =>
+  HttpResponse.json(
+    { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
+    { status: 404 },
+  );
+
 /** The public project shape — MockProject's internal workspaceSlug never leaves the mock. */
 function toProjectResponse(project: MockProject) {
   return {
@@ -369,12 +378,6 @@ function byNameThenKey(a: MockProject, b: MockProject): number {
 function createProjectHandlers(workspaces: Map<string, MockWorkspace>) {
   const projects = loadMap<MockProject>(PROJECTS_KEY);
   const projectId = (slug: string, key: string) => `${slug}#${key}`;
-
-  const workspaceNotFound = () =>
-    HttpResponse.json(
-      { statusCode: 404, message: 'Workspace not found', error: 'Not Found' },
-      { status: 404 },
-    );
 
   return [
     http.get<{ slug: string }>('*/api/workspaces/:slug/projects', ({ params }) => {
@@ -495,6 +498,114 @@ function createProjectHandlers(workspaces: Map<string, MockWorkspace>) {
   ];
 }
 
+/** Seeded colleagues of every mock workspace; the caller's own row is added per session. */
+const SEED_MEMBER_MARIA: WorkspaceMember = {
+  userId: '019a8f00-0000-7000-8000-000000000201',
+  name: 'Мария Соколова',
+  role: 'ADMIN',
+};
+const SEED_MEMBER_DMITRY: WorkspaceMember = {
+  userId: '019a8f00-0000-7000-8000-000000000202',
+  name: 'Дмитрий Лебедев',
+  role: 'MEMBER',
+};
+
+/**
+ * Member mocks mirror the UL-151 contract and the ADR-0002 matrix: GET answers
+ * WorkspaceMember[] ordered like the api (name, then userId); PATCH
+ * .../members/:userId/role passes only for the owner session and only between ADMIN and
+ * MEMBER — the owner row and the OWNER value are refused with 403. The caller's own row
+ * reports the session role like workspace details do: MEMBER under `msw-member-token`,
+ * OWNER otherwise, so the roster always includes the viewer.
+ */
+function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
+  const members = loadMap<WorkspaceMember[]>(MEMBERS_KEY);
+
+  const membersOf = (slug: string): WorkspaceMember[] => {
+    let list = members.get(slug);
+    if (!list) {
+      list = [
+        { userId: currentUser.id, name: currentUser.name, role: 'OWNER' },
+        // Copies: a PATCH mutates the row, and the seed must stay the same for every workspace.
+        { ...SEED_MEMBER_MARIA },
+        { ...SEED_MEMBER_DMITRY },
+      ];
+      members.set(slug, list);
+      saveMap(MEMBERS_KEY, members);
+    }
+    return list;
+  };
+
+  return [
+    http.get<{ slug: string }>('*/api/workspaces/:slug/members', ({ params, request }) => {
+      const workspace = workspaces.get(params.slug);
+      if (!workspace) return workspaceNotFound();
+      const viewerMember = isMember(request);
+      const items = membersOf(params.slug)
+        .map((member) =>
+          member.userId === currentUser.id && viewerMember
+            ? { ...member, role: 'MEMBER' as const }
+            : member,
+        )
+        .sort(
+          (a, b) =>
+            projectNameCollator.compare(a.name, b.name) ||
+            (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0),
+        );
+      return HttpResponse.json(items);
+    }),
+    http.patch<{ slug: string; userId: string }>(
+      '*/api/workspaces/:slug/members/:userId/role',
+      async ({ params, request }) => {
+        const workspace = workspaces.get(params.slug);
+        if (!workspace) return workspaceNotFound();
+        // ADR-0002 §2: only the owner passes the role gate.
+        if (isMember(request)) {
+          return HttpResponse.json(
+            { statusCode: 403, message: 'Role change forbidden', error: 'Forbidden' },
+            { status: 403 },
+          );
+        }
+        const parsed = ChangeWorkspaceMemberRoleRequestSchema.safeParse(await request.json());
+        if (!parsed.success) {
+          return HttpResponse.json(
+            {
+              statusCode: 400,
+              message: 'Validation failed',
+              issues: parsed.error.issues.map((issue) => ({
+                path: issue.path.join('.'),
+                message: issue.message,
+              })),
+            },
+            { status: 400 },
+          );
+        }
+        const list = membersOf(params.slug);
+        const member = list.find((item) => item.userId === params.userId);
+        if (!member) {
+          return HttpResponse.json(
+            { statusCode: 404, message: 'Workspace member not found', error: 'Not Found' },
+            { status: 404 },
+          );
+        }
+        const newRole = parsed.data.role;
+        const allowed =
+          (member.role === 'ADMIN' && newRole === 'MEMBER') ||
+          (member.role === 'MEMBER' && newRole === 'ADMIN');
+        if (!allowed) {
+          return HttpResponse.json(
+            { statusCode: 403, message: 'Role change forbidden', error: 'Forbidden' },
+            { status: 403 },
+          );
+        }
+        member.role = newRole;
+        saveMap(MEMBERS_KEY, members);
+        return HttpResponse.json(member);
+      },
+    ),
+  ];
+}
+
 /**
  * Auth sessions live here until UL-157 lands the real contracts and the OpenAPI schema gains
  * GET/DELETE /api/auth/sessions — then Orval regenerates the handlers and this block goes.
@@ -604,6 +715,7 @@ export function createApiHandlers() {
     getMessagesListMockHandler(),
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces),
+    ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
     ...createUserHandlers(user),
