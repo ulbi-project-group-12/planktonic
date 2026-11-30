@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, delay, http } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -226,6 +226,41 @@ describe('WorkspaceMembersSection — role change', () => {
     expect(await screen.findAllByRole('button', { name: /^Роль: Участник/ })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /^Роль: Админ/ })).not.toBeInTheDocument();
     expect(listCalls).toBe(2);
+  });
+
+  it('refetches the viewer role after a 403 and drops the dropdowns once it is gone', async () => {
+    // The viewer lost OWNER elsewhere: the server refuses, and the next workspace read says ADMIN.
+    let viewerRole: 'OWNER' | 'ADMIN' = 'OWNER';
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}`, () =>
+        HttpResponse.json({
+          id: '019a8f00-0000-7000-8000-000000000010',
+          name: 'Alpha Team',
+          slug: SLUG,
+          role: viewerRole,
+          canCreateProject: true,
+        }),
+      ),
+      http.patch(`*/api/workspaces/${SLUG}/members/:userId/role`, () => {
+        viewerRole = 'ADMIN';
+        return HttpResponse.json(
+          { statusCode: 403, message: 'Role change forbidden' },
+          { status: 403 },
+        );
+      }),
+    );
+    mockMembers(roster);
+    renderWithApi(section());
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Роль: Админ, Мария Соколова' }),
+    );
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Участник' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /^Роль:/ })).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('cell', { name: 'Админ' })).toBeVisible();
   });
 
   it('explains a 403 instead of a generic server error', async () => {
