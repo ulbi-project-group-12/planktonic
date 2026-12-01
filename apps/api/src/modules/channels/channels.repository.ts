@@ -402,6 +402,9 @@ export class ChannelsRepository {
    * removed since the service checked `channel.create`, and a row written after their removal
    * would leave them a channel they can still administrate. The user row is share-locked too, so
    * a deactivation (ADR-0002, rule P-2) waits for this transaction instead of slipping in before the insert.
+   * The workspace membership is share-locked first (the order of workspace removal): a removal
+   * either commits before (the row is gone, 404) or waits for the channel and then hands its
+   * admin role over (ADR-0002 §6) instead of leaving a PRIVATE channel with nobody in it.
    *
    * Returns `undefined` when the membership is gone (the caller answers 404), `null` when the
    * name is taken (a 409 field error), the channel row otherwise.
@@ -414,6 +417,12 @@ export class ChannelsRepository {
   ) {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const [workspaceMember] = await tx.$queryRaw<{ role: WsRole }[]>`
+          SELECT role FROM workspace_members
+          WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
+          FOR SHARE
+        `;
+        if (!workspaceMember) return undefined;
         const [membership] = await tx.$queryRaw<{ role: ProjectRole }[]>`
           SELECT pm.role FROM project_members pm
           JOIN users u ON u.id = pm.user_id

@@ -188,6 +188,8 @@ const PROJECTS_KEY = 'api-mocks.projects';
 const CHANNELS_KEY = 'api-mocks.channels';
 const MESSAGES_KEY = 'api-mocks.messages';
 const MEMBERS_KEY = 'api-mocks.members';
+const CHANNEL_ROSTERS_KEY = 'api-mocks.channel-rosters';
+const CHANNEL_INVITES_KEY = 'api-mocks.channel-invites';
 
 function loadMap<V>(key: string): Map<string, V> {
   if (typeof localStorage === 'undefined') return new Map();
@@ -902,7 +904,8 @@ const channelError = (statusCode: 403 | 404 | 409, code: string, message: string
   );
 
 /**
- * The PRIVATE channel roster and invitations (UL-179), in memory per handler set. The signed-in
+ * The PRIVATE channel roster and invitations (UL-179), kept in localStorage like the channels:
+ * a copied invitation link opened in a new tab (a new handler set) still finds its invitation. The signed-in
  * user is the channel admin (they created it); the `MEMBER_BEARER` caller is a plain member who
  * can neither invite nor remove. The workspace seed people stand in for the project members who
  * can be invited. One person uses the mock, so whoever opens an invitation link accepts it for
@@ -912,8 +915,14 @@ function createChannelMemberHandlers(
   workspaces: Map<string, MockWorkspace>,
   channels: Map<string, MockChannel>,
 ) {
-  const rosters = new Map<string, MockChannelMember[]>();
-  const invites = new Map<string, MockChannelInvite>();
+  const rosters = loadMap<MockChannelMember[]>(CHANNEL_ROSTERS_KEY);
+  const invites = loadMap<MockChannelInvite>(CHANNEL_INVITES_KEY);
+  const saveRosters = () => {
+    saveMap(CHANNEL_ROSTERS_KEY, rosters);
+  };
+  const saveInvites = () => {
+    saveMap(CHANNEL_INVITES_KEY, invites);
+  };
   const people = [
     { userId: currentUser.id, name: currentUser.name },
     SEED_MEMBER_MARIA,
@@ -925,6 +934,7 @@ function createChannelMemberHandlers(
     if (!roster) {
       roster = [{ userId: currentUser.id, name: currentUser.name, role: 'ADMIN' }];
       rosters.set(channelId, roster);
+      saveRosters();
     }
     return roster;
   };
@@ -1002,6 +1012,7 @@ function createChannelMemberHandlers(
             expiresAt: new Date(Date.now() + CHANNEL_INVITE_TTL_MS).toISOString(),
           };
           invites.set(invite.id, invite);
+          saveInvites();
         }
         const { id, expiresAt } = invite;
         return HttpResponse.json({ id, recipientId, expiresAt }, { status: 201 });
@@ -1032,6 +1043,8 @@ function createChannelMemberHandlers(
           roster.push({ userId: person.userId, name: person.name, role: 'MEMBER' });
         }
         invites.delete(invite.id);
+        saveRosters();
+        saveInvites();
         return HttpResponse.json({
           id: channel.id,
           name: channel.name,
@@ -1059,6 +1072,7 @@ function createChannelMemberHandlers(
           return channelError(404, 'channel.member_not_found', 'Channel member not found');
         }
         roster.splice(index, 1);
+        saveRosters();
         return new HttpResponse(null, { status: 204 });
       },
     ),

@@ -64,8 +64,9 @@ export class WorkspaceRepository {
     return this.prisma.$transaction(async (tx) => {
       // The PRIVATE channels the removed user administrates, locked before the memberships: every
       // channel transaction (invite, accept, update, send) locks the channel row first, so taking
-      // them in the same order cannot deadlock with those.
-      const adminChannels = await tx.$queryRaw<{ id: string; archived_at: Date | null }[]>`
+      // them in the same order cannot deadlock with those. Read again below, once the membership
+      // is locked, for a channel created in between.
+      const lockAdminChannels = () => tx.$queryRaw<{ id: string; archived_at: Date | null }[]>`
         SELECT c.id, c.archived_at FROM channels c
         JOIN channel_members cm ON cm.channel_id = c.id
         WHERE c.workspace_id = ${workspaceId}::uuid AND c.type = 'PRIVATE'
@@ -73,6 +74,7 @@ export class WorkspaceRepository {
         ORDER BY c.id
         FOR UPDATE OF c
       `;
+      await lockAdminChannels();
       const memberships = await tx.$queryRaw<{ user_id: string; role: WsRole }[]>`
         SELECT wm.user_id, wm.role FROM workspace_members wm
         JOIN users u ON u.id = wm.user_id
@@ -95,6 +97,11 @@ export class WorkspaceRepository {
         where: { workspaceId, userId, role: currentRole },
       });
       if (membership.count === 0) return 'conflict';
+
+      // createChannel share-locks the creator's workspace membership, so with it locked here no
+      // new channel of theirs can appear any more; one committed after the first read (its
+      // creator waited on nothing then) is caught now. Re-locking the early ones is a no-op.
+      const adminChannels = await lockAdminChannels();
 
       await tx.projectMember.deleteMany({ where: { userId, project: { workspaceId } } });
       await tx.channelMember.deleteMany({

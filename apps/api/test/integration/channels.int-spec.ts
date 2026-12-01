@@ -440,6 +440,61 @@ describe('removing the last admin of a private channel from the workspace (ADR-0
     expect(await stand.prisma.channelInvite.count({ where: { channelId: channel.id } })).toBe(0);
   });
 
+  it('also hands over a channel its admin created while being removed', async () => {
+    const { member, workspace, project } = await setupProject();
+    // A transaction like createChannel: the creator's workspace membership share-locked, the
+    // channel written, and the commit held back until the removal has read its first list.
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let written!: () => void;
+    const isWritten = new Promise<void>((resolve) => (written = resolve));
+    const creating = stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`
+          SELECT role FROM workspace_members
+          WHERE workspace_id = ${workspace.id}::uuid AND user_id = ${member.id}::uuid
+          FOR SHARE
+        `;
+        const channel = await tx.channel.create({
+          data: {
+            workspaceId: workspace.id,
+            projectId: project.id,
+            type: ChannelType.PRIVATE,
+            name: 'Created meanwhile',
+            createdById: member.id,
+            members: { create: { userId: member.id, role: ChannelRole.ADMIN } },
+          },
+          select: { id: true },
+        });
+        written();
+        await released;
+        return channel;
+      },
+      { timeout: 10_000 },
+    );
+    await isWritten;
+
+    const removal = removeFromWorkspace(member.id);
+    // The removal has read its first channel list (the new row is not committed) and now waits
+    // for the share lock on the membership.
+    await vi.waitFor(
+      async () => {
+        const [row] = await stand.prisma.$queryRaw<{ waiting: bigint }[]>`
+          SELECT count(*) AS waiting FROM pg_locks WHERE NOT granted
+        `;
+        expect(row?.waiting).toBeGreaterThan(0n);
+      },
+      { timeout: 5_000 },
+    );
+    release();
+    const channel = await creating;
+    expect((await removal).status).toBe(204);
+
+    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(stored.archivedAt).not.toBeNull();
+    expect(await stand.prisma.channelMember.count({ where: { channelId: channel.id } })).toBe(0);
+  });
+
   it('keeps the other admin and touches nothing when an admin remains', async () => {
     const { member } = await setupProject();
     const channel = await createChannel(member.id, { name: 'Private', type: 'PRIVATE' });

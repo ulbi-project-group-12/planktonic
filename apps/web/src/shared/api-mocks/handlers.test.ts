@@ -220,6 +220,42 @@ it('keeps an invite usable across a fresh handler set (a new page load)', async 
   }
 });
 
+it('keeps a private channel invitation usable across a fresh handler set (UL-179)', async () => {
+  await postWorkspace({ name: 'Private Link Team', slug: 'private-link-team' });
+  await postProject('private-link-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/private-link-team';
+  const created = await fetch(`${base}/projects/WEB/channels`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'link', type: 'PRIVATE' }),
+  });
+  const channel = ChannelResponseSchema.parse(await created.json());
+  const roster = await fetch(`${base}/channels/${channel.id}/members`);
+  const [recipient] = ChannelMembersResponseSchema.parse(await roster.json()).inviteCandidates;
+  const invited = await fetch(`${base}/channels/${channel.id}/invites`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ recipientId: recipient!.userId }),
+  });
+  const invite = ChannelInviteResponseSchema.parse(await invited.json());
+
+  // The copied link opened in a new tab: a full page load starts mocks from scratch.
+  server.resetHandlers(...createApiHandlers());
+  try {
+    const accept = () =>
+      fetch(`${base}/channels/${channel.id}/invites/${invite.id}/accept`, { method: 'POST' });
+    expect((await accept()).status).toBe(200);
+    const members = await fetch(`${base}/channels/${channel.id}/members`);
+    expect(ChannelMembersResponseSchema.parse(await members.json()).members).toContainEqual(
+      expect.objectContaining({ userId: recipient!.userId, role: 'MEMBER' }),
+    );
+    // Spent: the same link answers 404, like the api.
+    expect((await accept()).status).toBe(404);
+  } finally {
+    server.resetHandlers(...createApiHandlers());
+  }
+});
+
 it('returns a refreshed access token', async () => {
   const response = await fetch('http://api.example.invalid/api/auth/refresh', { method: 'POST' });
   expect(response.status).toBe(200);
