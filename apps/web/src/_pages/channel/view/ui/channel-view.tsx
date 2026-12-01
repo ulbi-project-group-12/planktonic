@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Hash } from 'lucide-react';
+import { Archive, Hash } from 'lucide-react';
 import { useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { ChannelMessages } from './channel-messages';
+import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { MessageComposer } from './message-composer';
 
 interface ChannelViewProps {
@@ -22,9 +23,9 @@ const chatColumnClass =
   'mx-auto flex h-[calc(100svh-4rem)] w-full max-w-3xl flex-col gap-3 px-4 py-4 desktop-s:px-8';
 
 /**
- * Channel page (UL-178/UL-183): the channel header, its newest messages and the temporary
- * one-line composer. The api answers 404 both for a missing channel and
- * for one the caller may not read — the page shows a single "not found or no access"
+ * Channel page (UL-178/UL-180/UL-183): the channel header, its newest messages, the temporary
+ * one-line composer and the settings button for managers. The api answers 404 both for a missing
+ * channel and for one the caller may not read — the page shows a single "not found or no access"
  * state, so it does not leak which of the two it was. Other failures offer a retry.
  */
 export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
@@ -75,6 +76,8 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
     );
   }
 
+  const isArchived = channel.data.archivedAt !== null;
+
   return (
     <main className={chatColumnClass}>
       <header className="flex shrink-0 flex-col gap-1">
@@ -84,6 +87,22 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           <Typography as="h1" size="h3" className="wrap-anywhere">
             {channel.data.name}
           </Typography>
+          {isArchived ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted">
+              <Archive className="size-3.5" aria-hidden />
+              {t('archived')}
+            </span>
+          ) : null}
+          {channel.data.canManageChannel && !isArchived ? (
+            <ChannelSettingsDialog
+              workspaceSlug={workspaceSlug}
+              channelId={channelId}
+              initialValues={{
+                name: channel.data.name,
+                description: channel.data.description,
+              }}
+            />
+          ) : null}
         </div>
         <Typography size="caption" color="text-secondary">
           {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
@@ -100,7 +119,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
         ) : null}
       </header>
       <ChannelMessages workspaceSlug={workspaceSlug} channelId={channelId} />
-      <MessageComposer channelId={channelId} />
+      <MessageComposer channelId={channelId} isArchived={isArchived} />
     </main>
   );
 }

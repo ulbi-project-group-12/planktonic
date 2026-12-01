@@ -5,15 +5,21 @@ export {
   type ChannelIdParams,
   ChannelIdParamsSchema,
   ChannelId,
+  ChannelDescriptionSchema,
+  ChannelNameSchema,
   type ChannelNameConflictResponse,
   ChannelNameConflictResponseSchema,
   type ChannelResponse,
   ChannelResponseSchema,
+  type ChannelDetailsResponse,
+  ChannelDetailsResponseSchema,
   ChannelType,
   type CreateChannelRequest,
   CreateChannelRequestSchema,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
+  type UpdateChannelRequest,
+  UpdateChannelRequestSchema,
 } from './channel.js';
 export {
   type CreateProjectRequest,
@@ -118,9 +124,16 @@ export {
 } from './feed-sync.js';
 export {
   type ClientToServerEvents,
+  CONNECTION_STATES,
+  type ConnectionState,
   MESSAGE_NEW_EVENT,
   MessageNewEvent,
   type ServerToClientEvents,
+  SOCKET_CONNECT_ERROR_CODES,
+  SOCKET_PATH,
+  type SocketConnectErrorCode,
+  SocketConnectErrorData,
+  SocketHandshakeAuth,
 } from './realtime.js';
 export {
   ERROR_CODES,

@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHANNEL_DESCRIPTION_MAX_LENGTH,
+  CHANNEL_NAME_MAX_LENGTH,
+  ChannelDescriptionSchema,
   ChannelId,
   ChannelIdParamsSchema,
   ChannelNameConflictResponseSchema,
+  ChannelNameSchema,
+  ChannelResponseSchema,
   CreateChannelRequestSchema,
+  UpdateChannelRequestSchema,
 } from './channel.js';
 
 const NUL = String.fromCharCode(0);
@@ -20,6 +25,34 @@ describe('ChannelId', () => {
     ['not a uuid', 'general'],
   ])('rejects %s', (_, id) => {
     expect(ChannelId.safeParse(id).success).toBe(false);
+  });
+});
+
+describe('ChannelNameSchema', () => {
+  it('trims and accepts a non-empty name', () => {
+    expect(ChannelNameSchema.parse('  Общий  ')).toBe('Общий');
+  });
+
+  it.each([
+    ['empty', ''],
+    ['whitespace only', '   '],
+    ['too long', 'x'.repeat(CHANNEL_NAME_MAX_LENGTH + 1)],
+    ['contains NUL', `text${NUL}`],
+  ])('rejects %s', (_, name) => {
+    expect(ChannelNameSchema.safeParse(name).success).toBe(false);
+  });
+});
+
+describe('ChannelDescriptionSchema', () => {
+  it('trims and defaults to an empty string', () => {
+    expect(ChannelDescriptionSchema.parse('  ')).toBe('');
+  });
+
+  it('rejects a description above the limit or with NUL', () => {
+    expect(
+      ChannelDescriptionSchema.safeParse('x'.repeat(CHANNEL_DESCRIPTION_MAX_LENGTH + 1)).success,
+    ).toBe(false);
+    expect(ChannelDescriptionSchema.safeParse(`text${NUL}`).success).toBe(false);
   });
 });
 
@@ -41,6 +74,43 @@ describe('CreateChannelRequestSchema', () => {
   });
 });
 
+describe('UpdateChannelRequestSchema', () => {
+  it('accepts a name change', () => {
+    expect(UpdateChannelRequestSchema.parse({ name: '  Новое  ' })).toEqual({ name: 'Новое' });
+  });
+
+  it('accepts a description change', () => {
+    expect(UpdateChannelRequestSchema.parse({ description: '  Описание  ' })).toEqual({
+      description: 'Описание',
+    });
+  });
+
+  it('accepts archiving', () => {
+    expect(UpdateChannelRequestSchema.parse({ archived: true })).toEqual({ archived: true });
+  });
+
+  it('accepts multiple fields', () => {
+    expect(
+      UpdateChannelRequestSchema.parse({ name: 'Новое', description: 'Описание', archived: true }),
+    ).toEqual({
+      name: 'Новое',
+      description: 'Описание',
+      archived: true,
+    });
+  });
+
+  it.each([
+    ['empty body', {}],
+    ['archived: false', { archived: false }],
+    ['unknown field', { name: 'Ok', extra: true }],
+    ['empty name', { name: '   ' }],
+    ['name too long', { name: 'x'.repeat(CHANNEL_NAME_MAX_LENGTH + 1) }],
+    ['description with NUL', { description: `text${NUL}` }],
+  ])('rejects %s', (_, body) => {
+    expect(UpdateChannelRequestSchema.safeParse(body).success).toBe(false);
+  });
+});
+
 describe('ChannelIdParamsSchema', () => {
   it('accepts a workspace slug and a channel uuid', () => {
     expect(
@@ -55,6 +125,30 @@ describe('ChannelIdParamsSchema', () => {
     expect(ChannelIdParamsSchema.safeParse({ slug: 'my-team', channelId: 'general' }).success).toBe(
       false,
     );
+  });
+});
+
+describe('ChannelResponseSchema', () => {
+  it('requires an active channel to have null archivedAt', () => {
+    const channel = {
+      id: '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f',
+      name: 'general',
+      description: '',
+      type: 'PUBLIC' as const,
+      archivedAt: null,
+    };
+    expect(ChannelResponseSchema.parse(channel)).toEqual(channel);
+  });
+
+  it('requires an archived channel to have a valid ISO datetime', () => {
+    const channel = {
+      id: '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f',
+      name: 'general',
+      description: '',
+      type: 'PUBLIC' as const,
+      archivedAt: '2026-11-30T12:00:00.000Z',
+    };
+    expect(ChannelResponseSchema.parse(channel)).toEqual(channel);
   });
 });
 

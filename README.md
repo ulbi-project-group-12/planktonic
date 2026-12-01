@@ -436,8 +436,27 @@ older line would move it backwards, so deploys always name an explicit version (
   `release.yml`, so publish in the UI or with `gh release create` and your own token.
 - **Hotfix:** fix it in a PR to `main`, cherry-pick the commit to `release/x.y` through a PR, then
   publish `vx.y.1`.
-- **Rollback:** redeploy the previous tag. Deploy is a stub until Phase 4 (server), so rollback
-  arrives with it in Phase 4.
+- **Rollback:** redeploy the previous known-good tag (the server layout is in
+  [docs/server-setup.md](docs/server-setup.md#deploys)).
+  1. **Through GitHub Actions (the usual way):** open **Actions → release**, pick the run of the
+     previous stable tag (e.g. `v0.1.0`) and click **Re-run all jobs**. `scripts/deploy.sh` pulls
+     the old images, skips migrations that are already applied, replaces the `api` and `web`
+     replicas one generation at a time and checks `/api/health` on every api replica.
+  2. **By hand over SSH (when GitHub is down):**
+
+     ```sh
+     ssh deploy@<server-ip>
+     cd /opt/app/prod
+     git fetch --tags origin
+     DEPLOY_LOCKED=1 flock -w 900 ../.prod.deploy.lock sh -c 'set -e; git checkout -q --detach <previous-tag>; scripts/deploy.sh <previous-tag>'
+     ```
+
+  3. **The database (expand/contract):** `scripts/deploy.sh` runs the migrations as a gate before it
+     touches the running replicas: if a migration fails, the deploy stops, `.env` keeps the old
+     `APP_VERSION` and the old version keeps serving. Rolling the code back does not roll a
+     migration back, so schema changes follow **expand/contract**: add nullable or defaulted
+     columns and new tables in one release, drop or rename the old ones only in a later release,
+     so the previous tag still works on the new schema.
 - **Never push images to GHCR from a laptop.** The first push must come from `release.yml`, or the
   package is not linked to the repository and the workflow loses push access.
 - **Release branches are kept.** `release/x.y` is where hotfixes land, and once the rulesets are

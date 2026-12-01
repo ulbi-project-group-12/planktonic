@@ -66,6 +66,7 @@ export const ErrorCode = {
   channelnot_found: 'channel.not_found',
   channelname_taken: 'channel.name_taken',
   channelcreate_forbidden: 'channel.create_forbidden',
+  channelupdate_forbidden: 'channel.update_forbidden',
   messageclient_msg_id_reused: 'message.client_msg_id_reused',
   messagesend_forbidden: 'message.send_forbidden',
   invitenot_found: 'invite.not_found',

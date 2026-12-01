@@ -4,9 +4,10 @@ import { Test } from '@nestjs/testing';
 import type { Server, Socket } from 'socket.io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
+import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { ChannelsService } from '../channels/channels.service.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
-import { RealtimeGateway } from './realtime.gateway.js';
+import { RealtimeGateway, type SocketData } from './realtime.gateway.js';
 import { DEBUG_EVENT, DEBUG_ROOM, RealtimeService } from './realtime.service.js';
 
 afterEach(() => {
@@ -15,6 +16,13 @@ afterEach(() => {
 
 const CHANNEL_A = '00000000-0000-7000-8000-00000000000a';
 const CHANNEL_B = '00000000-0000-7000-8000-00000000000b';
+const USER_ID = '00000000-0000-7000-8000-000000000002';
+const SESSION_ID = '00000000-0000-7000-8000-000000000005';
+const TOKEN = 'access-token';
+const access = {
+  user: { id: USER_ID, name: 'Ada', email: 'ada@example.com', tz: 'UTC' },
+  sessionId: SESSION_ID,
+};
 
 function channelsWith(ids: string[]) {
   return {
@@ -25,24 +33,33 @@ function channelsWith(ids: string[]) {
 
 type Middleware = (socket: Socket, next: (error?: Error) => void) => void;
 
-/** Runs the gateway's connection middleware for one fake socket; resolves with what next got. */
-function connectThrough(middleware: Middleware, join: (rooms: string[]) => unknown) {
-  return new Promise<Error | undefined>((resolve) => {
-    middleware({ id: 'socket-1', join } as unknown as Socket, resolve);
-  });
+interface Handshake {
+  /** What the client put into `socket.auth`; the default is a token the verifier accepts. */
+  auth?: unknown;
+  /** The verifier's answer; the default accepts `TOKEN` only. */
+  verify?: (token: string | undefined) => Promise<typeof access | null>;
+  channels?: ReturnType<typeof channelsWith>;
+  join?: (rooms: string[]) => unknown;
 }
 
+/** Builds the gateway and runs its connection middleware for one fake socket. */
 async function realtimeWith(
   env: { NODE_ENV?: string; REALTIME_DEBUG?: boolean },
-  channels: ReturnType<typeof channelsWith> = channelsWith([]),
-  join: (rooms: string[]) => unknown = vi.fn(),
+  {
+    auth = { token: TOKEN },
+    verify = (token) => Promise.resolve(token === TOKEN ? access : null),
+    channels = channelsWith([]),
+    join = vi.fn(),
+  }: Handshake = {},
 ) {
+  const verifier = { verify: vi.fn(verify) };
   const moduleRef = await Test.createTestingModule({
     controllers: [RealtimeDebugController],
     providers: [
       RealtimeGateway,
       RealtimeService,
       channels,
+      { provide: AccessTokenVerifier, useValue: verifier },
       { provide: INSTANCE_ID, useValue: 'test-api-1' },
       { provide: ConfigService, useValue: { get: (key: keyof typeof env) => env[key] } },
     ],
@@ -54,8 +71,11 @@ async function realtimeWith(
   const use = vi.fn();
   gateway.afterInit({ to, use } as unknown as Server);
   expect(use).toHaveBeenCalledOnce();
-  const nextError = await connectThrough(use.mock.calls[0]![0] as Middleware, join);
-  return { moduleRef, controller, join, nextError, emit, to };
+  const socket = { id: 'socket-1', join, handshake: { auth }, data: {} as Partial<SocketData> };
+  const nextError = await new Promise<Error | undefined>((resolve) => {
+    (use.mock.calls[0]![0] as Middleware)(socket as unknown as Socket, resolve);
+  });
+  return { moduleRef, controller, join, nextError, emit, to, socket, verifier, channels };
 }
 
 describe('Realtime debug access', () => {
@@ -68,7 +88,7 @@ describe('Realtime debug access', () => {
     const { moduleRef, controller, join, nextError, to, emit } = await realtimeWith(env);
     try {
       expect(() => controller.ping()).toThrow(NotFoundException);
-      expect(join).toHaveBeenCalledExactlyOnceWith([]);
+      expect(join).toHaveBeenCalledExactlyOnceWith([`user:${USER_ID}`]);
       expect(nextError).toBeUndefined();
       expect(to).not.toHaveBeenCalled();
       expect(emit).not.toHaveBeenCalled();
@@ -82,7 +102,7 @@ describe('Realtime debug access', () => {
     async (env) => {
       const { moduleRef, controller, join, to, emit } = await realtimeWith(env);
       try {
-        expect(join).toHaveBeenCalledExactlyOnceWith([DEBUG_ROOM]);
+        expect(join).toHaveBeenCalledExactlyOnceWith([`user:${USER_ID}`, DEBUG_ROOM]);
         expect(controller.ping()).toEqual({ instanceId: 'test-api-1' });
         expect(to).toHaveBeenCalledExactlyOnceWith(DEBUG_ROOM);
         expect(emit).toHaveBeenCalledExactlyOnceWith(DEBUG_EVENT, { instanceId: 'test-api-1' });
@@ -93,14 +113,78 @@ describe('Realtime debug access', () => {
   );
 });
 
-describe('Channel rooms on connect', () => {
-  it('joins every channel room before the connection completes', async () => {
+describe('Socket handshake auth', () => {
+  it.each([
+    ['no auth at all', null],
+    ['an empty auth object', {}],
+    ['an empty token', { token: '' }],
+    ['a token that is not a string', { token: 42 }],
+    ['a token the verifier rejects', { token: 'forged' }],
+  ])('refuses %s with auth.unauthorized and joins nothing', async (_name, auth) => {
+    const { moduleRef, join, nextError, socket, channels } = await realtimeWith(
+      { NODE_ENV: 'test' },
+      { auth },
+    );
+    try {
+      expect(nextError).toMatchObject({
+        message: 'Unauthorized',
+        data: { code: 'auth.unauthorized' },
+      });
+      expect(join).not.toHaveBeenCalled();
+      expect(channels.useValue.channelIdsForSocket).not.toHaveBeenCalled();
+      expect(socket.data).toEqual({});
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('does not ask the verifier when the handshake carries no usable token', async () => {
+    const { moduleRef, verifier } = await realtimeWith({ NODE_ENV: 'test' }, { auth: {} });
+    try {
+      expect(verifier.verify).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('keeps who the socket is on socket.data and looks rooms up for that user', async () => {
+    const { moduleRef, socket, verifier, channels, nextError } = await realtimeWith({
+      NODE_ENV: 'production',
+    });
+    try {
+      expect(nextError).toBeUndefined();
+      expect(verifier.verify).toHaveBeenCalledExactlyOnceWith(TOKEN);
+      expect(socket.data).toEqual({ userId: USER_ID, sessionId: SESSION_ID });
+      expect(channels.useValue.channelIdsForSocket).toHaveBeenCalledExactlyOnceWith(USER_ID);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('answers service.unavailable, not unauthorized, when the token check itself fails', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { moduleRef, join, nextError } = await realtimeWith(
+      { NODE_ENV: 'test' },
+      { verify: () => Promise.reject(new Error('db down')) },
+    );
+    try {
+      expect(nextError).toMatchObject({ data: { code: 'service.unavailable' } });
+      expect(join).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+});
+
+describe('Rooms on connect', () => {
+  it('joins the user room and every readable channel room before the connection completes', async () => {
     const { moduleRef, join, nextError } = await realtimeWith(
       { NODE_ENV: 'production' },
-      channelsWith([CHANNEL_A, CHANNEL_B]),
+      { channels: channelsWith([CHANNEL_A, CHANNEL_B]) },
     );
     try {
       expect(join).toHaveBeenCalledExactlyOnceWith([
+        `user:${USER_ID}`,
         `channel:${CHANNEL_A}`,
         `channel:${CHANNEL_B}`,
       ]);
@@ -115,11 +199,10 @@ describe('Channel rooms on connect', () => {
     const join = vi.fn().mockRejectedValue(new Error('join failed'));
     const { moduleRef, nextError } = await realtimeWith(
       { NODE_ENV: 'test' },
-      channelsWith([CHANNEL_A]),
-      join,
+      { channels: channelsWith([CHANNEL_A]), join },
     );
     try {
-      expect(nextError).toBeInstanceOf(Error);
+      expect(nextError).toMatchObject({ data: { code: 'service.unavailable' } });
     } finally {
       await moduleRef.close();
     }
@@ -131,10 +214,13 @@ describe('Channel rooms on connect', () => {
       provide: ChannelsService,
       useValue: { channelIdsForSocket: vi.fn().mockRejectedValue(new Error('db down')) },
     };
-    const { moduleRef, join, nextError } = await realtimeWith({ NODE_ENV: 'test' }, failing);
+    const { moduleRef, join, nextError } = await realtimeWith(
+      { NODE_ENV: 'test' },
+      { channels: failing },
+    );
     try {
       expect(join).not.toHaveBeenCalled();
-      expect(nextError).toBeInstanceOf(Error);
+      expect(nextError).toMatchObject({ data: { code: 'service.unavailable' } });
     } finally {
       await moduleRef.close();
     }

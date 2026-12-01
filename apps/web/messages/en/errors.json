@@ -94,7 +94,8 @@
     "channel": {
       "not_found": "Channel not found.",
       "name_taken": "This name is already taken. Choose another one.",
-      "create_forbidden": "Only project members can create channels."
+      "create_forbidden": "Only project members can create channels.",
+      "update_forbidden": "You cannot manage this channel."
     },
     "message": {
       "client_msg_id_reused": "The message could not be sent. Try again.",

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
+import { AccessTokenVerifier } from '../access-token.verifier.js';
 import { AuthRepository } from '../auth.repository.js';
 import type { AuthRequest } from '../auth.request.js';
 import { Public } from '../decorators/public.decorator.js';
@@ -38,6 +39,7 @@ async function setup() {
   const moduleRef = await Test.createTestingModule({
     providers: [
       AuthGuard,
+      AccessTokenVerifier,
       { provide: JwtService, useValue: jwt },
       { provide: ConfigService, useValue: { get: () => secret } },
       { provide: AuthRepository, useValue: { findActiveById } },

@@ -4,14 +4,8 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
-import {
-  useForm,
-  type FieldError,
-  type UseFormGetValues,
-  type UseFormSetError,
-} from 'react-hook-form';
-import { CHANNEL_DESCRIPTION_MAX_LENGTH, CHANNEL_NAME_MAX_LENGTH } from '@app/contracts';
-import { useCreateChannel } from '@/entities/channel';
+import { useForm, type UseFormGetValues, type UseFormSetError } from 'react-hook-form';
+import { useCreateChannel, useChannelFieldError } from '@/entities/channel';
 import { useProject } from '@/entities/project';
 import {
   getApiIssues,
@@ -22,11 +16,7 @@ import {
 } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Textarea, Typography } from '@/shared/ui';
-import {
-  channelFormSchema,
-  type ChannelFormValues,
-  type ChannelValidationKey,
-} from '../model/form-schema';
+import { channelFormSchema, type ChannelFormValues } from '../model/form-schema';
 
 interface CreateChannelFormProps {
   workspaceSlug: string;
@@ -215,20 +205,4 @@ function mapIssuesToFields(
     if (current === sent[field]) setError(field, { type: 'server', message: errorText(issue) });
   }
   return recognised;
-}
-
-/**
- * The text of a field error in the interface language. A server message (`type: 'server'`) is
- * already text; a schema message is a `channel.form.validation` key.
- */
-function useChannelFieldError(): (error: FieldError | undefined) => string | undefined {
-  const t = useTranslations('channel.form.validation');
-  return (error) => {
-    if (!error?.message) return undefined;
-    if (error.type === 'server') return error.message;
-    const key = error.message as ChannelValidationKey;
-    if (key === 'nameTooLong') return t(key, { max: CHANNEL_NAME_MAX_LENGTH });
-    if (key === 'descriptionTooLong') return t(key, { max: CHANNEL_DESCRIPTION_MAX_LENGTH });
-    return t(key);
-  };
 }

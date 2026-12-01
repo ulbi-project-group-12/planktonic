@@ -177,8 +177,15 @@ describe('LocaleSwitcher for a signed-in user (UL-451)', () => {
     await signOut();
     answer();
 
+    // That PATCH has finished, onSuccess included: TanStack marks a mutation `success` only after
+    // its onSuccess has settled, so whatever the callback was going to write is written by now.
     await waitFor(() => {
-      expect(screen.queryByRole('group', { busy: true })).toBeNull();
+      const [mutation, ...others] = queryClient.getMutationCache().getAll();
+      expect(others).toHaveLength(0);
+      expect(mutation?.state).toMatchObject({
+        status: 'success',
+        variables: { data: { locale: 'ru' } },
+      });
     });
     expect(queryClient.getQueryData(getAuthMeQueryKey())).toBeUndefined();
     expect(document.cookie).not.toContain('profile_locale');
