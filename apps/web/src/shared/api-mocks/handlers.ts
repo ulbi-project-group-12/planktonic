@@ -3,6 +3,7 @@ import {
   CreateChannelRequestSchema,
   CreateInviteRequestSchema,
   CreateMessageBody,
+  GetMessagesQuery,
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
   type InviteRole,
@@ -830,39 +831,20 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
       },
       { status: 404 },
     );
-  const invalidQuery = () =>
-    HttpResponse.json(
-      {
-        statusCode: 400,
-        code: 'validation.failed',
-        message: 'Validation failed',
-        error: 'Bad Request',
-      },
-      { status: 400 },
-    );
   const allMessages = () => [...messagesByChannel.values()].flat();
 
   return [
     http.get<{ channelId: string }>('*/api/channels/:channelId/messages', ({ params, request }) => {
       const channelId = params.channelId;
       if (!channels.has(channelId)) return channelNotFound();
-      const url = new URL(request.url);
-      const afterSeq = url.searchParams.get('afterSeq');
-      const beforeSeq = url.searchParams.get('beforeSeq');
-      const limitValue = url.searchParams.get('limit');
-      const validAfter = afterSeq === null || /^(0|[1-9][0-9]*)$/.test(afterSeq);
-      const validBefore = beforeSeq === null || /^[1-9][0-9]*$/.test(beforeSeq);
-      const validLimit = limitValue === null || /^[1-9][0-9]{0,2}$/.test(limitValue);
-      const limit = limitValue === null ? 100 : Number(limitValue);
-      if (
-        !validAfter ||
-        !validBefore ||
-        !validLimit ||
-        limit > 100 ||
-        (afterSeq !== null && beforeSeq !== null)
-      ) {
-        return invalidQuery();
-      }
+      // The real api's own query contract: the same digits, range, exclusivity and default limit.
+      const query = GetMessagesQuery.safeParse(
+        Object.fromEntries(new URL(request.url).searchParams),
+      );
+      if (!query.success) return validationFailed(query.error.issues);
+      const { limit } = query.data;
+      const afterSeq = query.data.afterSeq ?? null;
+      const beforeSeq = query.data.beforeSeq ?? null;
 
       const sorted = [...(messagesByChannel.get(channelId) ?? [])].sort((a, b) => a.seq - b.seq);
       let rows = sorted;
