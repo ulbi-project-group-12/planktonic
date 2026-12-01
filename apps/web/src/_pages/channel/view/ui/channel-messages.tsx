@@ -26,11 +26,12 @@ export function ChannelMessages({ workspaceSlug, channelId }: ChannelMessagesPro
 
   // The simple feed opens on its newest end. The effect runs when the newest message changes, so the
   // sender lands on the message they just posted too, also once the page is full (50 rows stay 50);
-  // a background refetch with nothing new keeps the scroll.
+  // a background refetch with nothing new keeps the scroll. After an error the list mounts anew
+  // (scrolled to the top) with the same newest message, so leaving the error state counts too.
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [channelId, newestId]);
+  }, [channelId, newestId, messages.isError]);
 
   if (messages.isPending) {
     return (

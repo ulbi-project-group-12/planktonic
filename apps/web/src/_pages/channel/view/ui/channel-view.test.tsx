@@ -215,6 +215,32 @@ describe('ChannelView', () => {
     height.mockRestore();
   });
 
+  it('lands on the newest message again after a failed refetch is retried', async () => {
+    const channel = await postChannel({ name: 'после ошибки' });
+    await postMessage(channel.id, 'kept');
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(view(channel.id));
+    await screen.findByText('kept');
+
+    // A background refetch fails: the error state replaces the list, the cached page stays.
+    server.use(
+      http.get(
+        `*/api/channels/${channel.id}/messages`,
+        () => HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+        { once: true },
+      ),
+    );
+    await queryClient.refetchQueries();
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    await waitFor(() => {
+      expect(list.scrollTop).toBe(1000);
+    });
+    height.mockRestore();
+  });
+
   it('shows the api reason when sending is forbidden', async () => {
     const channel = await postChannel({ name: 'архив' });
     server.use(
