@@ -16,6 +16,7 @@ const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
 const push = vi.fn();
 
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push }),
   useParams: () => ({}),
   usePathname: () => '/workspaces/acme',

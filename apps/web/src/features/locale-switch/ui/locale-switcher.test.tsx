@@ -1,14 +1,21 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
 import { LocaleSwitcher } from './locale-switcher';
 
+let search = '';
+
 vi.mock('next/navigation', () => ({
   usePathname: () => '/workspaces/acme',
+  useSearchParams: () => new URLSearchParams(search),
 }));
 
 describe('LocaleSwitcher', () => {
+  beforeEach(() => {
+    search = '';
+  });
+
   it('is a labelled group of plain links back to the current page', () => {
     renderWithIntl(<LocaleSwitcher />);
 
@@ -20,6 +27,18 @@ describe('LocaleSwitcher', () => {
     expect(screen.getByRole('link', { name: 'English' })).toHaveAttribute(
       'href',
       '/set-locale?locale=en&returnTo=%2Fworkspaces%2Facme',
+    );
+  });
+
+  it('keeps the query of the current page, e.g. the sign-in return address', () => {
+    search = 'next=%2Fworkspaces%2Facme%3Ftab%3Dmembers&invite=abc';
+    renderWithIntl(<LocaleSwitcher />);
+
+    const href = screen.getByRole('link', { name: 'Русский' }).getAttribute('href') ?? '';
+    const params = new URL(href, 'http://localhost').searchParams;
+    expect(params.get('locale')).toBe('ru');
+    expect(params.get('returnTo')).toBe(
+      '/workspaces/acme?next=%2Fworkspaces%2Facme%3Ftab%3Dmembers&invite=abc',
     );
   });
 

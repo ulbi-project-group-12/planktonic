@@ -23,6 +23,7 @@ const push = vi.fn();
 const replace = vi.fn();
 
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/workspaces',
   useRouter: () => ({ push, replace }),
   useParams: () => ({}),

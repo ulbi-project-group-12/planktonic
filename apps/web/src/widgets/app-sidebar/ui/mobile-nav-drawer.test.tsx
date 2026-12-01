@@ -10,6 +10,7 @@ const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
   renderWithApi(ui, { locale: 'ru', ...options });
 
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/workspaces',
   useParams: () => ({}),
   useRouter: () => ({ push: vi.fn() }),

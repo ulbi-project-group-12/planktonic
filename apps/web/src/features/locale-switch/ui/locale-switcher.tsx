@@ -1,12 +1,13 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
+import { Suspense } from 'react';
 import { LOCALES, setLocaleHref } from '@/shared/i18n';
 import { cn } from '@/shared/lib';
 
 interface LocaleSwitcherProps {
-  /** Where to come back after switching; the current page by default. */
+  /** Where to come back after switching; the current page with its query by default. */
   returnTo?: string;
   className?: string;
 }
@@ -20,9 +21,26 @@ interface LocaleSwitcherProps {
  * that language (`English`, `Русский`); the current one carries `aria-current`.
  */
 export function LocaleSwitcher({ returnTo, className }: LocaleSwitcherProps) {
+  const pathname = usePathname();
+  if (returnTo !== undefined) return <LocaleLinks returnTo={returnTo} className={className} />;
+  // `useSearchParams` needs a Suspense boundary on a prerendered page; until the query is
+  // known the links come back to the bare path.
+  return (
+    <Suspense fallback={<LocaleLinks returnTo={pathname} className={className} />}>
+      <CurrentPageLocaleLinks pathname={pathname} className={className} />
+    </Suspense>
+  );
+}
+
+/** Comes back to the current page with its query (`?next=…`, an invite token and the like). */
+function CurrentPageLocaleLinks({ pathname, className }: { pathname: string; className?: string }) {
+  const query = useSearchParams().toString();
+  return <LocaleLinks returnTo={query ? `${pathname}?${query}` : pathname} className={className} />;
+}
+
+function LocaleLinks({ returnTo, className }: { returnTo: string; className?: string }) {
   const t = useTranslations('common.localeSwitcher');
   const current = useLocale();
-  const pathname = usePathname();
   return (
     <div
       role="group"
@@ -34,7 +52,7 @@ export function LocaleSwitcher({ returnTo, className }: LocaleSwitcherProps) {
         return (
           <a
             key={locale}
-            href={setLocaleHref(locale, returnTo ?? pathname)}
+            href={setLocaleHref(locale, returnTo)}
             hrefLang={locale}
             lang={locale}
             aria-current={active ? 'true' : undefined}
