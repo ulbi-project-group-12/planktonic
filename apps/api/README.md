@@ -170,7 +170,10 @@ cluster adapter applies it on every replica without a reconnect:
 
 Room names lower-case the id (`core/realtime/rooms.ts`): Socket.IO rooms are case-sensitive and
 `z.uuid()` accepts upper case. Each `RealtimeRooms` call waits for the adapter to publish the change
-and apply it locally. A join is followed by a second read of the readers; anyone who lost access in
+and apply it locally, but at most `ROOM_CHANGE_TIMEOUT_MS` (2 s): while Redis is down the publish
+waits in the client's offline queue, and a request must not hang after its commit. On timeout a
+warning is logged and the change stays queued until Redis is back. A leave or disconnect is applied
+to this replica's sockets first, without Redis, so it takes effect here even during an outage. A join is followed by a second read of the readers; anyone who lost access in
 between (a removal that committed while the join was on its way) is taken out again, and that
 leave travels after the join on the same stream.
 

@@ -10,6 +10,14 @@ type BroadcastOptions = Parameters<Namespace['adapter']['addSockets']>[0];
  * other replicas, apply locally and return a promise (the base type declares `void`; the
  * in-memory adapter of a single instance returns `undefined`).
  */
+/** How long a request waits for a room change to reach Redis before it answers anyway. */
+export const ROOM_CHANGE_TIMEOUT_MS = 2_000;
+
+/** Adapter options that target the sockets in these rooms; `local` skips the other replicas. */
+function targets(rooms: readonly string[], local = false): BroadcastOptions {
+  return { rooms: new Set(rooms), except: new Set(), flags: local ? { local: true } : {} };
+}
+
 interface RoomChanges {
   addSockets(opts: BroadcastOptions, rooms: string[]): Promise<void> | undefined;
   delSockets(opts: BroadcastOptions, rooms: string[]): Promise<void> | undefined;
@@ -90,56 +98,78 @@ export class RealtimeService extends RealtimePublisher implements RealtimeRooms 
    */
   async joinUsersToChannel(userIds: readonly string[], channelId: string): Promise<void> {
     if (userIds.length === 0) return;
-    await this.changeRooms(`join users to ${channelRoom(channelId)}`, (adapter) =>
-      adapter.addSockets({ rooms: new Set(userIds.map(userRoom)), except: new Set(), flags: {} }, [
-        channelRoom(channelId),
-      ]),
+    const room = channelRoom(channelId);
+    await this.changeRooms(`join users to ${room}`, (adapter) =>
+      adapter.addSockets(targets(userIds.map(userRoom)), [room]),
     );
   }
 
   /**
    * Takes every open socket of the user out of these channels' rooms, on every replica, so a user
-   * who lost access stops receiving the channels' events without a reconnect.
+   * who lost access stops receiving the channels' events without a reconnect. This replica's
+   * sockets leave at once, before the change goes through Redis.
    */
   async leaveUserFromChannels(userId: string, channelIds: readonly string[]): Promise<void> {
     if (channelIds.length === 0) return;
+    const rooms = channelIds.map(channelRoom);
     await this.changeRooms(
-      `remove ${userRoom(userId)} from ${String(channelIds.length)} channel room(s)`,
-      (adapter) =>
-        adapter.delSockets(
-          { rooms: new Set([userRoom(userId)]), except: new Set(), flags: {} },
-          channelIds.map(channelRoom),
-        ),
-    );
-  }
-
-  /** Disconnects every open socket of the user, on every replica; the client reconnects. */
-  async disconnectUser(userId: string): Promise<void> {
-    await this.changeRooms(`disconnect ${userRoom(userId)}`, (adapter) =>
-      adapter.disconnectSockets(
-        { rooms: new Set([userRoom(userId)]), except: new Set(), flags: {} },
-        false,
-      ),
+      `remove ${userRoom(userId)} from ${String(rooms.length)} channel room(s)`,
+      (adapter) => adapter.delSockets(targets([userRoom(userId)]), rooms),
+      (adapter) => adapter.delSockets(targets([userRoom(userId)], true), rooms),
     );
   }
 
   /**
-   * Runs one room change through the adapter and waits for it. The cluster adapter's methods
-   * return a promise (publish, then apply locally) although the base type says `void`; it swallows
-   * a failed publish itself, so only a synchronous throw reaches the catch below.
+   * Disconnects every open socket of the user, on every replica; the client reconnects. This
+   * replica's sockets go at once, before the change goes through Redis.
+   */
+  async disconnectUser(userId: string): Promise<void> {
+    await this.changeRooms(
+      `disconnect ${userRoom(userId)}`,
+      (adapter) => adapter.disconnectSockets(targets([userRoom(userId)]), false),
+      (adapter) => adapter.disconnectSockets(targets([userRoom(userId)], true), false),
+    );
+  }
+
+  /**
+   * Runs one room change through the adapter and waits for it, at most `ROOM_CHANGE_TIMEOUT_MS`.
+   * The cluster adapter's methods return a promise (publish to Redis, then apply locally) although
+   * the base type says `void`. While Redis is down the publish waits in the client's offline
+   * queue, so without the bound a request that changed access would hang after its commit; on
+   * timeout the change stays queued and applies once Redis is back, and a reconnect reads the
+   * rooms from the database anyway. `local`, when given, runs first and synchronously on this
+   * replica only (no Redis), so a leave takes effect here even during an outage. Never rejects:
+   * the adapter swallows a failed publish itself, only a synchronous throw reaches the catch.
    */
   private async changeRooms(
     what: string,
     change: (adapter: RoomChanges) => Promise<void> | undefined,
+    local?: (adapter: RoomChanges) => Promise<void> | undefined,
   ): Promise<void> {
     if (!this.server) {
       this.logger.warn(`Could not ${what}: the Socket.IO server is not bound yet`);
       return;
     }
+    const adapter = this.server.of('/').adapter as unknown as RoomChanges;
+    let timer: NodeJS.Timeout | undefined;
     try {
-      await change(this.server.of('/').adapter as unknown as RoomChanges);
+      if (local) await local(adapter);
+      const timedOut = new Promise<'timeout'>((resolve) => {
+        timer = setTimeout(() => {
+          resolve('timeout');
+        }, ROOM_CHANGE_TIMEOUT_MS);
+        timer.unref();
+      });
+      const outcome = await Promise.race([Promise.resolve(change(adapter)), timedOut]);
+      if (outcome === 'timeout') {
+        this.logger.warn(
+          `Did not ${what} within ${String(ROOM_CHANGE_TIMEOUT_MS)} ms (is Redis reachable?); the change stays queued`,
+        );
+      }
     } catch (error) {
       this.logger.error(`Failed to ${what}`, error instanceof Error ? error.stack : String(error));
+    } finally {
+      clearTimeout(timer);
     }
   }
 
