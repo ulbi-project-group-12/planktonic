@@ -16,41 +16,41 @@ function Card({ label, children }: { label: string; children: ReactNode }) {
 const rows: { palette: AlertPalette; title: string; description?: string; action?: string }[] = [
   {
     palette: 'success',
-    title: 'Задача создана',
-    description: 'PL-42 в колонке «Нужно сделать»',
-    action: 'Открыть PL-42',
+    title: 'Task created',
+    description: 'PL-42 in the "To do" column',
+    action: 'Open PL-42',
   },
   {
     palette: 'warning',
-    title: 'Срок завтра',
-    description: 'PL-22 нужно сдать до 18:00',
-    action: 'Перенести срок',
+    title: 'Due tomorrow',
+    description: 'PL-22 is due by 18:00',
+    action: 'Move deadline',
   },
   {
     palette: 'danger',
-    title: 'Не отправлено',
-    description: 'Проверьте соединение с сетью',
-    action: 'Повторить',
+    title: 'Not sent',
+    description: 'Check your network connection',
+    action: 'Retry',
   },
   {
     palette: 'info',
-    title: 'PR ждёт ревью',
-    description: 'fix/auth-refresh открыт 2 часа назад',
-    action: 'Перейти к PR',
+    title: 'PR awaits review',
+    description: 'fix/auth-refresh opened 2 hours ago',
+    action: 'Go to PR',
   },
 ];
 
 function AlertSpec() {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Базовый — иконка + заголовок">
+      <Card label="Basic — icon + title">
         <div className="flex flex-col gap-4">
           {rows.map((row) => (
             <Alert key={row.palette} palette={row.palette} title={row.title} />
           ))}
         </div>
       </Card>
-      <Card label="С описанием и действием — состояния строк из макета">
+      <Card label="With description and action — row states from the design">
         <div className="flex flex-col gap-4">
           {rows.map((row) => (
             <Alert
@@ -63,7 +63,7 @@ function AlertSpec() {
           ))}
         </div>
       </Card>
-      <Card label="Закрываемый — крестик справа">
+      <Card label="Dismissible — close button on the right">
         <div className="flex flex-col gap-4">
           {rows.map((row) => (
             <Alert key={row.palette} palette={row.palette} title={row.title} closable />
@@ -71,8 +71,8 @@ function AlertSpec() {
         </div>
       </Card>
       <p className="text-[11px] text-fg-muted">
-        fill: {'{pal}'}.subtle · обводка и заголовок в цвете палитры · описание — fg.secondary ·
-        действие — ссылка в цвете палитры
+        fill: {'{pal}'}.subtle · border and title in the palette color · description — fg.secondary
+        · action — a link in the palette color
       </p>
     </div>
   );
@@ -83,9 +83,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — алерты</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — alerts</h3>
         <AlertSpec />
       </div>
     </div>
@@ -116,9 +116,9 @@ export const States: Story = {
 export const Playground: Story = {
   args: {
     palette: 'success',
-    title: 'Задача создана',
-    description: 'PL-42 в колонке «Нужно сделать»',
-    action: { label: 'Открыть PL-42' },
+    title: 'Task created',
+    description: 'PL-42 in the "To do" column',
+    action: { label: 'Open PL-42' },
     closable: false,
   },
   argTypes: {

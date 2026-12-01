@@ -39,36 +39,36 @@ const semanticPalettes: ChipPalette[] = ['success', 'warning', 'danger', 'info']
 function ChipSpec() {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Статус задачи">
-        <Row label="Статусы" caption="h 24 · radius full">
-          <Chip fill="neutral">Нужно сделать</Chip>
+      <Card label="Task status">
+        <Row label="Statuses" caption="h 24 · radius full">
+          <Chip fill="neutral">To do</Chip>
           <Chip dot palette="info">
-            В работе
+            In progress
           </Chip>
           <Chip fill="solid" palette="success">
-            Готово
+            Done
           </Chip>
           <Chip palette="warning" onRemove={fn()}>
-            На проверке
+            In review
           </Chip>
         </Row>
       </Card>
-      <Card label="Приоритет">
-        <Row label="Низкий · критичный" caption="нейтральный и критичный приоритеты">
-          <Chip fill="neutral">Низкий</Chip>
+      <Card label="Priority">
+        <Row label="Low · critical" caption="neutral and critical priorities">
+          <Chip fill="neutral">Low</Chip>
           <Chip dot palette="warning">
-            Средний
+            Medium
           </Chip>
           <Chip fill="solid" palette="danger">
-            Критичный
+            Critical
           </Chip>
           <Chip palette="danger" onRemove={fn()}>
-            Высокий
+            High
           </Chip>
         </Row>
       </Card>
-      <Card label="Упоминание">
-        <Row label="Канал · юзер · задача" caption="@user · #channel · задача">
+      <Card label="Mention">
+        <Row label="Channel · user · task" caption="@user · #channel · task">
           <Chip fill="neutral">#general</Chip>
           <Chip dot palette="brand">
             @maria
@@ -81,21 +81,21 @@ function ChipSpec() {
           </Chip>
         </Row>
       </Card>
-      <Card label="Мультиселект">
-        <Row label="Значения в поле" caption="съёмные значения с крестиком">
+      <Card label="Multi-select">
+        <Row label="Values in the field" caption="removable values with a cross">
           <Chip fill="neutral" onRemove={fn()}>
-            Результат CI
+            CI result
           </Chip>
           <Chip dot palette="info" onRemove={fn()}>
-            PR открыт
+            PR opened
           </Chip>
           <Chip fill="neutral">Merge</Chip>
           <Chip palette="brand" onRemove={fn()}>
-            Push в main
+            Push to main
           </Chip>
         </Row>
       </Card>
-      <Card label="Семантика">
+      <Card label="Semantics">
         <div className="flex flex-wrap items-center gap-2">
           {semanticPalettes.map((palette) => (
             <Chip key={palette} dot palette={palette}>
@@ -116,9 +116,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — чипсы</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — chips</h3>
         <ChipSpec />
       </div>
     </div>
@@ -136,7 +136,7 @@ type Story = StoryObj<typeof meta>;
 export const States: Story = {
   // renders the light and dark blocks itself, so the toolbar theme is locked to light
   globals: { theme: 'light' },
-  args: { children: 'Чип' },
+  args: { children: 'Chip' },
   parameters: { layout: 'fullscreen' },
   render: () => (
     <div className="flex flex-col gap-10 bg-app p-8 font-sans">

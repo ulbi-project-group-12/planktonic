@@ -4,36 +4,36 @@ import { fn } from 'storybook/test';
 import { Select, type SelectOption } from './select';
 
 const roleOptions: SelectOption[] = [
-  { value: 'all', label: 'Все участники' },
-  { value: 'owner', label: 'Владелец и админы' },
-  { value: 'only-owner', label: 'Только владельцы' },
+  { value: 'all', label: 'All members' },
+  { value: 'owner', label: 'Owner and admins' },
+  { value: 'only-owner', label: 'Owners only' },
 ];
 
 const channelOptions: SelectOption[] = [
   { value: 'general', label: '# general' },
   { value: 'alerts', label: '# alerts-github' },
-  { value: 'design', label: '# дизайн' },
+  { value: 'design', label: '# design' },
   { value: 'standup', label: '# standup' },
   { value: 'random', label: '# random' },
-  { value: 'dev', label: '# разработка' },
-  { value: 'product', label: '# продукт' },
+  { value: 'dev', label: '# development' },
+  { value: 'product', label: '# product' },
   { value: 'qa', label: '# qa' },
-  { value: 'hr', label: '# люди' },
-  { value: 'marketing', label: '# маркетинг' },
-  { value: 'sales', label: '# продажи' },
-  { value: 'support', label: '# поддержка' },
-  { value: 'legal', label: '# юристы' },
-  { value: 'finance', label: '# финансы' },
-  { value: 'offtop', label: '# оффтоп' },
-  { value: 'events', label: '# события' },
+  { value: 'hr', label: '# people' },
+  { value: 'marketing', label: '# marketing' },
+  { value: 'sales', label: '# sales' },
+  { value: 'support', label: '# support' },
+  { value: 'legal', label: '# legal' },
+  { value: 'finance', label: '# finance' },
+  { value: 'offtop', label: '# off-topic' },
+  { value: 'events', label: '# events' },
 ];
 
 const eventOptions: SelectOption[] = [
-  { value: 'pr', label: 'PR открыт' },
-  { value: 'review', label: 'Запрос ревью' },
-  { value: 'ci', label: 'Результат CI' },
+  { value: 'pr', label: 'PR opened' },
+  { value: 'review', label: 'Review requested' },
+  { value: 'ci', label: 'CI result' },
   { value: 'merge', label: 'Merge' },
-  { value: 'push', label: 'Push в main' },
+  { value: 'push', label: 'Push to main' },
 ];
 
 function ControlledSelect(props: {
@@ -56,7 +56,7 @@ function ControlledSelect(props: {
       multiple={props.multiple}
       chipsWrap={props.chipsWrap}
       searchable={props.searchable}
-      placeholder={props.placeholder ?? 'Выберите…'}
+      placeholder={props.placeholder ?? 'Select…'}
       portalContainer={props.portalContainer}
     />
   );
@@ -74,30 +74,30 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div ref={containerRef} className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — селекты</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — selects</h3>
         <div className="flex flex-col gap-6">
           <div className="rounded-xl border border-line bg-app p-6">
             <div className="mb-6 text-micro font-medium tracking-wider text-fg-muted uppercase">
-              Одиночный выбор
+              Single select
             </div>
             <div className="grid max-w-2xl grid-cols-2 gap-6">
               <div className="flex flex-col gap-2">
-                <span className="text-[11px] text-fg-muted">Закрытый / default</span>
+                <span className="text-[11px] text-fg-muted">Closed / default</span>
                 <ControlledSelect
                   options={roleOptions}
                   initial={['owner']}
-                  placeholder="Владелец и админы"
+                  placeholder="Owner and admins"
                   portalContainer={portalContainer}
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <span className="text-[11px] text-fg-muted">Пустой — плейсхолдер</span>
+                <span className="text-[11px] text-fg-muted">Empty — placeholder</span>
                 <ControlledSelect
                   options={roleOptions}
                   initial={[]}
-                  placeholder="Выберите канал"
+                  placeholder="Select a channel"
                   portalContainer={portalContainer}
                 />
               </div>
@@ -105,57 +105,57 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
           </div>
           <div className="rounded-xl border border-line bg-app p-6">
             <div className="mb-6 text-micro font-medium tracking-wider text-fg-muted uppercase">
-              Длинный список — поиск и скролл
+              Long list — search and scroll
             </div>
             <div className="max-w-sm">
               <ControlledSelect
                 options={channelOptions}
                 initial={['general']}
                 searchable
-                placeholder="Выберите канал"
+                placeholder="Select a channel"
                 portalContainer={portalContainer}
               />
             </div>
           </div>
           <div className="rounded-xl border border-line bg-app p-6">
             <div className="mb-6 text-micro font-medium tracking-wider text-fg-muted uppercase">
-              Множественный выбор — чипсы, чекбоксы, счётчик
+              Multi-select — chips, checkboxes, counter
             </div>
             <div className="max-w-sm">
               <ControlledSelect
                 options={eventOptions}
                 initial={['pr', 'review']}
                 multiple
-                placeholder="Выберите события"
+                placeholder="Select events"
                 portalContainer={portalContainer}
               />
             </div>
             <p className="mt-4 text-[11px] text-fg-muted">
-              чипсы снимаются крестиком · дропдаун не закрывается при выборе
+              chips are removed with the cross · the dropdown stays open on select
             </p>
           </div>
           <div className="rounded-xl border border-line bg-app p-6">
             <div className="mb-6 text-micro font-medium tracking-wider text-fg-muted uppercase">
-              Множественный выбор — переполнение чипсов
+              Multi-select — chip overflow
             </div>
             <div className="grid max-w-3xl gap-6 desktop-s:grid-cols-2">
               <div className="flex flex-col gap-2">
                 <span className="text-[11px] text-fg-muted">
-                  default — одна строка, многоточие при нехватке места
+                  default — one line, ellipsis when space runs out
                 </span>
                 <div className="max-w-[240px]">
                   <ControlledSelect
                     options={eventOptions}
                     initial={['pr', 'review', 'merge']}
                     multiple
-                    placeholder="Выберите события"
+                    placeholder="Select events"
                     portalContainer={portalContainer}
                   />
                 </div>
               </div>
               <div className="flex flex-col gap-2">
                 <span className="text-[11px] text-fg-muted">
-                  chipsWrap — перенос на строки, поле растёт по высоте
+                  chipsWrap — wraps onto lines, the field grows in height
                 </span>
                 <div className="max-w-[240px]">
                   <ControlledSelect
@@ -163,7 +163,7 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
                     initial={['pr', 'review', 'merge']}
                     multiple
                     chipsWrap
-                    placeholder="Выберите события"
+                    placeholder="Select events"
                     portalContainer={portalContainer}
                   />
                 </div>
@@ -206,7 +206,7 @@ export const Playground: Story = {
     chipsWrap: false,
     searchable: false,
     disabled: false,
-    placeholder: 'Выберите…',
+    placeholder: 'Select…',
   },
   argTypes: {
     multiple: { control: 'boolean' },

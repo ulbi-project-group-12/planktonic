@@ -3,6 +3,7 @@ import requestConfig from './request';
 
 const request = vi.hoisted(() => ({
   cookie: undefined as string | undefined,
+  profile: undefined as string | undefined,
   acceptLanguage: undefined as string | undefined,
 }));
 
@@ -12,8 +13,14 @@ vi.mock('next-intl/server', () => ({ getRequestConfig: (factory: unknown) => fac
 vi.mock('next/headers', () => ({
   cookies: () =>
     Promise.resolve({
-      get: (name: string) =>
-        name === 'locale' && request.cookie !== undefined ? { value: request.cookie } : undefined,
+      get: (name: string) => {
+        const values: Record<string, string | undefined> = {
+          locale: request.cookie,
+          profile_locale: request.profile,
+        };
+        const value = values[name];
+        return value === undefined ? undefined : { value };
+      },
     }),
   headers: () =>
     Promise.resolve(
@@ -31,6 +38,7 @@ async function config() {
 describe('request config', () => {
   beforeEach(() => {
     request.cookie = undefined;
+    request.profile = undefined;
     request.acceptLanguage = undefined;
   });
 
@@ -51,6 +59,19 @@ describe('request config', () => {
   it('follows the switcher cookie over the browser', async () => {
     request.acceptLanguage = 'en-US';
     request.cookie = 'ru';
+    expect((await config()).locale).toBe('ru');
+  });
+
+  it('puts the signed-in user’s saved language first (UL-451)', async () => {
+    request.acceptLanguage = 'ru-RU';
+    request.cookie = 'ru';
+    request.profile = 'en';
+    expect((await config()).locale).toBe('en');
+  });
+
+  it('ignores a saved language it does not know', async () => {
+    request.cookie = 'ru';
+    request.profile = 'de';
     expect((await config()).locale).toBe('ru');
   });
 

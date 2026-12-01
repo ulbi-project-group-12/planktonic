@@ -86,6 +86,12 @@ export class WorkspaceRepository {
       if (membership.count === 0) return 'conflict';
 
       await tx.projectMember.deleteMany({ where: { userId, project: { workspaceId } } });
+      await tx.channelMember.deleteMany({
+        where: { userId, channel: { workspaceId, type: 'PRIVATE' } },
+      });
+      await tx.channelInvite.deleteMany({
+        where: { channel: { workspaceId }, OR: [{ recipientId: userId }, { createdById: userId }] },
+      });
       // Links the removed member created stop working with them: otherwise a removed admin
       // comes straight back through their own unused invite.
       await tx.invite.updateMany({

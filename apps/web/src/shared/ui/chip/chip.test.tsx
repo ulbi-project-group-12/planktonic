@@ -1,11 +1,17 @@
-import { render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Chip } from './chip';
+import { renderWithIntl, type RenderWithIntlOptions } from '@/shared/lib/testing';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithIntlOptions = {}) =>
+  renderWithIntl(ui, { locale: 'ru', ...options });
 
 describe('Chip', () => {
   it('renders a subtle chip with palette classes', () => {
-    render(<Chip palette="success">Готово</Chip>);
+    renderRu(<Chip palette="success">Готово</Chip>);
     const chip = screen.getByText('Готово');
     expect(chip).toHaveAttribute('data-slot', 'chip');
     expect(chip).toHaveAttribute('data-fill', 'subtle');
@@ -13,12 +19,12 @@ describe('Chip', () => {
   });
 
   it('renders a neutral chip on sunken background', () => {
-    render(<Chip fill="neutral">Нужно сделать</Chip>);
+    renderRu(<Chip fill="neutral">Нужно сделать</Chip>);
     expect(screen.getByText('Нужно сделать')).toHaveClass('bg-sunken', 'text-fg-secondary');
   });
 
   it('renders a solid chip with on-brand text', () => {
-    render(
+    renderRu(
       <Chip fill="solid" palette="danger">
         Критичный
       </Chip>,
@@ -27,7 +33,7 @@ describe('Chip', () => {
   });
 
   it('renders a dot for the subtle fill', () => {
-    render(
+    renderRu(
       <Chip dot palette="warning">
         Средний
       </Chip>,
@@ -37,7 +43,7 @@ describe('Chip', () => {
 
   it('removes the chip via the cross button', async () => {
     const onRemove = vi.fn();
-    render(<Chip onRemove={onRemove}>PR открыт</Chip>);
+    renderRu(<Chip onRemove={onRemove}>PR открыт</Chip>);
     await userEvent.click(screen.getByRole('button', { name: 'Убрать' }));
     expect(onRemove).toHaveBeenCalledTimes(1);
   });

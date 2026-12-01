@@ -1,54 +1,71 @@
+import {
+  type ConnectionState,
+  type SocketConnectErrorCode,
+  SocketConnectErrorData,
+} from '@app/contracts';
 import { createStore, useStore } from 'zustand';
 import type { AppSocket } from './socket';
 
 /**
  * The tab's connection state (STACK §3.3, `useConnectionStore`). Transport state only: no server
- * data goes in here. `syncing` means "connected, but the data on screen may be incomplete while
- * the catch-up runs" (§4.4, UL-130): from a `connect` while a catch-up is registered
- * (`registerCatchUp`) until every catch-up started for it has settled, and around a catch-up started
- * on a live connection (`syncWith`, a seq gap).
+ * data goes in here. The states and what each means are part of the realtime contract
+ * (`ConnectionState` in `@app/contracts`); this file is the machine that moves between them.
+ *
+ * `syncing` means "connected, but the data on screen may be incomplete while the catch-up runs"
+ * (§4.4, UL-130): from a `connect` while a catch-up is registered (`registerCatchUp`) until every
+ * catch-up started for it has settled, and around a catch-up started on a live connection
+ * (`syncWith`, a seq gap).
  */
-export type ConnectionState = 'connecting' | 'connected' | 'syncing' | 'offline';
+export type { ConnectionState };
 
 /**
- * Socket.IO lifecycle events, as the listeners below see them.
+ * What moves the state. `open` and `close` come from the session (`./socket`: sign-in and
+ * sign-out), `sync_*` from the catch-up bookkeeping below, the rest are Socket.IO lifecycle
+ * events as the listeners below see them.
  *
- * | Emitter                 | Event               | State      |
- * |-------------------------|---------------------|------------|
- * | (initial)               | —                   | connecting |
- * | socket                  | `connect`           | syncing if a catch-up is registered, else connected |
- * | socket                  | `disconnect`        | offline    |
- * | socket                  | `connect_error`     | offline    |
- * | manager (`socket.io`)   | `reconnect_attempt` | connecting |
- * | manager                 | `reconnect`         | connecting |
- * | manager                 | `reconnect_error`   | offline    |
- * | manager                 | `reconnect_failed`  | offline    |
+ * | From                    | Event                                   | State        |
+ * |-------------------------|-----------------------------------------|--------------|
+ * | (initial)               | —                                       | offline      |
+ * | session                 | `open` (sign-in)                        | connecting   |
+ * | session                 | `close` (sign-out)                      | offline      |
+ * | socket                  | `connect`                               | syncing if a catch-up is registered, else connected |
+ * | socket                  | `disconnect`, `io client disconnect`    | offline      |
+ * | socket                  | `disconnect`, any other reason          | reconnecting |
+ * | manager (`socket.io`)   | `reconnect_attempt`                     | reconnecting, but offline stays offline |
+ * | socket                  | `connect_error`                         | offline; unchanged for `auth.unauthorized` |
+ * | manager                 | `reconnect_error`, `reconnect_failed`   | offline      |
  *
- * `disconnect` keeps its reason. `io client disconnect` (our own `disconnect()`) and
- * `io server disconnect` (the server dropped us) are final: Socket.IO does not retry them, and the
- * state stays `offline` until something calls `connect()` again. Every other reason (`transport
- * close`, `transport error`, `ping timeout`, `parse error`) is a network loss: the manager
- * retries with backoff, and each try shows as `reconnect_attempt` → `connecting`. A dead network
- * is often noticed only on the ping timeout (pingInterval + pingTimeout, ~45 s by default), so
- * `offline` is not instant.
+ * So a network loss reads `connected → reconnecting`, then `connected` again if the first try
+ * gets through, or `offline` as soon as one fails. Socket.IO keeps retrying with backoff, and
+ * `offline` stays until a `connect`: the state does not flip on every attempt. A dead network is
+ * often noticed only on the ping timeout (pingInterval + pingTimeout, ~45 s by default), so
+ * `reconnecting` is not instant.
  *
- * The manager's `reconnect` is not `connected`: it fires when the transport opens, before the
- * server has accepted the namespace CONNECT (middleware may still reject it). Only the socket's
- * `connect` means connected. `reconnect_failed` fires only with a finite `reconnectionAttempts`
- * (the default is Infinity); it is mapped so a later config change cannot leave a stale state.
+ * `disconnect` keeps its reason. `io client disconnect` is our own `disconnect()` (sign-out).
+ * `io server disconnect` (the server dropped us) is not retried by Socket.IO; `./socket` calls
+ * `connect()` again, so it reads `reconnecting` like a network loss.
  *
- * Two events come from the catch-up bookkeeping below, not from Socket.IO:
- * - `sync_start` (`syncWith`): `connected` → `syncing`; any other state is kept (a catch-up while
- *   offline or connecting does not claim the connection is up);
- * - `sync_done` (the last running catch-up settled): `syncing` → `connected`; any other state is
- *   kept, so a catch-up that ends after a disconnect leaves `offline`, not `connected`.
+ * A `connect_error` is either a failed attempt (no transport) or the server refusing the
+ * handshake (`refused`, the contract's `SocketConnectErrorData`). `auth.unauthorized` is the one
+ * refusal that leaves the state alone: `./socket` refreshes the access token and tries again at
+ * once, and reports a plain `connect_error` if that does not work out.
+ *
+ * Only the socket's `connect` means connected: the manager's `reconnect` fires when the transport
+ * opens, before the server has accepted the handshake. `reconnect_failed` fires only with a
+ * finite `reconnectionAttempts` (the default is Infinity); it is mapped so a later config change
+ * cannot leave a stale state.
+ *
+ * `sync_start` (`syncWith`) moves `connected` to `syncing` and `sync_done` (the last running
+ * catch-up settled) moves `syncing` to `connected`; in any other state both are ignored, so a
+ * catch-up that ends after a disconnect does not claim the connection is up.
  */
 export type ConnectionEvent =
+  | { type: 'open' }
+  | { type: 'close' }
   | { type: 'connect'; sync: boolean }
   | { type: 'disconnect'; reason: string }
-  | { type: 'connect_error' }
+  | { type: 'connect_error'; refused?: SocketConnectErrorCode }
   | { type: 'reconnect_attempt'; attempt: number }
-  | { type: 'reconnect' }
   | { type: 'reconnect_error' }
   | { type: 'reconnect_failed' }
   | { type: 'sync_start' }
@@ -60,17 +77,21 @@ export function nextConnectionState(
   event: ConnectionEvent,
 ): ConnectionState {
   switch (event.type) {
+    case 'open':
+      return state === 'offline' ? 'connecting' : state;
     case 'connect':
       return event.sync ? 'syncing' : 'connected';
     case 'sync_start':
       return state === 'connected' ? 'syncing' : state;
     case 'sync_done':
       return state === 'syncing' ? 'connected' : state;
-    case 'reconnect_attempt':
-    case 'reconnect':
-      return 'connecting';
     case 'disconnect':
+      return event.reason === 'io client disconnect' ? 'offline' : 'reconnecting';
+    case 'reconnect_attempt':
+      return state === 'offline' ? 'offline' : 'reconnecting';
     case 'connect_error':
+      return event.refused === 'auth.unauthorized' ? state : 'offline';
+    case 'close':
     case 'reconnect_error':
     case 'reconnect_failed':
       return 'offline';
@@ -81,14 +102,31 @@ interface ConnectionStoreState {
   state: ConnectionState;
 }
 
-const INITIAL: ConnectionStoreState = { state: 'connecting' };
+// Nobody is signed in when the tab starts, so there is no connection and none is being opened.
+const INITIAL: ConnectionStoreState = { state: 'offline' };
 
-// Module-private: only the listeners in this file write it. Components read it through
-// `useConnectionStore`, which has no actions and no `setState`.
+// Module-private: only the transport writes it (the listeners in this file and `./socket`).
+// Components read it through `useConnectionStore`, which has no actions and no `setState`.
 const connectionStore = createStore<ConnectionStoreState>()(() => INITIAL);
 
 function apply(event: ConnectionEvent): void {
   connectionStore.setState(({ state }) => ({ state: nextConnectionState(state, event) }));
+}
+
+/**
+ * For `./socket` only (not exported from `@/shared/api`): the session's `open` and `close`, and
+ * the `connect_error` of a token refresh that did not work out.
+ */
+export function applyConnectionEvent(
+  event: Extract<ConnectionEvent, { type: 'open' | 'close' | 'connect_error' }>,
+): void {
+  apply(event);
+}
+
+/** Why the server refused the handshake, or `undefined` for a failed attempt (no transport). */
+export function refusalOf(error: unknown): SocketConnectErrorCode | undefined {
+  const data = SocketConnectErrorData.safeParse((error as { data?: unknown } | null)?.data);
+  return data.success ? data.data.code : undefined;
 }
 
 /** Read-only selector hook over the connection store. */
@@ -172,14 +210,11 @@ export function bindConnectionListeners(socket: AppSocket): () => void {
   const onDisconnect = (reason: string) => {
     apply({ type: 'disconnect', reason });
   };
-  const onConnectError = () => {
-    apply({ type: 'connect_error' });
+  const onConnectError = (error: unknown) => {
+    apply({ type: 'connect_error', refused: refusalOf(error) });
   };
   const onReconnectAttempt = (attempt: number) => {
     apply({ type: 'reconnect_attempt', attempt });
-  };
-  const onReconnect = () => {
-    apply({ type: 'reconnect' });
   };
   const onReconnectError = () => {
     apply({ type: 'reconnect_error' });
@@ -192,7 +227,6 @@ export function bindConnectionListeners(socket: AppSocket): () => void {
   socket.on('disconnect', onDisconnect);
   socket.on('connect_error', onConnectError);
   socket.io.on('reconnect_attempt', onReconnectAttempt);
-  socket.io.on('reconnect', onReconnect);
   socket.io.on('reconnect_error', onReconnectError);
   socket.io.on('reconnect_failed', onReconnectFailed);
 
@@ -201,7 +235,6 @@ export function bindConnectionListeners(socket: AppSocket): () => void {
     socket.off('disconnect', onDisconnect);
     socket.off('connect_error', onConnectError);
     socket.io.off('reconnect_attempt', onReconnectAttempt);
-    socket.io.off('reconnect', onReconnect);
     socket.io.off('reconnect_error', onReconnectError);
     socket.io.off('reconnect_failed', onReconnectFailed);
   };

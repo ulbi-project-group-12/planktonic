@@ -61,9 +61,10 @@ describe('RegisterService.register', () => {
       Promise.resolve({ ...user, password: request.password, passwordHash }),
     );
 
-    await expect(service.register(request)).resolves.toEqual(user);
+    await expect(service.register(request, 'ru')).resolves.toEqual(user);
     expect(create).toHaveBeenCalledTimes(1);
-    const [name, email, passwordHash] = create.mock.calls[0]!;
+    const [name, email, passwordHash, locale] = create.mock.calls[0]!;
+    expect(locale).toBe('ru');
     expect(name).toBe(request.name);
     expect(email).toBe(request.email);
     expect(passwordHash).toMatch(/^\$argon2id\$/);

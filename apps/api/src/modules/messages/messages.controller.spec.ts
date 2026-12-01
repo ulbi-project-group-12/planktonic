@@ -17,7 +17,13 @@ describe('MessagesController', () => {
     }).compile();
 
     // Not the prototype's fixed author: a regression back to DEFAULT_AUTHOR_ID must fail here.
-    const user = { id: SESSION_USER, name: 'Ada', email: 'ada@example.com', tz: 'UTC' };
+    const user = {
+      id: SESSION_USER,
+      name: 'Ada',
+      email: 'ada@example.com',
+      tz: 'UTC',
+      locale: null,
+    };
     const response = await moduleRef
       .get(MessagesController)
       .create({ channelId: CHANNEL }, { clientMsgId: KEY, body: 'hello' }, user);

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Toast as ToastPrimitive } from 'radix-ui';
 import { CircleAlert, CircleCheck, CircleX, Info, X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 
 const toastPalettes = ['success', 'danger', 'info', 'warning'] as const;
@@ -53,6 +54,7 @@ function Toast({
   duration = 5000,
   className,
 }: ToastProps) {
+  const t = useTranslations('ui.toast');
   return (
     <ToastPrimitive.Root
       open={open}
@@ -91,7 +93,7 @@ function Toast({
           </ToastPrimitive.Action>
         ) : null}
         <ToastPrimitive.Close
-          aria-label="Закрыть"
+          aria-label={t('close')}
           className="cursor-pointer rounded-md p-1 text-fg-muted transition-colors hover:bg-sunken hover:text-fg-secondary"
         >
           <X className="size-4" />
@@ -104,7 +106,7 @@ function Toast({
 /** Toast provider: viewport fixed bottom-right (z 60), stacked in a column. */
 function ToastProvider({
   viewportClassName,
-  viewportLabel = 'Уведомления',
+  viewportLabel,
   children,
   ...props
 }: ToastPrimitive.ToastProviderProps & {
@@ -113,15 +115,16 @@ function ToastProvider({
   /** Viewport landmark label — must be unique per page when several providers render. */
   viewportLabel?: string;
 }) {
+  const t = useTranslations('ui.toast');
   return (
-    <ToastPrimitive.Provider label="Уведомление" {...props}>
+    <ToastPrimitive.Provider label={t('item')} {...props}>
       {children}
       {/*
         Radix Viewport takes its own `label` prop (default "Notifications (F8)") and renders
         it as aria-label on the region — a plain aria-label prop would be overridden.
       */}
       <ToastPrimitive.Viewport
-        label={viewportLabel}
+        label={viewportLabel ?? t('region')}
         className={cn(
           'fixed right-0 bottom-0 z-60 flex w-96 max-w-full flex-col gap-2 p-4 outline-none',
           viewportClassName,

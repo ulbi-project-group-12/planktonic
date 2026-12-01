@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 
 export interface CreateSessionData {
@@ -14,8 +15,20 @@ export interface CreateSessionData {
 export class SessionRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  create(data: CreateSessionData) {
-    return this.prisma.session.create({ data });
+  /**
+   * Inserts a session. With `fillLocale`, an account without a saved language (created before
+   * UL-451) gets it in the same transaction: a sign-in whose session is not written saves nothing.
+   */
+  async create(data: CreateSessionData, fillLocale?: Locale) {
+    if (!fillLocale) return this.prisma.session.create({ data });
+    const [, session] = await this.prisma.$transaction([
+      this.prisma.user.updateMany({
+        where: { id: data.userId, locale: null },
+        data: { locale: fillLocale },
+      }),
+      this.prisma.session.create({ data }),
+    ]);
+    return session;
   }
 
   findActiveById(id: string) {

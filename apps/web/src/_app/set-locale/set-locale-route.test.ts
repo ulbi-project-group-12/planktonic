@@ -43,6 +43,20 @@ describe('setLocaleRoute', () => {
     },
   );
 
+  it('drops the mirrored profile language, which would outrank the choice (UL-451)', () => {
+    const response = setLocaleRoute(
+      request('?locale=en&returnTo=%2F', { cookie: 'profile_locale=ru; locale=ru' }),
+    );
+
+    expect(response.cookies.get('locale')).toMatchObject({ value: 'en' });
+    expect(response.cookies.get('profile_locale')).toMatchObject({ value: '', maxAge: 0 });
+  });
+
+  it('leaves a missing profile cookie alone', () => {
+    const response = setLocaleRoute(request('?locale=en&returnTo=%2F'));
+    expect(response.cookies.get('profile_locale')).toBeUndefined();
+  });
+
   it('ignores an unknown language', () => {
     const response = setLocaleRoute(request('?locale=de'));
 

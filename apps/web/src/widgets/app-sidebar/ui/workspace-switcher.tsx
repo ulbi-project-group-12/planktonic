@@ -3,6 +3,7 @@
 import { useEffect, useState, type ComponentProps } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Check, ChevronDown, HelpCircle, Plus, Search } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
 import { useWorkspaces, type WorkspaceSummary } from '@/entities/workspace';
 import { routes } from '@/shared/config';
@@ -26,6 +27,7 @@ function CurrentWorkspaceTrigger({
   workspace,
   ...props
 }: ComponentProps<typeof Button> & { workspace?: WorkspaceSummary }) {
+  const t = useTranslations('layout.workspaceSwitcher');
   return (
     <Button variant="secondary" size="m" className="w-full justify-between gap-2 px-2" {...props}>
       {workspace ? (
@@ -40,7 +42,7 @@ function CurrentWorkspaceTrigger({
         <>
           <span className="flex items-center gap-2 overflow-hidden">
             <HelpCircle className="size-4 shrink-0 text-fg-muted" />
-            <span className="truncate text-fg-muted">Выберите пространство</span>
+            <span className="truncate text-fg-muted">{t('choose')}</span>
           </span>
           <ChevronDown className="size-4 shrink-0 text-fg-muted" />
         </>
@@ -50,6 +52,8 @@ function CurrentWorkspaceTrigger({
 }
 
 export function WorkspaceSwitcher({ onWorkspaceSelect }: { onWorkspaceSelect?: () => void }) {
+  const t = useTranslations('layout.workspaceSwitcher');
+  const tCommon = useTranslations('common.actions');
   const router = useRouter();
   const params = useParams();
   const currentSlug = isCurrentWorkspaceSlug(params.workspaceSlug)
@@ -97,7 +101,7 @@ export function WorkspaceSwitcher({ onWorkspaceSelect }: { onWorkspaceSelect?: (
       <DropdownContent className="w-72" align="start">
         <div className="p-2">
           <Input
-            placeholder="Поиск пространств"
+            placeholder={t('search')}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -119,7 +123,7 @@ export function WorkspaceSwitcher({ onWorkspaceSelect }: { onWorkspaceSelect?: (
               }
             }}
             icon={<Search className="size-3.5" />}
-            aria-label="Поиск пространств"
+            aria-label={t('search')}
           />
         </div>
 
@@ -131,7 +135,7 @@ export function WorkspaceSwitcher({ onWorkspaceSelect }: { onWorkspaceSelect?: (
           </div>
         ) : error ? (
           <div className="flex flex-col gap-2 p-2">
-            <p className="text-caption text-danger">Не удалось загрузить пространства</p>
+            <p className="text-caption text-danger">{t('loadFailed')}</p>
             <Button
               type="button"
               size="s"
@@ -139,11 +143,11 @@ export function WorkspaceSwitcher({ onWorkspaceSelect }: { onWorkspaceSelect?: (
                 void refetch();
               }}
             >
-              Повторить
+              {tCommon('retry')}
             </Button>
           </div>
         ) : list.length === 0 ? (
-          <p className="p-2 text-caption text-fg-muted">Ничего не найдено</p>
+          <p className="p-2 text-caption text-fg-muted">{t('empty')}</p>
         ) : (
           <div className="max-h-64 overflow-auto p-1">
             {list.map((workspace) => {
@@ -176,7 +180,7 @@ export function WorkspaceSwitcher({ onWorkspaceSelect }: { onWorkspaceSelect?: (
             }}
           >
             <Plus className="size-4" />
-            Создать пространство
+            {t('create')}
           </DropdownItem>
         </div>
       </DropdownContent>

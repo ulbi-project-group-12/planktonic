@@ -5,6 +5,8 @@ export {
   type ChannelIdParams,
   ChannelIdParamsSchema,
   ChannelId,
+  ChannelDescriptionSchema,
+  ChannelNameSchema,
   type ChannelInviteParams,
   ChannelInviteParamsSchema,
   type ChannelInviteResponse,
@@ -17,6 +19,8 @@ export {
   ChannelNameConflictResponseSchema,
   type ChannelResponse,
   ChannelResponseSchema,
+  type ChannelDetailsResponse,
+  ChannelDetailsResponseSchema,
   ChannelType,
   type CreateChannelInviteRequest,
   CreateChannelInviteRequestSchema,
@@ -24,6 +28,8 @@ export {
   CreateChannelRequestSchema,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
+  type UpdateChannelRequest,
+  UpdateChannelRequestSchema,
 } from './channel.js';
 export {
   type CreateProjectRequest,
@@ -128,9 +134,16 @@ export {
 } from './feed-sync.js';
 export {
   type ClientToServerEvents,
+  CONNECTION_STATES,
+  type ConnectionState,
   MESSAGE_NEW_EVENT,
   MessageNewEvent,
   type ServerToClientEvents,
+  SOCKET_CONNECT_ERROR_CODES,
+  SOCKET_PATH,
+  type SocketConnectErrorCode,
+  SocketConnectErrorData,
+  SocketHandshakeAuth,
 } from './realtime.js';
 export {
   ERROR_CODES,
@@ -199,6 +212,9 @@ export {
   RegisterResponseSchema,
 } from './auth/register.js';
 export {
+  DEFAULT_LOCALE,
+  Locale,
+  LOCALES,
   TIME_ZONE_MAX_LENGTH,
   TimeZone,
   type UpdateMeRequest,

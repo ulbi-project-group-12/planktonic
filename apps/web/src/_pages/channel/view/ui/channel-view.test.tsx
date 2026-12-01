@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
-import { sessionStore } from '@/shared/api';
+import { ensureSessionHandlers, sessionStore } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
@@ -60,7 +60,7 @@ describe('ChannelView', () => {
   beforeEach(async () => {
     sessionStore.setState({ accessToken: undefined });
     await postWorkspace({ name: 'Alpha Team', slug: SLUG });
-    await postProject({ name: 'Веб приложение', key: KEY });
+    await postProject({ name: 'Web Project', key: KEY });
   });
 
   it('shows a skeleton while the channel loads', () => {
@@ -69,14 +69,16 @@ describe('ChannelView', () => {
         await new Promise((resolve) => setTimeout(resolve, 100));
         return HttpResponse.json({
           id: CHANNEL_ID,
-          name: 'общий',
+          name: 'general',
           description: '',
           type: 'PUBLIC',
+          archivedAt: null,
+          canManageChannel: false,
         });
       }),
     );
     renderWithApi(view());
-    expect(screen.getByRole('status', { name: 'Загружаем канал' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading the channel' })).toBeInTheDocument();
   });
 
   it('loads the private channel roster when the members dialog opens', async () => {
@@ -175,21 +177,21 @@ describe('ChannelView', () => {
   });
 
   it('shows the channel name, workspace caption and description', async () => {
-    const channel = await postChannel({ name: 'общий', description: 'Общие обсуждения' });
+    const channel = await postChannel({ name: 'general', description: 'Team discussions' });
     renderWithApi(view(channel.id));
 
-    expect(await screen.findByRole('heading', { name: 'общий' })).toBeInTheDocument();
-    expect(screen.getByText('В пространстве Alpha Team')).toBeInTheDocument();
-    expect(screen.getByText('Общие обсуждения')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'general' })).toBeInTheDocument();
+    expect(screen.getByText('In workspace Alpha Team')).toBeInTheDocument();
+    expect(screen.getByText('Team discussions')).toBeInTheDocument();
     expect(await screen.findByText('No messages in this channel yet')).toBeInTheDocument();
   });
 
   it('shows stored messages with author, time and text', async () => {
-    const channel = await postChannel({ name: 'история' });
-    await postMessage(channel.id, 'Привет из истории');
+    const channel = await postChannel({ name: 'history' });
+    await postMessage(channel.id, 'Hello from history');
     renderWithApi(view(channel.id));
 
-    const text = await screen.findByText('Привет из истории');
+    const text = await screen.findByText('Hello from history');
     const item = text.closest('li');
     expect(item).toHaveTextContent('Ada');
     expect(item?.querySelector('time')).not.toBeNull();
@@ -197,24 +199,24 @@ describe('ChannelView', () => {
   });
 
   it('sends a message and shows it again after a full remount', async () => {
-    const channel = await postChannel({ name: 'отправка' });
+    const channel = await postChannel({ name: 'sending' });
     const user = userEvent.setup();
     const first = renderWithApi(view(channel.id));
 
     const input = await screen.findByLabelText('Message');
-    await user.type(input, 'Первое сообщение');
+    await user.type(input, 'First message');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
-    expect(await screen.findByText('Первое сообщение')).toBeInTheDocument();
+    expect(await screen.findByText('First message')).toBeInTheDocument();
     expect(input).toHaveValue('');
 
     first.unmount();
     renderWithApi(view(channel.id));
-    expect(await screen.findByText('Первое сообщение')).toBeInTheDocument();
+    expect(await screen.findByText('First message')).toBeInTheDocument();
   });
 
   it('keeps the draft and explains a failed send', async () => {
-    const channel = await postChannel({ name: 'ошибки отправки' });
+    const channel = await postChannel({ name: 'send-failure' });
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, () =>
         HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
@@ -224,15 +226,15 @@ describe('ChannelView', () => {
     renderWithApi(view(channel.id));
 
     const input = await screen.findByLabelText('Message');
-    await user.type(input, 'Не отправилось');
+    await user.type(input, 'Did not send');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     expect(await screen.findByText("Couldn't send the message. Try again.")).toBeInTheDocument();
-    expect(input).toHaveValue('Не отправилось');
+    expect(input).toHaveValue('Did not send');
   });
 
   it('retries a failed send with the same clientMsgId, then starts a new key', async () => {
-    const channel = await postChannel({ name: 'повтор' });
+    const channel = await postChannel({ name: 'retry' });
     const keys: string[] = [];
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
@@ -262,7 +264,7 @@ describe('ChannelView', () => {
   });
 
   it('shows a message sent while the first history load is still pending', async () => {
-    const channel = await postChannel({ name: 'ранняя отправка' });
+    const channel = await postChannel({ name: 'early-send' });
     let releaseFirstLoad = () => {};
     const firstLoadHeld = new Promise<void>((resolve) => {
       releaseFirstLoad = resolve;
@@ -291,7 +293,7 @@ describe('ChannelView', () => {
   });
 
   it('scrolls to a sent message also when the fifty-row page is already full', async () => {
-    const channel = await postChannel({ name: 'полная страница' });
+    const channel = await postChannel({ name: 'full-page' });
     for (let i = 1; i <= 50; i += 1) await postMessage(channel.id, `old ${String(i)}`);
     // jsdom lays nothing out: give lists a height so "scrolled to the end" is observable.
     const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
@@ -311,7 +313,7 @@ describe('ChannelView', () => {
   });
 
   it('lands on the newest message again after a failed refetch is retried', async () => {
-    const channel = await postChannel({ name: 'после ошибки' });
+    const channel = await postChannel({ name: 'after-error' });
     await postMessage(channel.id, 'kept');
     const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
     const user = userEvent.setup();
@@ -337,7 +339,7 @@ describe('ChannelView', () => {
   });
 
   it('shows the api reason when sending is forbidden', async () => {
-    const channel = await postChannel({ name: 'архив' });
+    const channel = await postChannel({ name: 'archive' });
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, () =>
         HttpResponse.json(
@@ -362,17 +364,52 @@ describe('ChannelView', () => {
     ).toBeInTheDocument();
   });
 
+  it('disables the composer for an archived channel', async () => {
+    const channel = await postChannel({ name: 'archived' });
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}`, () =>
+        HttpResponse.json({
+          id: channel.id,
+          name: 'archived',
+          description: '',
+          type: 'PUBLIC',
+          archivedAt: '2026-11-30T12:00:00.000Z',
+          canManageChannel: false,
+        }),
+      ),
+    );
+    renderWithApi(view(channel.id));
+
+    expect(await screen.findByText('Archived')).toBeInTheDocument();
+    expect(screen.getByLabelText('Message')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
   it('speaks Russian in the feed and the composer', async () => {
-    const channel = await postChannel({ name: 'русский' });
+    const channel = await postChannel({ name: 'russian' });
     renderWithApi(view(channel.id), { locale: 'ru' });
 
     expect(await screen.findByText('В канале пока нет сообщений')).toBeInTheDocument();
+    expect(screen.getByText('В пространстве Alpha Team')).toBeInTheDocument();
     expect(screen.getByLabelText('Сообщение')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Отправить' })).toBeInTheDocument();
   });
 
   it('answers "not found or no access" for a channel the api does not know', async () => {
     renderWithApi(view());
+
+    expect(
+      await screen.findByRole('heading', { name: 'Channel not found or no access' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to the workspace' })).toHaveAttribute(
+      'href',
+      `/workspaces/${SLUG}`,
+    );
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('says "not found or no access" in Russian', async () => {
+    renderWithApi(view(), { locale: 'ru' });
 
     expect(
       await screen.findByRole('heading', { name: 'Канал не найден или нет доступа' }),
@@ -384,16 +421,75 @@ describe('ChannelView', () => {
     expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
   });
 
+  it('shows a settings button for a channel manager', async () => {
+    const channel = await postChannel({ name: 'managed' });
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}`, () =>
+        HttpResponse.json({
+          id: channel.id,
+          name: 'managed',
+          description: '',
+          type: 'PUBLIC',
+          archivedAt: null,
+          canManageChannel: true,
+        }),
+      ),
+    );
+    renderWithApi(view(channel.id));
+    expect(await screen.findByRole('button', { name: 'Settings' })).toBeInTheDocument();
+  });
+
+  it('hides the settings button for a plain member', async () => {
+    ensureSessionHandlers();
+    sessionStore.setState({ accessToken: 'msw-member-token' });
+    const channel = await postChannel({ name: 'member-only' });
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}`, () =>
+        HttpResponse.json({
+          id: channel.id,
+          name: 'member-only',
+          description: '',
+          type: 'PUBLIC',
+          archivedAt: null,
+          canManageChannel: false,
+        }),
+      ),
+    );
+    renderWithApi(view(channel.id));
+    expect(await screen.findByRole('heading', { name: 'member-only' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
+  });
+
+  it('shows an archive badge for an archived channel', async () => {
+    const channel = await postChannel({ name: 'old' });
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}`, () =>
+        HttpResponse.json({
+          id: channel.id,
+          name: 'old',
+          description: '',
+          type: 'PUBLIC',
+          archivedAt: '2026-11-30T12:00:00.000Z',
+          canManageChannel: false,
+        }),
+      ),
+    );
+    renderWithApi(view(channel.id));
+
+    expect(await screen.findByText('Archived')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
+  });
+
   it('offers a retry on a server error and shows the channel after it', async () => {
     // Channel names are unique per workspace; each test seeds its own.
-    const channel = await postChannel({ name: 'повторы' });
+    const channel = await postChannel({ name: 'retries' });
     server.use(
       http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}`, () =>
         HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(view(channel.id));
+    renderWithApi(view(channel.id), { locale: 'ru' });
 
     expect(
       await screen.findByRole('heading', { name: 'Не удалось загрузить канал' }),
@@ -401,6 +497,6 @@ describe('ChannelView', () => {
 
     server.resetHandlers();
     await user.click(screen.getByRole('button', { name: 'Повторить' }));
-    expect(await screen.findByRole('heading', { name: 'повторы' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'retries' })).toBeInTheDocument();
   });
 });

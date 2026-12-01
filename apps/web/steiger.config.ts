@@ -13,10 +13,4 @@ export default defineConfig([
     files: ['./src/_app/**', './src/_pages/**'],
     rules: { 'fsd/typo-in-layer-name': 'off' },
   },
-  {
-    // The EN/RU switcher is for the whole app (UL-450): the landing uses it now, the app header
-    // joins with UL-456. Drop this override once it has its second consumer.
-    files: ['./src/features/locale-switch/**'],
-    rules: { 'fsd/insignificant-slice': 'off' },
-  },
 ]);

@@ -4,7 +4,8 @@
     "names": {
       "en": "English",
       "ru": "Русский"
-    }
+    },
+    "saveFailed": "Couldn’t save the language. Try again."
   },
   "actions": {
     "retry": "Retry",

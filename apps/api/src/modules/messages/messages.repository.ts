@@ -145,7 +145,7 @@ export class MessagesRepository {
         }
         const rows = await tx.$queryRaw<{ last_seq: bigint }[]>`
           UPDATE channels SET last_seq = last_seq + 1
-          WHERE id = ${channelId}::uuid
+          WHERE id = ${channelId}::uuid AND archived_at IS NULL
           RETURNING last_seq`;
         const seq = rows[0]?.last_seq;
         if (seq === undefined) {

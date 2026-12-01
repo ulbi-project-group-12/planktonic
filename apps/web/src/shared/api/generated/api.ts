@@ -83,6 +83,13 @@ import type {
   ChannelRemoveMember401,
   ChannelRemoveMember403,
   ChannelRemoveMember404,
+  ChannelUpdate200,
+  ChannelUpdate400,
+  ChannelUpdate401,
+  ChannelUpdate403,
+  ChannelUpdate404,
+  ChannelUpdate409,
+  ChannelUpdateBody,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -2154,6 +2161,123 @@ export function useChannelGetById<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getChannelUpdateUrl = (slug: string, channelId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}`;
+};
+
+/**
+ * @summary Update a channel: rename, change description, or archive
+ */
+export const channelUpdate = async (
+  slug: string,
+  channelId: string,
+  channelUpdateBody: ChannelUpdateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelUpdate200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ChannelUpdate200>(getChannelUpdateUrl(slug, channelId), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(channelUpdateBody),
+  });
+};
+
+export const getChannelUpdateMutationKey = () => ['channelUpdate'] as const;
+
+export const getChannelUpdateMutationOptions = <
+  TError = ErrorType<
+    ChannelUpdate400 | ChannelUpdate401 | ChannelUpdate403 | ChannelUpdate404 | ChannelUpdate409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelUpdate>>,
+    TError,
+    ChannelUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelUpdate>>,
+  TError,
+  ChannelUpdateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelUpdateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelUpdate>>,
+    ChannelUpdateMutationVariables
+  > = (props) => {
+    const { slug, channelId, data } = props ?? {};
+
+    return channelUpdate(slug, channelId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof channelUpdate>>>;
+export type ChannelUpdateMutationBody = ChannelUpdateBody;
+export type ChannelUpdateMutationError = ErrorType<
+  ChannelUpdate400 | ChannelUpdate401 | ChannelUpdate403 | ChannelUpdate404 | ChannelUpdate409
+>;
+export type ChannelUpdateMutationVariables = {
+  slug: string;
+  channelId: string;
+  data: ChannelUpdateBody;
+};
+
+/** @summary Update a channel: rename, change description, or archive */
+export const useChannelUpdate = <
+  TError = ErrorType<
+    ChannelUpdate400 | ChannelUpdate401 | ChannelUpdate403 | ChannelUpdate404 | ChannelUpdate409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelUpdate>>,
+      TError,
+      ChannelUpdateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelUpdate>>,
+  TError,
+  ChannelUpdateMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelUpdateMutationOptions(options), queryClient);
+};
 
 export const getUsersUpdateMeUrl = () => {
   return `/api/users/me`;

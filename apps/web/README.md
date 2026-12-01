@@ -114,7 +114,7 @@ src/widgets/         widgets layer (empty for now)
 src/features/        features layer (empty for now)
 src/entities/        entities layer (empty for now)
 src/shared/ui/       the UI kit (shadcn components) and their stories
-src/shared/api/      shared transport: the per-tab Socket.IO singleton (getSocket)
+src/shared/api/      shared transport: REST client, session, the per-tab Socket.IO singleton (getSocket)
 src/shared/lib/      shared helpers, e.g. cn(), uuidv7()
 .storybook/          Storybook config (main.ts) and preview (loads globals.css)
 ```
@@ -344,12 +344,46 @@ themselves, so they set `globals: { theme: 'light' }` and the switch is locked t
 Run them as `pnpm --filter @app/web <script>`, or through Turbo from the root (`pnpm lint`,
 `pnpm typecheck`, `pnpm test`, `pnpm build`).
 
+## Socket and connection state (UL-184)
+
+One Socket.IO client per tab, owned by the session, not by a page:
+
+- `ensureSocketSession()` (called once in `_app/layout/api-providers`) connects the socket when
+  an access token appears (sign-in, or a session restored after a reload) and disconnects it when
+  the token goes away (sign-out here or in another tab, or a session the server ended). A guest
+  has no socket.
+- The handshake carries the access token: `auth` is a function, so every (re)connect sends the
+  token the tab holds at that moment. A refreshed token does not reconnect the socket; a sign-in
+  as somebody else does.
+- Components never call `connect()` or `disconnect()`. They add their own event listeners on
+  `getSocket()` and read the state with `useConnectionStore((s) => s.state)`.
+- The state is `connecting | connected | syncing | reconnecting | offline` (`ConnectionState` in
+  `@app/contracts`, where each state is described). Only the transport writes it; the
+  event → state table is in `src/shared/api/connection.ts`. A network loss reads
+  `connected → reconnecting`, then `connected` again, or `offline` once an attempt fails; it stays
+  `offline` until the socket is back.
+- Socket.IO retries a lost network by itself. It does not retry a refused handshake or a socket
+  the server dropped, so `src/shared/api/socket.ts` does: after `auth.unauthorized` it refreshes
+  the access token and connects again (a rejected refresh ends the session), after
+  `service.unavailable` or a server-side drop it retries with a delay of 1 s doubling up to 30 s.
+- `<ConnectionIndicator />` (`features/connection-status`) shows the state in the app header: a
+  dot and text on desktop, the dot alone on a phone. It is a plain, temporary indicator; the
+  banner is UL-186.
+
+To see it: sign in and watch the header. DevTools → Network → Offline turns it `reconnecting`
+(within the ping timeout if the socket was idle), then `offline` when the first retry fails; back
+online it returns to `connected`. Signing out closes the WebSocket.
+
 ## Prototype page (UL-128)
+
+> Since messages need a signed-in user (UL-183) and the socket needs a token (UL-184), this
+> Phase 2 page no longer works for a guest. The description below is kept as the record of the
+> prototype.
 
 `/prototype` is the client half of the Phase 2 realtime prototype. It shows:
 
 - `Instance: <instanceId>` from `GET /api/health`: the api replica this window is bound to;
-- `Connection: connecting | connected | syncing | offline` (UL-129, UL-130): the tab's
+- `Connection: connecting | connected | syncing | reconnecting | offline` (UL-129, UL-130): the tab's
   `useConnectionStore` state, written only by the socket lifecycle listeners that `getSocket()`
   binds once (the event → state table is in `src/shared/api/connection.ts`). `syncing` shows from
   a connect until the feed's catch-up settles;

@@ -14,7 +14,13 @@ function setup() {
 describe('UsersService.updateMe', () => {
   it('passes the patch to the repository and returns the stored profile', async () => {
     const { service, updateProfile } = setup();
-    const stored = { id: userId, name: 'Ada', email: 'ada@example.com', tz: 'Asia/Tokyo' };
+    const stored = {
+      id: userId,
+      name: 'Ada',
+      email: 'ada@example.com',
+      tz: 'Asia/Tokyo',
+      locale: null,
+    };
     updateProfile.mockResolvedValue(stored);
 
     const patch = UpdateMeRequestSchema.parse({ tz: 'Asia/Tokyo' });
@@ -29,6 +35,7 @@ describe('UsersService.updateMe', () => {
       name: 'Ada',
       email: 'ada@example.com',
       tz: 'Mars/Olympus',
+      locale: null,
     });
 
     await expect(service.updateMe(userId, { name: 'Ada' })).rejects.toThrow();

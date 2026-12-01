@@ -1,9 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CONNECTION_STATES } from '@app/contracts';
 import {
+  applyConnectionEvent,
   bindConnectionListeners,
   getConnectionState,
   nextConnectionState,
+  refusalOf,
   registerCatchUp,
   resetConnectionStore,
   syncWith,
@@ -48,18 +51,25 @@ function fakeSocket() {
   return { socket, manager, asSocket: { ...socket, io: manager } as unknown as AppSocket };
 }
 
-const STATES: ConnectionState[] = ['connecting', 'connected', 'syncing', 'offline'];
+const STATES: ConnectionState[] = [...CONNECTION_STATES];
 
+/** A refused handshake as socket.io-client reports it: the server's `data` on the error. */
+function refusal(code: string): Error {
+  return Object.assign(new Error(code), { data: { code } });
+}
+
+// Events whose result does not depend on the state they arrive in.
 const TABLE: [ConnectionEvent, ConnectionState][] = [
   [{ type: 'connect', sync: false }, 'connected'],
   [{ type: 'connect', sync: true }, 'syncing'],
-  [{ type: 'disconnect', reason: 'transport close' }, 'offline'],
-  [{ type: 'disconnect', reason: 'ping timeout' }, 'offline'],
-  [{ type: 'disconnect', reason: 'io server disconnect' }, 'offline'],
+  [{ type: 'close' }, 'offline'],
   [{ type: 'disconnect', reason: 'io client disconnect' }, 'offline'],
+  [{ type: 'disconnect', reason: 'transport close' }, 'reconnecting'],
+  [{ type: 'disconnect', reason: 'transport error' }, 'reconnecting'],
+  [{ type: 'disconnect', reason: 'ping timeout' }, 'reconnecting'],
+  [{ type: 'disconnect', reason: 'io server disconnect' }, 'reconnecting'],
   [{ type: 'connect_error' }, 'offline'],
-  [{ type: 'reconnect_attempt', attempt: 1 }, 'connecting'],
-  [{ type: 'reconnect' }, 'connecting'],
+  [{ type: 'connect_error', refused: 'service.unavailable' }, 'offline'],
   [{ type: 'reconnect_error' }, 'offline'],
   [{ type: 'reconnect_failed' }, 'offline'],
 ];
@@ -69,16 +79,42 @@ describe('nextConnectionState', () => {
     for (const from of STATES) expect(nextConnectionState(from, event)).toBe(expected);
   });
 
+  it('open starts connecting only from offline', () => {
+    expect(nextConnectionState('offline', { type: 'open' })).toBe('connecting');
+    for (const from of ['connecting', 'connected', 'syncing', 'reconnecting'] as const) {
+      expect(nextConnectionState(from, { type: 'open' })).toBe(from);
+    }
+  });
+
+  it('reconnect_attempt shows reconnecting, but offline stays offline until a connect', () => {
+    for (const from of ['connecting', 'connected', 'syncing', 'reconnecting'] as const) {
+      expect(nextConnectionState(from, { type: 'reconnect_attempt', attempt: 1 })).toBe(
+        'reconnecting',
+      );
+    }
+    expect(nextConnectionState('offline', { type: 'reconnect_attempt', attempt: 2 })).toBe(
+      'offline',
+    );
+  });
+
+  it('a refused access token changes nothing: the transport refreshes it and tries again', () => {
+    for (const from of STATES) {
+      expect(
+        nextConnectionState(from, { type: 'connect_error', refused: 'auth.unauthorized' }),
+      ).toBe(from);
+    }
+  });
+
   it('sync_start enters syncing only from connected', () => {
     expect(nextConnectionState('connected', { type: 'sync_start' })).toBe('syncing');
-    for (const from of ['connecting', 'syncing', 'offline'] as const) {
+    for (const from of ['connecting', 'syncing', 'reconnecting', 'offline'] as const) {
       expect(nextConnectionState(from, { type: 'sync_start' })).toBe(from);
     }
   });
 
-  it('sync_done leaves syncing only, so a late one after a disconnect stays offline', () => {
+  it('sync_done leaves syncing only, so a late one after a disconnect does not say connected', () => {
     expect(nextConnectionState('syncing', { type: 'sync_done' })).toBe('connected');
-    for (const from of ['connecting', 'connected', 'offline'] as const) {
+    for (const from of ['connecting', 'connected', 'reconnecting', 'offline'] as const) {
       expect(nextConnectionState(from, { type: 'sync_done' })).toBe(from);
     }
   });
@@ -93,67 +129,156 @@ describe('connection store + lifecycle listeners', () => {
     resetConnectionStore();
   });
 
-  it('starts in connecting', () => {
-    expect(getConnectionState()).toBe('connecting');
+  /** Binds the listeners and returns a recorder of the state after each step. */
+  function bound() {
+    const fake = fakeSocket();
+    unbind = bindConnectionListeners(fake.asSocket);
+    const seen: ConnectionState[] = [];
+    const step = (run: () => void) => {
+      run();
+      seen.push(getConnectionState());
+    };
+    return { ...fake, seen, step };
+  }
+
+  it('starts offline: nobody is signed in yet', () => {
+    expect(getConnectionState()).toBe('offline');
   });
 
-  it('follows a network drop and recovery: connected → offline → connecting → connected', () => {
-    const { socket, manager, asSocket } = fakeSocket();
-    unbind = bindConnectionListeners(asSocket);
-    const seen: ConnectionState[] = [];
+  it('walks connecting → connected → reconnecting → offline, and back to connected (UL-184)', () => {
+    const { socket, manager, seen, step } = bound();
 
-    socket.fire('connect');
-    seen.push(getConnectionState());
-    socket.fire('disconnect', 'transport close');
-    seen.push(getConnectionState());
-    manager.fire('reconnect_attempt', 1);
-    seen.push(getConnectionState());
-    socket.fire('connect_error', new Error('xhr poll error'));
-    manager.fire('reconnect_error', new Error('xhr poll error'));
-    seen.push(getConnectionState());
-    manager.fire('reconnect_attempt', 2);
-    seen.push(getConnectionState());
-    // socket.io-client order: the manager's reconnect (transport open) comes before the socket's
-    // connect (namespace accepted), possibly much later if the server middleware is slow.
-    manager.fire('reconnect', 2);
-    seen.push(getConnectionState());
-    socket.fire('connect');
-    seen.push(getConnectionState());
+    step(() => {
+      applyConnectionEvent({ type: 'open' });
+    });
+    step(() => {
+      socket.fire('connect');
+    });
+    // The network goes away.
+    step(() => {
+      socket.fire('disconnect', 'transport close');
+    });
+    step(() => {
+      manager.fire('reconnect_attempt', 1);
+    });
+    // The first try fails: socket.io reports it on the socket and on the manager.
+    step(() => {
+      socket.fire('connect_error', new Error('xhr poll error'));
+      manager.fire('reconnect_error', new Error('xhr poll error'));
+    });
+    // Later tries do not flip the indicator back and forth.
+    step(() => {
+      manager.fire('reconnect_attempt', 2);
+    });
+    step(() => {
+      socket.fire('connect_error', new Error('xhr poll error'));
+      manager.fire('reconnect_error', new Error('xhr poll error'));
+    });
+    step(() => {
+      manager.fire('reconnect_attempt', 3);
+    });
+    step(() => {
+      socket.fire('connect');
+    });
 
     expect(seen).toEqual([
+      'connecting',
       'connected',
+      'reconnecting',
+      'reconnecting',
       'offline',
-      'connecting',
       'offline',
-      'connecting',
-      'connecting',
+      'offline',
+      'offline',
       'connected',
     ]);
   });
 
-  it('a reconnect rejected by the server middleware never shows connected', () => {
-    const { socket, manager, asSocket } = fakeSocket();
-    unbind = bindConnectionListeners(asSocket);
-    socket.fire('disconnect', 'transport close');
-    manager.fire('reconnect_attempt', 1);
-    manager.fire('reconnect', 1);
-    expect(getConnectionState()).toBe('connecting');
-    socket.fire('connect_error', new Error('unauthorized'));
-    expect(getConnectionState()).toBe('offline');
+  it('a short drop never shows offline: connected → reconnecting → connected', () => {
+    const { socket, manager, seen, step } = bound();
+    socket.fire('connect');
+
+    step(() => {
+      socket.fire('disconnect', 'ping timeout');
+    });
+    step(() => {
+      manager.fire('reconnect_attempt', 1);
+    });
+    // The manager's reconnect (transport open) comes before the socket's connect (handshake
+    // accepted), possibly much later if the server is slow: it is not "connected" yet.
+    step(() => {
+      manager.fire('reconnect', 1);
+    });
+    step(() => {
+      socket.fire('connect');
+    });
+
+    expect(seen).toEqual(['reconnecting', 'reconnecting', 'reconnecting', 'connected']);
   });
 
-  it('stays offline after a server-side disconnect (no automatic retry)', () => {
+  it('a first connection that fails goes connecting → offline', () => {
+    const { socket, manager, seen, step } = bound();
+
+    step(() => {
+      applyConnectionEvent({ type: 'open' });
+    });
+    step(() => {
+      socket.fire('connect_error', new Error('websocket error'));
+    });
+    step(() => {
+      manager.fire('reconnect_attempt', 1);
+    });
+
+    expect(seen).toEqual(['connecting', 'offline', 'offline']);
+  });
+
+  it('reads why the server refused the handshake from the error data', () => {
+    const { socket, seen, step } = bound();
+    applyConnectionEvent({ type: 'open' });
+
+    // An expired token: the transport refreshes it, so the indicator does not blink offline.
+    step(() => {
+      socket.fire('connect_error', refusal('auth.unauthorized'));
+    });
+    step(() => {
+      socket.fire('connect_error', refusal('service.unavailable'));
+    });
+
+    expect(seen).toEqual(['connecting', 'offline']);
+    expect(refusalOf(refusal('auth.unauthorized'))).toBe('auth.unauthorized');
+    // Not a refusal: a failed attempt, or data this client does not know.
+    for (const error of [new Error('xhr poll error'), refusal('channel.not_found'), null]) {
+      expect(refusalOf(error)).toBeUndefined();
+    }
+  });
+
+  it('a socket the server dropped reads reconnecting: the transport connects it again', () => {
     const { socket, asSocket } = fakeSocket();
     unbind = bindConnectionListeners(asSocket);
     socket.fire('connect');
     socket.fire('disconnect', 'io server disconnect');
-    expect(getConnectionState()).toBe('offline');
+    expect(getConnectionState()).toBe('reconnecting');
+  });
+
+  it('sign-out is offline at once, also before the socket ever connected', () => {
+    const { socket, seen, step } = bound();
+    applyConnectionEvent({ type: 'open' });
+    step(() => {
+      applyConnectionEvent({ type: 'close' });
+    });
+    applyConnectionEvent({ type: 'open' });
+    socket.fire('connect');
+    step(() => {
+      socket.fire('disconnect', 'io client disconnect');
+    });
+
+    expect(seen).toEqual(['offline', 'offline']);
   });
 
   it('listens for reconnect_* on the manager, not on the socket', () => {
     const { socket, manager, asSocket } = fakeSocket();
     unbind = bindConnectionListeners(asSocket);
-    for (const event of ['reconnect_attempt', 'reconnect', 'reconnect_error', 'reconnect_failed']) {
+    for (const event of ['reconnect_attempt', 'reconnect_error', 'reconnect_failed']) {
       expect(manager.count(event)).toBe(1);
       expect(socket.count(event)).toBe(0);
     }
@@ -170,14 +295,14 @@ describe('connection store + lifecycle listeners', () => {
     bindConnectionListeners(asSocket)();
     expect(socket.total() + manager.total()).toBe(0);
     socket.fire('connect');
-    expect(getConnectionState()).toBe('connecting');
+    expect(getConnectionState()).toBe('offline');
   });
 
   it('the hook re-renders readers on each transition', () => {
     const { socket, asSocket } = fakeSocket();
     unbind = bindConnectionListeners(asSocket);
     const { result } = renderHook(() => useConnectionStore((s) => s.state));
-    expect(result.current).toBe('connecting');
+    expect(result.current).toBe('offline');
     act(() => {
       socket.fire('connect');
     });
@@ -185,7 +310,7 @@ describe('connection store + lifecycle listeners', () => {
     act(() => {
       socket.fire('disconnect', 'transport close');
     });
-    expect(result.current).toBe('offline');
+    expect(result.current).toBe('reconnecting');
   });
 
   it('exposes no way to write the store from a reader', () => {
@@ -263,7 +388,7 @@ describe('catch-up and syncing (UL-130)', () => {
     warn.mockRestore();
   });
 
-  it('a disconnect during the catch-up shows offline, and its late end does not say connected', async () => {
+  it('a disconnect during the catch-up shows reconnecting, and its late end does not say connected', async () => {
     const { socket, asSocket } = fakeSocket();
     unbind = bindConnectionListeners(asSocket);
     const held = deferred();
@@ -271,11 +396,11 @@ describe('catch-up and syncing (UL-130)', () => {
 
     socket.fire('connect');
     socket.fire('disconnect', 'transport close');
-    expect(getConnectionState()).toBe('offline');
+    expect(getConnectionState()).toBe('reconnecting');
     held.resolve();
     await held.promise;
     await Promise.resolve();
-    expect(getConnectionState()).toBe('offline');
+    expect(getConnectionState()).toBe('reconnecting');
   });
 
   it('an older catch-up ending late does not cut the current one short', async () => {
@@ -323,14 +448,16 @@ describe('catch-up and syncing (UL-130)', () => {
     expect(getConnectionState()).toBe('connected');
   });
 
-  it('syncWith while offline keeps offline', async () => {
+  it('syncWith without a connection keeps the state', async () => {
     const { socket, asSocket } = fakeSocket();
     unbind = bindConnectionListeners(asSocket);
-    socket.fire('disconnect', 'transport close');
+    for (const state of ['offline', 'reconnecting'] as const) {
+      if (state === 'reconnecting') socket.fire('disconnect', 'transport close');
 
-    const done = syncWith(() => Promise.resolve());
-    expect(getConnectionState()).toBe('offline');
-    await done;
-    expect(getConnectionState()).toBe('offline');
+      const done = syncWith(() => Promise.resolve());
+      expect(getConnectionState()).toBe(state);
+      await done;
+      expect(getConnectionState()).toBe(state);
+    }
   });
 });

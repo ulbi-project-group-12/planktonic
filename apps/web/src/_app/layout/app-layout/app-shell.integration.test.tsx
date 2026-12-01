@@ -18,6 +18,7 @@ const push = vi.fn();
 let currentSlug = 'ws-a';
 
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push }),
   usePathname: () => `/workspaces/${currentSlug}`,
   useParams: () => ({ workspaceSlug: currentSlug }),

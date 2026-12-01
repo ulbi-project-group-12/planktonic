@@ -93,9 +93,11 @@ export const Default: Story = {
     http.get(channelUrl, () =>
       HttpResponse.json({
         id: CHANNEL_ID,
-        name: 'общий',
-        description: 'Общие обсуждения команды: новости, вопросы, объявления.',
+        name: 'general',
+        description: 'Team discussions: news, questions and announcements.',
         type: 'PUBLIC',
+        archivedAt: null,
+        canManageChannel: true,
       }),
     ),
   ),
@@ -112,6 +114,8 @@ export const PrivateChannel: Story = {
         name: 'релизы',
         description: 'Подготовка релизов команды.',
         type: 'PRIVATE',
+        archivedAt: null,
+        canManageChannel: true,
       }),
     ),
     http.post(`${channelUrl}/invites`, async ({ request }) => {
@@ -167,4 +171,31 @@ export const ServerError: Story = {
       HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
     ),
   ),
+};
+
+export const Archived: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    membersHandler,
+    messagesHandler,
+    http.get(channelUrl, () =>
+      HttpResponse.json({
+        id: CHANNEL_ID,
+        name: 'general',
+        description: 'Archived channel.',
+        type: 'PUBLIC',
+        archivedAt: '2026-11-30T12:00:00.000Z',
+        canManageChannel: false,
+      }),
+    ),
+  ),
+};
+
+/** The channel in Russian, whatever the toolbar says. */
+export const DefaultRussian: Story = { globals: { locale: 'ru' }, loaders: Default.loaders };
+
+/** The "not found or no access" state in Russian. */
+export const NotFoundOrNoAccessRussian: Story = {
+  globals: { locale: 'ru' },
+  loaders: NotFoundOrNoAccess.loaders,
 };

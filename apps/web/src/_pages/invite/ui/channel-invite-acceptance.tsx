@@ -39,7 +39,9 @@ export function ChannelInviteAcceptance({ slug, channelId, inviteId }: ChannelIn
             { slug, channelId, inviteId },
             {
               onSuccess: (channel) => {
-                queryClient.setQueryData(getChannelGetByIdQueryKey(slug, channel.id), channel);
+                void queryClient.invalidateQueries({
+                  queryKey: getChannelGetByIdQueryKey(slug, channel.id),
+                });
                 void queryClient.invalidateQueries({
                   predicate: ({ queryKey: [path] }) =>
                     typeof path === 'string' &&

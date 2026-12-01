@@ -63,8 +63,13 @@ const channelListHandler = (key: string, items: ChannelStub[]) =>
 const GENERAL_CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e01';
 
 const webChannels: ChannelStub[] = [
-  { id: GENERAL_CHANNEL_ID, name: 'общий', description: '', type: 'PUBLIC' },
-  { id: '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e02', name: 'релизы', description: '', type: 'PRIVATE' },
+  { id: GENERAL_CHANNEL_ID, name: 'general', description: '', type: 'PUBLIC' },
+  {
+    id: '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e02',
+    name: 'releases',
+    description: '',
+    type: 'PRIVATE',
+  },
 ];
 
 /** A channel list per story project: WEB has two channels, MOB none. */
@@ -83,8 +88,8 @@ const workspaceDetailsHandler = (canCreateProject: boolean) =>
   );
 
 const projects: ProjectStub[] = [
-  { id: 'p1', name: 'Веб-приложение', key: 'WEB', description: '', canCreateChannel: true },
-  { id: 'p2', name: 'Мобильное приложение', key: 'MOB', description: '', canCreateChannel: true },
+  { id: 'p1', name: 'Web app', key: 'WEB', description: '', canCreateChannel: true },
+  { id: 'p2', name: 'Mobile app', key: 'MOB', description: '', canCreateChannel: true },
 ];
 
 /** The sidebar shows the projects section only inside a workspace route. */

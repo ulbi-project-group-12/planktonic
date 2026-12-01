@@ -9,6 +9,10 @@ model User {
   deactivatedAt   DateTime? @map("deactivated_at") @db.Timestamptz(3)
   /// Set once the user proved they own the address (an email sign-in link or code, UL-458).
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  /// Interface and letter language, 'en' | 'ru' (checked by users_locale_check in SQL, UL-451).
+  /// Set at registration from the request's language; null for an account created before
+  /// UL-451 until its next sign-in fills it.
+  locale          String?
 
   messages               Message[]
   workspaceMemberships   WorkspaceMember[]

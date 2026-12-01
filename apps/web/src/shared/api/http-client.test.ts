@@ -41,6 +41,29 @@ it('passes a relative URL, caller headers, signal and the provided bearer token 
   }
 });
 
+it('names the interface language in Accept-Language and keeps a caller-supplied one', async () => {
+  const fetcher = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(() => Promise.resolve(Response.json({ status: 'ok' })));
+  document.documentElement.lang = 'ru';
+
+  try {
+    await apiFetch('/api/health');
+    expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get('Accept-Language')).toBe('ru');
+
+    await apiFetch('/api/health', { headers: { 'accept-language': 'en' } });
+    expect(new Headers(fetcher.mock.calls[1]?.[1]?.headers).get('Accept-Language')).toBe('en');
+
+    // A page whose language is not one of ours (none set yet) sends none.
+    document.documentElement.lang = 'de';
+    await apiFetch('/api/health');
+    expect(new Headers(fetcher.mock.calls[2]?.[1]?.headers).has('Accept-Language')).toBe(false);
+  } finally {
+    document.documentElement.lang = '';
+    fetcher.mockRestore();
+  }
+});
+
 it('sends no Authorization header without a token and keeps a caller-supplied one', async () => {
   const fetcher = vi
     .spyOn(globalThis, 'fetch')

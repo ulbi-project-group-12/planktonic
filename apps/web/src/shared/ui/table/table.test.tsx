@@ -1,8 +1,14 @@
-import { render, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Table } from './table';
 import type { TableColumn } from './table';
+import { renderWithIntl, type RenderWithIntlOptions } from '@/shared/lib/testing';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithIntlOptions = {}) =>
+  renderWithIntl(ui, { locale: 'ru', ...options });
 
 interface Task {
   id: string;
@@ -32,7 +38,7 @@ const columns: TableColumn<Task>[] = [
 ];
 
 function renderTable(override: Partial<Parameters<typeof Table<Task>>[0]> = {}) {
-  return render(
+  return renderRu(
     <Table<Task>
       data={tasks}
       columns={columns}
@@ -121,7 +127,7 @@ describe('Table', () => {
       { id: 'B', title: 'high task', priority: 3, due: '2026-11-11', done: false },
       { id: 'C', title: 'low task', priority: 1, due: '2026-11-12', done: false },
     ];
-    render(
+    renderRu(
       <Table<Task>
         data={ranked}
         columns={customColumns}
@@ -272,7 +278,7 @@ describe('Table', () => {
       note: string | null;
       at: Date;
     }
-    render(
+    renderRu(
       <Table<Row>
         data={[{ id: 'a', note: null, at: new Date('2026-11-14T23:30:00Z') }]}
         columns={[
@@ -298,7 +304,7 @@ describe('Table', () => {
       { id: 'id', header: 'ID', accessor: (task) => task.id, width: 80 },
       { id: 'title', header: 'Title', accessor: (task) => task.title, width: 120 },
     ];
-    render(
+    renderRu(
       <Table<Task>
         data={tasks}
         columns={fixedColumns}

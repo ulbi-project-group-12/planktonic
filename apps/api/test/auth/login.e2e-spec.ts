@@ -113,6 +113,8 @@ describe('POST /api/auth/login', () => {
     expect(claims.sid).toBeTypeOf('string');
     expect(claims.exp - claims.iat).toBe(15 * 60);
     expect(findActiveByEmail).toHaveBeenCalledWith(request.email);
+    // No Accept-Language: an account without a saved language gets the default with the session.
+    expect(createSession).toHaveBeenCalledWith(expect.objectContaining({ userId }), 'en');
 
     const setCookie = response.headers.get('set-cookie');
     expect(setCookie).toBeTruthy();

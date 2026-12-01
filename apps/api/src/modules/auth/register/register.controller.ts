@@ -1,4 +1,4 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Headers, Post } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import {
   RegisterConflictResponseSchema,
@@ -8,6 +8,7 @@ import {
   RegisterResponseSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
+import { requestLocale } from '../../../core/i18n/request-locale.js';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import { Public } from '../decorators/public.decorator.js';
 import { RegisterService } from './register.service.js';
@@ -24,7 +25,10 @@ export class RegisterController {
   @ApiZodResponse(409, 'Email is already in use', RegisterConflictResponseSchema)
   register(
     @Body({ schema: RegisterRequestSchema }) body: RegisterRequest,
+    @Headers('accept-language') acceptLanguage?: string,
   ): Promise<RegisterResponse> {
-    return this.registerService.register(body);
+    // The account keeps the language it was created in (UL-451); the web sends its interface
+    // language as Accept-Language.
+    return this.registerService.register(body, requestLocale(acceptLanguage));
   }
 }

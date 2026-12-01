@@ -49,7 +49,7 @@ function SideDemo({
   return (
     <Tooltip content={label} side={side} portalContainer={portalContainer}>
       <Button variant="subtle" size="s">
-        Наведи
+        Hover me
       </Button>
     </Tooltip>
   );
@@ -60,23 +60,23 @@ function TooltipSpec({ portalContainer }: { portalContainer?: HTMLElement | null
     <div className="flex flex-col gap-6">
       <div className="rounded-xl border border-line bg-app p-6">
         <div className="mb-6 text-micro font-medium tracking-wider text-fg-muted uppercase">
-          Позиции — стрелка указывает на триггер
+          Positions — the arrow points to the trigger
         </div>
         <div className="flex flex-wrap items-center gap-10 py-6">
-          <SideDemo side="top" label="Создать задачу" portalContainer={portalContainer} />
-          <SideDemo side="right" label="Наверх" portalContainer={portalContainer} />
-          <SideDemo side="bottom" label="Реакции" portalContainer={portalContainer} />
-          <SideDemo side="left" label="Закрепить" portalContainer={portalContainer} />
+          <SideDemo side="top" label="Create task" portalContainer={portalContainer} />
+          <SideDemo side="right" label="To top" portalContainer={portalContainer} />
+          <SideDemo side="bottom" label="Reactions" portalContainer={portalContainer} />
+          <SideDemo side="left" label="Pin" portalContainer={portalContainer} />
         </div>
       </div>
-      <Section label="Варианты" caption="delay · title · kbd · описание">
+      <Section label="Variants" caption="delay · title · kbd · description">
         <Tooltip
-          content="Создать задачу из сообщения"
+          content="Create a task from the message"
           side="bottom"
           portalContainer={portalContainer}
         >
           <Button variant="subtle" size="s">
-            Из сообщения
+            From a message
           </Button>
         </Tooltip>
         <Tooltip
@@ -84,30 +84,30 @@ function TooltipSpec({ portalContainer }: { portalContainer?: HTMLElement | null
           portalContainer={portalContainer}
           content={
             <span>
-              Сохранить в избранное
+              Save to favorites
               <span className="mt-0.5 block text-fg-secondary">
-                Сообщение попадёт в личный список
+                The message will be added to your personal list
               </span>
             </span>
           }
         >
           <Button variant="subtle" size="s">
-            С описанием
+            With description
           </Button>
         </Tooltip>
         <Tooltip
           side="bottom"
           portalContainer={portalContainer}
-          content={<span>Поиск{<Kbd>Ctrl K</Kbd>}</span>}
+          content={<span>Search{<Kbd>Ctrl K</Kbd>}</span>}
         >
           <Button variant="subtle" size="s">
-            С kbd
+            With kbd
           </Button>
         </Tooltip>
         <Tooltip
           side="bottom"
           portalContainer={portalContainer}
-          content="Участники закрытого канала видны только его членам — длинный текст переносится по ширине"
+          content="Members of a private channel are visible only to its members — long text wraps to the width"
         >
           <Button variant="subtle" size="s">
             max-width 280 · wrap
@@ -115,7 +115,7 @@ function TooltipSpec({ portalContainer }: { portalContainer?: HTMLElement | null
         </Tooltip>
       </Section>
       <p className="text-[11px] text-fg-muted">
-        появление мгновенно · radius 8 · pad 8/12 · подложка surface
+        appears instantly · radius 8 · pad 8/12 · surface background
       </p>
     </div>
   );
@@ -133,9 +133,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div ref={containerRef} className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — тултипы</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — tooltips</h3>
         <TooltipSpec portalContainer={portalContainer} />
       </div>
     </div>
@@ -153,7 +153,7 @@ type Story = StoryObj<typeof meta>;
 export const States: Story = {
   // renders the light and dark blocks itself, so the toolbar theme is locked to light
   globals: { theme: 'light' },
-  args: { content: 'Создать задачу', children: <button type="button">Наведи</button> },
+  args: { content: 'Create task', children: <button type="button">Hover me</button> },
   parameters: { layout: 'fullscreen' },
   render: () => (
     <TooltipProvider>
@@ -167,11 +167,11 @@ export const States: Story = {
 
 export const Playground: Story = {
   args: {
-    content: 'Создать задачу',
+    content: 'Create task',
     side: 'top',
     delayDuration: 300,
     maxWidth: 280,
-    children: <button type="button">Наведи</button>,
+    children: <button type="button">Hover me</button>,
   },
   argTypes: {
     content: { control: 'text' },
@@ -194,7 +194,7 @@ export const Playground: Story = {
   render: (args) => (
     <Tooltip {...args}>
       <Button variant="subtle" size="s">
-        Наведи
+        Hover me
       </Button>
     </Tooltip>
   ),

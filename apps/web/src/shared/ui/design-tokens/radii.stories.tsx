@@ -45,10 +45,10 @@ export default {
 export const Scale = {
   render: () => (
     <div className="p-4">
-      <h2 className="mb-1 text-body-s font-bold">Радиусы</h2>
+      <h2 className="mb-1 text-body-s font-bold">Radii</h2>
       <p className="mb-4 text-caption text-fg-secondary">
-        Шкала из макетов (не зависит от темы): 3 — мелкие контролы (чекбоксы), 8 — кнопки и поля, 12
-        — карточки и бейджи, 16/24 — диалоги. Для пилюль и аватаров используется{' '}
+        Scale from the designs (theme-independent): 3 — small controls (checkboxes), 8 — buttons and
+        fields, 12 — cards and badges, 16/24 — dialogs. Pills and avatars use{' '}
         <code>rounded-full</code>.
       </p>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
