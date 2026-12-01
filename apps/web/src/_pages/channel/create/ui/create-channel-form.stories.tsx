@@ -64,13 +64,17 @@ export const Default: Story = {
   loaders: withApiMocks(
     projectHandler(true),
     createHandler(async ({ request }) => {
-      const body = (await request.json()) as { name: string; description?: string };
+      const body = (await request.json()) as {
+        name: string;
+        description?: string;
+        type?: 'PUBLIC' | 'PRIVATE';
+      };
       return HttpResponse.json(
         {
           id: '019ab3c0-0000-7000-8000-000000000001',
           name: body.name,
           description: body.description ?? '',
-          type: 'PUBLIC',
+          type: body.type ?? 'PUBLIC',
         },
         { status: 201 },
       );

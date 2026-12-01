@@ -38,6 +38,7 @@ model Channel {
   createdBy User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
   members   ChannelMember[]
   messages  Message[]
+  invites   ChannelInvite[]
 
   @@index([workspaceId])
   @@index([projectId])
@@ -55,4 +56,22 @@ model ChannelMember {
   @@id([channelId, userId])
   @@index([userId])
   @@map("channel_members")
+}
+
+model ChannelInvite {
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  channelId   String   @map("channel_id") @db.Uuid
+  recipientId String   @map("recipient_id") @db.Uuid
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  recipient User    @relation("ChannelInviteRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  createdBy User    @relation("ChannelInviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, recipientId])
+  @@index([recipientId])
+  @@index([createdById])
+  @@map("channel_invites")
 }

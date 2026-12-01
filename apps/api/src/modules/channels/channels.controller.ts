@@ -1,11 +1,21 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import {
   type ChannelIdParams,
   ChannelIdParamsSchema,
+  type ChannelInviteParams,
+  ChannelInviteParamsSchema,
+  type ChannelInviteResponse,
+  ChannelInviteResponseSchema,
+  type ChannelMemberParams,
+  ChannelMemberParamsSchema,
+  type ChannelMembersResponse,
+  ChannelMembersResponseSchema,
   ChannelNameConflictResponseSchema,
   type ChannelResponse,
   ChannelResponseSchema,
+  type CreateChannelInviteRequest,
+  CreateChannelInviteRequestSchema,
   type CreateChannelRequest,
   CreateChannelRequestSchema,
   HttpErrorResponse,
@@ -21,7 +31,6 @@ import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { ChannelsService } from './channels.service.js';
 
-/** HTTP adapter only (STACK §3.1): validation here, rules in ChannelsService and AccessService. */
 @Controller('workspaces/:slug')
 @ApiBearerAuth()
 export class ChannelsController {
@@ -29,7 +38,7 @@ export class ChannelsController {
 
   @Post('projects/:key/channels')
   @RequireAccess({ kind: 'authenticated' })
-  @ApiOperation({ summary: 'Create a public channel in a project', operationId: 'Channel_create' })
+  @ApiOperation({ summary: 'Create a channel in a project', operationId: 'Channel_create' })
   @ApiZodResponse(201, 'Channel created', ChannelResponseSchema)
   @ApiZodResponse(
     400,
@@ -71,6 +80,106 @@ export class ChannelsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ListChannelsResponse> {
     return this.channelsService.listChannels(slug, key, user.id);
+  }
+
+  @Post('channels/:channelId/invites')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Invite a project member to a private channel',
+    operationId: 'Channel_createInvite',
+  })
+  @ApiZodResponse(201, 'Channel invitation', ChannelInviteResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid workspace slug, channel id or recipient id',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Channel invitation forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Channel or eligible recipient not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'Recipient already belongs to the channel', HttpErrorResponse)
+  createInvite(
+    @Param({ schema: ChannelIdParamsSchema }) { slug, channelId }: ChannelIdParams,
+    @Body({ schema: CreateChannelInviteRequestSchema }) { recipientId }: CreateChannelInviteRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ChannelInviteResponse> {
+    return this.channelsService.createInvite(slug, channelId, recipientId, user.id);
+  }
+
+  @Post('channels/:channelId/invites/:inviteId/accept')
+  @HttpCode(200)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Accept a private channel invitation',
+    operationId: 'Channel_acceptInvite',
+  })
+  @ApiZodResponse(200, 'Joined channel', ChannelResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid workspace slug, channel id or invitation id',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(404, 'Invitation not found', HttpErrorResponse)
+  @ApiZodResponse(410, 'Invitation expired', HttpErrorResponse)
+  acceptInvite(
+    @Param({ schema: ChannelInviteParamsSchema })
+    { slug, channelId, inviteId }: ChannelInviteParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ChannelResponse> {
+    return this.channelsService.acceptInvite(slug, channelId, inviteId, user.id);
+  }
+
+  @Get('channels/:channelId/members')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List members of a private channel',
+    operationId: 'Channel_listMembers',
+  })
+  @ApiZodResponse(200, 'Channel members', ChannelMembersResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or channel id', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(404, 'Channel not found', HttpErrorResponse)
+  listMembers(
+    @Param({ schema: ChannelIdParamsSchema }) { slug, channelId }: ChannelIdParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ChannelMembersResponse> {
+    return this.channelsService.listMembers(slug, channelId, user.id);
+  }
+
+  @Delete('channels/:channelId/members/:userId')
+  @HttpCode(204)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Remove a member from a private channel',
+    operationId: 'Channel_removeMember',
+  })
+  @ApiResponse({ status: 204, description: 'Channel member removed' })
+  @ApiZodResponse(400, 'Invalid workspace slug, channel id or user id', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Channel member removal forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Channel or member not found', HttpErrorResponse)
+  removeMember(
+    @Param({ schema: ChannelMemberParamsSchema }) { slug, channelId, userId }: ChannelMemberParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<void> {
+    return this.channelsService.removeMember(slug, channelId, user.id, userId);
   }
 
   @Get('channels/:channelId')

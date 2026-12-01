@@ -1,5 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
+  type ChannelInviteResponse,
+  type ChannelMembersResponse,
   type ChannelNameConflictResponse,
   type ChannelResponse,
   ChannelResponseSchema,
@@ -12,6 +14,8 @@ import type { ChannelType } from '../../generated/prisma/enums.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { ChannelsRepository } from './channels.repository.js';
 import { apiError } from '../../core/errors/api-error.js';
+
+const CHANNEL_INVITE_TTL_MS = 24 * 60 * 60 * 1_000;
 
 interface ChannelRow {
   id: string;
@@ -86,12 +90,7 @@ export class ChannelsService {
       throw apiError(403, 'channel.create_forbidden');
     }
 
-    const channel = await this.repository.createPublicChannel(
-      workspace.id,
-      project.id,
-      input,
-      userId,
-    );
+    const channel = await this.repository.createChannel(workspace.id, project.id, input, userId);
     if (channel === undefined) throw apiError(404, 'project.not_found');
     if (channel === null) {
       const response: ChannelNameConflictResponse = {
@@ -106,10 +105,79 @@ export class ChannelsService {
     return ChannelResponseSchema.parse(toResponse(channel));
   }
 
+  async createInvite(
+    slug: string,
+    channelId: string,
+    recipientId: string,
+    userId: string,
+  ): Promise<ChannelInviteResponse> {
+    const invite = await this.repository.createInvite(
+      slug,
+      channelId,
+      userId,
+      recipientId.toLowerCase(),
+      CHANNEL_INVITE_TTL_MS,
+    );
+    switch (invite) {
+      case 'channel_not_found':
+        throw apiError(404, 'channel.not_found');
+      case 'forbidden':
+        throw apiError(403, 'channel.invite_forbidden');
+      case 'recipient_not_found':
+        throw apiError(404, 'channel.invite_recipient_not_found');
+      case 'already_member':
+        throw apiError(409, 'channel.invite_already_member');
+      default:
+        return {
+          id: invite.id,
+          recipientId: invite.recipientId,
+          expiresAt: invite.expiresAt.toISOString(),
+        };
+    }
+  }
+
+  async acceptInvite(
+    slug: string,
+    channelId: string,
+    inviteId: string,
+    userId: string,
+  ): Promise<ChannelResponse> {
+    const channel = await this.repository.acceptInvite(slug, channelId, inviteId, userId);
+    if (channel === 'not_found') throw apiError(404, 'invite.not_found');
+    if (channel === 'expired') throw apiError(410, 'invite.expired');
+    return ChannelResponseSchema.parse(toResponse(channel));
+  }
+
+  async listMembers(
+    slug: string,
+    channelId: string,
+    userId: string,
+  ): Promise<ChannelMembersResponse> {
+    const result = await this.repository.listMembers(slug, channelId, userId);
+    if (!result) throw apiError(404, 'channel.not_found');
+    return result;
+  }
+
+  async removeMember(
+    slug: string,
+    channelId: string,
+    actorId: string,
+    targetId: string,
+  ): Promise<void> {
+    const result = await this.repository.removeMember(
+      slug,
+      channelId,
+      actorId,
+      targetId.toLowerCase(),
+    );
+    if (result === 'channel_not_found') throw apiError(404, 'channel.not_found');
+    if (result === 'forbidden') throw apiError(403, 'channel.member_remove_forbidden');
+    if (result === 'member_not_found') throw apiError(404, 'channel.member_not_found');
+  }
+
   async getChannel(slug: string, channelId: string, userId: string): Promise<ChannelResponse> {
     const channel = await this.access.assertCanRead({ id: userId }, channelId);
     const workspace = await this.repository.findWorkspaceBySlug(slug);
-    // An id minted under another workspace answers 404 under this slug.
     if (workspace?.id !== channel.workspaceId) {
       throw apiError(404, 'channel.not_found');
     }

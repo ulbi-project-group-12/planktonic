@@ -7,6 +7,7 @@ import { z } from 'zod';
  * used directly because its messages are English and the form is localised.
  */
 export const channelFormSchema = z.object({
+  type: z.enum(['PUBLIC', 'PRIVATE']),
   name: z
     .string()
     .trim()

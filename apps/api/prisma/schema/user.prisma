@@ -10,14 +10,16 @@ model User {
   /// Set once the user proved they own the address (an email sign-in link or code, UL-458).
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
 
-  messages             Message[]
-  workspaceMemberships WorkspaceMember[]
-  createdInvites       Invite[]
-  projectMemberships   ProjectMember[]
-  sessions             Session[]
-  signInLinks          SignInLink[]
-  createdChannels      Channel[]
-  channelMemberships   ChannelMember[]
+  messages               Message[]
+  workspaceMemberships   WorkspaceMember[]
+  createdInvites         Invite[]
+  projectMemberships     ProjectMember[]
+  sessions               Session[]
+  signInLinks            SignInLink[]
+  createdChannels        Channel[]
+  channelMemberships     ChannelMember[]
+  receivedChannelInvites ChannelInvite[]   @relation("ChannelInviteRecipient")
+  createdChannelInvites  ChannelInvite[]   @relation("ChannelInviteCreator")
 
   @@map("users")
 }

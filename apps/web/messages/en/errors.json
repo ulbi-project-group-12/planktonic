@@ -83,7 +83,12 @@
     "channel": {
       "not_found": "Channel not found.",
       "name_taken": "This name is already taken. Choose another one.",
-      "create_forbidden": "Only project members can create channels."
+      "create_forbidden": "Only project members can create channels.",
+      "invite_forbidden": "Only a channel admin can invite people to an active private channel.",
+      "invite_recipient_not_found": "This person is no longer an active member of the project.",
+      "invite_already_member": "This person already belongs to the channel.",
+      "member_not_found": "This person is no longer a channel member.",
+      "member_remove_forbidden": "Only a channel admin can remove another member."
     },
     "message": {
       "client_msg_id_reused": "The message could not be sent. Try again.",

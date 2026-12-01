@@ -4,8 +4,10 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ChannelCreateBodyType } from './channelCreateBodyType';
 
 export type ChannelCreateBody = {
+  type?: ChannelCreateBodyType;
   /**
    * @minLength 1
    * @maxLength 80

@@ -672,11 +672,11 @@ interface MockChannel {
   projectKey: string;
   name: string;
   description: string;
-  type: 'PUBLIC';
+  type: 'PUBLIC' | 'PRIVATE';
 }
 
 /**
- * Channel mocks mirror the UL-178 contract: a project-scoped list, create and get-by-id.
+ * Channel mocks mirror the channel contract: a project-scoped list, create and get-by-id.
  * The api hides a channel from a caller outside its project; the mock has no membership
  * model, so every caller is treated as a member — visibility itself is covered by the
  * api's integration tests. Channel ids are UUIDv7, like the database makes them.
@@ -753,7 +753,7 @@ function createChannelHandlers(
         }
         if (!workspaces.get(params.slug)) return workspaceNotFound();
         if (!projectExists(params.slug, params.key)) return projectNotFound();
-        const { name, description } = parsed.data;
+        const { name, description, type } = parsed.data;
         // The api's partial index: unique name, case-insensitive, per workspace.
         const taken = [...channels.values()].some(
           (channel) =>
@@ -780,7 +780,7 @@ function createChannelHandlers(
           projectKey: params.key,
           name,
           description,
-          type: 'PUBLIC',
+          type,
         };
         channels.set(channel.id, channel);
         saveMap(CHANNELS_KEY, channels);

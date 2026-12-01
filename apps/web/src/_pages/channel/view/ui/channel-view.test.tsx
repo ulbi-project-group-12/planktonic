@@ -79,6 +79,101 @@ describe('ChannelView', () => {
     expect(screen.getByRole('status', { name: 'Загружаем канал' })).toBeInTheDocument();
   });
 
+  it('loads the private channel roster when the members dialog opens', async () => {
+    const channel = await postChannel({ name: 'релизы', type: 'PRIVATE' });
+    const readRoster = vi.fn(() =>
+      HttpResponse.json({
+        canInvite: false,
+        inviteCandidates: [],
+        members: [{ userId: uuidv7(), name: 'Анна', role: 'ADMIN', canRemove: false }],
+      }),
+    );
+    server.use(http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}/members`, readRoster));
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id), { locale: 'ru' });
+
+    const members = await screen.findByRole('button', { name: 'Участники' });
+    expect(readRoster).not.toHaveBeenCalled();
+    await user.click(members);
+
+    const dialog = screen.getByRole('dialog', { name: 'Участники канала' });
+    expect(await within(dialog).findByText('Анна')).toBeInTheDocument();
+    expect(within(dialog).getByText('Админ канала')).toBeInTheDocument();
+  });
+
+  it('removes a channel member and refreshes the roster from the API', async () => {
+    const channel = await postChannel({ name: 'план релиза', type: 'PRIVATE' });
+    const admin = { userId: uuidv7(), name: 'Анна', role: 'ADMIN', canRemove: false };
+    const member = { userId: uuidv7(), name: 'Борис', role: 'MEMBER', canRemove: true };
+    const rosterUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}/members`;
+    let members = [admin, member];
+    const remove = vi.fn(() => {
+      members = [admin];
+      return new HttpResponse(null, { status: 204 });
+    });
+    server.use(
+      http.get(rosterUrl, () =>
+        HttpResponse.json({ canInvite: true, inviteCandidates: [], members }),
+      ),
+      http.delete(`${rosterUrl}/${member.userId}`, remove),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id), { locale: 'ru' });
+    await user.click(await screen.findByRole('button', { name: 'Участники' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Участники канала' }));
+    const removeButton = await dialog.findByRole('button', { name: 'Удалить Борис' });
+    expect(dialog.queryByRole('button', { name: 'Удалить Анна' })).not.toBeInTheDocument();
+    await user.click(removeButton);
+
+    await waitFor(() => {
+      expect(dialog.queryByText('Борис')).not.toBeInTheDocument();
+    });
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(dialog.getByText('Анна')).toBeInTheDocument();
+  });
+
+  it('creates an invitation for the selected project member', async () => {
+    const channel = await postChannel({ name: 'закрытое обсуждение', type: 'PRIVATE' });
+    const recipientId = uuidv7();
+    const inviteId = uuidv7();
+    const channelUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}`;
+    const createInvite = vi.fn(async ({ request }: { request: Request }) => {
+      const body: unknown = await request.json();
+      expect(body).toEqual({ recipientId });
+      return HttpResponse.json(
+        { id: inviteId, recipientId, expiresAt: new Date().toISOString() },
+        { status: 201 },
+      );
+    });
+    server.use(
+      http.get(`${channelUrl}/members`, () =>
+        HttpResponse.json({
+          canInvite: true,
+          inviteCandidates: [{ userId: recipientId, name: 'Борис' }],
+          members: [],
+        }),
+      ),
+      http.post(`${channelUrl}/invites`, createInvite),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id), { locale: 'ru' });
+    await user.click(await screen.findByRole('button', { name: 'Участники' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Участники канала' }));
+    const inviteButton = await dialog.findByRole('button', { name: 'Пригласить' });
+    expect(inviteButton).toBeDisabled();
+    await user.selectOptions(dialog.getByLabelText('Кого пригласить'), recipientId);
+    await user.click(inviteButton);
+
+    expect(await dialog.findByText(/Приглашение создано/)).toBeInTheDocument();
+    expect(dialog.getByLabelText('Ссылка на приглашение')).toHaveValue(
+      new URL(`/channel-invite/${SLUG}/${channel.id}/${inviteId}`, window.location.origin).href,
+    );
+    expect(createInvite).toHaveBeenCalledTimes(1);
+    expect(dialog.queryByText('Борис', { selector: 'li' })).not.toBeInTheDocument();
+  });
+
   it('shows the channel name, workspace caption and description', async () => {
     const channel = await postChannel({ name: 'общий', description: 'Общие обсуждения' });
     renderWithApi(view(channel.id));
