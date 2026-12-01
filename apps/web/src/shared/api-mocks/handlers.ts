@@ -937,15 +937,20 @@ export const MOCK_EMAIL_LINK_CODE = '123456';
  */
 function createEmailLinkHandlers() {
   const spent = new Set<string>();
-  // The return address of the last letter, as the api keeps it with the link.
-  let lastNext: string | undefined;
+  // The return address of each address's last letter, as the api keeps it with the link. A
+  // token carries no address, so it gets the most recently requested one.
+  const nextByEmail = new Map<string, string>();
+  let lastEmail: string | undefined;
   return [
     http.post('*/api/auth/email-link', async ({ request }) => {
       const parsed = EmailLinkRequestSchema.safeParse(await request.json(), { reportInput: true });
       if (!parsed.success) return validationFailed(parsed.error.issues);
       // A new letter: its code works again.
-      spent.delete(`code:${parsed.data.email.toLowerCase()}`);
-      lastNext = parsed.data.next;
+      const email = parsed.data.email.toLowerCase();
+      spent.delete(`code:${email}`);
+      if (parsed.data.next) nextByEmail.set(email, parsed.data.next);
+      else nextByEmail.delete(email);
+      lastEmail = email;
       return HttpResponse.json({ expiresInMinutes: EMAIL_LINK_TTL_MINUTES }, { status: 202 });
     }),
     http.post('*/api/auth/email-link/verify', async ({ request }) => {
@@ -968,10 +973,9 @@ function createEmailLinkHandlers() {
         );
       }
       spent.add(key);
-      return HttpResponse.json({
-        accessToken: 'msw-access-token',
-        ...(lastNext ? { next: lastNext } : {}),
-      });
+      const email = 'token' in parsed.data ? lastEmail : parsed.data.email.toLowerCase();
+      const next = email === undefined ? undefined : nextByEmail.get(email);
+      return HttpResponse.json({ accessToken: 'msw-access-token', ...(next ? { next } : {}) });
     }),
   ];
 }
