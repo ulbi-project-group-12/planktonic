@@ -1,7 +1,8 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
 import { routes } from '@/shared/config';
-import { Button } from '@/shared/ui/button';
+import { Button, buttonClassName } from '@/shared/ui/button';
 import { Link } from '@/shared/ui/link';
 import { Typography } from '@/shared/ui/typography';
 import { LoginForm } from './login-form';
@@ -36,6 +37,17 @@ export function LoginPage({ next }: { next?: string } = {}) {
           <span className="text-body-xs leading-6 text-fg-muted">{t('login.or')}</span>
           <div className="h-px flex-1 bg-line" />
         </div>
+        <NextLink
+          href={routes.emailLinkSignIn(next)}
+          className={buttonClassName({
+            variant: 'secondary',
+            size: 'l',
+            fullWidth: true,
+            className: 'text-[15px] leading-6',
+          })}
+        >
+          {t('login.emailLink')}
+        </NextLink>
         <Button
           type="button"
           variant="secondary"

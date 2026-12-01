@@ -1,5 +1,8 @@
 import {
   type AuthSession,
+  EMAIL_LINK_TTL_MINUTES,
+  EmailLinkRequestSchema,
+  EmailLinkVerifyRequestSchema,
   CreateChannelRequestSchema,
   CreateInviteRequestSchema,
   CreateWorkspaceRequestSchema,
@@ -919,7 +922,61 @@ export function createApiHandlers() {
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
+    ...createEmailLinkHandlers(),
     ...createUserHandlers(user),
+  ];
+}
+
+/** The code that signs in by email in the mocks; any other well-formed code is wrong. */
+export const MOCK_EMAIL_LINK_CODE = '123456';
+
+/**
+ * Passwordless sign-in (UL-458) over in-memory state. The request answers the api's 202 for any
+ * address and issues that address a fresh `MOCK_EMAIL_LINK_CODE`. Verify accepts any well-formed
+ * token once (a second use is the api's single 400) and the code once per letter.
+ */
+function createEmailLinkHandlers() {
+  const spent = new Set<string>();
+  // The return address of each address's last letter, as the api keeps it with the link. A
+  // token carries no address, so it gets the most recently requested one.
+  const nextByEmail = new Map<string, string>();
+  let lastEmail: string | undefined;
+  return [
+    http.post('*/api/auth/email-link', async ({ request }) => {
+      const parsed = EmailLinkRequestSchema.safeParse(await request.json(), { reportInput: true });
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      // A new letter: its code works again.
+      const email = parsed.data.email.toLowerCase();
+      spent.delete(`code:${email}`);
+      if (parsed.data.next) nextByEmail.set(email, parsed.data.next);
+      else nextByEmail.delete(email);
+      lastEmail = email;
+      return HttpResponse.json({ expiresInMinutes: EMAIL_LINK_TTL_MINUTES }, { status: 202 });
+    }),
+    http.post('*/api/auth/email-link/verify', async ({ request }) => {
+      const parsed = EmailLinkVerifyRequestSchema.safeParse(await request.json(), {
+        reportInput: true,
+      });
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      const key =
+        'token' in parsed.data ? parsed.data.token : `code:${parsed.data.email.toLowerCase()}`;
+      const valid = 'token' in parsed.data || parsed.data.code === MOCK_EMAIL_LINK_CODE;
+      if (!valid || spent.has(key)) {
+        return HttpResponse.json(
+          {
+            statusCode: 400,
+            code: 'auth.email_link_invalid',
+            message: 'This sign-in link or code is invalid or has expired',
+            error: 'Bad Request',
+          },
+          { status: 400 },
+        );
+      }
+      spent.add(key);
+      const email = 'token' in parsed.data ? lastEmail : parsed.data.email.toLowerCase();
+      const next = email === undefined ? undefined : nextByEmail.get(email);
+      return HttpResponse.json({ accessToken: 'msw-access-token', ...(next ? { next } : {}) });
+    }),
   ];
 }
 

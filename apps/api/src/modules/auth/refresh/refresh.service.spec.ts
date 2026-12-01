@@ -132,6 +132,7 @@ describe('RefreshService.refresh', () => {
         tz: 'Europe/Moscow',
         passwordHash: '!',
         deactivatedAt: null,
+        emailVerifiedAt: null,
       },
     });
     const token = makeRefreshToken(jwt);
@@ -157,6 +158,7 @@ describe('RefreshService.refresh', () => {
         tz: 'Europe/Moscow',
         passwordHash: '!',
         deactivatedAt: new Date(),
+        emailVerifiedAt: null,
       },
     });
     findActiveById.mockResolvedValue(null);
@@ -183,6 +185,7 @@ describe('RefreshService.refresh', () => {
         tz: 'Europe/Moscow',
         passwordHash: '!',
         deactivatedAt: null,
+        emailVerifiedAt: null,
       },
     });
     findActiveById.mockResolvedValue({
@@ -218,6 +221,7 @@ describe('RefreshService.refresh', () => {
         tz: 'Europe/Moscow',
         passwordHash: '!',
         deactivatedAt: null,
+        emailVerifiedAt: null,
       },
     });
     findActiveById.mockResolvedValue({
@@ -263,6 +267,7 @@ describe('RefreshService.refresh', () => {
         tz: 'Europe/Moscow',
         passwordHash: '!',
         deactivatedAt: null,
+        emailVerifiedAt: null,
       },
     });
     findActiveById.mockResolvedValue({

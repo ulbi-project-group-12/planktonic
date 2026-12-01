@@ -56,6 +56,10 @@ export const routes = {
     const path = inAppPath(next);
     return path && !path.startsWith('/login') ? path : '/workspaces';
   },
+  /** Passwordless sign-in: the address form, then "check your email" with the code field. */
+  emailLinkSignIn: (next?: string) => withQuery('/login/email', { next: inAppPath(next) }),
+  /** The page the emailed link opens; the token follows in the fragment (`#…`), never here. */
+  emailLinkLanding: () => '/login/link',
   register: (next?: string) => withQuery('/register', { next: inAppPath(next) }),
   forgotPassword: () => '/forgot-password',
   resetPassword: (token?: string) => withQuery('/reset-password', { token }),

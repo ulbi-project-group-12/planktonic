@@ -410,6 +410,10 @@ describe('LoginPage', () => {
       'href',
       '/register',
     );
+    expect(screen.getByRole('link', { name: 'Войти по ссылке из письма' })).toHaveAttribute(
+      'href',
+      '/login/email',
+    );
   });
 });
 
@@ -441,6 +445,10 @@ describe('in English', () => {
       'GitHub sign-in isn’t available yet',
     );
     expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/register');
+    expect(screen.getByRole('link', { name: 'Sign in with an email link' })).toHaveAttribute(
+      'href',
+      '/login/email',
+    );
   });
 
   it('explains validation errors and the password toggle in English', async () => {
