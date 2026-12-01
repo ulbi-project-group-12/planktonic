@@ -10,7 +10,7 @@ import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import type { Socket } from 'socket.io-client';
+import { io, type Socket } from 'socket.io-client';
 import { describe, expect, it } from 'vitest';
 import { MESSAGE_NEW_EVENT, MessageNewEvent } from '@app/contracts';
 import type { Env } from '../../src/core/config/env.js';
@@ -241,6 +241,52 @@ describe('socket handshake: the access token', () => {
       expect(error.data, name).toEqual({ code: 'auth.unauthorized' });
     }
     expect(socketCount()).toBe(0);
+  });
+
+  // What the web client relies on (apps/web/src/shared/api/socket.ts): socket.io-client gives up
+  // on a refused socket, and the same socket connects on the next connect() with whatever its
+  // `auth` function returns then.
+  it('lets a refused client in on its next connect() with a fresh token', async () => {
+    const ada = await createUser('ada');
+    const expired = await signed({ sub: ada, sid: await session(ada) }, { expiresIn: '-1s' });
+    let token = expired;
+    const client = io(await one().getUrl(), {
+      autoConnect: false,
+      transports: ['websocket'],
+      forceNew: true,
+      auth: (send) => {
+        send({ token });
+      },
+    });
+    try {
+      const outcome = (): Promise<unknown> =>
+        new Promise((resolve) => {
+          client.once('connect', () => {
+            resolve('connected');
+          });
+          client.once('connect_error', (error: Error & { data?: unknown }) => {
+            resolve(error.data);
+          });
+        });
+
+      const first = outcome();
+      client.connect();
+      expect(await first).toEqual({ code: 'auth.unauthorized' });
+      // Not retried by socket.io: without the client's own connect() it would stay like this.
+      expect(client.active).toBe(false);
+
+      token = await accessToken(one(), ada);
+      const second = outcome();
+      client.connect();
+      expect(await second).toBe('connected');
+      const socket = one()
+        .get(RealtimeGateway)
+        .server.sockets.sockets.get(client.id ?? '');
+      expect(socket?.data).toEqual({ userId: ada, sessionId: expect.any(String) as string });
+    } finally {
+      client.removeAllListeners();
+      client.disconnect();
+    }
   });
 
   it('accepts a session opened on the other instance', async () => {

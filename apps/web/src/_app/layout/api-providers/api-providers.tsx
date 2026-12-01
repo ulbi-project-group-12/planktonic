@@ -15,9 +15,10 @@ export function ApiProviders({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     ensureSessionHandlers();
-    // One socket per tab, connected while somebody is signed in (UL-184).
-    ensureSocketSession();
-  }, []);
+    // One socket per tab, connected while somebody is signed in (UL-184). The mocks answer REST
+    // only, so with them there is no api to open a socket to.
+    if (!mocking) ensureSocketSession();
+  }, [mocking]);
 
   useEffect(() => {
     if (!mocking || mockState !== 'starting') return;

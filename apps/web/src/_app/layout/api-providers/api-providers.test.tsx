@@ -70,3 +70,21 @@ it("opens the tab's socket after sign-in and closes it on sign-out (UL-184)", ()
   });
   expect(socket.disconnect).toHaveBeenCalledTimes(1);
 });
+
+it('opens no socket while the REST mocks stand in for the api', async () => {
+  vi.stubEnv('NODE_ENV', 'development');
+  vi.stubEnv('NEXT_PUBLIC_API_MOCKING', 'true');
+  vi.mocked(startApiMocks).mockResolvedValue();
+  vi.mocked(io).mockClear();
+  // A fresh module registry: the session binding above is per tab and already in place.
+  vi.resetModules();
+  const fresh = await import('./api-providers');
+  const { sessionStore: freshSession } = await import('@/shared/api');
+  render(<fresh.ApiProviders>Page content</fresh.ApiProviders>);
+  expect(await screen.findByText('Page content')).toBeVisible();
+
+  act(() => {
+    freshSession.setState({ accessToken: 'token', restoreStatus: 'done' });
+  });
+  expect(io).not.toHaveBeenCalled();
+});

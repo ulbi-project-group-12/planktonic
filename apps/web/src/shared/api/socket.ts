@@ -96,7 +96,17 @@ async function recoverFromUnauthorized(attempt: number): Promise<void> {
     return;
   }
 
-  const result = await refreshAccessToken();
+  let result: Awaited<ReturnType<typeof refreshAccessToken>>;
+  try {
+    result = await refreshAccessToken();
+  } catch (error) {
+    // The refresh itself broke (not an answer from the api): the same as "could not be asked".
+    console.warn('socket: the token refresh failed', error);
+    result = 'unavailable';
+  }
+  // Somebody else reopened the socket while the refresh was on its way (signed out and in
+  // again): that connection is not this refusal's to judge.
+  if (!socket || socket.active) return;
   const now = sessionStore.getState().accessToken;
   if (result === 'refreshed') {
     retryIn(delayMs);
@@ -111,7 +121,8 @@ async function recoverFromUnauthorized(attempt: number): Promise<void> {
   }
 }
 
-function onRefused(code: SocketConnectErrorCode): void {
+/** The handshake was refused, or the server dropped the socket: nothing retries it but us. */
+function onSetback(code?: SocketConnectErrorCode): void {
   const attempt = setbacks;
   setbacks += 1;
   if (code === 'auth.unauthorized') void recoverFromUnauthorized(attempt);
@@ -124,15 +135,12 @@ function bindRecovery(target: AppSocket): void {
     cancelRetry();
   });
   target.on('connect_error', (error) => {
-    const code = refusalOf(error);
-    // No code: a failed attempt, which Socket.IO retries itself.
-    if (code !== undefined) onRefused(code);
+    // A failed attempt (no transport) leaves the socket active and Socket.IO retries it. A
+    // refusal does not, whatever its code: one this client does not know yet is retried too.
+    if (!target.active) onSetback(refusalOf(error));
   });
   target.on('disconnect', (reason) => {
-    if (reason !== 'io server disconnect') return;
-    const attempt = setbacks;
-    setbacks += 1;
-    retryIn(retryDelay(attempt));
+    if (reason === 'io server disconnect') onSetback();
   });
 }
 

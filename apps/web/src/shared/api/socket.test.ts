@@ -399,6 +399,59 @@ describe('recovery: what socket.io does not retry by itself', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it('retries a refusal it has no name for, like any other', async () => {
+    ensureSocketSession();
+    signIn(token('s1'));
+    const socket = current();
+
+    // A code from a newer api, and a refusal without data at all.
+    socket.refuse('realtime.maintenance');
+    expect(getConnectionState()).toBe('offline');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(socket.connect).toHaveBeenCalledTimes(2);
+    socket.active = false;
+    socket.fire('connect_error', new Error('refused'));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(socket.connect).toHaveBeenCalledTimes(3);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('a refresh that ends after the socket was reopened does not touch the new connection', async () => {
+    const socket = connected();
+    socket.drop();
+    const pending = Promise.withResolvers<'unavailable'>();
+    refresh.mockReturnValue(pending.promise);
+    handshake();
+    socket.refuse('auth.unauthorized');
+
+    // Signed out and in again while the refresh is on its way: a new, connected socket session.
+    signOut();
+    signIn(token('s2'));
+    socket.accept();
+    pending.resolve('unavailable');
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(getConnectionState()).toBe('connected');
+    expect(socket.connect).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a refresh that throws like one that could not be asked', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const socket = connected();
+    socket.drop();
+    refresh.mockRejectedValue(new Error('lock manager gone'));
+
+    handshake();
+    socket.refuse('auth.unauthorized');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getConnectionState()).toBe('offline');
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(socket.connect).toHaveBeenCalledTimes(2);
+    expect(sessionStore.getState().accessToken).toBe(token('s1', 1));
+    warn.mockRestore();
+  });
+
   it('starts the delays over after a successful connect', async () => {
     const socket = connected();
     socket.kick();
