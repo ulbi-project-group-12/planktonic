@@ -1,10 +1,16 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type UseFormSetError } from 'react-hook-form';
-import { channelFormSchema, type ChannelFormValues, useUpdateChannel } from '@/entities/channel';
-import { getApiIssues, hasApiStatus, isApiError } from '@/shared/api';
+import {
+  channelFormSchema,
+  type ChannelFormValues,
+  useChannelFieldError,
+  useUpdateChannel,
+} from '@/entities/channel';
+import { getApiIssues, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input, Modal, Textarea, Typography } from '@/shared/ui';
 
 interface ChannelSettingsDialogProps {
@@ -22,6 +28,10 @@ export function ChannelSettingsDialog({
   channelId,
   initialValues,
 }: ChannelSettingsDialogProps) {
+  const t = useTranslations('channel.settings');
+  const tCommon = useTranslations('common');
+  const errorText = useApiErrorText();
+  const fieldError = useChannelFieldError();
   const [isOpen, setIsOpen] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const update = useUpdateChannel(workspaceSlug, channelId);
@@ -67,14 +77,14 @@ export function ChannelSettingsDialog({
           if (getValues('name').trim() === values.name) {
             setError(
               'name',
-              { message: 'Это название уже занято — придумайте другое' },
+              { type: 'server', message: errorText({ code: 'channel.name_taken' }) },
               { shouldFocus: true },
             );
           }
           return;
         }
         if (!isApiError(error)) return;
-        if (mapIssuesToFields(error, values, getValues, setError)) return;
+        if (mapIssuesToFields(error, values, getValues, setError, errorText)) return;
       }
     },
     () => {
@@ -104,24 +114,24 @@ export function ChannelSettingsDialog({
           setIsOpen(true);
         }}
       >
-        Настройки
+        {t('open')}
       </Button>
       <Modal
         isShown={isOpen}
         onClose={close}
-        title="Настройки канала"
+        title={t('title')}
         size="m"
         primaryAction={
           confirmArchive
             ? {
-                label: 'Архивировать',
+                label: t('archive.confirm'),
                 palette: 'danger',
                 onClick: () => {
                   void handleArchive();
                 },
               }
             : {
-                label: 'Сохранить',
+                label: tCommon('actions.save'),
                 onClick: () => {
                   void onSubmit();
                 },
@@ -130,13 +140,13 @@ export function ChannelSettingsDialog({
         secondaryAction={
           confirmArchive
             ? {
-                label: 'Отмена',
+                label: tCommon('actions.cancel'),
                 onClick: () => {
                   setConfirmArchive(false);
                 },
               }
             : {
-                label: 'Закрыть',
+                label: tCommon('actions.cancel'),
                 onClick: () => {
                   close();
                 },
@@ -147,28 +157,20 @@ export function ChannelSettingsDialog({
           {forbidden ? (
             <Alert
               palette="danger"
-              title="Нет права изменять канал"
-              description="Право управления каналом могло измениться. Обновите страницу."
+              title={t('forbidden.title')}
+              description={t('forbidden.hint')}
             />
           ) : update.isError ? (
-            <Alert
-              palette="danger"
-              title="Не удалось сохранить настройки"
-              description="Сервер ответил ошибкой. Попробуйте ещё раз чуть позже."
-            />
+            <Alert palette="danger" title={t('failed.title')} description={t('failed.hint')} />
           ) : null}
 
           {confirmArchive ? (
             <>
-              <Typography as="p">
-                После архивирования канал останется доступен для чтения, но отправка сообщений и
-                изменение настроек будут запрещены. Восстановление из архива в этом интерфейсе
-                недоступно.
-              </Typography>
+              <Typography as="p">{t('archive.description')}</Typography>
               <Alert
                 palette="warning"
-                title="Архивировать канал?"
-                description="Действие нельзя отменить из этого окна."
+                title={t('archive.title')}
+                description={t('archive.irreversible')}
               />
             </>
           ) : (
@@ -178,10 +180,10 @@ export function ChannelSettingsDialog({
               noValidate
               className="flex flex-col gap-5"
             >
-              <Field label="Название" error={errors.name?.message}>
+              <Field label={t('nameLabel')} error={fieldError(errors.name)}>
                 <Input {...register('name')} />
               </Field>
-              <Field label="Описание" error={errors.description?.message}>
+              <Field label={t('descriptionLabel')} error={fieldError(errors.description)}>
                 <Textarea rows={3} {...register('description')} />
               </Field>
               <Button
@@ -192,7 +194,7 @@ export function ChannelSettingsDialog({
                   setConfirmArchive(true);
                 }}
               >
-                Архивировать канал
+                {t('archive.button')}
               </Button>
             </form>
           )}
@@ -203,23 +205,25 @@ export function ChannelSettingsDialog({
 }
 
 /**
- * Maps `{ issues: [{ path, message }] }` from a 400 onto the matching fields.
- * An issue is about the value that was sent: when the user has changed the field during the
- * request, it is recognised but not shown. Returns false when the error carries no
- * recognisable field issues.
+ * Maps `{ issues: [{ path, code, message }] }` from a 400 onto the matching fields, as text in
+ * the interface language. An issue is about the value that was sent: when the user has changed
+ * the field during the request, it is recognised but not shown. Returns false when the error
+ * carries no recognisable field issues.
  */
 function mapIssuesToFields(
   error: unknown,
   sent: ChannelFormValues,
   getValues: () => ChannelFormValues,
   setError: UseFormSetError<ChannelFormValues>,
+  errorText: (issue: { code?: string; message?: string }) => string,
 ): boolean {
   let recognised = false;
   for (const issue of getApiIssues(error)) {
     if (issue.path !== 'name' && issue.path !== 'description') continue;
     recognised = true;
     const current = getValues()[issue.path]?.trim();
-    if (current === sent[issue.path]) setError(issue.path, { message: issue.message });
+    if (current === sent[issue.path])
+      setError(issue.path, { type: 'server', message: errorText(issue) });
   }
   return recognised;
 }

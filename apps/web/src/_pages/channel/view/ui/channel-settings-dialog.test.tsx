@@ -45,31 +45,31 @@ describe('ChannelSettingsDialog', () => {
   beforeEach(async () => {
     sessionStore.setState({ accessToken: undefined });
     await postWorkspace({ name: 'Settings Team', slug: SLUG });
-    await postProject({ name: 'Веб приложение', key: KEY });
+    await postProject({ name: 'Web Project', key: KEY });
   });
 
   it('opens with current values and refuses an empty name', async () => {
-    const channel = await postChannel({ name: 'общий', description: 'Описание' });
+    const channel = await postChannel({ name: 'general', description: 'Description' });
     const user = userEvent.setup();
     renderWithApi(
       <ChannelSettingsDialog
         workspaceSlug={SLUG}
         channelId={channel.id}
-        initialValues={{ name: 'общий', description: 'Описание' }}
+        initialValues={{ name: 'general', description: 'Description' }}
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Настройки' }));
-    expect(await screen.findByRole('dialog', { name: 'Настройки канала' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('dialog', { name: 'Channel settings' })).toBeInTheDocument();
 
-    const nameInput = screen.getByRole('textbox', { name: /Название/i });
-    expect(nameInput).toHaveValue('общий');
-    expect(screen.getByRole('textbox', { name: /Описание/i })).toHaveValue('Описание');
+    const nameInput = screen.getByRole('textbox', { name: /Name/i });
+    expect(nameInput).toHaveValue('general');
+    expect(screen.getByRole('textbox', { name: /Description/i })).toHaveValue('Description');
 
     await user.clear(nameInput);
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByText('Введите название канала')).toBeInTheDocument();
+    expect(await screen.findByText('Enter a channel name')).toBeInTheDocument();
   });
 
   it('submits a PATCH and closes the dialog on success', async () => {
@@ -83,37 +83,37 @@ describe('ChannelSettingsDialog', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Настройки' }));
-    const nameInput = await screen.findByRole('textbox', { name: /Название/i });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const nameInput = await screen.findByRole('textbox', { name: /Name/i });
 
     await user.clear(nameInput);
-    await user.type(nameInput, 'новое-название');
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await user.type(nameInput, 'new-name');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('shows a 409 conflict next to the name field', async () => {
-    await postChannel({ name: 'занято' });
-    const channel = await postChannel({ name: 'другой' });
+    await postChannel({ name: 'taken' });
+    const channel = await postChannel({ name: 'other' });
     const user = userEvent.setup();
     renderWithApi(
       <ChannelSettingsDialog
         workspaceSlug={SLUG}
         channelId={channel.id}
-        initialValues={{ name: 'другой', description: '' }}
+        initialValues={{ name: 'other', description: '' }}
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Настройки' }));
-    const nameInput = await screen.findByRole('textbox', { name: /Название/i });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const nameInput = await screen.findByRole('textbox', { name: /Name/i });
 
     await user.clear(nameInput);
-    await user.type(nameInput, 'занято');
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await user.type(nameInput, 'taken');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(
-      await screen.findByText('Это название уже занято — придумайте другое'),
+      await screen.findByText('This name is already taken. Choose another one.'),
     ).toBeInTheDocument();
   });
 
@@ -141,13 +141,13 @@ describe('ChannelSettingsDialog', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Настройки' }));
-    await screen.findByRole('dialog', { name: 'Настройки канала' });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await screen.findByRole('dialog', { name: 'Channel settings' });
 
-    await user.click(screen.getByRole('button', { name: 'Архивировать канал' }));
-    expect(await screen.findByText('Архивировать канал?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Archive channel' }));
+    expect(await screen.findByText('Archive channel?')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Архивировать' }));
+    await user.click(screen.getByRole('button', { name: 'Archive' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(archivedBody).toEqual({ archived: true });
   });
@@ -178,11 +178,11 @@ describe('ChannelSettingsDialog', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Настройки' }));
-    const nameInput = await screen.findByRole('textbox', { name: /Название/i });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const nameInput = await screen.findByRole('textbox', { name: /Name/i });
     await user.clear(nameInput);
     await user.type(nameInput, 'second');
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(patchBody).toEqual({ name: 'second', description: '' });
 
@@ -194,14 +194,14 @@ describe('ChannelSettingsDialog', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Настройки' }));
-    const reopenedName = await screen.findByRole('textbox', { name: /Название/i });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const reopenedName = await screen.findByRole('textbox', { name: /Name/i });
     expect(reopenedName).toHaveValue('second');
 
-    const descriptionInput = screen.getByRole('textbox', { name: /Описание/i });
-    await user.type(descriptionInput, 'описание');
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
-    expect(patchBody).toEqual({ name: 'second', description: 'описание' });
+    const descriptionInput = screen.getByRole('textbox', { name: /Description/i });
+    await user.type(descriptionInput, 'description');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(patchBody).toEqual({ name: 'second', description: 'description' });
   });
 
   it('shows a forbidden banner and stops editing when the server answers 403', async () => {
@@ -210,7 +210,12 @@ describe('ChannelSettingsDialog', () => {
     server.use(
       http.patch(`*/api/workspaces/${SLUG}/channels/${channel.id}`, () =>
         HttpResponse.json(
-          { statusCode: 403, message: 'Channel update forbidden', error: 'Forbidden' },
+          {
+            statusCode: 403,
+            code: 'channel.update_forbidden',
+            message: 'Forbidden',
+            error: 'Forbidden',
+          },
           { status: 403 },
         ),
       ),
@@ -223,10 +228,10 @@ describe('ChannelSettingsDialog', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Настройки' }));
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByText('Нет права изменять канал')).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: /Название/i })).toBeInTheDocument();
+    expect(await screen.findByText("You can't manage this channel")).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Name/i })).toBeInTheDocument();
   });
 });

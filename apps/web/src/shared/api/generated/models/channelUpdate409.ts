@@ -4,11 +4,15 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ChannelUpdate409Code } from './channelUpdate409Code';
 import type { ChannelUpdate409IssuesItem } from './channelUpdate409IssuesItem';
 import type { ChannelUpdate409StatusCode } from './channelUpdate409StatusCode';
+import type { ErrorParams } from './errorParams';
 
 export type ChannelUpdate409 = {
   statusCode: ChannelUpdate409StatusCode;
+  code: ChannelUpdate409Code;
+  params?: ErrorParams;
   message: string;
   error: string;
   /** @minItems 1 */

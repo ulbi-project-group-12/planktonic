@@ -11,6 +11,7 @@
     "form": "Send a message",
     "label": "Message",
     "placeholder": "Write a message",
+    "archived": "This channel is archived. Sending messages is disabled.",
     "send": "Send",
     "failed": "Couldn't send the message. Try again."
   },

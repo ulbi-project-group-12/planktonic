@@ -8,10 +8,11 @@ import { useSendMessage } from '../model/messages';
 
 interface MessageComposerProps {
   channelId: string;
+  isArchived: boolean;
 }
 
 /** The temporary one-line composer of UL-183; statuses, retry and Markdown arrive in UL-192/193. */
-export function MessageComposer({ channelId }: MessageComposerProps) {
+export function MessageComposer({ channelId, isArchived }: MessageComposerProps) {
   const t = useTranslations('chat.composer');
   const errorText = useApiErrorText();
   const [draft, setDraft] = useState('');
@@ -21,7 +22,8 @@ export function MessageComposer({ channelId }: MessageComposerProps) {
   const clientMsgIdRef = useRef<string | null>(null);
   const send = useSendMessage(channelId);
   const sendDisabled =
-    draft.trim() === '' || draft.length > MESSAGE_BODY_MAX_LENGTH || send.isPending;
+    isArchived || draft.trim() === '' || draft.length > MESSAGE_BODY_MAX_LENGTH || send.isPending;
+  const inputDisabled = isArchived || send.isPending;
 
   // A coded api refusal (403 send_forbidden, 409, …) says why; anything else is a plain failure.
   const errorMessage = !send.isError
@@ -52,8 +54,8 @@ export function MessageComposer({ channelId }: MessageComposerProps) {
         value={draft}
         maxLength={MESSAGE_BODY_MAX_LENGTH}
         autoComplete="off"
-        placeholder={t('placeholder')}
-        disabled={send.isPending}
+        placeholder={isArchived ? t('archived') : t('placeholder')}
+        disabled={inputDisabled}
         status={send.isError ? 'error' : 'default'}
         message={errorMessage}
         onChange={(event) => {
