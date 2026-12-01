@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { Hash } from 'lucide-react';
 import { useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
@@ -27,12 +28,14 @@ const chatColumnClass =
  * state, so it does not leak which of the two it was. Other failures offer a retry.
  */
 export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
+  const t = useTranslations('channel.view');
+  const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
   const workspace = useWorkspace(workspaceSlug);
 
   if (channel.isPending) {
     return (
-      <main className={columnClass} role="status" aria-label="Загружаем канал">
+      <main className={columnClass} role="status" aria-label={t('loading')}>
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-5 w-48" />
         <Skeleton className="h-20 w-full" />
@@ -45,19 +48,17 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
     return (
       <main className={columnClass}>
         <Typography as="h1" size="h3">
-          {denied ? 'Канал не найден или нет доступа' : 'Не удалось загрузить канал'}
+          {denied ? t('notFound.title') : t('loadFailed.title')}
         </Typography>
         <Typography color="text-secondary">
-          {denied
-            ? 'Канал был удалён, вас не добавили в проект или адрес неверный.'
-            : 'Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'}
+          {denied ? t('notFound.hint') : t('loadFailed.hint')}
         </Typography>
         {denied ? (
           <Link
             href={routes.workspace(workspaceSlug)}
             className="w-fit text-brand-text hover:underline"
           >
-            К пространству
+            {t('notFound.back')}
           </Link>
         ) : (
           <Button
@@ -67,7 +68,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
             loading={channel.isFetching}
             onClick={() => void channel.refetch()}
           >
-            Повторить
+            {tCommon('retry')}
           </Button>
         )}
       </main>
@@ -85,7 +86,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           </Typography>
         </div>
         <Typography size="caption" color="text-secondary">
-          В пространстве {workspace.data?.name ?? workspaceSlug}
+          {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
         </Typography>
         {channel.data.description ? (
           <Typography

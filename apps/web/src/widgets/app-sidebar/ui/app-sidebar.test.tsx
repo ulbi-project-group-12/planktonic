@@ -286,7 +286,7 @@ describe('channel section', () => {
     pathname = `/workspaces/chan-team/channels/${general.id}`;
     renderWithApi(<AppSidebar />);
 
-    const channels = await screen.findByRole('navigation', { name: 'Каналы проекта' });
+    const channels = await screen.findByRole('navigation', { name: 'Project channels' });
     expect(within(channels).getByRole('link', { name: /общий/ })).toHaveAttribute(
       'href',
       `/workspaces/chan-team/channels/${general.id}`,
@@ -302,7 +302,7 @@ describe('channel section', () => {
     expect(projects.contains(channels)).toBe(true);
     // "Mobile" has no channels: an empty project renders no channel list at all.
     const channelNavs = within(projects).getAllByRole('navigation', {
-      name: 'Каналы проекта',
+      name: 'Project channels',
     });
     expect(channelNavs).toHaveLength(1);
   });
@@ -352,7 +352,7 @@ describe('channel section', () => {
       ),
     );
     params = { workspaceSlug: 'chan-err-team' };
-    renderWithApi(<AppSidebar />);
+    renderWithApi(<AppSidebar />, { locale: 'ru' });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить каналы');
   });
