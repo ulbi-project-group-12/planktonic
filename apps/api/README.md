@@ -157,6 +157,13 @@ the sender's `instanceId` to it (202 with the same payload). While it is off the
 404 and sockets join no room. The compose profile `realtime` turns it on; a deployment leaves it
 unset.
 
+A channel can appear after its readers connected. After `ChannelsService.createChannel` commits,
+it asks `AccessService.listReadableUserIds` for the inverse of the same ACL rule and calls
+`RealtimeRooms.joinUsersToChannel`; the realtime implementation targets the `user:{id}` rooms
+with `socketsJoin(channel:{id})`, so the cluster adapter applies the join on every replica
+without a reconnect. A failure is logged but does not fail channel creation: the next reconnect
+reads the room membership from the database again.
+
 On shutdown `RedisConnectionLifecycle` closes the publishing client within 5 seconds and destroys
 it after that. It also tracks the adapter's read and sub duplicates and destroys any still open
 once the publisher is done, so shutdown never waits on Redis longer than that deadline, even when a

@@ -368,4 +368,10 @@ export class AccessService {
     const rows = await this.repository.listAllReadableChannelIds(user.id);
     return rows.map(({ id }) => id);
   }
+
+  /** Ids of the active users who may read the channel right now (ADR-0002 §4). */
+  async listReadableUserIds(channelId: string): Promise<string[]> {
+    const rows = await this.repository.listReadableUserIds(channelId);
+    return rows.map(({ id }) => id);
+  }
 }

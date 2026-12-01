@@ -5,6 +5,8 @@ import type { Server } from 'socket.io';
 import type { Env } from '../../core/config/env.js';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { RealtimeRooms } from '../../core/realtime/realtime-rooms.js';
+import { channelRoom, userRoom } from '../../core/realtime/rooms.js';
 
 /**
  * Diagnostic room every socket joins while debug is on. Clients never choose rooms. Not a
@@ -24,7 +26,7 @@ export interface DebugPing {
  * this class or the gateway (an adapter in nest() terms).
  */
 @Injectable()
-export class RealtimeService extends RealtimePublisher {
+export class RealtimeService extends RealtimePublisher implements RealtimeRooms {
   readonly debugEnabled: boolean;
 
   private readonly logger = new Logger(RealtimeService.name);
@@ -63,6 +65,28 @@ export class RealtimeService extends RealtimePublisher {
     } catch (error) {
       this.logger.error(
         `Failed to publish ${event} to ${room}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  /**
+   * Puts every open socket of these users into the channel's room, on every replica. Used when a
+   * channel appears after their handshake; a socket that connects later joins the room there.
+   */
+  joinUsersToChannel(userIds: readonly string[], channelId: string): void {
+    if (!this.server) {
+      this.logger.warn(
+        `Dropped a join to channel:${channelId}: the Socket.IO server is not bound yet`,
+      );
+      return;
+    }
+    if (userIds.length === 0) return;
+    try {
+      this.server.in(userIds.map(userRoom)).socketsJoin(channelRoom(channelId));
+    } catch (error) {
+      this.logger.error(
+        `Failed to join users to channel:${channelId}`,
         error instanceof Error ? error.stack : String(error),
       );
     }

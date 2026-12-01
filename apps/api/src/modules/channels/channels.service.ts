@@ -13,6 +13,7 @@ import {
   fieldConflictIssue,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import { RealtimeRooms } from '../../core/realtime/realtime-rooms.js';
 import { ChannelsRepository } from './channels.repository.js';
 import { apiError } from '../../core/errors/api-error.js';
 
@@ -39,15 +40,8 @@ export class ChannelsService {
   constructor(
     private readonly repository: ChannelsRepository,
     private readonly access: AccessService,
+    private readonly realtimeRooms: RealtimeRooms,
   ) {}
-
-  /**
-   * Channels whose events a user's socket receives: the ones they may read, by the same rule as
-   * the channel lists (ADR-0002 §4).
-   */
-  channelIdsForSocket(userId: string): Promise<string[]> {
-    return this.access.listAllReadableChannelIds({ id: userId });
-  }
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
   private async requireReadableProject(slug: string, key: string, userId: string) {
@@ -107,6 +101,10 @@ export class ChannelsService {
       };
       throw new ConflictException(response);
     }
+    // The insert is committed here. Sockets that connected before this channel existed join its
+    // room without reconnecting; sockets that connect later get it in the handshake.
+    const readerIds = await this.access.listReadableUserIds(channel.id);
+    this.realtimeRooms.joinUsersToChannel(readerIds, channel.id);
     return ChannelResponseSchema.parse(toResponse(channel));
   }
 

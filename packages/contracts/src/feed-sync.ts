@@ -18,11 +18,12 @@ export function compareSeq(a: MessageResponse, b: MessageResponse): number {
 }
 
 /**
- * Union of two message lists by `id`, sorted by `seq` ascending. A later copy wins (incoming over
- * current, and later inside incoming), so one message that arrives twice (the `POST` 201 and the
- * sender's own `message:new`, or a live event and the same message in a catch-up page) is one row,
- * whichever comes first. Neither input is mutated; an empty `incoming` returns `current` itself so
- * a UI can skip the render.
+ * Union of two message lists by delivery identity, sorted by `seq` ascending. The identity is the
+ * message `id` plus, independently, the author's `clientMsgId`: a live `message:new` and the
+ * sender's own `POST` 201 can reach the client in either order, and both copies are one row even
+ * when the response shape is refreshed in between. A later copy wins (incoming over current, and
+ * later inside incoming). Neither input is mutated; an empty `incoming` returns `current` itself
+ * so a UI can skip the render.
  */
 export function mergeMessages(
   current: readonly MessageResponse[],
@@ -30,8 +31,16 @@ export function mergeMessages(
 ): readonly MessageResponse[] {
   if (incoming.length === 0) return current;
   const byId = new Map<string, MessageResponse>();
-  for (const message of current) byId.set(message.id, message);
-  for (const message of incoming) byId.set(message.id, message);
+  const idByClientKey = new Map<string, string>();
+  const clientKey = (message: MessageResponse) => `${message.authorId}\0${message.clientMsgId}`;
+  const add = (message: MessageResponse) => {
+    const keyedId = idByClientKey.get(clientKey(message));
+    if (keyedId !== undefined && keyedId !== message.id) byId.delete(keyedId);
+    byId.set(message.id, message);
+    idByClientKey.set(clientKey(message), message.id);
+  };
+  for (const message of current) add(message);
+  for (const message of incoming) add(message);
   return [...byId.values()].sort(compareSeq);
 }
 

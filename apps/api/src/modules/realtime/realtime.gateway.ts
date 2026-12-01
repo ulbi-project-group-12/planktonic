@@ -12,7 +12,7 @@ import {
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { channelRoom, userRoom } from '../../core/realtime/rooms.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
-import { ChannelsService } from '../channels/channels.service.js';
+import { AccessService } from '../../core/access/access.service.js';
 import { DEBUG_ROOM, RealtimeService } from './realtime.service.js';
 
 /** What the handshake leaves on an accepted socket (`socket.data`). */
@@ -50,7 +50,7 @@ export class RealtimeGateway implements OnGatewayInit {
 
   constructor(
     private readonly realtime: RealtimeService,
-    private readonly channels: ChannelsService,
+    private readonly access: AccessService,
     private readonly verifier: AccessTokenVerifier,
   ) {}
 
@@ -100,7 +100,7 @@ export class RealtimeGateway implements OnGatewayInit {
    * the database as it is now. Nothing the client sends picks a room.
    */
   private async joinRooms(socket: AppSocket, userId: string): Promise<void> {
-    const channelIds = await this.channels.channelIdsForSocket(userId);
+    const channelIds = await this.access.listAllReadableChannelIds({ id: userId });
     const rooms: string[] = [userRoom(userId), ...channelIds.map(channelRoom)];
     if (this.realtime.debugEnabled) rooms.push(DEBUG_ROOM);
     await socket.join(rooms);

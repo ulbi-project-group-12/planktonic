@@ -374,6 +374,12 @@ To see it: sign in and watch the header. DevTools → Network → Offline turns 
 (within the ping timeout if the socket was idle), then `offline` when the first retry fails; back
 online it returns to `connected`. Signing out closes the WebSocket.
 
+The open channel feed subscribes to `message:new` in `_pages/channel/view/model/messages.ts`
+(UL-185). The listener is the only one on that page and is removed on unmount; it validates the
+payload, ignores other channels, merges the message into the TanStack Query newest-page cache and
+deduplicates by `id` and author + `clientMsgId`. A skipped `seq` invalidates the page so a
+lost live event does not leave a hole until reload; the full reconnect catch-up is UL-186.
+
 ## Prototype page (UL-128)
 
 > Since messages need a signed-in user (UL-183) and the socket needs a token (UL-184), this

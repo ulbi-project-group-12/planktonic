@@ -103,7 +103,7 @@ export const MESSAGE_NEW_EVENT = 'message:new';
  * `message:new`: a message was committed in a channel the socket's room covers (`channel:{id}`).
  * It carries the full message, the same object the `POST` returns (STACK §4.3), so a client needs
  * no follow-up request. Every member of the room gets it, the sender's own sockets included: the
- * client merges it with the `POST` response by `id` (UL-128).
+ * client merges it with the `POST` response by `id` and `clientMsgId` (UL-128, UL-185).
  */
 export const MessageNewEvent = z.object({
   message: MessageResponse,

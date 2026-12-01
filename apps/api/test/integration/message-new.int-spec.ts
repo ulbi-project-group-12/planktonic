@@ -10,13 +10,20 @@ import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import type { Socket } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
-import { MESSAGE_NEW_EVENT, MessageNewEvent, MessageResponse } from '@app/contracts';
+import {
+  ChannelResponseSchema,
+  MESSAGE_NEW_EVENT,
+  MessageNewEvent,
+  MessageResponse,
+} from '@app/contracts';
 import { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { channelRoom } from '../../src/core/realtime/rooms.js';
 import { RealtimeGateway } from '../../src/modules/realtime/realtime.gateway.js';
 import { RealtimeService } from '../../src/modules/realtime/realtime.service.js';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { recordEvents, waitForEvent, type EventRecorder } from './support/events.js';
-import { createChannel, postMessage } from './support/http.js';
+import { authorization, createChannel, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
@@ -207,5 +214,91 @@ describe('message:new after commit, across instances', () => {
     await expectEvents(first.on[1], [firstMessage]);
     // The second channel's listener is in both rooms, so it sees both, in send order.
     await expectEvents(second.on[1], [message, firstMessage]);
+  });
+
+  it('joins sockets that were already open when their channel is created', async () => {
+    const unique = randomUUID().slice(0, 8);
+    const member = await stand.prisma.user.create({
+      data: { name: 'member', email: `member-${unique}@users.invalid`, passwordHash: '!' },
+      select: { id: true },
+    });
+    const workspaceOnly = await stand.prisma.user.create({
+      data: { name: 'workspace-only', email: `ws-${unique}@users.invalid`, passwordHash: '!' },
+      select: { id: true },
+    });
+    const workspace = await stand.prisma.workspace.create({
+      data: {
+        name: `team-${unique}`,
+        slug: `team-${unique}`,
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: WsRole.OWNER },
+            { userId: member.id, role: WsRole.MEMBER },
+            { userId: workspaceOnly.id, role: WsRole.MEMBER },
+          ],
+        },
+      },
+      select: { id: true, slug: true },
+    });
+    const project = await stand.prisma.project.create({
+      data: {
+        workspaceId: workspace.id,
+        key: 'WEB',
+        name: 'Website',
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: ProjectRole.MEMBER },
+            { userId: member.id, role: ProjectRole.MEMBER },
+          ],
+        },
+      },
+      select: { key: true },
+    });
+
+    // Every socket connects before the channel exists, so none has its room from the handshake.
+    const author = await stand.connect(apps[0]!, 'author', { as: DEFAULT_AUTHOR_ID });
+    const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
+    const outsideProject = await stand.connect(apps[1]!, 'workspace-only', {
+      as: workspaceOnly.id,
+    });
+
+    const created = await fetch(
+      `${await apps[0]!.getUrl()}/api/workspaces/${workspace.slug}/projects/${project.key}/channels`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: await authorization(apps[0]!),
+        },
+        body: JSON.stringify({ name: 'General' }),
+      },
+    );
+    expect(created.status).toBe(201);
+    const channel = ChannelResponseSchema.parse(await created.json());
+
+    const echoed = waitForEvent(author, MESSAGE_NEW_EVENT, { parse: MessageNewEvent.parse });
+    const received = waitForEvent(memberSocket, MESSAGE_NEW_EVENT, {
+      parse: MessageNewEvent.parse,
+    });
+    const posted = await postMessage(
+      apps[0]!,
+      channel.id,
+      'after the room join',
+      '019a8f00-0000-7000-8000-000000000001',
+    );
+    expect(posted.status).toBe(201);
+    const message = MessageResponse.parse(await posted.json());
+    expect(await received).toEqual({ message });
+    expect(await echoed).toEqual({ message });
+
+    // The workspace member who is not in the project never enters the room, on either instance.
+    expectInRoom(apps[0]!, author, channel.id);
+    expectInRoom(apps[1]!, memberSocket, channel.id);
+    for (const app of apps.slice(0, 2)) {
+      const { server } = app.get(RealtimeGateway);
+      expect(
+        server.sockets.adapter.rooms.get(channelRoom(channel.id))?.has(outsideProject.id!),
+      ).toBeFalsy();
+    }
   });
 });

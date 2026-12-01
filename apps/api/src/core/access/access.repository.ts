@@ -63,22 +63,23 @@ export class AccessRepository {
    * `PRIVATE` one to channel members who are also project members, a `DM` or `GROUP` to its
    * channel members. Both lists below filter by it, so a list and a socket room cannot disagree.
    */
-  private readableBy(userId: string) {
+  private readableBy(userId: string | Prisma.Sql) {
+    const id = typeof userId === 'string' ? Prisma.sql`${userId}::uuid` : userId;
     return Prisma.sql`(
       (c.type = 'PUBLIC' AND EXISTS (
         SELECT 1 FROM project_members pm
-        WHERE pm.project_id = c.project_id AND pm.user_id = ${userId}::uuid
+        WHERE pm.project_id = c.project_id AND pm.user_id = ${id}
       ))
       OR (c.type = 'PRIVATE' AND EXISTS (
         SELECT 1 FROM channel_members cm
-        WHERE cm.channel_id = c.id AND cm.user_id = ${userId}::uuid
+        WHERE cm.channel_id = c.id AND cm.user_id = ${id}
       ) AND EXISTS (
         SELECT 1 FROM project_members pm
-        WHERE pm.project_id = c.project_id AND pm.user_id = ${userId}::uuid
+        WHERE pm.project_id = c.project_id AND pm.user_id = ${id}
       ))
       OR (c.type IN ('DM', 'GROUP') AND EXISTS (
         SELECT 1 FROM channel_members cm
-        WHERE cm.channel_id = c.id AND cm.user_id = ${userId}::uuid
+        WHERE cm.channel_id = c.id AND cm.user_id = ${id}
       ))
     )`;
   }
@@ -105,6 +106,16 @@ export class AccessRepository {
         ON wm.workspace_id = c.workspace_id AND wm.user_id = ${userId}::uuid
       JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
       WHERE ${this.readableBy(userId)}
+    `;
+  }
+
+  /** Active workspace members who may read the channel, by the same SQL rule as the channel lists. */
+  async listReadableUserIds(channelId: string) {
+    return this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT wm.user_id AS id FROM channels c
+      JOIN workspace_members wm ON wm.workspace_id = c.workspace_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      WHERE c.id = ${channelId}::uuid AND ${this.readableBy(Prisma.raw('wm.user_id'))}
     `;
   }
 }
