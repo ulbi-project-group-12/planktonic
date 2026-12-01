@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+// Runs the Playwright harness against the local dev services or the CI service containers.
+// The harness uses its own database, Redis logical DB and ports, so a developer's `pnpm dev`
+// can keep running beside it. It never drops or truncates data: tests create unique rows.
+import { execFileSync, execSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const isCi = process.env.CI === 'true' || process.env.CI === '1';
+const envFile = join(root, '.env');
+const fileEnv = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
+
+function value(name, fallback) {
+  const current = process.env[name] ?? fileEnv[name];
+  return current === undefined || current === '' ? fallback : current;
+}
+
+function encoded(value) {
+  return encodeURIComponent(value);
+}
+
+const postgresHost = value('E2E_POSTGRES_HOST', '127.0.0.1');
+const postgresPort = value('E2E_POSTGRES_PORT', isCi ? '5432' : value('POSTGRES_PORT', '55432'));
+const postgresUser = value('POSTGRES_USER', 'app');
+const postgresPassword = value('POSTGRES_PASSWORD', isCi ? 'app_ci_password' : 'app_dev_password');
+const postgresDatabase = value('E2E_POSTGRES_DB', 'app_e2e');
+const databaseUrl =
+  process.env.E2E_DATABASE_URL ??
+  `postgresql://${encoded(postgresUser)}:${encoded(postgresPassword)}@${postgresHost}:${postgresPort}/${postgresDatabase}`;
+
+const redisHost = value('E2E_REDIS_HOST', '127.0.0.1');
+const redisPort = value('E2E_REDIS_PORT', isCi ? '6379' : value('REDIS_PORT', '56379'));
+const redisDatabase = value('E2E_REDIS_DB', '2');
+const redisUrl = process.env.E2E_REDIS_URL ?? `redis://${redisHost}:${redisPort}/${redisDatabase}`;
+
+const webPort = value('E2E_WEB_PORT', '3100');
+const apiPort = value('E2E_API_PORT', '3101');
+
+const childEnv = {
+  ...process.env,
+  NODE_ENV: 'development',
+  DATABASE_URL: databaseUrl,
+  REDIS_URL: redisUrl,
+  API_PORT: apiPort,
+  API_HOST: '127.0.0.1',
+  API_METRICS_ENABLED: 'false',
+  API_BEHIND_TRAEFIK: 'false',
+  API_LOG_LEVEL: value('E2E_API_LOG_LEVEL', 'warn'),
+  JWT_ACCESS_SECRET:
+    process.env.E2E_JWT_ACCESS_SECRET ?? 'e2e-access-token-secret-for-playwright-tests',
+  JWT_REFRESH_SECRET:
+    process.env.E2E_JWT_REFRESH_SECRET ?? 'e2e-refresh-token-secret-for-playwright-tests',
+  NEXT_PUBLIC_API_MOCKING: '',
+  NEXT_TELEMETRY_DISABLED: '1',
+  E2E_BASE_URL: `http://127.0.0.1:${webPort}`,
+  E2E_WEB_PORT: webPort,
+  E2E_API_PORT: apiPort,
+};
+
+function exitOfFailure() {
+  process.exit(1);
+}
+
+function run(command, args) {
+  try {
+    execFileSync(command, args, { cwd: root, env: childEnv, stdio: 'inherit' });
+  } catch {
+    exitOfFailure();
+  }
+}
+
+/**
+ * Runs pnpm from the repository root. On Windows `pnpm` is a `.cmd` shim that starts only through
+ * a shell, so there the command goes as one fixed string, as in scripts/check-generated-api.mjs.
+ * @param {string[]} args
+ */
+function pnpm(args) {
+  const options = { cwd: root, env: childEnv, stdio: 'inherit' };
+  try {
+    if (process.platform === 'win32') execSync(['pnpm', ...args].join(' '), options);
+    else execFileSync('pnpm', args, options);
+  } catch {
+    exitOfFailure();
+  }
+}
+
+if (!isCi) {
+  run('docker', ['compose', 'up', '-d']);
+  run('docker', ['compose', 'wait', 's3-init']);
+}
+
+pnpm(['--filter', '@app/contracts', 'build']);
+pnpm(['--filter', '@app/e2e', 'exec', 'node', 'scripts/ensure-database.mjs']);
+pnpm(['db:migrate']);
+pnpm(['db:seed']);
+pnpm(['--filter', '@app/e2e', 'run', 'test:e2e']);
