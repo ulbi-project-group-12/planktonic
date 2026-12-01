@@ -1,5 +1,6 @@
-// NestJS 12 (ESM) entry point of @app/api. The product name is never spelled here (D-07): code
-// that needs it imports @app/config/product. The image exports PRODUCT_NAME, but no code reads it.
+// NestJS 12 (ESM) entry point of @app/api. The product name is never spelled here (D-07). Runtime
+// code reads it from PRODUCT_NAME, which the image exports (core/mail/product-name.ts); only dev
+// and tests may import @app/config/product, a dev dependency that is not in the image.
 
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';

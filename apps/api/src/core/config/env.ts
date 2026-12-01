@@ -58,6 +58,8 @@ export const envSchema = z.object({
   // verified with the provider.
   MAIL_FROM: z.preprocess(emptyAsUnset, z.string().trim().min(3).max(320).optional()),
   RESEND_API_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // The product's display name in letters; the image exports it from the PRODUCT_NAME build arg.
+  PRODUCT_NAME: z.preprocess(emptyAsUnset, z.string().trim().min(1).max(80).optional()),
   // smtp://host:port or smtps://user:pass@host:port.
   SMTP_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^smtps?$/ }).optional()),
   // Origin of the web app that letters link to, e.g. https://app.example.com. Links are built
@@ -121,6 +123,12 @@ function mailRules(env: Env): { path: string; message: string }[] {
   }
   if (transport === 'smtp' && !env.SMTP_URL) {
     problems.push({ path: 'SMTP_URL', message: 'is required for MAIL_TRANSPORT=smtp' });
+  }
+  if (production && (transport === 'resend' || transport === 'smtp') && !env.PRODUCT_NAME) {
+    problems.push({
+      path: 'PRODUCT_NAME',
+      message: 'is required for letters in production (the image sets it from the build arg)',
+    });
   }
   if ((transport === 'resend' || transport === 'smtp') && !env.MAIL_FROM) {
     problems.push({ path: 'MAIL_FROM', message: `is required for MAIL_TRANSPORT=${transport}` });

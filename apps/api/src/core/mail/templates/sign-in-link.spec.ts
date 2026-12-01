@@ -6,6 +6,7 @@ const letter = {
   url: 'https://app.example.com/login/link#tok_en-1',
   code: '004217',
   ttlMinutes: 15,
+  productName: PRODUCT_DISPLAY_NAME,
 };
 
 describe('signInLinkLetter', () => {
