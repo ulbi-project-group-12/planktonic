@@ -302,8 +302,8 @@ describe('channel section', () => {
     );
     expect(within(channels).getByRole('link', { name: /релизы/ })).toBeInTheDocument();
 
-    // The channels sit inside the project tree, not in the flat "Каналы" stub section.
-    const projects = screen.getByRole('navigation', { name: 'Проекты' });
+    // The channels sit inside the project tree, not in the flat "Channels" stub section.
+    const projects = screen.getByRole('navigation', { name: 'Projects' });
     expect(projects.contains(channels)).toBe(true);
     // "Mobile" has no channels: an empty project renders no channel list at all.
     const channelNavs = within(projects).getAllByRole('navigation', {
