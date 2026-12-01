@@ -30,7 +30,8 @@ started yourself on those ports (faster iterations while writing a test).
 
 Repeat runs must pass: the harness never drops or truncates the database, and tests generate
 unique data. Override the `E2E_*` connection variables only for a deliberate custom stand, never
-for a shared or production database.
+for a shared or production database: the run refuses a non-loopback Postgres or Redis host unless
+`E2E_ALLOW_NONLOCAL=true`.
 
 Playwright 1.65 supports current Linux distributions. On an old distribution that its Chromium
 build no longer supports, run the tests on a supported development machine or in the CI job rather
@@ -103,7 +104,7 @@ On failure Playwright keeps screenshots, videos and traces in `e2e/test-results/
 opened with:
 
 ```bash
-pnpm --filter @app/e2e exec playwright show-trace e2e/test-results/<test-dir>/trace.zip
+pnpm --filter @app/e2e exec playwright show-trace test-results/<test-dir>/trace.zip
 ```
 
 In CI the `e2e` job uploads the report and test results as the `playwright-e2e-artifacts`

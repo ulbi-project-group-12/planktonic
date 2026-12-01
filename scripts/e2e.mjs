@@ -36,6 +36,24 @@ const redisPort = value('E2E_REDIS_PORT', isCi ? '6379' : value('REDIS_PORT', '5
 const redisDatabase = value('E2E_REDIS_DB', '2');
 const redisUrl = process.env.E2E_REDIS_URL ?? `redis://${redisHost}:${redisPort}/${redisDatabase}`;
 
+// The run creates a database, applies migrations and seeds it, so it refuses any host but this
+// machine before touching anything; a deliberate remote stand opts in with E2E_ALLOW_NONLOCAL.
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+if (process.env.E2E_ALLOW_NONLOCAL !== 'true') {
+  for (const [name, url] of [
+    ['database', databaseUrl],
+    ['Redis', redisUrl],
+  ]) {
+    const { hostname } = new URL(url);
+    if (!LOOPBACK.has(hostname)) {
+      console.error(
+        `e2e: the ${name} host ${hostname} is not loopback; set E2E_ALLOW_NONLOCAL=true for a deliberate remote stand`,
+      );
+      process.exit(1);
+    }
+  }
+}
+
 const webPort = value('E2E_WEB_PORT', '3100');
 const apiPort = value('E2E_API_PORT', '3101');
 
