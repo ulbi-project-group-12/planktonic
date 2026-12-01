@@ -2,7 +2,6 @@
 
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { Suspense } from 'react';
 import { LOCALES, setLocaleHref } from '@/shared/i18n';
 import { cn } from '@/shared/lib';
 
@@ -21,19 +20,21 @@ interface LocaleSwitcherProps {
  * that language (`English`, `Русский`); the current one carries `aria-current`.
  */
 export function LocaleSwitcher({ returnTo, className }: LocaleSwitcherProps) {
-  const pathname = usePathname();
   if (returnTo !== undefined) return <LocaleLinks returnTo={returnTo} className={className} />;
-  // `useSearchParams` needs a Suspense boundary on a prerendered page; until the query is
-  // known the links come back to the bare path.
-  return (
-    <Suspense fallback={<LocaleLinks returnTo={pathname} className={className} />}>
-      <CurrentPageLocaleLinks pathname={pathname} className={className} />
-    </Suspense>
-  );
+  return <CurrentPageLocaleLinks className={className} />;
 }
 
-/** Comes back to the current page with its query (`?next=…`, an invite token and the like). */
-function CurrentPageLocaleLinks({ pathname, className }: { pathname: string; className?: string }) {
+/**
+ * Comes back to the current page with its query (`?next=…`, a sign-in link token and the
+ * like), already in the server HTML, so a click before hydration or without JS keeps it too.
+ *
+ * Deliberately no Suspense boundary: every route renders per request (the locale comes from
+ * a cookie), so `useSearchParams` sees the real query on the server. Should a page with the
+ * switcher ever become statically prerendered, `next build` fails with "Missing Suspense
+ * boundary with useSearchParams" instead of shipping links that silently drop the query.
+ */
+function CurrentPageLocaleLinks({ className }: { className?: string }) {
+  const pathname = usePathname();
   const query = useSearchParams().toString();
   return <LocaleLinks returnTo={query ? `${pathname}?${query}` : pathname} className={className} />;
 }
