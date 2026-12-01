@@ -100,6 +100,24 @@ describe('messages against Postgres', () => {
     expect(await lastSeq(channelId)).toBe(0n);
   });
 
+  it('a retry of a message stored before archiving still gets it back; a new key is 403', async () => {
+    const channelId = await newChannel();
+    const key = randomUUIDv7();
+    const first = await post(channelId, 'before the archive', key);
+    expect(first.status).toBe(201);
+    const stored = MessageResponse.parse(await first.json());
+    await stand.prisma.channel.update({
+      where: { id: channelId },
+      data: { archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+    });
+
+    const retry = await post(channelId, 'before the archive', key);
+    expect(retry.status).toBe(201);
+    expect(MessageResponse.parse(await retry.json())).toEqual(stored);
+    expect((await post(channelId, 'after the archive')).status).toBe(403);
+    expect(await lastSeq(channelId)).toBe(1n);
+  });
+
   it('POST and GET after losing workspace membership are 404 without an existence leak', async () => {
     const channelId = await newChannel();
     const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });

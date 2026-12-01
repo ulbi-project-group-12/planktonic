@@ -9,6 +9,7 @@ import { MessagesService } from './messages.service.js';
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const AUTHOR = '00000000-0000-7000-8000-000000000002';
 const KEY = '019a8f00-0000-7000-8000-000000000004';
+const OTHER = '00000000-0000-7000-8000-000000000009';
 
 const row: MessageRow = {
   id: '00000000-0000-7000-8000-000000000003',
@@ -43,7 +44,10 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
   const moduleRef = await Test.createTestingModule({
     providers: [
       MessagesService,
-      { provide: MessagesRepository, useValue: repository },
+      {
+        provide: MessagesRepository,
+        useValue: { findByKey: vi.fn().mockResolvedValue(null), ...repository },
+      },
       { provide: RealtimePublisher, useValue: { publish } },
       {
         provide: AccessService,
@@ -117,6 +121,44 @@ describe('MessagesService', () => {
     );
     expect(create).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('returns a stored retry before the send check, so an archived channel still answers it', async () => {
+    const create = vi.fn();
+    const can = vi.fn().mockResolvedValue(false);
+    const service = await setup({ create, findByKey: vi.fn().mockResolvedValue(row) }, { can });
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).resolves.toMatchObject({
+      created: false,
+      message: { id: row.id },
+    });
+    expect(can).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('a stored key from another channel is 409 before the send check', async () => {
+    const can = vi.fn().mockResolvedValue(true);
+    const service = await setup(
+      { create: vi.fn(), findByKey: vi.fn().mockResolvedValue({ ...row, channelId: OTHER }) },
+      { can },
+    );
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(can).not.toHaveBeenCalled();
+  });
+
+  it('checks read access before answering a retry', async () => {
+    const findByKey = vi.fn().mockResolvedValue(row);
+    const service = await setup({ findByKey });
+    assertCanRead.mockRejectedValueOnce(new NotFoundException());
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(findByKey).not.toHaveBeenCalled();
   });
 
   it('throws 403 when the locked in-transaction facts deny sending', async () => {

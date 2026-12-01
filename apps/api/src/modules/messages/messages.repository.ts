@@ -256,7 +256,8 @@ export class MessagesRepository {
     };
   }
 
-  private findByKey(authorId: string, clientMsgId: string): Promise<MessageRow | null> {
+  /** The author's message stored under this idempotency key, in any channel, or null. */
+  findByKey(authorId: string, clientMsgId: string): Promise<MessageRow | null> {
     return this.prisma.message.findUnique({
       where: { authorId_clientMsgId: { authorId, clientMsgId } },
     });

@@ -47,8 +47,9 @@ export class MessagesService {
   /**
    * Saves a message, idempotently on `(authorId, clientMsgId)`. A retry returns the stored message
    * (even if its `body` differs: the stored one is canonical) and spends no channel `seq`.
-   * Throws 404 for a missing channel or one the author cannot read, 403 for a channel where sending
-   * is denied (including an archived one), and 409 when the key was already used in another channel.
+   * Throws 404 for a missing channel or one the author cannot read, 403 when a new message may not
+   * be sent there (including an archived channel; a retry of a stored message still gets it back),
+   * and 409 when the key was already used in another channel.
    *
    * Then announces a fresh message to its channel room (UL-127). The repository's transaction has
    * committed by the time it resolves, so the event never describes a row a rollback undid (no
@@ -61,6 +62,13 @@ export class MessagesService {
     body: string,
   ): Promise<CreateMessageResult> {
     const channel = await this.access.assertCanRead({ id: authorId }, channelId);
+    // A retry is answered before the send permission: the message was accepted when it was
+    // allowed, so a lost response stays recoverable after the channel is archived. Only a new
+    // insert needs the send permission (and the re-check under row locks in the repository).
+    const earlier = await this.repository.findByKey(authorId, clientMsgId);
+    if (earlier !== null) {
+      return this.retried(earlier, channelId);
+    }
     if (!(await this.access.can({ id: authorId }, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }
@@ -73,17 +81,25 @@ export class MessagesService {
     if (result === 'forbidden') {
       throw apiError(403, 'message.send_forbidden');
     }
-    // A key is per message, so a "retry" into another channel is a client bug, not a retry.
-    // The path keeps its letter case (ChannelMessagesParams) and Postgres returns lowercase: compare
-    // lowercased.
-    if (!result.created && result.row.channelId !== channelId.toLowerCase()) {
-      throw apiError(409, 'message.client_msg_id_reused');
+    if (!result.created) {
+      // A concurrent copy of the same send won the insert.
+      return this.retried(result.row, channelId);
     }
     const message = toResponse(result.row);
-    if (result.created) {
-      this.realtime.publish(channelRoom(message.channelId), MESSAGE_NEW_EVENT, { message });
+    this.realtime.publish(channelRoom(message.channelId), MESSAGE_NEW_EVENT, { message });
+    return { message, created: true };
+  }
+
+  /**
+   * The stored answer to a retry. A key is per message, so a "retry" into another channel is a
+   * client bug, not a retry: 409. The path keeps its letter case (ChannelMessagesParams) and
+   * Postgres returns lowercase: compare lowercased. A retry publishes nothing: the first did.
+   */
+  private retried(row: MessageRow, channelId: string): CreateMessageResult {
+    if (row.channelId !== channelId.toLowerCase()) {
+      throw apiError(409, 'message.client_msg_id_reused');
     }
-    return { message, created: result.created };
+    return { message: toResponse(row), created: false };
   }
 
   /**
