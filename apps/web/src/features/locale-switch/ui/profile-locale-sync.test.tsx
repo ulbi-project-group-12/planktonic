@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
+import { resetPendingLocaleRefresh } from '../model/use-apply-profile-locale';
 import { ProfileLocaleSync } from './profile-locale-sync';
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -15,6 +16,7 @@ function cookie(name: string): string | undefined {
 describe('ProfileLocaleSync (UL-451)', () => {
   beforeEach(() => {
     refresh.mockReset();
+    resetPendingLocaleRefresh();
     for (const name of ['locale', 'profile_locale']) {
       document.cookie = `${name}=; Path=/; Max-Age=0`;
     }
@@ -26,6 +28,15 @@ describe('ProfileLocaleSync (UL-451)', () => {
 
     expect(cookie('profile_locale')).toBe('ru');
     expect(cookie('locale')).toBe('ru');
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('switches a tab still in another language even when another tab wrote the cookies', () => {
+    // Tab A saved Russian: both cookies already say so. This tab still renders English.
+    document.cookie = 'profile_locale=ru; Path=/';
+    document.cookie = 'locale=ru; Path=/';
+    renderWithIntl(<ProfileLocaleSync locale="ru" />, { locale: 'en' });
+
     expect(refresh).toHaveBeenCalledOnce();
   });
 

@@ -25,7 +25,6 @@ async function setup(
   options: { accessSecret?: string | null; refreshSecret?: string | null } = {},
 ) {
   const findActiveByEmail = vi.fn<LoginRepository['findActiveByEmail']>();
-  const fillLocale = vi.fn<LoginRepository['fillLocale']>().mockResolvedValue(undefined);
   const createSession = vi.fn<SessionRepository['create']>();
   const signAsync = vi.fn();
   const store = {
@@ -52,7 +51,7 @@ async function setup(
           run: (operation: (store: LoginAttemptsStore) => Promise<unknown>) => operation(store),
         },
       },
-      { provide: LoginRepository, useValue: { findActiveByEmail, fillLocale } },
+      { provide: LoginRepository, useValue: { findActiveByEmail } },
       { provide: SessionRepository, useValue: { create: createSession } },
       { provide: JwtService, useValue: { signAsync } },
       { provide: ConfigService, useValue: { get: config.get } },
@@ -61,7 +60,6 @@ async function setup(
   return {
     service: moduleRef.get(LoginService),
     findActiveByEmail,
-    fillLocale,
     createSession,
     signAsync,
     store,
@@ -138,17 +136,21 @@ describe('LoginService.login', () => {
 
   it('gives an account without a saved language the one it signs in with (UL-451)', async () => {
     const userId = '019a8f00-0000-7000-8000-000000000004';
-    const { service, findActiveByEmail, fillLocale, signAsync } = await setup();
+    const { service, findActiveByEmail, createSession, signAsync } = await setup();
     findActiveByEmail.mockResolvedValue({ id: userId, passwordHash });
     signAsync.mockResolvedValue('signed-token');
 
     await service.login(request, '127.0.0.1', undefined, 'ru');
 
-    expect(fillLocale).toHaveBeenCalledExactlyOnceWith(userId, 'ru');
+    // With the session, in one write: a sign-in that fails to start saves no language.
+    expect(createSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ userId }),
+      'ru',
+    );
   });
 
   it('touches no language when the password is wrong', async () => {
-    const { service, findActiveByEmail, fillLocale } = await setup();
+    const { service, findActiveByEmail, createSession } = await setup();
     findActiveByEmail.mockResolvedValue({
       id: '019a8f00-0000-7000-8000-000000000004',
       passwordHash,
@@ -157,7 +159,7 @@ describe('LoginService.login', () => {
     await expect(
       service.login({ ...request, password: 'wrong-passphrase-x' }, '127.0.0.1', undefined, 'ru'),
     ).rejects.toBeInstanceOf(UnauthorizedException);
-    expect(fillLocale).not.toHaveBeenCalled();
+    expect(createSession).not.toHaveBeenCalled();
   });
 });
 
@@ -198,6 +200,9 @@ describe('LoginService browser detection', () => {
 
     await service.login(request, '127.0.0.1', userAgent);
 
-    expect(createSession).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ browser }));
+    expect(createSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ browser }),
+      'en',
+    );
   });
 });

@@ -3,10 +3,11 @@ import { HttpResponse, http } from 'msw';
 import { renderToString } from 'react-dom/server';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getAuthMeQueryKey, sessionStore } from '@/shared/api';
+import { getAuthMeQueryKey, sessionStore, signOut } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { IntlTestProvider, renderWithApi, renderWithIntl } from '@/shared/lib/testing';
 import * as toastModule from '@/shared/ui/toast';
+import { resetPendingLocaleRefresh } from '../model/use-apply-profile-locale';
 import { LocaleSwitcher } from './locale-switcher';
 
 let search = '';
@@ -104,6 +105,7 @@ describe('LocaleSwitcher for a signed-in user (UL-451)', () => {
   beforeEach(() => {
     search = '';
     refresh.mockReset();
+    resetPendingLocaleRefresh();
     for (const name of ['locale', 'profile_locale']) {
       document.cookie = `${name}=; Path=/; Max-Age=0`;
     }
@@ -142,6 +144,45 @@ describe('LocaleSwitcher for a signed-in user (UL-451)', () => {
     expect(patched).toEqual({ locale: 'ru' });
     expect(queryClient.getQueryData(getAuthMeQueryKey())).toMatchObject({ locale: 'ru' });
     expect(document.cookie).toContain('profile_locale=ru');
+  });
+
+  it('drops an answer that arrives after sign-out (UL-451 review)', async () => {
+    let answer: () => void = () => undefined;
+    server.use(
+      http.patch(
+        '*/api/users/me',
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = () => {
+              resolve(
+                HttpResponse.json({
+                  id: '019a8f00-0000-7000-8000-000000000004',
+                  name: 'Ada',
+                  email: 'ada@example.com',
+                  tz: 'Europe/Berlin',
+                  locale: 'ru',
+                }),
+              );
+            };
+          }),
+      ),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<LocaleSwitcher />);
+
+    await user.click(screen.getByRole('link', { name: 'Русский' }));
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Language' })).toHaveAttribute('aria-busy', 'true');
+    });
+    await signOut();
+    answer();
+
+    await waitFor(() => {
+      expect(screen.queryByRole('group', { busy: true })).toBeNull();
+    });
+    expect(queryClient.getQueryData(getAuthMeQueryKey())).toBeUndefined();
+    expect(document.cookie).not.toContain('profile_locale');
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it('does nothing for the language already on screen', async () => {

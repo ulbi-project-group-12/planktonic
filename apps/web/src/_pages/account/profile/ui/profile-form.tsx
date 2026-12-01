@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm, type FieldError } from 'react-hook-form';
 import { z } from 'zod';
 import { useApplyProfileLocale } from '@/features/locale-switch';
-import { getApiIssues, isApiError, useApiErrorText } from '@/shared/api';
+import { getApiIssues, getSessionGeneration, isApiError, useApiErrorText } from '@/shared/api';
 import { DEFAULT_LOCALE, isLocale, LOCALES } from '@/shared/i18n';
 import { Alert, Avatar, Button, Field, Input, Select } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
@@ -72,7 +72,10 @@ export function ProfileForm({ initial }: { initial: ProfileMe }) {
       // The saved answer becomes the new baseline: the submit goes disabled again. A plain
       // reset() inherits resetOptions and would leave the saved fields marked as edited, so
       // the next refetch could no longer update them.
+      const generation = getSessionGeneration();
       const saved = await updateProfile.mutateAsync({ data: values });
+      // Signed out (or in as someone else) while saving: this was the previous account's profile.
+      if (generation !== getSessionGeneration()) return;
       reset(
         { name: saved.name, tz: saved.tz, locale: saved.locale ?? values.locale },
         { keepDirtyValues: false },

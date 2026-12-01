@@ -52,8 +52,8 @@ export class LoginService {
         throw apiError(401, 'auth.invalid_credentials');
       }
 
-      await this.repository.fillLocale(user.id, locale);
-      const session = await this.sessions.issue(user.id, userAgent);
+      // The language of the first sign-in is saved with the session, or not at all.
+      const session = await this.sessions.issue(user.id, userAgent, locale);
       outcome = 'success';
       return session;
     } finally {

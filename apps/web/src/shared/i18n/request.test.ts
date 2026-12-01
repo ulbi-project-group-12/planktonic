@@ -14,7 +14,11 @@ vi.mock('next/headers', () => ({
   cookies: () =>
     Promise.resolve({
       get: (name: string) => {
-        const value = { locale: request.cookie, profile_locale: request.profile }[name];
+        const values: Record<string, string | undefined> = {
+          locale: request.cookie,
+          profile_locale: request.profile,
+        };
+        const value = values[name];
         return value === undefined ? undefined : { value };
       },
     }),
