@@ -24,8 +24,8 @@ interface MemberRoleSelectProps {
 
 /**
  * The role pill of the members mockup — a neutral chip with a caret — opening a menu of
- * assignable roles: the current one highlighted with a check, "Владелец — передаётся
- * отдельно" muted under the separator (ownership is a separate action, ADR-0002 §2).
+ * assignable roles: the current one highlighted with a check, "Owner — transferred
+ * separately" muted under the separator (ownership is a separate action, ADR-0002 §2).
  */
 export function MemberRoleSelect({ memberName, role, disabled, onSelect }: MemberRoleSelectProps) {
   const t = useTranslations('members');

@@ -5,7 +5,7 @@ import { NextIntlClientProvider } from 'next-intl';
 // Tailwind 4 + the design tokens: the same globals the root layout loads.
 import '../src/_app/styles/globals.css';
 import { createQueryClient } from '../src/shared/api';
-import { formats, isLocale } from '../src/shared/i18n';
+import { formats, isLocale, localeName, LOCALES } from '../src/shared/i18n';
 import { messages } from '../src/shared/i18n/messages';
 import { TooltipProvider } from '../src/shared/ui/tooltip';
 
@@ -85,10 +85,7 @@ const preview: Preview = {
       toolbar: {
         title: 'Language',
         icon: 'globe',
-        items: [
-          { value: 'en', title: 'English' },
-          { value: 'ru', title: 'Русский' },
-        ],
+        items: LOCALES.map((locale) => ({ value: locale, title: localeName(locale) })),
         dynamicTitle: true,
       },
     },

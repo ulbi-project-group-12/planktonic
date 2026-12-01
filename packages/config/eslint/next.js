@@ -8,7 +8,8 @@ import nextPlugin from '@next/eslint-plugin-next';
 import { globalIgnores } from 'eslint/config';
 import jsxA11y from 'eslint-plugin-jsx-a11y-x';
 import globals from 'globals';
-import { CODE_FILES, coreBlocks, finalize, JS_FILES } from './base.js';
+import { CODE_FILES, coreBlocks, finalize, JS_FILES, TEST_FILES } from './base.js';
+import { i18nPlugin } from './i18n.js';
 
 /**
  * @param {{ tsconfigRootDir: string }} opts
@@ -48,6 +49,14 @@ export function next({ tsconfigRootDir }) {
           { checksVoidReturn: { attributes: false } },
         ],
       },
+    },
+    {
+      // UI text lives in the dictionaries (UL-457, docs/i18n.md). Tests and stories hold
+      // sample data and assertions, not copy.
+      files: ['**/*.{tsx,jsx}'],
+      ignores: [...TEST_FILES, '**/*.stories.{tsx,jsx}'],
+      plugins: { i18n: i18nPlugin },
+      rules: { 'i18n/no-jsx-text': 'error' },
     },
   );
 }

@@ -74,7 +74,10 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
           href={routes.workspaces()}
           className="flex items-center gap-2 rounded-button px-2 py-1 text-fg-primary outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
         >
-          <span className="flex size-8 items-center justify-center rounded-button bg-brand-primary text-caption font-bold text-on-brand">
+          <span
+            aria-hidden
+            className="flex size-8 items-center justify-center rounded-button bg-brand-primary text-caption font-bold text-on-brand"
+          >
             pl
           </span>
           <span className="hidden text-body-s font-bold desktop-s:inline">

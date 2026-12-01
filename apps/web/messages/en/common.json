@@ -1,10 +1,6 @@
 {
   "localeSwitcher": {
     "label": "Language",
-    "names": {
-      "en": "English",
-      "ru": "Русский"
-    },
     "saveFailed": "Couldn’t save the language. Try again."
   },
   "actions": {
@@ -15,5 +11,9 @@
   "errors": {
     "network": "Check your internet connection and try again.",
     "connection": "Check your connection and try again."
+  },
+  "apiMocks": {
+    "starting": "Starting API mocks…",
+    "failed": "Could not start API mocks."
   }
 }

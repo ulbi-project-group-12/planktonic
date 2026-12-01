@@ -292,8 +292,9 @@ a nonempty `instanceId`, and readiness must return 503 without leaking connectio
 | `pnpm format` / `pnpm format:check`        | Prettier write / check over the whole repo                             |
 | `pnpm check:pins`                          | Fails on any `^`/`~` range or a dependency outside the catalog         |
 | `pnpm check:name`                          | Product-name guard (see [Product name](#product-name))                 |
+| `pnpm check:cyrillic`                      | Cyrillic only in `messages/ru`, tests and fixtures (`docs/i18n.md`)    |
 | `pnpm lint:root`                           | ESLint for the root config and `scripts/`                              |
-| `pnpm test:root`                           | Tests for the name and pin guards (`node --test`)                      |
+| `pnpm test:root`                           | Tests for the name, pin and Cyrillic guards (`node --test`)            |
 | `pnpm turbo run lint typecheck test build` | The full pipeline, the same tasks CI runs                              |
 | `pnpm check:all`                           | Every check the required CI jobs run; use it before pushing            |
 | `pnpm --filter @app/web lint:fsd`          | Steiger: FSD layers and slice boundaries in `apps/web`                 |

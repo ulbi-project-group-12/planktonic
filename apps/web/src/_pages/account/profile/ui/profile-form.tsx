@@ -7,7 +7,7 @@ import { Controller, useForm, type FieldError } from 'react-hook-form';
 import { z } from 'zod';
 import { useApplyProfileLocale } from '@/features/locale-switch';
 import { getApiIssues, getSessionGeneration, isApiError, useApiErrorText } from '@/shared/api';
-import { DEFAULT_LOCALE, isLocale, LOCALES } from '@/shared/i18n';
+import { DEFAULT_LOCALE, isLocale, localeName, LOCALES } from '@/shared/i18n';
 import { Alert, Avatar, Button, Field, Input, Select } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useUpdateProfile, type ProfileMe } from '../api/profile';
@@ -36,7 +36,6 @@ const FIELDS: readonly (keyof ProfileFormValues)[] = ['name', 'tz', 'locale'];
 export function ProfileForm({ initial }: { initial: ProfileMe }) {
   const t = useTranslations('account.profile.form');
   const tCommon = useTranslations('common');
-  const tLanguage = useTranslations('common.localeSwitcher.names');
   const currentLocale = useLocale();
   const applyLocale = useApplyProfileLocale();
   const updateProfile = useUpdateProfile();
@@ -170,7 +169,7 @@ export function ProfileForm({ initial }: { initial: ProfileMe }) {
             error={errorText(errors.locale)}
           >
             <Select
-              options={LOCALES.map((locale) => ({ value: locale, label: tLanguage(locale) }))}
+              options={LOCALES.map((locale) => ({ value: locale, label: localeName(locale) }))}
               aria-label={t('language')}
               disabled={updateProfile.isPending}
               value={[field.value]}

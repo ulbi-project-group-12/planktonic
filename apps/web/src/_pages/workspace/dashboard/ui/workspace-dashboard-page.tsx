@@ -17,7 +17,7 @@ export async function WorkspaceDashboardPage({ params }: WorkspaceDashboardPageP
         {t('title', { product: PRODUCT_DISPLAY_NAME })}
       </Typography>
       <Typography as="p" color="text-secondary">
-        workspaceSlug = {workspaceSlug}
+        {t('address', { slug: workspaceSlug })}
       </Typography>
       <WorkspaceInviteAction workspaceSlug={workspaceSlug} />
     </main>
