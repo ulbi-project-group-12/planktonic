@@ -86,7 +86,8 @@
       "create_forbidden": "Only project members can create channels."
     },
     "message": {
-      "client_msg_id_reused": "The message could not be sent. Try again."
+      "client_msg_id_reused": "The message could not be sent. Try again.",
+      "send_forbidden": "You cannot send messages to this channel."
     },
     "invite": {
       "not_found": "Invitation not found",

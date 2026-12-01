@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
@@ -9,6 +9,7 @@ import { MessagesService } from './messages.service.js';
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const AUTHOR = '00000000-0000-7000-8000-000000000002';
 const KEY = '019a8f00-0000-7000-8000-000000000004';
+const OTHER = '00000000-0000-7000-8000-000000000009';
 
 const row: MessageRow = {
   id: '00000000-0000-7000-8000-000000000003',
@@ -22,6 +23,8 @@ const row: MessageRow = {
 
 const publish = vi.fn();
 const assertCanRead = vi.fn<AccessService['assertCanRead']>();
+const can = vi.fn<AccessService['can']>();
+const canSendMessageFacts = vi.fn<AccessService['canSendMessageFacts']>();
 
 const readableChannel = {
   id: CHANNEL,
@@ -36,12 +39,20 @@ const readableChannel = {
 async function setup(repository: Partial<MessagesRepository>, access: Partial<AccessService> = {}) {
   publish.mockReset();
   assertCanRead.mockReset().mockResolvedValue(readableChannel);
+  can.mockReset().mockResolvedValue(true);
+  canSendMessageFacts.mockReset().mockReturnValue(true);
   const moduleRef = await Test.createTestingModule({
     providers: [
       MessagesService,
-      { provide: MessagesRepository, useValue: repository },
+      {
+        provide: MessagesRepository,
+        useValue: { findByKey: vi.fn().mockResolvedValue(null), ...repository },
+      },
       { provide: RealtimePublisher, useValue: { publish } },
-      { provide: AccessService, useValue: { assertCanRead, ...access } },
+      {
+        provide: AccessService,
+        useValue: { assertCanRead, can, canSendMessageFacts, ...access },
+      },
     ],
   }).compile();
   return moduleRef.get(MessagesService);
@@ -64,7 +75,7 @@ describe('MessagesService', () => {
       },
       created: true,
     });
-    expect(create).toHaveBeenCalledWith(CHANNEL, AUTHOR, KEY, 'hello');
+    expect(create).toHaveBeenCalledWith(CHANNEL, AUTHOR, KEY, 'hello', expect.any(Function));
   });
 
   it('passes a found row through with created: false', async () => {
@@ -99,6 +110,64 @@ describe('MessagesService', () => {
     await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('throws 403 without touching the repository when the channel denies sending', async () => {
+    const create = vi.fn();
+    const service = await setup({ create }, { can: vi.fn().mockResolvedValue(false) });
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('returns a stored retry before the send check, so an archived channel still answers it', async () => {
+    const create = vi.fn();
+    const can = vi.fn().mockResolvedValue(false);
+    const service = await setup({ create, findByKey: vi.fn().mockResolvedValue(row) }, { can });
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).resolves.toMatchObject({
+      created: false,
+      message: { id: row.id },
+    });
+    expect(can).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('a stored key from another channel is 409 before the send check', async () => {
+    const can = vi.fn().mockResolvedValue(true);
+    const service = await setup(
+      { create: vi.fn(), findByKey: vi.fn().mockResolvedValue({ ...row, channelId: OTHER }) },
+      { can },
+    );
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(can).not.toHaveBeenCalled();
+  });
+
+  it('checks read access before answering a retry', async () => {
+    const findByKey = vi.fn().mockResolvedValue(row);
+    const service = await setup({ findByKey });
+    assertCanRead.mockRejectedValueOnce(new NotFoundException());
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(findByKey).not.toHaveBeenCalled();
+  });
+
+  it('throws 403 when the locked in-transaction facts deny sending', async () => {
+    const service = await setup({ create: vi.fn().mockResolvedValue('forbidden') });
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('publishes message:new to the channel room after the repository resolves', async () => {
@@ -183,6 +252,31 @@ describe('MessagesService', () => {
 
     expect(result.messages.map((m) => m.seq)).toEqual(['6', '7']);
     expect(result.hasMore).toBe(true);
+  });
+
+  it('beforeSeq reads before it as a BigInt and trims the extra oldest row into hasMore', async () => {
+    const rows = [5n, 6n, 7n].map((seq) => ({
+      ...row,
+      id: `${row.id.slice(0, -1)}${String(seq)}`,
+      seq,
+    }));
+    const findBefore = vi.fn().mockResolvedValue(rows);
+    const service = await setup({ findBefore });
+
+    const result = await service.list(CHANNEL, AUTHOR, { beforeSeq: '8', limit: 2 });
+
+    expect(findBefore).toHaveBeenCalledWith(CHANNEL, 8n, 3);
+    expect(result.messages.map((m) => m.seq)).toEqual(['6', '7']);
+    expect(result.hasMore).toBe(true);
+  });
+
+  it('beforeSeq with exactly limit older rows has hasMore false', async () => {
+    const service = await setup({ findBefore: vi.fn().mockResolvedValue([row]) });
+
+    const result = await service.list(CHANNEL, AUTHOR, { beforeSeq: '8', limit: 1 });
+
+    expect(result).toMatchObject({ hasMore: false });
+    expect(result.messages).toHaveLength(1);
   });
 
   it('afterSeq reads after it as a BigInt and trims the extra row into hasMore', async () => {

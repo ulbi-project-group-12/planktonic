@@ -1,1 +1,17 @@
-{}
+{
+  "feed": {
+    "label": "Channel messages",
+    "loading": "Loading messages",
+    "loadFailed": "Couldn't load messages.",
+    "emptyTitle": "No messages in this channel yet",
+    "emptyHint": "Write the first message below.",
+    "unknownAuthor": "Member"
+  },
+  "composer": {
+    "form": "Send a message",
+    "label": "Message",
+    "placeholder": "Write a message",
+    "send": "Send",
+    "failed": "Couldn't send the message. Try again."
+  }
+}

@@ -67,6 +67,7 @@ export const ErrorCode = {
   channelname_taken: 'channel.name_taken',
   channelcreate_forbidden: 'channel.create_forbidden',
   messageclient_msg_id_reused: 'message.client_msg_id_reused',
+  messagesend_forbidden: 'message.send_forbidden',
   invitenot_found: 'invite.not_found',
   inviteexpired: 'invite.expired',
   inviteconsumed: 'invite.consumed',

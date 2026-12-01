@@ -86,6 +86,21 @@ describe('GET messages pages (UL-130)', () => {
     expect(await page(channelId, { afterSeq: '99' })).toEqual({ seqs: [], hasMore: false });
   });
 
+  it('beforeSeq returns the newest older page, ascending, with hasMore for older rows', async () => {
+    const channelId = await createChannel(stand.prisma);
+    await postMany(channelId, 5);
+
+    expect(await page(channelId, { beforeSeq: '4' })).toEqual({
+      seqs: ['1', '2', '3'],
+      hasMore: false,
+    });
+    expect(await page(channelId, { beforeSeq: '4', limit: '2' })).toEqual({
+      seqs: ['2', '3'],
+      hasMore: true,
+    });
+    expect(await page(channelId, { beforeSeq: '1' })).toEqual({ seqs: [], hasMore: false });
+  });
+
   it('an empty channel is an empty page without more', async () => {
     const channelId = await createChannel(stand.prisma);
 
@@ -128,6 +143,10 @@ describe('GET messages pages (UL-130)', () => {
     { afterSeq: '-1' },
     { afterSeq: '1e2' },
     { afterSeq: '9223372036854775808' },
+    { beforeSeq: '0' },
+    { beforeSeq: '-1' },
+    { beforeSeq: '9223372036854775808' },
+    { afterSeq: '1', beforeSeq: '3' },
     { limit: '0' },
   ])('returns 400 for %j', async (query) => {
     const channelId = await createChannel(stand.prisma);

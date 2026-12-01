@@ -277,6 +277,42 @@ describe('AccessService', () => {
     }
   });
 
+  it('channel.message.send is channel.read plus an unarchived channel', async () => {
+    repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+    repository.findProjectRole.mockResolvedValue('MEMBER');
+    const row = { ...channel, type: 'PUBLIC' as const, archivedAt: null };
+
+    await expect(service.can(user, 'channel.message.send', { channel: row })).resolves.toBe(true);
+    await expect(
+      service.can(user, 'channel.message.send', {
+        channel: { ...row, archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+      }),
+    ).resolves.toBe(false);
+    // A row without archive facts is unknown, not implicitly sendable.
+    await expect(
+      service.can(user, 'channel.message.send', { channel: { ...channel, type: 'PUBLIC' } }),
+    ).resolves.toBe(false);
+  });
+
+  it('decides message sending from locked facts alone', () => {
+    const facts = {
+      channel: { ...channel, type: 'PUBLIC' as const, archivedAt: null },
+      workspaceRole: MEMBER,
+      projectRole: 'MEMBER' as const,
+      channelRole: null,
+    };
+
+    expect(service.canSendMessageFacts(facts)).toBe(true);
+    expect(
+      service.canSendMessageFacts({
+        ...facts,
+        channel: { ...facts.channel, archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+      }),
+    ).toBe(false);
+    expect(service.canSendMessageFacts({ ...facts, projectRole: null })).toBe(false);
+    expect(repository.findWorkspaceRole).not.toHaveBeenCalled();
+  });
+
   it.each([
     [MEMBER, 'MEMBER', true],
     [MEMBER, 'ADMIN', true],

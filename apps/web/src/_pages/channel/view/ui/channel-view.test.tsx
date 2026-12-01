@@ -1,9 +1,10 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
+import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
 
@@ -42,6 +43,17 @@ async function postChannel(body: Record<string, unknown>): Promise<{ id: string 
   return (await response.json()) as { id: string };
 }
 
+async function postMessage(channelId: string, body: string): Promise<void> {
+  const response = await fetch(`http://api.example.invalid/api/channels/${channelId}/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ clientMsgId: uuidv7(), body }),
+  });
+  if (!response.ok) {
+    throw new Error(`postMessage failed: ${String(response.status)} ${await response.text()}`);
+  }
+}
+
 const view = (channelId = CHANNEL_ID) => <ChannelView workspaceSlug={SLUG} channelId={channelId} />;
 
 describe('ChannelView', () => {
@@ -74,6 +86,194 @@ describe('ChannelView', () => {
     expect(await screen.findByRole('heading', { name: 'общий' })).toBeInTheDocument();
     expect(screen.getByText('В пространстве Alpha Team')).toBeInTheDocument();
     expect(screen.getByText('Общие обсуждения')).toBeInTheDocument();
+    expect(await screen.findByText('No messages in this channel yet')).toBeInTheDocument();
+  });
+
+  it('shows stored messages with author, time and text', async () => {
+    const channel = await postChannel({ name: 'история' });
+    await postMessage(channel.id, 'Привет из истории');
+    renderWithApi(view(channel.id));
+
+    const text = await screen.findByText('Привет из истории');
+    const item = text.closest('li');
+    expect(item).toHaveTextContent('Ada');
+    expect(item?.querySelector('time')).not.toBeNull();
+    expect(screen.queryByText('No messages in this channel yet')).not.toBeInTheDocument();
+  });
+
+  it('sends a message and shows it again after a full remount', async () => {
+    const channel = await postChannel({ name: 'отправка' });
+    const user = userEvent.setup();
+    const first = renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'Первое сообщение');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(await screen.findByText('Первое сообщение')).toBeInTheDocument();
+    expect(input).toHaveValue('');
+
+    first.unmount();
+    renderWithApi(view(channel.id));
+    expect(await screen.findByText('Первое сообщение')).toBeInTheDocument();
+  });
+
+  it('keeps the draft and explains a failed send', async () => {
+    const channel = await postChannel({ name: 'ошибки отправки' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'Не отправилось');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(await screen.findByText("Couldn't send the message. Try again.")).toBeInTheDocument();
+    expect(input).toHaveValue('Не отправилось');
+  });
+
+  it('retries a failed send with the same clientMsgId, then starts a new key', async () => {
+    const channel = await postChannel({ name: 'повтор' });
+    const keys: string[] = [];
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+        const body = (await request.clone().json()) as { clientMsgId: string };
+        keys.push(body.clientMsgId);
+        // The first attempt is lost on the network; later ones fall through to the stateful mock.
+        return keys.length === 1 ? HttpResponse.error() : undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'Once');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText("Couldn't send the message. Try again.")).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Once')).toBeInTheDocument();
+
+    await user.type(input, 'Twice');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Twice')).toBeInTheDocument();
+
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('shows a message sent while the first history load is still pending', async () => {
+    const channel = await postChannel({ name: 'ранняя отправка' });
+    let releaseFirstLoad = () => {};
+    const firstLoadHeld = new Promise<void>((resolve) => {
+      releaseFirstLoad = resolve;
+    });
+    let gets = 0;
+    server.use(
+      http.get(`*/api/channels/${channel.id}/messages`, async () => {
+        gets += 1;
+        if (gets > 1) return undefined;
+        // The first load read the channel before the send committed: an empty page, answered late.
+        await firstLoadHeld;
+        return HttpResponse.json({ messages: [], hasMore: false });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'early');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Message')).toHaveValue('');
+    });
+    releaseFirstLoad();
+
+    expect(await screen.findByText('early')).toBeInTheDocument();
+  });
+
+  it('scrolls to a sent message also when the fifty-row page is already full', async () => {
+    const channel = await postChannel({ name: 'полная страница' });
+    for (let i = 1; i <= 50; i += 1) await postMessage(channel.id, `old ${String(i)}`);
+    // jsdom lays nothing out: give lists a height so "scrolled to the end" is observable.
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+    list.scrollTop = 0;
+    await user.type(screen.getByLabelText('Message'), 'newest');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(await within(list).findByText('newest')).toBeInTheDocument();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+    expect(list.scrollTop).toBe(1000);
+    height.mockRestore();
+  });
+
+  it('lands on the newest message again after a failed refetch is retried', async () => {
+    const channel = await postChannel({ name: 'после ошибки' });
+    await postMessage(channel.id, 'kept');
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(view(channel.id));
+    await screen.findByText('kept');
+
+    // A background refetch fails: the error state replaces the list, the cached page stays.
+    server.use(
+      http.get(
+        `*/api/channels/${channel.id}/messages`,
+        () => HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+        { once: true },
+      ),
+    );
+    await queryClient.refetchQueries();
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    await waitFor(() => {
+      expect(list.scrollTop).toBe(1000);
+    });
+    height.mockRestore();
+  });
+
+  it('shows the api reason when sending is forbidden', async () => {
+    const channel = await postChannel({ name: 'архив' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json(
+          {
+            statusCode: 403,
+            code: 'message.send_forbidden',
+            message: 'Message sending forbidden',
+            error: 'Forbidden',
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'hi');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(
+      await screen.findByText('You cannot send messages to this channel.'),
+    ).toBeInTheDocument();
+  });
+
+  it('speaks Russian in the feed and the composer', async () => {
+    const channel = await postChannel({ name: 'русский' });
+    renderWithApi(view(channel.id), { locale: 'ru' });
+
+    expect(await screen.findByText('В канале пока нет сообщений')).toBeInTheDocument();
+    expect(screen.getByLabelText('Сообщение')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeInTheDocument();
   });
 
   it('answers "not found or no access" for a channel the api does not know', async () => {
