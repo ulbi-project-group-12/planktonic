@@ -9,6 +9,7 @@ import {
   SIGNED_OUT_FLAG_KEY,
   sessionStore,
   signIn,
+  signInWithEmailLink,
   signOut,
 } from './session';
 import { bumpSessionGeneration } from './session-generation';
@@ -760,4 +761,28 @@ it('leaves a restore in flight to finish by itself when another tab signs out', 
   signOutInAnotherTab('other-tab-sign-out');
 
   expect(sessionStore.getState()).toMatchObject({ restoreStatus: 'pending', signedOut: false });
+});
+
+it('reports an email-link sign-in that a newer cross-tab sign-out rejected', async () => {
+  const verify = Promise.withResolvers<Response>();
+  vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(verify.promise);
+
+  const signingIn = signInWithEmailLink({ token: 'A'.repeat(43) });
+  localStorage.setItem(SIGNED_OUT_FLAG_KEY, 'another-tab-sign-out');
+  verify.resolve(Response.json({ accessToken: 'stale-token', next: '/invite/abc' }));
+
+  await expect(signingIn).resolves.toEqual({ accepted: false });
+  expect(sessionStore.getState()).toMatchObject({ accessToken: undefined, signedOut: true });
+});
+
+it('reports an accepted email-link sign-in with its return address', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json({ accessToken: 'link-token', next: '/invite/abc' }),
+  );
+
+  await expect(signInWithEmailLink({ token: 'A'.repeat(43) })).resolves.toEqual({
+    accepted: true,
+    next: '/invite/abc',
+  });
+  expect(sessionStore.getState().accessToken).toBe('link-token');
 });

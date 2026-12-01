@@ -308,6 +308,9 @@ catalogs:
     next-intl:
       specifier: 4.15.1
       version: 4.15.1
+    nodemailer:
+      specifier: 10.5.0
+      version: 10.5.0
     orval:
       specifier: 8.47.0
       version: 8.47.0
@@ -481,6 +484,9 @@ importers:
       nestjs-pino:
         specifier: 'catalog:'
         version: 5.3.1(@nestjs/common@12.3.2(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.3.2)(pino-http@11.0.0)(pino@10.4.0)(rxjs@7.8.2)
+      nodemailer:
+        specifier: 'catalog:'
+        version: 10.5.0
       pg:
         specifier: 'catalog:'
         version: 8.23.1
@@ -5920,6 +5926,10 @@ packages:
   node-releases@2.0.61:
     resolution: {integrity: sha512-5NUN6QCxNFrS9oEA9RPS+d0AP+ooGBzzovY2JhIpDRHacPvOhHjXjUsUMX9qp4nLHZ+5jVgXB2jj/P4arGOE/g==}
     engines: {node: '>=18'}
+
+  nodemailer@10.5.0:
+    resolution: {integrity: sha512-L/w/HH5MqpzMDuZD7fQdt/+KqymuvrpaApaIjAH2XA3ILePwlcvXCVVvP75xVrXCEt2ggK2marrrHHFB5Qu0kA==}
+    engines: {node: '>=20.0.0'}
 
   npm-run-path@6.0.0:
     resolution: {integrity: sha512-9qny7Z9DsQU8Ou39ERsPU4OZQlSTP47ShQzuKZ6PRXpYLtIFgl/DEBYEXKlvcEa+9tHVcK8CF81Y2V72qaZhWA==}
@@ -12340,6 +12350,8 @@ snapshots:
   node-gyp-build@4.8.4: {}
 
   node-releases@2.0.61: {}
+
+  nodemailer@10.5.0: {}
 
   npm-run-path@6.0.0:
     dependencies:

@@ -144,6 +144,24 @@ export {
   LoginRateLimitResponseSchema,
 } from './auth/login.js';
 export {
+  EMAIL_LINK_CODE_PATTERN,
+  EMAIL_LINK_NEXT_PATTERN,
+  EMAIL_LINK_TOKEN_PATTERN,
+  EMAIL_LINK_TTL_MINUTES,
+  EmailLinkCodeVerifySchema,
+  type EmailLinkRateLimitResponse,
+  EmailLinkRateLimitResponseSchema,
+  type EmailLinkRequest,
+  type EmailLinkRequestResponse,
+  EmailLinkRequestResponseSchema,
+  EmailLinkRequestSchema,
+  EmailLinkTokenVerifySchema,
+  type EmailLinkVerifyRequest,
+  EmailLinkVerifyRequestSchema,
+  type EmailLinkVerifyResponse,
+  EmailLinkVerifyResponseSchema,
+} from './auth/email-link.js';
+export {
   type RefreshResponse,
   RefreshResponseSchema,
   RefreshUnauthorizedResponseSchema,

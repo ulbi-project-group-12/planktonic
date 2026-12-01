@@ -1,0 +1,124 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import type { Env } from '../../../core/config/env.js';
+import { apiError } from '../../../core/errors/api-error.js';
+import { type CreateSessionData, SessionRepository } from './session.repository.js';
+
+const REFRESH_TTL_DAYS = 7;
+
+export interface IssuedSession {
+  accessToken: string;
+  refreshToken: string;
+  sessionId: string;
+}
+
+/** Signed tokens plus the sessions row that makes them valid, not written yet. */
+export interface PreparedSession extends IssuedSession {
+  row: CreateSessionData;
+}
+
+/**
+ * Starts a device session for a user who has just proved who they are: a sessions row with the
+ * refresh token's hash, a 7-day refresh token for the cookie and a 15-minute access token. Every
+ * sign-in method (password, email link) ends here, so refresh, logout and the guard see one kind
+ * of session.
+ */
+@Injectable()
+export class SessionIssuer {
+  constructor(
+    private readonly sessionRepository: SessionRepository,
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService<Env>,
+  ) {}
+
+  /** Throws 503 when the signing secrets are missing; callers check this before any work. */
+  secrets(): { accessSecret: string; refreshSecret: string } {
+    const accessSecret = this.config.get('JWT_ACCESS_SECRET', { infer: true });
+    const refreshSecret = this.config.get('JWT_REFRESH_SECRET', { infer: true });
+    if (!accessSecret || !refreshSecret) {
+      throw apiError(503, 'service.unavailable', { message: 'Login is unavailable' });
+    }
+    return { accessSecret, refreshSecret };
+  }
+
+  async issue(userId: string, userAgent?: string): Promise<IssuedSession> {
+    const { row, ...session } = await this.prepare(userId, userAgent);
+    await this.sessionRepository.create(row);
+    return session;
+  }
+
+  /**
+   * Signs the tokens of a new session without writing it: the caller inserts `row` inside its own
+   * transaction, so the session exists only if whatever else that transaction does commits too.
+   */
+  async prepare(userId: string, userAgent?: string): Promise<PreparedSession> {
+    const { accessSecret, refreshSecret } = this.secrets();
+    const sessionId = randomUUID();
+    const jti = randomUUID();
+    const expiresAt = new Date(Date.now() + REFRESH_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+    const refreshToken = await this.jwt.signAsync(
+      { sub: userId, sid: sessionId, jti, exp: Math.floor(expiresAt.getTime() / 1000) },
+      { secret: refreshSecret, algorithm: 'HS256' },
+    );
+    const refreshTokenHash = createHash('sha256').update(refreshToken).digest('hex');
+
+    const { browser, os } = parseUserAgent(userAgent);
+    const row: CreateSessionData = {
+      id: sessionId,
+      userId,
+      browser,
+      os,
+      refreshTokenHash,
+      expiresAt,
+    };
+
+    const accessToken = await this.jwt.signAsync(
+      { sub: userId, sid: sessionId },
+      { secret: accessSecret, algorithm: 'HS256', expiresIn: '15m' },
+    );
+    return { accessToken, refreshToken, sessionId, row };
+  }
+}
+
+export function parseUserAgent(userAgent?: string): { browser: string | null; os: string | null } {
+  if (!userAgent) return { browser: null, os: null };
+
+  const browserMatch =
+    /(Edg|OPR|YaBrowser|CriOS|FxiOS)\/(\d+)/i.exec(userAgent) ??
+    /(Chrome|Firefox|Safari|Edge|Opera)\/(\d+)/i.exec(userAgent);
+  const [, browserName = '', matchedMajor = ''] = browserMatch ?? [];
+  const browserAliases: Record<string, string> = {
+    edg: 'Edge',
+    opr: 'Opera',
+    yabrowser: 'YaBrowser',
+    crios: 'Chrome',
+    fxios: 'Firefox',
+  };
+  // Safari names its release in `Version/17.4`; the number after `Safari/` is the WebKit build.
+  const browserMajor =
+    browserName.toLowerCase() === 'safari'
+      ? (/Version\/(\d+)/i.exec(userAgent)?.[1] ?? matchedMajor)
+      : matchedMajor;
+  const browser = browserName
+    ? `${browserAliases[browserName.toLowerCase()] ?? browserName} ${browserMajor}`
+    : null;
+
+  const osMatch =
+    /Windows NT (\d+\.\d+)|Mac OS X (\d+[._]\d+)|Android (\d+)|iPhone OS (\d+[._]\d+)/i.exec(
+      userAgent,
+    );
+  let os: string | null = null;
+  if (osMatch) {
+    if (osMatch[1]) os = `Windows ${osMatch[1]}`;
+    else if (osMatch[2]) os = `macOS ${osMatch[2].replace(/_/g, '.')}`;
+    else if (osMatch[3]) os = `Android ${osMatch[3]}`;
+    else if (osMatch[4]) os = `iOS ${osMatch[4].replace(/_/g, '.')}`;
+  } else if (/Linux/i.test(userAgent)) {
+    os = 'Linux';
+  }
+
+  return { browser, os };
+}

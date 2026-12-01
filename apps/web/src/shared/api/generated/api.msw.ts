@@ -28,6 +28,16 @@ import type {
   AuthRegister400,
   AuthRegister409,
   AuthRegisterBody,
+  AuthRequestEmailLink202,
+  AuthRequestEmailLink400,
+  AuthRequestEmailLink429,
+  AuthRequestEmailLink503,
+  AuthRequestEmailLinkBody,
+  AuthVerifyEmailLink200,
+  AuthVerifyEmailLink400,
+  AuthVerifyEmailLink429,
+  AuthVerifyEmailLink503,
+  AuthVerifyEmailLinkBody,
   ChannelCreate201,
   ChannelCreate400,
   ChannelCreate401,
@@ -346,6 +356,158 @@ export const getAuthLogoutResponseMock200 = (
 export const getAuthLogoutResponseMock503 = (
   overrideResponse: Partial<Extract<AuthLogout503, object>> = {},
 ): AuthLogout503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthRequestEmailLinkResponseMock = (
+  overrideResponse: Partial<Extract<AuthRequestEmailLink202, object>> = {},
+): AuthRequestEmailLink202 => ({
+  expiresInMinutes: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthRequestEmailLinkResponseMock202 = (
+  overrideResponse: Partial<Extract<AuthRequestEmailLink202, object>> = {},
+): AuthRequestEmailLink202 => ({
+  expiresInMinutes: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthRequestEmailLinkResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthRequestEmailLink400, object>> = {},
+): AuthRequestEmailLink400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthRequestEmailLinkResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthRequestEmailLink429, object>> = {},
+): AuthRequestEmailLink429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement([
+    'auth.too_many_email_link_requests',
+    'auth.too_many_email_link_attempts',
+  ] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthRequestEmailLinkResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthRequestEmailLink503, object>> = {},
+): AuthRequestEmailLink503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthVerifyEmailLinkResponseMock = (
+  overrideResponse: Partial<Extract<AuthVerifyEmailLink200, object>> = {},
+): AuthVerifyEmailLink200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthVerifyEmailLinkResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthVerifyEmailLink200, object>> = {},
+): AuthVerifyEmailLink200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthVerifyEmailLinkResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthVerifyEmailLink400, object>> = {},
+): AuthVerifyEmailLink400 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthVerifyEmailLinkResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthVerifyEmailLink429, object>> = {},
+): AuthVerifyEmailLink429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement([
+    'auth.too_many_email_link_requests',
+    'auth.too_many_email_link_attempts',
+  ] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthVerifyEmailLinkResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthVerifyEmailLink503, object>> = {},
+): AuthVerifyEmailLink503 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -2854,6 +3016,246 @@ export const getAuthLogoutMockHandler503 = (
             ? await overrideResponse(info)
             : overrideResponse
           : getAuthLogoutResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestEmailLinkMockHandler = (
+  overrideResponse?:
+    | AuthRequestEmailLink202
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0],
+      ) => Promise<AuthRequestEmailLink202> | AuthRequestEmailLink202),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestEmailLinkBody>(
+    '*/api/auth/email-link',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestEmailLinkResponseMock(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestEmailLinkMockHandler202 = (
+  overrideResponse?:
+    | AuthRequestEmailLink202
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0],
+      ) => Promise<AuthRequestEmailLink202> | AuthRequestEmailLink202),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestEmailLinkBody>(
+    '*/api/auth/email-link',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestEmailLinkResponseMock202(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestEmailLinkMockHandler400 = (
+  overrideResponse?:
+    | AuthRequestEmailLink400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0],
+      ) => Promise<AuthRequestEmailLink400> | AuthRequestEmailLink400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestEmailLinkBody>(
+    '*/api/auth/email-link',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestEmailLinkResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestEmailLinkMockHandler429 = (
+  overrideResponse?:
+    | AuthRequestEmailLink429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0],
+      ) => Promise<AuthRequestEmailLink429> | AuthRequestEmailLink429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestEmailLinkBody>(
+    '*/api/auth/email-link',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestEmailLinkResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestEmailLinkMockHandler503 = (
+  overrideResponse?:
+    | AuthRequestEmailLink503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0],
+      ) => Promise<AuthRequestEmailLink503> | AuthRequestEmailLink503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestEmailLinkBody>(
+    '*/api/auth/email-link',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestEmailLinkResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthVerifyEmailLinkMockHandler = (
+  overrideResponse?:
+    | AuthVerifyEmailLink200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
+      ) => Promise<AuthVerifyEmailLink200> | AuthVerifyEmailLink200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthVerifyEmailLinkBody>(
+    '*/api/auth/email-link/verify',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthVerifyEmailLinkResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthVerifyEmailLinkMockHandler200 = (
+  overrideResponse?:
+    | AuthVerifyEmailLink200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
+      ) => Promise<AuthVerifyEmailLink200> | AuthVerifyEmailLink200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthVerifyEmailLinkBody>(
+    '*/api/auth/email-link/verify',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthVerifyEmailLinkResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthVerifyEmailLinkMockHandler400 = (
+  overrideResponse?:
+    | AuthVerifyEmailLink400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
+      ) => Promise<AuthVerifyEmailLink400> | AuthVerifyEmailLink400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthVerifyEmailLinkBody>(
+    '*/api/auth/email-link/verify',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthVerifyEmailLinkResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthVerifyEmailLinkMockHandler429 = (
+  overrideResponse?:
+    | AuthVerifyEmailLink429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
+      ) => Promise<AuthVerifyEmailLink429> | AuthVerifyEmailLink429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthVerifyEmailLinkBody>(
+    '*/api/auth/email-link/verify',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthVerifyEmailLinkResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthVerifyEmailLinkMockHandler503 = (
+  overrideResponse?:
+    | AuthVerifyEmailLink503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
+      ) => Promise<AuthVerifyEmailLink503> | AuthVerifyEmailLink503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthVerifyEmailLinkBody>(
+    '*/api/auth/email-link/verify',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthVerifyEmailLinkResponseMock503(),
         { status: 503 },
       );
     },
@@ -5822,6 +6224,8 @@ export const getApiMock = () => [
   getAuthMeMockHandler(),
   getAuthRefreshMockHandler(),
   getAuthLogoutMockHandler(),
+  getAuthRequestEmailLinkMockHandler(),
+  getAuthVerifyEmailLinkMockHandler(),
   getHealthLiveMockHandler(),
   getHealthReadyMockHandler(),
   getMessagesCreateMockHandler(),

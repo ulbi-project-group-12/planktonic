@@ -40,6 +40,7 @@
     "@socket.io/redis-streams-adapter": "catalog:",
     "argon2": "catalog:",
     "nestjs-pino": "catalog:",
+    "nodemailer": "catalog:",
     "pg": "catalog:",
     "pino": "catalog:",
     "pino-http": "catalog:",

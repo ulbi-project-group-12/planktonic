@@ -51,7 +51,11 @@
       "email_taken": "This email is already registered: sign in or use another one.",
       "password_too_short": "Password must be at least {minimum, plural, one {# character} other {# characters}}.",
       "password_compromised": "This password is too common or has appeared in a data breach. Choose another one.",
-      "passwords_mismatch": "Passwords do not match."
+      "passwords_mismatch": "Passwords do not match.",
+      "email_link_invalid": "This link or code is wrong, used or expired. Request a new email.",
+      "too_many_email_link_requests": "Too many emails requested. Try again later.",
+      "too_many_email_link_attempts": "Too many sign-in attempts. Try again later.",
+      "email_link_unavailable": "Signing in by email isn’t available right now. Use your password."
     },
     "user": {
       "time_zone_invalid": "Choose a time zone from the list."

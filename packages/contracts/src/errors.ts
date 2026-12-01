@@ -49,6 +49,10 @@ export const ERROR_MESSAGES = {
   'auth.password_compromised':
     'This password is too common or has appeared in a data breach. Choose another one.',
   'auth.passwords_mismatch': 'Passwords must match',
+  'auth.email_link_invalid': 'This sign-in link or code is invalid or has expired',
+  'auth.too_many_email_link_requests': 'Too many sign-in letters requested',
+  'auth.too_many_email_link_attempts': 'Too many sign-in attempts',
+  'auth.email_link_unavailable': 'Sign-in by email is unavailable',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 

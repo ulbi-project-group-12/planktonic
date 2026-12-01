@@ -22,8 +22,11 @@ export {
   ensureSessionHandlers,
   refreshAccessToken,
   restoreSession,
+  SIGNED_OUT_FLAG_KEY,
   sessionStore,
   signIn,
+  signInWithEmailLink,
+  type EmailLinkSignIn,
   signOut,
 } from './session';
 // Every generated hook, query key and options helper. A new operation needs no edit here.
