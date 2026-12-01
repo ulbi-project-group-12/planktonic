@@ -21,6 +21,7 @@
       "connecting": "connecting…",
       "connected": "connected",
       "syncing": "catching up…",
+      "reconnecting": "reconnecting…",
       "offline": "offline"
     }
   },

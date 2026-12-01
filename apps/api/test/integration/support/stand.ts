@@ -4,7 +4,7 @@
 //   const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
 //   it('...', async () => {
 //     const [one, two] = stand.apps;
-//     const b = await stand.connect(two!, 'B');
+//     const b = await stand.connect(two!, 'B'); // signed in as the seeded user
 //     const event = waitForEvent(b, MESSAGE_NEW_EVENT);
 //     ...
 //   });
@@ -27,6 +27,7 @@ import { INSTANCE_ID } from '../../../src/core/instance/instance-id.provider.js'
 import { configureRealtime } from '../../../src/core/realtime/realtime.setup.js';
 import { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { cancelWaits, describeAs, EVENT_TIMEOUT_MS } from './events.js';
+import { accessToken } from './http.js';
 import { type NetworkLink, openLink } from './network.js';
 import {
   assertConnectedToTestStores,
@@ -51,6 +52,17 @@ export interface StartOptions {
 }
 
 export interface ConnectOptions {
+  /**
+   * The user the client is signed in as (UL-184): the stand opens a session for them and sends
+   * its access token in the handshake. Default: the user seeded by resetData. The rooms are
+   * read from the database during the handshake, so arrange memberships before connecting.
+   */
+  as?: string;
+  /**
+   * The exact handshake token instead of a fresh one for `as`; `null` sends no token at all.
+   * For the refusal cases.
+   */
+  token?: string | null;
   /**
    * Connect through this link (from `stand.link(app)`) instead of straight to the app, with
    * socket.io's own reconnection on: after `link.drop()` the client keeps retrying and comes back
@@ -80,11 +92,21 @@ export interface Stand {
   closeApp(app: INestApplication): Promise<void>;
   instanceIdOf(app: INestApplication): string;
   /**
-   * Connects a websocket-only client and resolves on `connect`. Without `through` it does not
+   * Connects a websocket-only client, signed in (`as`), and resolves on `connect`: the server
+   * has then checked the token and joined the rooms. Without `through` it does not
    * reconnect. The label names the client in every waitForEvent timeout. Inside a test it is
    * closed after that test.
    */
   connect(app: INestApplication, label: string, options?: ConnectOptions): Promise<Socket>;
+  /**
+   * The same handshake, expected to be refused: resolves with the `connect_error` the client got
+   * (its `data.code` says why) and rejects if the server let the client in.
+   */
+  refused(
+    app: INestApplication,
+    label: string,
+    options?: Omit<ConnectOptions, 'through'>,
+  ): Promise<Error & { data?: unknown }>;
   /**
    * A TCP link to `app` that the test can cut (`drop`) and restore, for a network-like loss
    * (support/network.ts). Inside a test it is closed after that test, after its clients.
@@ -211,6 +233,31 @@ export function useStand(options: StandOptions): Stand {
     if (index !== -1) list.splice(index, 1);
   };
 
+  /** A client for `app` with its handshake token, tracked for teardown, not connected yet. */
+  const open = async (
+    app: INestApplication,
+    label: string,
+    { through, as, token }: ConnectOptions,
+  ): Promise<Socket> => {
+    const appUrl = await app.getUrl();
+    if (through && through.target !== appUrl) {
+      throw new Error(`Client "${label}": the link goes to ${through.target}, not ${appUrl}`);
+    }
+    const handshakeToken = token === undefined ? await accessToken(app, as) : token;
+    const client = io(through?.url ?? appUrl, {
+      autoConnect: false,
+      transports: ['websocket'],
+      ...(through ? RECONNECT_OPTIONS : { reconnection: false }),
+      forceNew: true,
+      timeout: EVENT_TIMEOUT_MS,
+      // The contracts' SocketHandshakeAuth; a reconnect behind a link sends the same token.
+      ...(handshakeToken === null ? {} : { auth: { token: handshakeToken } }),
+    });
+    describeAs(client, label, stand.instanceIdOf(app));
+    current.clients.push(client);
+    return client;
+  };
+
   const stand: Stand = {
     get apps() {
       return apps;
@@ -254,20 +301,7 @@ export function useStand(options: StandOptions): Stand {
     },
 
     async connect(app, label, connectOptions = {}) {
-      const { through } = connectOptions;
-      const appUrl = await app.getUrl();
-      if (through && through.target !== appUrl) {
-        throw new Error(`Client "${label}": the link goes to ${through.target}, not ${appUrl}`);
-      }
-      const client = io(through?.url ?? appUrl, {
-        autoConnect: false,
-        transports: ['websocket'],
-        ...(through ? RECONNECT_OPTIONS : { reconnection: false }),
-        forceNew: true,
-        timeout: EVENT_TIMEOUT_MS,
-      });
-      describeAs(client, label, stand.instanceIdOf(app));
-      current.clients.push(client);
+      const client = await open(app, label, connectOptions);
       await new Promise<void>((resolve, reject) => {
         const onConnect = (): void => {
           client.off('connect_error', onError);
@@ -282,6 +316,23 @@ export function useStand(options: StandOptions): Stand {
         client.connect();
       });
       return client;
+    },
+
+    async refused(app, label, connectOptions = {}) {
+      const client = await open(app, label, connectOptions);
+      return new Promise((resolve, reject) => {
+        const onConnect = (): void => {
+          client.off('connect_error', onError);
+          reject(new Error(`Client "${label}" was let in, but a refusal was expected`));
+        };
+        const onError = (error: Error): void => {
+          client.off('connect', onConnect);
+          resolve(error);
+        };
+        client.once('connect', onConnect);
+        client.once('connect_error', onError);
+        client.connect();
+      });
     },
 
     async link(app) {

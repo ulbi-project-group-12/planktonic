@@ -124,9 +124,16 @@ export {
 } from './feed-sync.js';
 export {
   type ClientToServerEvents,
+  CONNECTION_STATES,
+  type ConnectionState,
   MESSAGE_NEW_EVENT,
   MessageNewEvent,
   type ServerToClientEvents,
+  SOCKET_CONNECT_ERROR_CODES,
+  SOCKET_PATH,
+  type SocketConnectErrorCode,
+  SocketConnectErrorData,
+  SocketHandshakeAuth,
 } from './realtime.js';
 export {
   ERROR_CODES,

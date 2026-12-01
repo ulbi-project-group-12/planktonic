@@ -347,8 +347,8 @@ export class AccessService {
   }
 
   /**
-   * Ids of every channel `user` may read in the workspace — the room list for sockets and the
-   * filter for lists (ADR-0002 §4). Empty for anyone outside the workspace.
+   * Ids of every channel `user` may read in the workspace — the filter for lists (ADR-0002 §4).
+   * Empty for anyone outside the workspace.
    */
   async listReadableChannelIds(
     user: { id: string },
@@ -357,6 +357,15 @@ export class AccessService {
   ): Promise<string[]> {
     if ((await this.getWorkspaceRole(user, workspaceId)) === null) return [];
     const rows = await this.repository.listReadableChannelIds(user.id, workspaceId, projectId);
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * Ids of every channel `user` may read, in all their workspaces — the `channel:{id}` rooms of
+   * their sockets (ADR-0002 §4, UL-184). Empty for a deactivated account.
+   */
+  async listAllReadableChannelIds(user: { id: string }): Promise<string[]> {
+    const rows = await this.repository.listAllReadableChannelIds(user.id);
     return rows.map(({ id }) => id);
   }
 }
