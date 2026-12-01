@@ -41,7 +41,7 @@ export function LandingHeader() {
           </UiLink>
         </nav>
         <div className="flex items-center gap-2">
-          <LocaleSwitcher returnTo={routes.home()} />
+          <LocaleSwitcher />
           <ThemeSwitcher />
           <LandingLoginButton size="m" />
           <LandingCta size="m" className="hidden mobile-xl:inline-flex" />

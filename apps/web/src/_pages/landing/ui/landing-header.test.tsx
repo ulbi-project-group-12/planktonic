@@ -1,0 +1,39 @@
+import { screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithIntl } from '@/shared/lib/testing';
+import { LandingHeader } from './landing-header';
+
+let search = '';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/',
+  useSearchParams: () => new URLSearchParams(search),
+}));
+
+function returnToOf(name: string) {
+  const switcher = screen.getByRole('group', { name: 'Language' });
+  const href = within(switcher).getByRole('link', { name }).getAttribute('href') ?? '';
+  return new URL(href, 'http://localhost').searchParams.get('returnTo');
+}
+
+describe('LandingHeader language switch', () => {
+  beforeEach(() => {
+    search = '';
+  });
+
+  it('returns to the landing', () => {
+    renderWithIntl(<LandingHeader />);
+
+    expect(returnToOf('Русский')).toBe('/');
+    expect(returnToOf('English')).toBe('/');
+  });
+
+  it('keeps the landing query, e.g. campaign tags', () => {
+    search = 'utm_source=example&utm_medium=mail';
+    renderWithIntl(<LandingHeader />);
+
+    expect(returnToOf('Русский')).toBe('/?utm_source=example&utm_medium=mail');
+    expect(returnToOf('English')).toBe('/?utm_source=example&utm_medium=mail');
+  });
+});
