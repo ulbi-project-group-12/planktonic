@@ -33,6 +33,8 @@ export function CheckEmail({
   const [failure, setFailure] = useState<EmailLinkFailure>();
   const [resent, setResent] = useState(false);
   const [pause, setPause] = useState(RESEND_PAUSE_SECONDS);
+  // Set once the session is accepted: the page is leaving, and the code is spent.
+  const [signedIn, setSignedIn] = useState(false);
   // "Use a different email" unmounts this form: a sign-in that finishes afterwards keeps its
   // session (the person sent that code on purpose) but must not navigate away from the new form.
   const mountedRef = useRef(true);
@@ -56,7 +58,7 @@ export function CheckEmail({
   const onSubmit = async (event: { preventDefault: () => void }) => {
     event.preventDefault();
     // Signed in already: the navigation is under way, and the code is spent.
-    if (signIn.isPending || signIn.isSuccess) return;
+    if (signIn.isPending || signedIn) return;
     setFailure(undefined);
     const value = code.trim();
     if (!EMAIL_LINK_CODE_PATTERN.test(value)) {
@@ -68,6 +70,9 @@ export function CheckEmail({
       // The api returns the address the letter was requested from; `next` of this page is the same
       // request's, kept as a fallback.
       const result = await signIn.mutateAsync({ email, code: value });
+      // A sign-out in another tab won the race: this tab has no session, so nothing to go to.
+      if (!result.accepted) return;
+      setSignedIn(true);
       const destination = await destinationAfterSignIn(queryClient, result.next ?? next);
       if (mountedRef.current) router.push(destination);
     } catch (error) {
@@ -150,7 +155,7 @@ export function CheckEmail({
           type="submit"
           size="l"
           fullWidth
-          loading={signIn.isPending || signIn.isSuccess}
+          loading={signIn.isPending || signedIn}
           className="text-[15px] leading-6"
         >
           {t('emailLink.sent.submit')}

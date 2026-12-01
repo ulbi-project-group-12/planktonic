@@ -32,6 +32,19 @@ export function EmailLinkLandingPage() {
   const [link, setLink] = useState<LinkState>({ status: 'reading' });
   const [failure, setFailure] = useState<EmailLinkFailure>();
   const readRef = useRef(false);
+  // Set once the session is accepted: the page is leaving.
+  const [signedIn, setSignedIn] = useState(false);
+  // Leaving the page (Back) while verify or the workspace list is in flight must not be undone by
+  // a late navigation; the accepted session itself stays.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  // A call, not a property read, so each check after an await reads the current value.
+  const isActive = () => mountedRef.current;
 
   useEffect(() => {
     // StrictMode runs this twice; the first run already removed the fragment.
@@ -86,10 +99,14 @@ export function EmailLinkLandingPage() {
     try {
       // The return address (e.g. an invite) was kept by the api with the link, never put in it:
       // it can carry a secret, and link addresses reach access logs.
-      const { next } = await signIn.mutateAsync({ token: link.token });
-      router.push(await destinationAfterSignIn(queryClient, next));
+      const result = await signIn.mutateAsync({ token: link.token });
+      // A sign-out in another tab won the race: this tab has no session, so nothing to go to.
+      if (!result.accepted || !isActive()) return;
+      setSignedIn(true);
+      const destination = await destinationAfterSignIn(queryClient, result.next);
+      if (isActive()) router.push(destination);
     } catch (error) {
-      setFailure(classifyFailure(error));
+      if (isActive()) setFailure(classifyFailure(error));
     }
   };
 
@@ -122,7 +139,7 @@ export function EmailLinkLandingPage() {
         size="l"
         fullWidth
         autoFocus
-        loading={signIn.isPending || signIn.isSuccess}
+        loading={signIn.isPending || signedIn}
         onClick={() => {
           void onSignIn();
         }}

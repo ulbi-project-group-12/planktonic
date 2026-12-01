@@ -2,7 +2,12 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sessionStore, setAccessTokenProvider } from '@/shared/api';
+import {
+  clearSignedOutFlag,
+  SIGNED_OUT_FLAG_KEY,
+  sessionStore,
+  setAccessTokenProvider,
+} from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { EmailLinkLandingPage } from './email-link-landing-page';
@@ -78,6 +83,49 @@ describe('EmailLinkLandingPage', () => {
     await waitFor(() => {
       expect(push).toHaveBeenCalledWith(expect.stringMatching(/^\/workspaces/));
     });
+  });
+
+  it('keeps the session but does not navigate once the page is left', async () => {
+    const answer = Promise.withResolvers<undefined>();
+    server.use(
+      http.post('*/api/auth/email-link/verify', async () => {
+        await answer.promise;
+        return HttpResponse.json({ accessToken: 'late-token', next: '/invite/abc' });
+      }),
+    );
+    openLink(`#${TOKEN}`);
+    const user = userEvent.setup();
+    const { unmount } = renderWithApi(<EmailLinkLandingPage />, { locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+    unmount();
+    answer.resolve(undefined);
+
+    await waitFor(() => {
+      expect(sessionStore.getState().accessToken).toBe('late-token');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('stays put when a sign-out in another tab rejects the session', async () => {
+    server.use(
+      http.post('*/api/auth/email-link/verify', () => {
+        localStorage.setItem(SIGNED_OUT_FLAG_KEY, 'another-tab-sign-out');
+        return HttpResponse.json({ accessToken: 'stale-token' });
+      }),
+    );
+    openLink(`#${TOKEN}`);
+    const user = userEvent.setup();
+    renderWithApi(<EmailLinkLandingPage />, { locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => {
+      expect(sessionStore.getState().signedOut).toBe(true);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(push).not.toHaveBeenCalled();
+    expect(sessionStore.getState().accessToken).toBeUndefined();
+    clearSignedOutFlag();
   });
 
   it('explains a used or expired link in Russian and offers a new one', async () => {

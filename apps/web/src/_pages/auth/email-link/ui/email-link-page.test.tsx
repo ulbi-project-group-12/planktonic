@@ -2,7 +2,12 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { sessionStore, setAccessTokenProvider } from '@/shared/api';
+import {
+  clearSignedOutFlag,
+  SIGNED_OUT_FLAG_KEY,
+  sessionStore,
+  setAccessTokenProvider,
+} from '@/shared/api';
 import { MOCK_EMAIL_LINK_CODE } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -92,6 +97,25 @@ describe('EmailLinkPage', () => {
     await waitFor(() => {
       expect(push).toHaveBeenCalledWith('/invite/secret-token');
     });
+  });
+
+  it('does not navigate when a sign-out in another tab rejects the session', async () => {
+    server.use(
+      http.post('*/api/auth/email-link/verify', () => {
+        localStorage.setItem(SIGNED_OUT_FLAG_KEY, 'another-tab-sign-out');
+        return HttpResponse.json({ accessToken: 'stale-token' });
+      }),
+    );
+    const user = await requestLetter('en');
+    await user.type(await screen.findByLabelText('Code from the email'), MOCK_EMAIL_LINK_CODE);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => {
+      expect(sessionStore.getState().signedOut).toBe(true);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(push).not.toHaveBeenCalled();
+    clearSignedOutFlag();
   });
 
   it('signs in with the code and goes to the return address', async () => {
