@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
-import { SessionRepository } from './session.repository.js';
+import { type CreateSessionData, SessionRepository } from './session.repository.js';
 
 const REFRESH_TTL_DAYS = 7;
 
@@ -12,6 +12,11 @@ export interface IssuedSession {
   accessToken: string;
   refreshToken: string;
   sessionId: string;
+}
+
+/** Signed tokens plus the sessions row that makes them valid, not written yet. */
+export interface PreparedSession extends IssuedSession {
+  row: CreateSessionData;
 }
 
 /**
@@ -39,6 +44,16 @@ export class SessionIssuer {
   }
 
   async issue(userId: string, userAgent?: string): Promise<IssuedSession> {
+    const { row, ...session } = await this.prepare(userId, userAgent);
+    await this.sessionRepository.create(row);
+    return session;
+  }
+
+  /**
+   * Signs the tokens of a new session without writing it: the caller inserts `row` inside its own
+   * transaction, so the session exists only if whatever else that transaction does commits too.
+   */
+  async prepare(userId: string, userAgent?: string): Promise<PreparedSession> {
     const { accessSecret, refreshSecret } = this.secrets();
     const sessionId = randomUUID();
     const jti = randomUUID();
@@ -51,20 +66,20 @@ export class SessionIssuer {
     const refreshTokenHash = createHash('sha256').update(refreshToken).digest('hex');
 
     const { browser, os } = parseUserAgent(userAgent);
-    await this.sessionRepository.create({
+    const row: CreateSessionData = {
       id: sessionId,
       userId,
       browser,
       os,
       refreshTokenHash,
       expiresAt,
-    });
+    };
 
     const accessToken = await this.jwt.signAsync(
       { sub: userId, sid: sessionId },
       { secret: accessSecret, algorithm: 'HS256', expiresIn: '15m' },
     );
-    return { accessToken, refreshToken, sessionId };
+    return { accessToken, refreshToken, sessionId, row };
   }
 }
 

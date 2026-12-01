@@ -1,6 +1,7 @@
 // Passwordless sign-in by an emailed link or code (UL-458) on real Postgres and Redis, with two api
 // replicas: issuing, the same answer for unknown addresses, link and code sign-in, single use,
 // expiry, superseding, the wrong-code limit and the Redis rate limits both replicas share.
+import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import {
   EmailLinkRateLimitResponseSchema,
@@ -9,6 +10,8 @@ import {
 } from '@app/contracts';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LogMailTransport } from '../../src/core/mail/log.transport.js';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { SessionIssuer } from '../../src/modules/auth/session/session-issuer.js';
 import type { MailMessage } from '../../src/core/mail/mail.types.js';
 import { useStand } from './support/stand.js';
 
@@ -262,6 +265,51 @@ it('refuses another site as the return address and drops a login page', async ()
   const response = await post('/auth/email-link/verify', { token: tokenOf(letter) });
   expect(await response.json()).not.toHaveProperty('next');
 });
+
+it.each(['token', 'code'] as const)(
+  'leaves the link usable when the session cannot be written (%s)',
+  async (via) => {
+    const userId = await createUser();
+    const letter = await requestLetter();
+    const proof =
+      via === 'token' ? { token: tokenOf(letter) } : { email: EMAIL, code: codeOf(letter) };
+
+    // A sessions row with a fixed id exists already: the next insert with that id fails.
+    const takenId = randomUUID();
+    await stand.prisma.session.create({
+      data: {
+        id: takenId,
+        userId: DEFAULT_AUTHOR_ID,
+        refreshTokenHash: 'taken',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const prepare = SessionIssuer.prototype.prepare;
+    const clash = vi.spyOn(SessionIssuer.prototype, 'prepare').mockImplementation(async function (
+      this: SessionIssuer,
+      ...args
+    ) {
+      const prepared = await prepare.apply(this, args);
+      return { ...prepared, row: { ...prepared.row, id: takenId } };
+    });
+    try {
+      expect((await post('/auth/email-link/verify', proof)).status).toBe(500);
+    } finally {
+      clash.mockRestore();
+    }
+
+    const [link] = await stand.prisma.signInLink.findMany({ where: { userId } });
+    expect(link!.usedAt).toBeNull();
+    const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.emailVerifiedAt).toBeNull();
+    expect(await stand.prisma.session.count({ where: { userId } })).toBe(0);
+
+    // The same letter works on retry, and exactly one session starts.
+    const retry = await post('/auth/email-link/verify', proof, { instance: 1 });
+    expect(retry.status).toBe(200);
+    expect(await stand.prisma.session.count({ where: { userId } })).toBe(1);
+  },
+);
 
 it('signs in by the code once', async () => {
   await createUser();

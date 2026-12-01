@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import type { CreateSessionData } from '../session/session.repository.js';
 
 export interface NewSignInLink {
   id: string;
@@ -35,6 +36,20 @@ export interface LiveSignInLink {
 const SPEND = Prisma.sql`UPDATE sign_in_links SET used_at = clock_timestamp()`;
 const STILL_LIVE = Prisma.sql`AND used_at IS NULL AND superseded_at IS NULL
   AND expires_at > clock_timestamp() RETURNING next_path AS "nextPath"`;
+
+type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+
+/**
+ * The end of a successful spend, inside its transaction: the letter reached its owner, so the
+ * address is proven (first time only), and the device session starts.
+ */
+async function startSession(tx: Tx, session: CreateSessionData): Promise<void> {
+  await tx.user.updateMany({
+    where: { id: session.userId, emailVerifiedAt: null },
+    data: { emailVerifiedAt: new Date() },
+  });
+  await tx.session.create({ data: session });
+}
 
 /** Expired links are kept this long (for support questions), then the next request drops them. */
 const KEEP_EXPIRED_MS = 24 * 60 * 60 * 1000;
@@ -92,6 +107,8 @@ export class EmailLinkRepository {
       maxWrongPerDay: number;
       lookbackMs: number;
       matches: (link: LiveSignInLink) => boolean;
+      /** Written in the same transaction as the spend, so neither exists without the other. */
+      session: CreateSessionData;
     },
   ): Promise<CodeOutcome> {
     return this.prisma.$transaction(async (tx) => {
@@ -126,28 +143,29 @@ export class EmailLinkRepository {
       const [spent] = await tx.$queryRaw<
         SpentLink[]
       >`${SPEND} WHERE id = ${link.id}::uuid ${STILL_LIVE}`;
-      return spent
-        ? { outcome: 'used', linkId: link.id, nextPath: spent.nextPath }
-        : { outcome: 'none' };
+      if (!spent) return { outcome: 'none' };
+      await startSession(tx, options.session);
+      return { outcome: 'used', linkId: link.id, nextPath: spent.nextPath };
     });
   }
 
   /**
-   * Spends the link by its token: one conditional UPDATE, so of two concurrent uses exactly one
-   * wins. Wrong codes never block the token: it has 256 bits and cannot be guessed.
+   * Spends the link by its token and starts the session in one transaction: one conditional
+   * UPDATE, so of two concurrent uses exactly one wins, and a failed session insert rolls the
+   * spend back, so the link still works for a retry. Wrong codes never block the token: it has
+   * 256 bits and cannot be guessed.
    */
-  async claim(id: string): Promise<SpentLink | null> {
-    const [spent] = await this.prisma.$queryRaw<
-      SpentLink[]
-    >`${SPEND} WHERE id = ${id}::uuid ${STILL_LIVE}`;
-    return spent ?? null;
-  }
-
-  /** The letter reached its owner, so the address is proven (first time only). */
-  async markEmailVerified(userId: string, now: Date): Promise<void> {
-    await this.prisma.user.updateMany({
-      where: { id: userId, emailVerifiedAt: null },
-      data: { emailVerifiedAt: now },
+  claim(id: string, session: CreateSessionData): Promise<SpentLink | null> {
+    return this.prisma.$transaction(async (tx) => {
+      // The user row first, as the code path and link issuing do: one lock order, no deadlock
+      // when the token and the code of one letter arrive together.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${session.userId}::uuid FOR UPDATE`;
+      const [spent] = await tx.$queryRaw<
+        SpentLink[]
+      >`${SPEND} WHERE id = ${id}::uuid ${STILL_LIVE}`;
+      if (!spent) return null;
+      await startSession(tx, session);
+      return spent;
     });
   }
 }

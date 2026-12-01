@@ -16,7 +16,11 @@ import { MailService } from '../../../core/mail/mail.service.js';
 import { signInLinkLetter } from '../../../core/mail/templates/sign-in-link.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
-import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
+import {
+  type IssuedSession,
+  type PreparedSession,
+  SessionIssuer,
+} from '../session/session-issuer.js';
 import { EmailLinkRepository } from './email-link.repository.js';
 import { safeNextPath } from './next-path.js';
 import {
@@ -57,7 +61,7 @@ export const EMAIL_LINK_LIMITS = {
 const USER_AGENT_MAX_LENGTH = 512;
 
 interface Spent {
-  userId: string;
+  session: PreparedSession;
   nextPath: string | null;
 }
 
@@ -197,31 +201,42 @@ export class EmailLinkService {
     if (!decision.allowed)
       throw tooMany('auth.too_many_email_link_attempts', decision.retryAfterMs);
 
+    // Spending the link, confirming the address and inserting the session commit together: the
+    // tokens are signed beforehand, so a failure on the way leaves the link usable for a retry.
     const spent =
       'token' in body
-        ? await this.spendToken(body.token)
-        : await this.spendCode(body.email, body.code, refreshSecret);
+        ? await this.spendToken(body.token, context)
+        : await this.spendCode(body.email, body.code, refreshSecret, context);
     if (!spent) throw apiError(400, 'auth.email_link_invalid');
 
-    await this.repository.markEmailVerified(spent.userId, new Date());
-    const session = await this.sessions.issue(spent.userId, context.userAgent);
+    const { accessToken, refreshToken, sessionId } = spent.session;
+    const session = { accessToken, refreshToken, sessionId };
     // Checked when stored and again here, so a row written under older rules cannot redirect.
     const next = safeNextPath(spent.nextPath ?? undefined);
     return next ? { ...session, next } : session;
   }
 
-  private async spendToken(token: string): Promise<Spent | null> {
+  private async spendToken(token: string, context: RequestContext): Promise<Spent | null> {
     const link = await this.repository.findByTokenHash(hashLinkToken(token));
-    const spent = link ? await this.repository.claim(link.id) : null;
-    if (!link || !spent) return null;
+    if (!link) return null;
+    const session = await this.sessions.prepare(link.userId, context.userAgent);
+    const spent = await this.repository.claim(link.id, session.row);
+    if (!spent) return null;
     this.logger.log(`Sign-in link used user=${link.userId} link=${link.id} via=token`);
-    return { userId: link.userId, nextPath: spent.nextPath };
+    return { session, nextPath: spent.nextPath };
   }
 
-  private async spendCode(email: string, code: string, secret: string): Promise<Spent | null> {
+  private async spendCode(
+    email: string,
+    code: string,
+    secret: string,
+    context: RequestContext,
+  ): Promise<Spent | null> {
     const userId = (await this.repository.findActiveUserByEmail(email))?.id;
     if (!userId) return null;
+    const session = await this.sessions.prepare(userId, context.userAgent);
     const result = await this.repository.spendCode(userId, {
+      session: session.row,
       maxAttemptsPerLink: EMAIL_LINK_LIMITS.codeAttemptsPerLink,
       maxWrongPerDay: EMAIL_LINK_LIMITS.wrongCodesPerDay,
       // Links live minutes, so every wrong code of the last day sits on a link created no more
@@ -232,7 +247,7 @@ export class EmailLinkService {
     switch (result.outcome) {
       case 'used':
         this.logger.log(`Sign-in link used user=${userId} link=${result.linkId} via=code`);
-        return { userId, nextPath: result.nextPath };
+        return { session, nextPath: result.nextPath };
       case 'wrong':
         this.logger.log(`Wrong sign-in code link=${result.linkId}`);
         return null;
