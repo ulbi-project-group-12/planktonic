@@ -184,28 +184,50 @@ export class ChannelsService {
    * After a committed change, moves already open sockets in or out of the channel room by the
    * same ACL rule as the handshake: `join` users who may read the channel now (`'all'` for every
    * reader), `leave` a user who may not any more. Never fails the request: a missed change heals on
-   * the next reconnect, which reads the rooms from the database again.
+   * the next reconnect, which reads the rooms from the database again. Ids are compared lower-case,
+   * the form Postgres returns, whatever case the route used.
    */
   private async syncChannelRoom(
     channelId: string,
     change: { join: readonly string[] | 'all' } | { leave: string },
   ): Promise<void> {
-    try {
-      const readers = await this.access.listReadableUserIds(channelId);
-      if ('leave' in change) {
-        if (!readers.includes(change.leave)) {
-          this.realtimeRooms.leaveUserFromChannels(change.leave, [channelId]);
-        }
-        return;
+    const id = channelId.toLowerCase();
+    if ('leave' in change) {
+      const userId = change.leave.toLowerCase();
+      // Fail safe: when the readers cannot be read, the user leaves the room anyway. Losing a
+      // channel's events until a reconnect beats keeping a private channel's.
+      const readers = await this.readersOrNull(id);
+      if (!readers?.has(userId)) await this.realtimeRooms.leaveUserFromChannels(userId, [id]);
+      return;
+    }
+
+    const readers = await this.readersOrNull(id);
+    if (!readers) return;
+    const joined = change.join === 'all' ? [...readers] : change.join.map((u) => u.toLowerCase());
+    const join = joined.filter((userId) => readers.has(userId));
+    if (join.length === 0) return;
+    await this.realtimeRooms.joinUsersToChannel(join, id);
+
+    // A removal that committed after the read above may have sent its leave before this join
+    // landed, putting the user back. The join has been published by now, so read again and undo it
+    // for anyone who lost access: this leave reaches every replica after the join (one stream).
+    const after = await this.readersOrNull(id);
+    for (const userId of join) {
+      if (!after?.has(userId)) {
+        await this.realtimeRooms.leaveUserFromChannels(userId, [id]);
       }
-      const join =
-        change.join === 'all' ? readers : change.join.filter((id) => readers.includes(id));
-      this.realtimeRooms.joinUsersToChannel(join, channelId);
+    }
+  }
+
+  private async readersOrNull(channelId: string): Promise<Set<string> | null> {
+    try {
+      return new Set(await this.access.listReadableUserIds(channelId));
     } catch (error) {
       this.logger.error(
-        `Failed to update the socket rooms of channel:${channelId}`,
+        `Failed to read the readers of channel:${channelId} for its socket room`,
         error instanceof Error ? error.stack : String(error),
       );
+      return null;
     }
   }
 

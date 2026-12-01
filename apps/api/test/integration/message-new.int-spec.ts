@@ -393,7 +393,8 @@ describe('message:new after commit, across instances', () => {
 
     const removed = await request(
       DEFAULT_AUTHOR_ID,
-      `/workspaces/${workspace.slug}/channels/${channel.id}/members/${member.id}`,
+      // Upper case on purpose: rooms are case-sensitive, UUIDs are not.
+      `/workspaces/${workspace.slug}/channels/${channel.id.toUpperCase()}/members/${member.id.toUpperCase()}`,
       { method: 'DELETE' },
     );
     expect(removed.status).toBe(204);

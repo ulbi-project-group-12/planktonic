@@ -143,26 +143,28 @@ export class WorkspaceService {
 
   /**
    * After a committed removal, takes the user's open sockets out of every channel room of the
-   * workspace they may not read any more (by the handshake's ACL rule), on every replica. Never
-   * fails the request: a missed leave heals on the next reconnect.
+   * workspace they may not read any more (by the handshake's ACL rule), on every replica. When the
+   * lists cannot be read it disconnects the user's sockets instead (fail safe): the client
+   * reconnects and the handshake reads the rooms from the database again. Never fails the request.
    */
   private async leaveUnreadableChannelRooms(workspaceId: string, userId: string): Promise<void> {
+    let channelIds: string[];
     try {
-      const [channelIds, readable] = await Promise.all([
+      const [inWorkspace, readable] = await Promise.all([
         this.repository.listChannelIds(workspaceId),
         this.access.listAllReadableChannelIds({ id: userId }),
       ]);
       const stillReadable = new Set(readable);
-      this.realtimeRooms.leaveUserFromChannels(
-        userId,
-        channelIds.filter((id) => !stillReadable.has(id)),
-      );
+      channelIds = inWorkspace.filter((id) => !stillReadable.has(id));
     } catch (error) {
       this.logger.error(
-        `Failed to update the socket rooms of user:${userId} in workspace:${workspaceId}`,
+        `Failed to read the channel rooms of user:${userId} in workspace:${workspaceId}; disconnecting their sockets`,
         error instanceof Error ? error.stack : String(error),
       );
+      await this.realtimeRooms.disconnectUser(userId);
+      return;
     }
+    await this.realtimeRooms.leaveUserFromChannels(userId, channelIds);
   }
 
   async changeMemberRole(

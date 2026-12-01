@@ -378,8 +378,11 @@ The open channel feed subscribes to `message:new` in `_pages/channel/view/model/
 (UL-185). The listener is the only one on that page and is removed on unmount; it validates the
 payload, ignores other channels, merges the message into the TanStack Query newest-page cache and
 deduplicates by `id` and author + `clientMsgId`. A skipped `seq` invalidates the page so a
-lost live event does not leave a hole until reload, and so does the first `connect` after a
-`disconnect` (events sent while offline are lost). The seq-based catch-up is UL-186.
+lost live event does not leave a hole until reload. Every `connect` while the feed is open
+refetches it too: the first one covers a message saved between the page's `GET` and the socket
+joining its rooms, a later one the events lost while offline. A refetched page is merged with
+`resetFeed`, so a live message that arrived during the request is kept. The seq-based catch-up
+is UL-186.
 
 ## Prototype page (UL-128)
 

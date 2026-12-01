@@ -26,7 +26,11 @@ it('rejects member creation and lets an owner create a link that can be previewe
       WorkspaceService,
       {
         provide: RealtimeRooms,
-        useValue: { joinUsersToChannel: vi.fn(), leaveUserFromChannels: vi.fn() },
+        useValue: {
+          joinUsersToChannel: vi.fn(),
+          leaveUserFromChannels: vi.fn(),
+          disconnectUser: vi.fn(),
+        },
       },
       { provide: AccessRepository, useValue: { findWorkspaceRole } },
       {

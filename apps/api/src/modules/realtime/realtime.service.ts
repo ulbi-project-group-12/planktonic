@@ -1,7 +1,20 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ServerToClientEvents } from '@app/contracts';
-import type { Server } from 'socket.io';
+import type { Namespace, Server } from 'socket.io';
+
+type BroadcastOptions = Parameters<Namespace['adapter']['addSockets']>[0];
+
+/**
+ * The room methods of the adapter as the cluster adapter implements them: they publish to the
+ * other replicas, apply locally and return a promise (the base type declares `void`; the
+ * in-memory adapter of a single instance returns `undefined`).
+ */
+interface RoomChanges {
+  addSockets(opts: BroadcastOptions, rooms: string[]): Promise<void> | undefined;
+  delSockets(opts: BroadcastOptions, rooms: string[]): Promise<void> | undefined;
+  disconnectSockets(opts: BroadcastOptions, close: boolean): Promise<void> | undefined;
+}
 import type { Env } from '../../core/config/env.js';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
@@ -75,34 +88,56 @@ export class RealtimeService extends RealtimePublisher implements RealtimeRooms 
    * channel appears or a user gains access after their handshake; a socket that connects later
    * joins the room there.
    */
-  joinUsersToChannel(userIds: readonly string[], channelId: string): void {
+  async joinUsersToChannel(userIds: readonly string[], channelId: string): Promise<void> {
     if (userIds.length === 0) return;
-    this.changeRooms(`join users to channel:${channelId}`, (server) => {
-      server.in(userIds.map(userRoom)).socketsJoin(channelRoom(channelId));
-    });
+    await this.changeRooms(`join users to ${channelRoom(channelId)}`, (adapter) =>
+      adapter.addSockets({ rooms: new Set(userIds.map(userRoom)), except: new Set(), flags: {} }, [
+        channelRoom(channelId),
+      ]),
+    );
   }
 
   /**
    * Takes every open socket of the user out of these channels' rooms, on every replica, so a user
    * who lost access stops receiving the channels' events without a reconnect.
    */
-  leaveUserFromChannels(userId: string, channelIds: readonly string[]): void {
+  async leaveUserFromChannels(userId: string, channelIds: readonly string[]): Promise<void> {
     if (channelIds.length === 0) return;
-    this.changeRooms(
-      `remove user:${userId} from ${String(channelIds.length)} channel room(s)`,
-      (server) => {
-        server.in(userRoom(userId)).socketsLeave(channelIds.map(channelRoom));
-      },
+    await this.changeRooms(
+      `remove ${userRoom(userId)} from ${String(channelIds.length)} channel room(s)`,
+      (adapter) =>
+        adapter.delSockets(
+          { rooms: new Set([userRoom(userId)]), except: new Set(), flags: {} },
+          channelIds.map(channelRoom),
+        ),
     );
   }
 
-  private changeRooms(what: string, change: (server: Server) => void): void {
+  /** Disconnects every open socket of the user, on every replica; the client reconnects. */
+  async disconnectUser(userId: string): Promise<void> {
+    await this.changeRooms(`disconnect ${userRoom(userId)}`, (adapter) =>
+      adapter.disconnectSockets(
+        { rooms: new Set([userRoom(userId)]), except: new Set(), flags: {} },
+        false,
+      ),
+    );
+  }
+
+  /**
+   * Runs one room change through the adapter and waits for it. The cluster adapter's methods
+   * return a promise (publish, then apply locally) although the base type says `void`; it swallows
+   * a failed publish itself, so only a synchronous throw reaches the catch below.
+   */
+  private async changeRooms(
+    what: string,
+    change: (adapter: RoomChanges) => Promise<void> | undefined,
+  ): Promise<void> {
     if (!this.server) {
       this.logger.warn(`Could not ${what}: the Socket.IO server is not bound yet`);
       return;
     }
     try {
-      change(this.server);
+      await change(this.server.of('/').adapter as unknown as RoomChanges);
     } catch (error) {
       this.logger.error(`Failed to ${what}`, error instanceof Error ? error.stack : String(error));
     }

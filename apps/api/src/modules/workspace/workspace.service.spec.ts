@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 import { CreateWorkspaceRequestSchema, WorkspaceSlugConflictResponseSchema } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
@@ -28,6 +28,7 @@ function setup() {
     .fn<AccessService['listAllReadableChannelIds']>()
     .mockResolvedValue([]);
   const leaveUserFromChannels = vi.fn<RealtimeRooms['leaveUserFromChannels']>();
+  const disconnectUser = vi.fn<RealtimeRooms['disconnectUser']>();
   const service = new WorkspaceService(
     {
       createWithOwner,
@@ -47,7 +48,7 @@ function setup() {
       canRemoveWorkspaceMember,
       listAllReadableChannelIds,
     } as unknown as AccessService,
-    { leaveUserFromChannels } as unknown as RealtimeRooms,
+    { leaveUserFromChannels, disconnectUser } as unknown as RealtimeRooms,
   );
   return {
     service,
@@ -66,6 +67,7 @@ function setup() {
     listChannelIds,
     listAllReadableChannelIds,
     leaveUserFromChannels,
+    disconnectUser,
   };
 }
 
@@ -242,6 +244,23 @@ describe('WorkspaceService.removeMember', () => {
     expect(setupResult.leaveUserFromChannels).toHaveBeenCalledExactlyOnceWith(targetId, [
       'channel-a',
     ]);
+  });
+
+  it('disconnects the removed member when their channel rooms cannot be worked out', async () => {
+    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const setupResult = setup();
+    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    removeMember.mockResolvedValue('removed');
+    setupResult.listChannelIds.mockRejectedValue(new Error('db down'));
+
+    await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
+
+    expect(setupResult.disconnectUser).toHaveBeenCalledExactlyOnceWith(targetId);
+    expect(setupResult.leaveUserFromChannels).not.toHaveBeenCalled();
+    logError.mockRestore();
   });
 
   it('does not touch rooms when the removal did not happen', async () => {

@@ -168,9 +168,26 @@ cluster adapter applies it on every replica without a reconnect:
 - `WorkspaceService.removeMember` takes the removed user out of every room of that workspace's
   channels they can no longer read.
 
-A failure is logged but does not fail the request: the next reconnect reads the room membership
-from the database again. Not covered yet: project membership changes (no endpoint yet), session
-revocation and user deactivation (the socket keeps its rooms until it reconnects).
+Room names lower-case the id (`core/realtime/rooms.ts`): Socket.IO rooms are case-sensitive and
+`z.uuid()` accepts upper case. Each `RealtimeRooms` call waits for the adapter to publish the change
+and apply it locally. A join is followed by a second read of the readers; anyone who lost access in
+between (a removal that committed while the join was on its way) is taken out again, and that
+leave travels after the join on the same stream.
+
+None of this fails the request. What is logged and what is not:
+
+- a failed reader lookup is logged; for a removal the user then leaves the room anyway, for a join
+  nobody joins;
+- when `WorkspaceService.removeMember` cannot read the channel lists, it disconnects the user's
+  sockets instead, and the handshake reads the rooms again on reconnect;
+- a failed publish to Redis is swallowed by the cluster adapter itself (only its `debug` output
+  shows it), so the API cannot log it; the next reconnect reads the room membership from the
+  database again.
+
+Not covered yet: project membership changes (no endpoint yet), session revocation and user
+deactivation (the socket keeps its rooms until it reconnects), and a handshake that read its rooms
+before a removal committed but joins them after the leave (UL-187: `channel:removed` or an access
+check at emit).
 
 On shutdown `RedisConnectionLifecycle` closes the publishing client within 5 seconds and destroys
 it after that. It also tracks the adapter's read and sub duplicates and destroys any still open

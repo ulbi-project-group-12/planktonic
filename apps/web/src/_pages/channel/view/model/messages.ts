@@ -92,33 +92,26 @@ export function applyMessageNewEvent(
 
 /**
  * One subscription for the open channel. It only adds and removes listeners: the socket itself
- * belongs to the session, and `off` on unmount leaves the cache untouched. Events sent while the
- * socket was down are lost (at most once, STACK §4.3), so the first `connect` after a `disconnect`
- * refetches the newest page; the seq-based catch-up is UL-186.
+ * belongs to the session, and `off` on unmount leaves the cache untouched. Every `connect` seen
+ * while subscribed refetches the newest page: the first one closes the window between the page's
+ * `GET` and the socket joining its rooms, a later one the events lost while it was down (at most
+ * once, STACK §4.3). The seq-based catch-up is UL-186.
  */
 export function subscribeToChannelMessages(
   channelId: string,
   queryClient: QueryClient,
   socket: Pick<AppSocket, 'on' | 'off'>,
 ): () => void {
-  let missedEvents = false;
   const onMessage = (payload: unknown) => {
     applyMessageNewEvent(queryClient, channelId, payload);
   };
-  const onDisconnect = () => {
-    missedEvents = true;
-  };
   const onConnect = () => {
-    if (!missedEvents) return;
-    missedEvents = false;
     refetchMessages(queryClient, channelId);
   };
   socket.on(MESSAGE_NEW_EVENT, onMessage);
-  socket.on('disconnect', onDisconnect);
   socket.on('connect', onConnect);
   return () => {
     socket.off(MESSAGE_NEW_EVENT, onMessage);
-    socket.off('disconnect', onDisconnect);
     socket.off('connect', onConnect);
   };
 }
