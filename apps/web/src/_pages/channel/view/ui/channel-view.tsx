@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Archive, Hash } from 'lucide-react';
+import { Archive, Hash, Lock } from 'lucide-react';
 import { useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
+import { ChannelMembers } from './channel-members';
 import { ChannelMessages } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { MessageComposer } from './message-composer';
@@ -76,17 +77,24 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
     );
   }
 
+  const isPrivate = channel.data.type === 'PRIVATE';
+  const Icon = isPrivate ? Lock : Hash;
   const isArchived = channel.data.archivedAt !== null;
 
   return (
     <main className={chatColumnClass}>
       <header className="flex shrink-0 flex-col gap-1">
         <div className="flex items-center gap-2">
-          <Hash className="size-6 shrink-0 text-fg-muted" aria-hidden />
+          <Icon className="size-6 shrink-0 text-fg-muted" aria-hidden />
           {/* Name and description are free text: a long word must wrap, not widen the page. */}
           <Typography as="h1" size="h3" className="wrap-anywhere">
             {channel.data.name}
           </Typography>
+          {isPrivate ? (
+            <div className="ml-auto shrink-0">
+              <ChannelMembers key={channelId} workspaceSlug={workspaceSlug} channelId={channelId} />
+            </div>
+          ) : null}
           {isArchived ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted">
               <Archive className="size-3.5" aria-hidden />

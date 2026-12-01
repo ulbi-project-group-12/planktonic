@@ -76,6 +76,11 @@ export const ERROR_MESSAGES = {
   'channel.not_found': 'Channel not found',
   'channel.name_taken': 'This name is already taken',
   'channel.create_forbidden': 'Channel creation forbidden',
+  'channel.invite_forbidden': 'Channel invitation forbidden',
+  'channel.invite_recipient_not_found': 'Active project member not found',
+  'channel.invite_already_member': 'User already belongs to the channel',
+  'channel.member_not_found': 'Channel member not found',
+  'channel.member_remove_forbidden': 'Removing this channel member is forbidden',
   'channel.update_forbidden': 'Channel update forbidden',
 
   'message.client_msg_id_reused': 'clientMsgId was already used in another channel',

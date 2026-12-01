@@ -3,10 +3,13 @@ import type { ChannelDetailsResponse, ChannelResponse } from '@app/contracts';
 import {
   getChannelGetByIdQueryKey,
   getChannelListQueryKey,
+  getChannelListMembersQueryKey,
   hasApiStatus,
   useChannelCreate,
   useChannelGetById,
   useChannelList,
+  useChannelListMembers,
+  useChannelRemoveMember,
   useChannelUpdate,
 } from '@/shared/api';
 
@@ -97,6 +100,23 @@ export function useUpdateChannel(slug: string, channelId: string) {
       onError: async (error) => {
         if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) await refresh();
       },
+    },
+  });
+}
+
+export function useChannelMembers(slug: string, channelId: string, enabled: boolean) {
+  return useChannelListMembers(slug, channelId, { query: { enabled } });
+}
+
+export function useRemoveChannelMember(slug: string, channelId: string) {
+  const queryClient = useQueryClient();
+  const refetchRoster = () =>
+    queryClient.invalidateQueries({ queryKey: getChannelListMembersQueryKey(slug, channelId) });
+  return useChannelRemoveMember({
+    mutation: {
+      onSuccess: refetchRoster,
+      // 404: the member is already gone (or the caller lost the channel) — the roster is stale.
+      onError: (error) => (hasApiStatus(error, 404) ? refetchRoster() : undefined),
     },
   });
 }

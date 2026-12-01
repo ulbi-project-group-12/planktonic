@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getChannelListQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
@@ -40,11 +40,21 @@ const createUrl = `/api/workspaces/${SLUG}/projects/${KEY}/channels`;
 
 describe('CreateChannelForm', () => {
   beforeEach(async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
     push.mockClear();
     sessionStore.setState({ accessToken: undefined });
     await postWorkspace({ name: 'Alpha Team', slug: SLUG });
     await postProject({ name: 'Веб приложение', key: KEY });
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   it('renders the header, project subtitle and the fields', async () => {
     renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
@@ -78,39 +88,45 @@ describe('CreateChannelForm', () => {
     expect(screen.getByText('Check your internet connection and try again.')).toBeInTheDocument();
   });
 
-  it('creates the channel, invalidates the list and opens the channel page', async () => {
-    let posted: unknown;
-    server.use(
-      http.post(createUrl, async ({ request }) => {
-        posted = await request.json();
-        return HttpResponse.json(
-          { id: CHANNEL_ID, name: 'общий', description: 'О канале', type: 'PUBLIC' },
-          { status: 201 },
-        );
-      }),
-    );
-    const user = userEvent.setup();
-    const { queryClient } = renderWithApi(
-      <CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />,
-      { locale: 'ru' },
-    );
-    // The sidebar loaded the list before the form was opened.
-    queryClient.setQueryData(getChannelListQueryKey(SLUG, KEY), []);
-
-    await user.type(nameField(), 'общий');
-    await user.type(descriptionField(), 'О канале');
-    await user.click(submitButton());
-
-    await waitFor(() => {
-      expect(posted).toEqual({ name: 'общий', description: 'О канале' });
-    });
-    expect(push).toHaveBeenCalledWith(`/workspaces/${SLUG}/channels/${CHANNEL_ID}`);
-    await waitFor(() => {
-      expect(queryClient.getQueryState(getChannelListQueryKey(SLUG, KEY))?.isInvalidated).toBe(
-        true,
+  it.each(['PUBLIC', 'PRIVATE'] as const)(
+    'creates a %s channel and opens its page',
+    async (type) => {
+      let posted: unknown;
+      server.use(
+        http.post(createUrl, async ({ request }) => {
+          posted = await request.json();
+          return HttpResponse.json(
+            { id: CHANNEL_ID, name: 'общий', description: 'О канале', type },
+            { status: 201 },
+          );
+        }),
       );
-    });
-  });
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(
+        <CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />,
+        { locale: 'ru' },
+      );
+      // The sidebar loaded the list before the form was opened.
+      queryClient.setQueryData(getChannelListQueryKey(SLUG, KEY), []);
+
+      await user.type(nameField(), 'общий');
+      await user.type(descriptionField(), 'О канале');
+      const privateSwitch = screen.getByRole('switch', { name: 'Закрытый канал' });
+      expect(privateSwitch).not.toBeChecked();
+      if (type === 'PRIVATE') await user.click(privateSwitch);
+      await user.click(submitButton());
+
+      await waitFor(() => {
+        expect(posted).toEqual({ name: 'общий', description: 'О канале', type });
+      });
+      expect(push).toHaveBeenCalledWith(`/workspaces/${SLUG}/channels/${CHANNEL_ID}`);
+      await waitFor(() => {
+        expect(queryClient.getQueryState(getChannelListQueryKey(SLUG, KEY))?.isInvalidated).toBe(
+          true,
+        );
+      });
+    },
+  );
 
   it('marks the name field when the api answers 409', async () => {
     server.use(
