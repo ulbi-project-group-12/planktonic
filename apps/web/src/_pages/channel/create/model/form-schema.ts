@@ -1,4 +1,4 @@
-import { channelFormSchema as baseChannelFormSchema } from '@/entities/channel/model/form-schema';
+import { channelFormSchema as baseChannelFormSchema } from '@/entities/channel';
 import { z } from 'zod';
 
 export const channelFormSchema = baseChannelFormSchema.extend({
@@ -6,4 +6,4 @@ export const channelFormSchema = baseChannelFormSchema.extend({
 });
 
 export type ChannelFormValues = z.infer<typeof channelFormSchema>;
-export type { ChannelValidationKey } from '@/entities/channel/model/form-schema';
+export type { ChannelValidationKey } from '@/entities/channel';
