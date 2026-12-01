@@ -16,9 +16,10 @@
 #      to the old ones, wait until every new one is healthy, then stop the old ones. Traefik
 #      only routes to healthy containers, so the site stays up. If a new container does not
 #      become healthy, it is removed and the old ones keep running;
-#   5. check /api/health through the edge.
-# On any failure the previous APP_VERSION goes back into .env, so a later plain `up -d` does not
-# start the failed tag.
+#   5. check /api/health through the edge, then on every api replica directly.
+# If a step before the replicas are replaced fails, the previous APP_VERSION goes back into .env,
+# so a later plain `up -d` does not start the failed tag. Once the new replicas serve, .env keeps
+# the new tag; a failed check after that says so, and rolling back is a deploy of the previous tag.
 #
 # Deploys of one stack are serialised by a lock file next to the checkout (/opt/app/.<stack>.deploy.lock).
 #
@@ -154,10 +155,40 @@ replicas=$(env_value API_REPLICAS)
 roll api "${replicas:-2}"
 roll web 1
 
+# The new replicas now serve and the old ones are gone, so .env must keep the new tag: putting the
+# old one back would only make .env disagree with what runs. A failed check below is reported, and
+# the way back is a deploy of the previous tag.
+previous_tag=$previous
+previous=
+failed_check() {
+  echo "deploy: $1" >&2
+  echo "deploy: ${tag} is running but failed the check; to roll back, deploy ${previous_tag:-the previous tag}" >&2
+  exit 1
+}
+
 # 5. Check through the edge
 host=$(env_value APP_HOST)
 code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 \
   --resolve "${host}:443:127.0.0.1" "https://${host}/api/health" || true)
-[[ "$code" == 200 ]] || { echo "deploy: https://${host}/api/health answered ${code}" >&2; exit 1; }
+[[ "$code" == 200 ]] || failed_check "https://${host}/api/health answered ${code}"
+
+# 5b. Check /api/health directly on every api replica
+mapfile -t api_containers < <(dc ps -q api)
+expected_api=${replicas:-2}
+if ((${#api_containers[@]} != expected_api)); then
+  failed_check "expected ${expected_api} running api replicas, found ${#api_containers[@]}"
+fi
+
+for id in "${api_containers[@]}"; do
+  if ! docker exec "$id" node -e "
+      setTimeout(() => process.exit(1), 5000).unref();
+      require('node:http').get('http://127.0.0.1:3001/api/health', (r) => {
+        process.exit(r.statusCode === 200 ? 0 : 1);
+      }).on('error', () => process.exit(1));
+  "; then
+    failed_check "/api/health smoke check failed on api replica ${id:0:12}"
+  fi
+  log "api replica ${id:0:12} /api/health OK"
+done
 
 log "${project}: ${tag} is live on ${host}"
