@@ -1,12 +1,18 @@
-import { render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Button } from './button';
+import { renderWithIntl, type RenderWithIntlOptions } from '@/shared/lib/testing';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithIntlOptions = {}) =>
+  renderWithIntl(ui, { locale: 'ru', ...options });
 
 describe('Button', () => {
   it('calls onClick once per click when enabled', async () => {
     const onClick = vi.fn();
-    render(<Button onClick={onClick}>Save</Button>);
+    renderRu(<Button onClick={onClick}>Save</Button>);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(onClick).toHaveBeenCalledTimes(2);
@@ -14,7 +20,7 @@ describe('Button', () => {
 
   it('is disabled and ignores clicks when disabled', async () => {
     const onClick = vi.fn();
-    render(
+    renderRu(
       <Button disabled onClick={onClick}>
         Save
       </Button>,
@@ -26,7 +32,7 @@ describe('Button', () => {
   });
 
   it('renders variant, palette and size data attributes', () => {
-    render(
+    renderRu(
       <Button variant="subtle" palette="success" size="l">
         Принять
       </Button>,
@@ -38,20 +44,20 @@ describe('Button', () => {
   });
 
   it('shows a spinner and a loading label when loading', () => {
-    render(<Button loading>Save</Button>);
+    renderRu(<Button loading>Save</Button>);
     const button = screen.getByRole('button', { name: /Save/ });
     expect(button).toHaveAttribute('data-loading', 'true');
     expect(button).toHaveAttribute('aria-busy', 'true');
   });
 
   it('falls back to a default loading label when no children', () => {
-    render(<Button loading />);
+    renderRu(<Button loading />);
     expect(screen.getByText('Загрузка…')).toBeInTheDocument();
   });
 
   it('blocks activation while loading and keeps full opacity per mockup', async () => {
     const onClick = vi.fn();
-    render(
+    renderRu(
       <Button loading onClick={onClick}>
         Save
       </Button>,
@@ -66,7 +72,7 @@ describe('Button', () => {
   });
 
   it('dims a plain disabled button (opacity 0.45)', () => {
-    render(<Button disabled>Save</Button>);
+    renderRu(<Button disabled>Save</Button>);
     expect(screen.getByRole('button').className).toContain(
       '[&:disabled:not([data-loading])]:opacity-45',
     );

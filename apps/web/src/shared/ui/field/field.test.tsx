@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { Checkbox } from '@/shared/ui/checkbox';
@@ -6,10 +7,15 @@ import { Input } from '@/shared/ui/input';
 import { Select } from '@/shared/ui/select';
 import { Textarea } from '@/shared/ui/textarea';
 import { Field } from './field';
+import { renderWithIntl, type RenderWithIntlOptions } from '@/shared/lib/testing';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithIntlOptions = {}) =>
+  renderWithIntl(ui, { locale: 'ru', ...options });
 
 describe('Field', () => {
   it('finds the control by its label', () => {
-    render(
+    renderRu(
       <Field label="Email">
         <Input />
       </Field>,
@@ -18,7 +24,7 @@ describe('Field', () => {
   });
 
   it('generates an id for the control and points the label at it', () => {
-    render(
+    renderRu(
       <Field label="Email">
         <Input />
       </Field>,
@@ -29,7 +35,7 @@ describe('Field', () => {
   });
 
   it('links the hint via aria-describedby', () => {
-    render(
+    renderRu(
       <Field label="Email" hint="Мы не передаём адрес третьим лицам">
         <Input />
       </Field>,
@@ -40,7 +46,7 @@ describe('Field', () => {
   });
 
   it('links the error, sets aria-invalid and keeps the hint description', () => {
-    render(
+    renderRu(
       <Field label="Email" hint="Формат user@example.com" error="Этот адрес уже занят">
         <Input status="error" />
       </Field>,
@@ -51,7 +57,7 @@ describe('Field', () => {
   });
 
   it('keeps an external aria-describedby of the control together with the error', () => {
-    render(
+    renderRu(
       <>
         <Field label="Email" error="Этот адрес уже занят">
           <Input aria-describedby="external-help" />
@@ -65,7 +71,7 @@ describe('Field', () => {
   });
 
   it('respects the control id given explicitly', () => {
-    render(
+    renderRu(
       <Field label="Email">
         <Input id="signup-email" />
       </Field>,
@@ -74,7 +80,7 @@ describe('Field', () => {
   });
 
   it('marks the label required', () => {
-    render(
+    renderRu(
       <Field label="Пароль" required>
         <Input type="password" />
       </Field>,
@@ -84,7 +90,7 @@ describe('Field', () => {
 
   it('labels a checkbox and toggles it by clicking the label', async () => {
     const user = userEvent.setup();
-    render(
+    renderRu(
       <Field label="Принимаю условия">
         <Checkbox onCheckedChange={() => {}} />
       </Field>,
@@ -94,7 +100,7 @@ describe('Field', () => {
   });
 
   it('passes aria props down to a native select control', () => {
-    render(
+    renderRu(
       <Field label="Направление" error="Выберите направление">
         <select>
           <option>Разработка</option>
@@ -111,7 +117,7 @@ describe('Field', () => {
       { value: 'dev', label: 'Разработка' },
       { value: 'design', label: 'Дизайн' },
     ];
-    render(
+    renderRu(
       <Field label="Направление" hint="Покажем подходящие шаблоны" error="Выберите направление">
         <Select options={options} value={[]} onValueChange={() => {}} />
       </Field>,
@@ -122,7 +128,7 @@ describe('Field', () => {
   });
 
   it('treats empty error and hint as absent', () => {
-    render(
+    renderRu(
       <Field label="Email" hint="" error="">
         <Input />
       </Field>,
@@ -133,7 +139,7 @@ describe('Field', () => {
   });
 
   it('shows the error look on the control without a separate status', () => {
-    render(
+    renderRu(
       <Field label="Email" error="Этот адрес уже занят">
         <Input />
       </Field>,
@@ -144,7 +150,7 @@ describe('Field', () => {
   });
 
   it('marks the control required for assistive tech', () => {
-    render(
+    renderRu(
       <Field label="Пароль" required>
         <Input type="password" />
       </Field>,
@@ -153,7 +159,7 @@ describe('Field', () => {
   });
 
   it('disables the control', () => {
-    render(
+    renderRu(
       <Field label="Описание" disabled>
         <Textarea />
       </Field>,
@@ -166,7 +172,7 @@ describe('Field', () => {
       { value: 'dev', label: 'Разработка' },
       { value: 'design', label: 'Дизайн' },
     ];
-    render(
+    renderRu(
       <Field label="Направление" hint="Можно несколько">
         <Select multiple options={options} value={['dev', 'design']} onValueChange={() => {}} />
       </Field>,

@@ -1,8 +1,13 @@
+import type { ReactElement } from 'react';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderWithApi } from '@/shared/lib/testing';
+import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { WorkspaceSwitcher } from './workspace-switcher';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
+  renderWithApi(ui, { locale: 'ru', ...options });
 
 const push = vi.fn();
 let workspaceSlug: string | undefined;
@@ -40,7 +45,7 @@ describe('WorkspaceSwitcher', () => {
   });
 
   it('is disabled when there are no workspaces', async () => {
-    renderWithApi(<WorkspaceSwitcher />);
+    renderRu(<WorkspaceSwitcher />);
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Выберите пространство/ })).toBeDisabled(),
     );
@@ -50,7 +55,7 @@ describe('WorkspaceSwitcher', () => {
     const slug = uniqueSlug('alpha');
     await postWorkspace('Alpha Team', slug);
     workspaceSlug = slug;
-    renderWithApi(<WorkspaceSwitcher />);
+    renderRu(<WorkspaceSwitcher />);
     expect(await screen.findByRole('button', { name: /Alpha Team/ })).toBeEnabled();
   });
 
@@ -61,7 +66,7 @@ describe('WorkspaceSwitcher', () => {
     await postWorkspace('Alpha Search', alphaSlug);
     await postWorkspace('Beta Search', betaSlug);
 
-    renderWithApi(<WorkspaceSwitcher />);
+    renderRu(<WorkspaceSwitcher />);
     await user.click(await screen.findByRole('button', { name: /Выберите пространство/ }));
 
     expect(getMenuItem(/Alpha Search/)).toBeInTheDocument();
@@ -87,7 +92,7 @@ describe('WorkspaceSwitcher', () => {
     const user = userEvent.setup();
     await postWorkspace('Alpha Arrow', uniqueSlug('alpha'));
 
-    renderWithApi(<WorkspaceSwitcher />);
+    renderRu(<WorkspaceSwitcher />);
     await user.click(await screen.findByRole('button', { name: /Выберите пространство/ }));
     await user.click(screen.getByRole('textbox', { name: /Поиск пространств/ }));
     await screen.findAllByRole('menuitem', { name: /Alpha Arrow/ });
@@ -104,7 +109,7 @@ describe('WorkspaceSwitcher', () => {
     await postWorkspace('Beta Switch', betaSlug);
     workspaceSlug = alphaSlug;
 
-    renderWithApi(<WorkspaceSwitcher />);
+    renderRu(<WorkspaceSwitcher />);
     await user.click(await screen.findByRole('button', { name: /Alpha Switch/ }));
     await user.click(getMenuItem(/Beta Switch/));
 
@@ -116,7 +121,7 @@ describe('WorkspaceSwitcher', () => {
     const slug = uniqueSlug('alpha');
     await postWorkspace('Alpha Create', slug);
 
-    renderWithApi(<WorkspaceSwitcher />);
+    renderRu(<WorkspaceSwitcher />);
     await user.click(await screen.findByRole('button', { name: /Выберите пространство/ }));
     await user.click(getMenuItem(/Создать пространство/));
 
@@ -128,7 +133,7 @@ describe('WorkspaceSwitcher', () => {
     const slug = uniqueSlug('alpha');
     await postWorkspace('Alpha Escape', slug);
 
-    renderWithApi(<WorkspaceSwitcher />);
+    renderRu(<WorkspaceSwitcher />);
     await user.click(await screen.findByRole('button', { name: /Выберите пространство/ }));
     const search = screen.getByRole('textbox', { name: /Поиск пространств/ });
     await user.type(search, 'no-match');
@@ -145,5 +150,18 @@ describe('WorkspaceSwitcher', () => {
     await user.click(screen.getByRole('button', { name: /Выберите пространство/ }));
     expect(screen.getByRole('textbox', { name: /Поиск пространств/ })).toHaveValue('');
     expect(await screen.findByRole('menuitem', { name: /Alpha Escape/ })).toBeInTheDocument();
+  });
+
+  it('speaks English by default', async () => {
+    const user = userEvent.setup();
+    await postWorkspace('English Team', uniqueSlug('english'));
+    renderWithApi(<WorkspaceSwitcher />);
+
+    await user.click(await screen.findByRole('button', { name: /Choose a workspace/ }));
+    expect(screen.getByRole('textbox', { name: 'Search workspaces' })).toHaveAttribute(
+      'placeholder',
+      'Search workspaces',
+    );
+    expect(getMenuItem('Create workspace')).toBeInTheDocument();
   });
 });

@@ -1,18 +1,25 @@
-import { screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AppHeader } from './app-header';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
+  renderWithApi(ui, { locale: 'ru', ...options });
 
 const push = vi.fn();
 
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push }),
   useParams: () => ({}),
+  usePathname: () => '/workspaces/acme',
 }));
 
 describe('AppHeader', () => {
@@ -23,23 +30,23 @@ describe('AppHeader', () => {
   });
 
   it('shows the product logo and name', () => {
-    renderWithApi(<AppHeader onOpenMobileSidebar={vi.fn()} />);
+    renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
     expect(screen.getByText(PRODUCT_DISPLAY_NAME)).toBeInTheDocument();
   });
 
   it('shows a skeleton while the user is loading', () => {
-    renderWithApi(<AppHeader onOpenMobileSidebar={vi.fn()} />);
+    renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
     expect(screen.getByLabelText(/Загрузка меню пользователя/)).toBeInTheDocument();
   });
 
   it('shows the current user name once loaded', async () => {
-    renderWithApi(<AppHeader onOpenMobileSidebar={vi.fn()} />);
+    renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
     expect(await screen.findByText('Ada')).toBeInTheDocument();
   });
 
   it('navigates to profile settings', async () => {
     const user = userEvent.setup();
-    renderWithApi(<AppHeader onOpenMobileSidebar={vi.fn()} />);
+    renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
     await user.click(await screen.findByText('Ada'));
     await user.click(screen.getByRole('menuitem', { name: /Настройки профиля/ }));
     expect(push).toHaveBeenCalledWith('/settings/profile');
@@ -47,7 +54,7 @@ describe('AppHeader', () => {
 
   it('navigates to the devices settings', async () => {
     const user = userEvent.setup();
-    renderWithApi(<AppHeader onOpenMobileSidebar={vi.fn()} />);
+    renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
     await user.click(await screen.findByText('Ada'));
     await user.click(screen.getByRole('menuitem', { name: /Устройства/ }));
     expect(push).toHaveBeenCalledWith('/settings/devices');
@@ -55,7 +62,7 @@ describe('AppHeader', () => {
 
   it('opens the theme switcher and applies the selected theme', async () => {
     const user = userEvent.setup();
-    renderWithApi(<AppHeader onOpenMobileSidebar={vi.fn()} />);
+    renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
     await screen.findByText('Ada');
 
     await user.click(screen.getByRole('button', { name: /Тема оформления/ }));
@@ -70,7 +77,7 @@ describe('AppHeader', () => {
     server.use(http.post('*/api/auth/logout', () => logout.promise));
     const user = userEvent.setup();
     sessionStore.setState({ accessToken: 'token' });
-    const { queryClient } = renderWithApi(<AppHeader onOpenMobileSidebar={vi.fn()} />);
+    const { queryClient } = renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
     queryClient.setQueryData(['test'], 'value');
 
     try {
@@ -89,7 +96,7 @@ describe('AppHeader', () => {
 
   it('closes the user dropdown with Escape', async () => {
     const user = userEvent.setup();
-    renderWithApi(<AppHeader onOpenMobileSidebar={vi.fn()} />);
+    renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
     await user.click(await screen.findByText('Ada'));
     expect(screen.getByRole('menuitem', { name: /Выйти/ })).toBeInTheDocument();
 
@@ -101,7 +108,7 @@ describe('AppHeader', () => {
 
   it('closes the theme dropdown with Escape', async () => {
     const user = userEvent.setup();
-    renderWithApi(<AppHeader onOpenMobileSidebar={vi.fn()} />);
+    renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
     await screen.findByText('Ada');
 
     await user.click(screen.getByRole('button', { name: /Тема оформления/ }));
@@ -116,8 +123,54 @@ describe('AppHeader', () => {
   it('opens the mobile sidebar from the burger button', async () => {
     const user = userEvent.setup();
     const onOpen = vi.fn();
-    renderWithApi(<AppHeader onOpenMobileSidebar={onOpen} />);
+    renderRu(<AppHeader onOpenMobileSidebar={onOpen} />);
     await user.click(screen.getByRole('button', { name: /Открыть меню/ }));
     expect(onOpen).toHaveBeenCalled();
+  });
+
+  describe('in English', () => {
+    it('labels the menus and their items', async () => {
+      const user = userEvent.setup();
+      renderWithApi(<AppHeader onOpenMobileSidebar={vi.fn()} />);
+      expect(screen.getByRole('button', { name: 'Open menu' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Choose a workspace' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Loading the user menu')).toBeInTheDocument();
+
+      await user.click(await screen.findByRole('button', { name: 'User menu Ada' }));
+      expect(screen.getByRole('menuitem', { name: 'Profile settings' })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Devices' })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
+    });
+
+    it('labels the theme switch', async () => {
+      const user = userEvent.setup();
+      renderWithApi(<AppHeader />);
+      await user.click(screen.getByRole('button', { name: 'Color theme' }));
+      expect(screen.getByRole('menuitem', { name: 'Light' })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Dark' })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'System' })).toBeInTheDocument();
+    });
+  });
+
+  it('offers the language switch, back to the current page', () => {
+    renderWithApi(<AppHeader />);
+    const language = screen.getByRole('group', { name: 'Language' });
+    expect(within(language).getByRole('link', { name: 'English' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    expect(within(language).getByRole('link', { name: 'Русский' })).toHaveAttribute(
+      'href',
+      '/set-locale?locale=ru&returnTo=%2Fworkspaces%2Facme',
+    );
+  });
+
+  it('names the language switch in Russian for a Russian reader', () => {
+    renderRu(<AppHeader />);
+    const language = screen.getByRole('group', { name: 'Язык' });
+    expect(within(language).getByRole('link', { name: 'Русский' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
   });
 });

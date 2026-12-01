@@ -2,8 +2,7 @@
    The story wrapper needs to prepare localStorage/matchMedia before the component mounts. */
 
 import { useEffect, useRef, useState } from 'react';
-import { screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { screen, userEvent } from 'storybook/test';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { type ResolvedTheme, type Theme, THEME_STORAGE_KEY } from '../model/theme';
 import { ThemeSwitcher } from './theme-switcher';
@@ -65,23 +64,23 @@ type Story = StoryObj<typeof meta>;
 
 const openMenu = async () => {
   const storyUser = userEvent.setup();
-  await storyUser.click(screen.getByRole('button', { name: /Тема оформления/ }));
+  await storyUser.click(await screen.findByRole('button', { name: /Color theme|Тема оформления/ }));
 };
 
 export const Light: Story = {
-  parameters: { globals: { theme: 'light' } },
+  globals: { theme: 'light' },
   render: () => <ThemeSwitcherStory storedTheme="light" resolved="light" />,
   play: openMenu,
 };
 
 export const Dark: Story = {
-  parameters: { globals: { theme: 'dark' } },
+  globals: { theme: 'dark' },
   render: () => <ThemeSwitcherStory storedTheme="dark" resolved="dark" />,
   play: openMenu,
 };
 
 export const System: Story = {
-  parameters: { globals: { theme: 'light' } },
+  globals: { theme: 'light' },
   render: () => <ThemeSwitcherStory storedTheme="system" resolved="light" />,
   play: openMenu,
 };

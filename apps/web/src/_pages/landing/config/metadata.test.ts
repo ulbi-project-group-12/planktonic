@@ -1,5 +1,17 @@
+import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import type { Metadata } from 'next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateLandingMetadata } from './metadata';
+
+/** The landing's title text; it is `absolute`, so the root template never wraps it. */
+function absoluteTitle(metadata: Metadata): string {
+  const { title } = metadata;
+  if (typeof title !== 'object' || title === null || !('absolute' in title)) {
+    throw new Error(`expected an absolute title, got ${JSON.stringify(title)}`);
+  }
+  expect(typeof title.absolute).toBe('string');
+  return title.absolute;
+}
 
 const state = vi.hoisted((): { locale: 'en' | 'ru' } => ({ locale: 'en' }));
 
@@ -19,37 +31,40 @@ describe('generateLandingMetadata', () => {
 
   it('describes the English landing', async () => {
     const metadata = await generateLandingMetadata();
+    const title = absoluteTitle(metadata);
 
-    expect(metadata.title).toMatch(/ — the work messenger for development teams$/);
+    expect(title).toMatch(/ — the work messenger for development teams$/);
     expect(metadata.description).toMatch(/^Channels and threads/);
     expect(metadata.openGraph).toMatchObject({
       locale: 'en_US',
       alternateLocale: ['ru_RU'],
-      title: metadata.title,
+      title,
       description: metadata.description,
-      images: [{ url: '/og-image.png', width: 1200, height: 630, alt: metadata.title }],
+      images: [{ url: '/og-image.png', width: 1200, height: 630, alt: title }],
     });
   });
 
   it('describes the Russian landing', async () => {
     state.locale = 'ru';
     const metadata = await generateLandingMetadata();
+    const title = absoluteTitle(metadata);
 
-    expect(metadata.title).toMatch(/ — рабочий мессенджер для команд разработки$/);
+    expect(title).toMatch(/ — рабочий мессенджер для команд разработки$/);
     expect(metadata.description).toMatch(/^Каналы и ветки обсуждений/);
     expect(metadata.openGraph).toMatchObject({
       locale: 'ru_RU',
       alternateLocale: ['en_US'],
-      title: metadata.title,
+      title,
     });
   });
 
   it('never leaves the product placeholder unfilled', async () => {
     for (const locale of ['en', 'ru'] as const) {
       state.locale = locale;
-      const { title } = await generateLandingMetadata();
-      expect(typeof title === 'string' ? title : '').not.toContain('{product}');
-      expect(title).toEqual(expect.any(String));
+      const title = absoluteTitle(await generateLandingMetadata());
+      expect(title).not.toContain('{product}');
+      // The product is named once: the root template does not apply to an absolute title.
+      expect(title.split(PRODUCT_DISPLAY_NAME)).toHaveLength(2);
     }
   });
 });

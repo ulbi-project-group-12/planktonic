@@ -1,10 +1,15 @@
+import type { ReactElement } from 'react';
 import { screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { createQueryClient, getWorkspaceGetBySlugQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { WorkspaceAccess } from './workspace-access';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
+  renderWithApi(ui, { locale: 'ru', ...options });
 
 const slug = 'my-team';
 
@@ -27,7 +32,7 @@ function withCachedWorkspace() {
 }
 
 function renderWorkspace() {
-  renderWithApi(<WorkspaceAccess slug={slug}>Workspace content</WorkspaceAccess>);
+  renderRu(<WorkspaceAccess slug={slug}>Workspace content</WorkspaceAccess>);
 }
 
 describe('WorkspaceAccess', () => {
@@ -68,7 +73,7 @@ describe('WorkspaceAccess', () => {
     server.use(http.get('/api/workspaces/my-team', () => new HttpResponse(null, { status: 500 })));
     const key = getWorkspaceGetBySlugQueryKey(slug);
 
-    const { queryClient } = renderWithApi(
+    const { queryClient } = renderRu(
       <WorkspaceAccess slug={slug}>Workspace content</WorkspaceAccess>,
       { queryClient: withCachedWorkspace() },
     );
@@ -83,7 +88,7 @@ describe('WorkspaceAccess', () => {
   it('closes an open workspace when a refetch answers 404', async () => {
     server.use(http.get('/api/workspaces/my-team', () => new HttpResponse(null, { status: 404 })));
 
-    renderWithApi(<WorkspaceAccess slug={slug}>Workspace content</WorkspaceAccess>, {
+    renderRu(<WorkspaceAccess slug={slug}>Workspace content</WorkspaceAccess>, {
       queryClient: withCachedWorkspace(),
     });
 
@@ -93,7 +98,7 @@ describe('WorkspaceAccess', () => {
 
   it('stays closed when a 500 follows the 404', async () => {
     server.use(http.get('/api/workspaces/my-team', () => new HttpResponse(null, { status: 404 })));
-    const { queryClient } = renderWithApi(
+    const { queryClient } = renderRu(
       <WorkspaceAccess slug={slug}>Workspace content</WorkspaceAccess>,
       { queryClient: withCachedWorkspace() },
     );
@@ -116,5 +121,15 @@ describe('WorkspaceAccess', () => {
       '/login?next=%2Fworkspaces%2Fmy-team%2Fsettings',
     );
     expect(screen.queryByText('Workspace content')).not.toBeInTheDocument();
+  });
+
+  it('speaks English by default: loading, then the error with a retry', async () => {
+    server.use(http.get('/api/workspaces/my-team', () => new HttpResponse(null, { status: 500 })));
+
+    renderWithApi(<WorkspaceAccess slug={slug}>Workspace content</WorkspaceAccess>);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading the workspace…');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the workspace.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
   });
 });

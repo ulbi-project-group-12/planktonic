@@ -8,16 +8,16 @@ type SeparatorTone = (typeof separatorTones)[number];
 interface SeparatorProps {
   /** default — border.default · 1px · strong — border.strong · 1px · thick — border.default · 2px · brand — brand.primary · 2px. */
   tone?: SeparatorTone;
-  /** Caption between two line halves ("или", "12 ноября"). */
+  /** Caption between two line halves ("or", "November 12"). */
   children?: ReactNode;
-  /** Section label style: uppercase with wider tracking ("НОВЫЕ"). */
+  /** Section label style: uppercase with wider tracking ("NEW"). */
   section?: boolean;
   /** Decorative rules (default) are hidden from assistive tech; pass false for a meaningful boundary. */
   decorative?: boolean;
   className?: string;
 }
 
-/** Separator per the "Atoms — разделитель" mockup: горизонтальная линия, с подписью, оттенки. */
+/** Separator per the "Atoms — separator" mockup: a horizontal line, with a caption, in tints. */
 function Separator({
   tone = 'default',
   children,

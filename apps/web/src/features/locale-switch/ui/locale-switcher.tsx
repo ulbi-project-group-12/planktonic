@@ -1,12 +1,12 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { LOCALES, setLocaleHref } from '@/shared/i18n';
 import { cn } from '@/shared/lib';
 
 interface LocaleSwitcherProps {
-  /** Where to come back after switching; the current page by default. */
+  /** Where to come back after switching; the current page with its query by default. */
   returnTo?: string;
   className?: string;
 }
@@ -20,9 +20,28 @@ interface LocaleSwitcherProps {
  * that language (`English`, `Русский`); the current one carries `aria-current`.
  */
 export function LocaleSwitcher({ returnTo, className }: LocaleSwitcherProps) {
+  if (returnTo !== undefined) return <LocaleLinks returnTo={returnTo} className={className} />;
+  return <CurrentPageLocaleLinks className={className} />;
+}
+
+/**
+ * Comes back to the current page with its query (`?next=…`, a sign-in link token and the
+ * like), already in the server HTML, so a click before hydration or without JS keeps it too.
+ *
+ * Deliberately no Suspense boundary: every route renders per request (the locale comes from
+ * a cookie), so `useSearchParams` sees the real query on the server. Should a page with the
+ * switcher ever become statically prerendered, `next build` fails with "Missing Suspense
+ * boundary with useSearchParams" instead of shipping links that silently drop the query.
+ */
+function CurrentPageLocaleLinks({ className }: { className?: string }) {
+  const pathname = usePathname();
+  const query = useSearchParams().toString();
+  return <LocaleLinks returnTo={query ? `${pathname}?${query}` : pathname} className={className} />;
+}
+
+function LocaleLinks({ returnTo, className }: { returnTo: string; className?: string }) {
   const t = useTranslations('common.localeSwitcher');
   const current = useLocale();
-  const pathname = usePathname();
   return (
     <div
       role="group"
@@ -34,7 +53,7 @@ export function LocaleSwitcher({ returnTo, className }: LocaleSwitcherProps) {
         return (
           <a
             key={locale}
-            href={setLocaleHref(locale, returnTo ?? pathname)}
+            href={setLocaleHref(locale, returnTo)}
             hrefLang={locale}
             lang={locale}
             aria-current={active ? 'true' : undefined}

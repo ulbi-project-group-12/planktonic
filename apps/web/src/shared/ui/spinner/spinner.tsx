@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
 import { LoaderCircle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 
 const spinnerSizes = ['s', 'm', 'l', 'xl'] as const;
@@ -18,9 +19,10 @@ function Spinner({
   className,
   ...props
 }: ComponentProps<typeof LoaderCircle> & { size?: SpinnerSize }) {
+  const t = useTranslations('ui.spinner');
   return (
     <LoaderCircle
-      aria-label="Загрузка"
+      aria-label={t('label')}
       data-slot="spinner"
       data-size={size}
       className={cn(

@@ -1,11 +1,17 @@
-import { render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Alert } from './alert';
+import { renderWithIntl, type RenderWithIntlOptions } from '@/shared/lib/testing';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithIntlOptions = {}) =>
+  renderWithIntl(ui, { locale: 'ru', ...options });
 
 describe('Alert', () => {
   it('renders title with the palette icon', () => {
-    render(<Alert palette="danger" title="Не отправлено" />);
+    renderRu(<Alert palette="danger" title="Не отправлено" />);
     expect(screen.getByRole('alert')).toHaveAttribute('data-palette', 'danger');
     expect(screen.getByText('Не отправлено')).toHaveClass('text-danger');
     expect(document.querySelector('[data-slot="alert"] svg')).not.toBeNull();
@@ -13,7 +19,7 @@ describe('Alert', () => {
 
   it('renders description and action', async () => {
     const onClick = vi.fn();
-    render(
+    renderRu(
       <Alert
         title="Не отправлено"
         description="Проверьте соединение с сетью"
@@ -27,7 +33,7 @@ describe('Alert', () => {
 
   it('renders the close button and calls onClose', async () => {
     const onClose = vi.fn();
-    render(<Alert title="Задача создана" closable onClose={onClose} />);
+    renderRu(<Alert title="Задача создана" closable onClose={onClose} />);
     await userEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -42,7 +48,9 @@ describe('Alert', () => {
   ] as const)(
     'gives the %s close cross and action a palette-colored focus ring',
     (palette, ring) => {
-      render(<Alert palette={palette} title="Заголовок" action={{ label: 'Действие' }} closable />);
+      renderRu(
+        <Alert palette={palette} title="Заголовок" action={{ label: 'Действие' }} closable />,
+      );
       const close = screen.getByRole('button', { name: 'Закрыть' });
       expect(close).toHaveClass('focus-visible:ring-3', ring);
       expect(close).not.toHaveClass('focus-visible:ring-brand-ring');
@@ -55,7 +63,7 @@ describe('Alert', () => {
   );
 
   it('renders no close button without closable', () => {
-    render(<Alert title="Задача создана" />);
+    renderRu(<Alert title="Задача создана" />);
     expect(screen.queryByRole('button', { name: 'Закрыть' })).not.toBeInTheDocument();
   });
 });

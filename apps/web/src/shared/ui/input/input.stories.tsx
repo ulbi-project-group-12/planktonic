@@ -17,74 +17,81 @@ interface SpecRowConfig {
 
 const stringRows: SpecRowConfig[] = [
   {
-    name: 'Базовое поле',
+    name: 'Base field',
     spec: 'h 40 · radius 10 · 14/400',
     cells: {
-      default: <Input defaultValue={`${PRODUCT_SLUG} HQ`} aria-label="Базовое поле" />,
+      default: <Input defaultValue={`${PRODUCT_SLUG} HQ`} aria-label="Base field" />,
       error: (
         <Input
           defaultValue={`${PRODUCT_SLUG} HQ!!`}
           status="error"
-          message="Недопустимые символы"
-          aria-label="Базовое поле с ошибкой"
+          message="Invalid characters"
+          aria-label="Base field with error"
         />
       ),
       success: (
         <Input
           defaultValue={`${PRODUCT_SLUG} HQ`}
           status="success"
-          message="Название доступно"
-          aria-label="Базовое поле, успех"
+          message="Name is available"
+          aria-label="Base field, success"
         />
       ),
       disabled: (
-        <Input defaultValue={`${PRODUCT_SLUG} HQ`} disabled aria-label="Базовое поле отключено" />
+        <Input defaultValue={`${PRODUCT_SLUG} HQ`} disabled aria-label="Base field disabled" />
       ),
     },
   },
   {
-    name: 'Плейсхолдер',
+    name: 'Placeholder',
     spec: 'muted 14/400',
     cells: {
-      default: <Input placeholder="Введите название" aria-label="Плейсхолдер" />,
+      default: <Input placeholder="Enter a name" aria-label="Placeholder" />,
       error: (
         <Input
-          placeholder="Введите название"
+          placeholder="Enter a name"
           status="error"
-          message="Поле обязательное"
-          aria-label="Плейсхолдер с ошибкой"
+          message="This field is required"
+          aria-label="Placeholder with error"
         />
       ),
       success: (
         <Input
           defaultValue={`${PRODUCT_SLUG} HQ`}
           status="success"
-          message="Название доступно"
-          aria-label="Плейсхолдер, успех"
+          message="Name is available"
+          aria-label="Placeholder, success"
         />
       ),
-      disabled: <Input placeholder="Введите название" disabled aria-label="Плейсхолдер отключен" />,
+      disabled: <Input placeholder="Enter a name" disabled aria-label="Placeholder disabled" />,
     },
   },
   {
-    name: 'С label и хинтом',
+    name: 'With label and hint',
     spec: 'label 13/700 · hint 12',
     cells: {
       default: (
         <Input
-          label="Название пространства"
-          hint="От 3 до 50 символов"
+          label="Workspace name"
+          hint="3 to 50 characters"
           defaultValue={`${PRODUCT_SLUG} HQ`}
         />
       ),
-      error: <Input label="Slug" status="error" message="Slug уже занят" defaultValue="hq" />,
+      error: (
+        <Input label="Slug" status="error" message="Slug is already taken" defaultValue="hq" />
+      ),
       success: (
-        <Input label="Slug" status="success" message="Адрес свободен" defaultValue="hq-team" />
+        <Input
+          label="Slug"
+          status="success"
+          message="Address is available"
+          defaultValue="hq-team"
+        />
       ),
       disabled: (
         <Input
-          label="Название пространства"
-          hint="Менять может владелец"
+          label="Workspace name"
+          hint="Only the owner can change this"
           defaultValue={`${PRODUCT_SLUG} HQ`}
           disabled
         />
@@ -92,24 +99,29 @@ const stringRows: SpecRowConfig[] = [
     },
   },
   {
-    name: 'С иконкой слева',
-    spec: 'поиск · 13 px icon',
+    name: 'With icon on the left',
+    spec: 'search · 13 px icon',
     cells: {
-      default: <Input icon={<Search />} defaultValue="alerts" aria-label="Поиск" />,
+      default: <Input icon={<Search />} defaultValue="alerts" aria-label="Search" />,
       error: (
         <Input
           icon={<Search />}
           defaultValue="!!!"
           status="error"
-          message="Символы недопустимы"
-          aria-label="Поиск с ошибкой"
+          message="Characters not allowed"
+          aria-label="Search with error"
         />
       ),
       success: (
-        <Input icon={<Search />} defaultValue="alerts" status="success" aria-label="Поиск, успех" />
+        <Input
+          icon={<Search />}
+          defaultValue="alerts"
+          status="success"
+          aria-label="Search, success"
+        />
       ),
       disabled: (
-        <Input icon={<Search />} defaultValue="alerts" disabled aria-label="Поиск отключен" />
+        <Input icon={<Search />} defaultValue="alerts" disabled aria-label="Search disabled" />
       ),
     },
   },
@@ -117,66 +129,72 @@ const stringRows: SpecRowConfig[] = [
 
 const numberRows: SpecRowConfig[] = [
   {
-    name: 'Степпер',
-    spec: 'mono 14 · шаг 1',
+    name: 'Stepper',
+    spec: 'mono 14 · step 1',
     cells: {
-      default: <Input type="number" defaultValue={42} aria-label="Степпер" />,
+      default: <Input type="number" defaultValue={42} aria-label="Stepper" />,
       error: (
         <Input
           type="number"
           defaultValue={999}
           status="error"
-          message="Максимум 100"
-          aria-label="Степпер с ошибкой"
+          message="Maximum 100"
+          aria-label="Stepper with error"
         />
       ),
       success: (
-        <Input type="number" defaultValue={42} status="success" aria-label="Степпер, успех" />
+        <Input type="number" defaultValue={42} status="success" aria-label="Stepper, success" />
       ),
-      disabled: <Input type="number" defaultValue={42} disabled aria-label="Степпер отключен" />,
+      disabled: <Input type="number" defaultValue={42} disabled aria-label="Stepper disabled" />,
     },
   },
   {
-    name: 'С суффиксом',
-    spec: 'единицы справа',
+    name: 'With suffix',
+    spec: 'units on the right',
     cells: {
-      default: <Input type="number" defaultValue={10} suffix="дн." aria-label="Срок" />,
+      default: <Input type="number" defaultValue={10} suffix="days" aria-label="Due date" />,
       error: (
         <Input
           type="number"
           defaultValue={0}
-          suffix="дн."
+          suffix="days"
           status="error"
-          message="Минимум 1 день"
-          aria-label="Срок с ошибкой"
+          message="Minimum 1 day"
+          aria-label="Due date with error"
         />
       ),
       success: (
         <Input
           type="number"
           defaultValue={10}
-          suffix="дн."
+          suffix="days"
           status="success"
-          aria-label="Срок, успех"
+          aria-label="Due date, success"
         />
       ),
       disabled: (
-        <Input type="number" defaultValue={10} suffix="дн." disabled aria-label="Срок отключен" />
+        <Input
+          type="number"
+          defaultValue={10}
+          suffix="days"
+          disabled
+          aria-label="Due date disabled"
+        />
       ),
     },
   },
   {
-    name: 'С префиксом',
-    spec: 'текст слева, например домен',
+    name: 'With prefix',
+    spec: 'text on the left, for example a domain',
     cells: {
-      default: <Input prefix="example.app/" defaultValue="my-team" aria-label="Адрес" />,
+      default: <Input prefix="example.app/" defaultValue="my-team" aria-label="Address" />,
       error: (
         <Input
           prefix="example.app/"
           defaultValue="my team"
           status="error"
-          message="Недопустимые символы"
-          aria-label="Адрес с ошибкой"
+          message="Invalid characters"
+          aria-label="Address with error"
         />
       ),
       success: (
@@ -184,21 +202,26 @@ const numberRows: SpecRowConfig[] = [
           prefix="example.app/"
           defaultValue="my-team"
           status="success"
-          aria-label="Адрес, успех"
+          aria-label="Address, success"
         />
       ),
       disabled: (
-        <Input prefix="example.app/" defaultValue="my-team" disabled aria-label="Адрес отключен" />
+        <Input
+          prefix="example.app/"
+          defaultValue="my-team"
+          disabled
+          aria-label="Address disabled"
+        />
       ),
     },
   },
 ];
 
 const columns: { key: keyof SpecRowConfig['cells']; title: string; caption: string }[] = [
-  { key: 'default', title: 'Default', caption: 'белый фон + border.default' },
-  { key: 'error', title: 'Error', caption: 'border $danger + сообщение' },
-  { key: 'success', title: 'Success', caption: 'border $success + иконка' },
-  { key: 'disabled', title: 'Disabled', caption: 'фон sunken + текст muted' },
+  { key: 'default', title: 'Default', caption: 'white background + border.default' },
+  { key: 'error', title: 'Error', caption: 'border $danger + message' },
+  { key: 'success', title: 'Success', caption: 'border $success + icon' },
+  { key: 'disabled', title: 'Disabled', caption: 'sunken background + muted text' },
 ];
 
 function Card({ label, children }: { label: string; children: ReactNode }) {
@@ -247,15 +270,15 @@ function SpecTable({ rows }: { rows: SpecRowConfig[] }) {
 function InputSpec() {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Строковый инпут">
+      <Card label="Text input">
         <SpecTable rows={stringRows} />
       </Card>
-      <Card label="Числовой инпут">
+      <Card label="Number input">
         <SpecTable rows={numberRows} />
         <p className="mt-6 text-[11px] text-fg-muted">
-          На мобильных степпер скрываем — клавиатура inputmode: numeric, валидация на blur.
-          Focus-visible: белый фон, border brand и кольцо 3 + 6 px — фон не затемняем, чтобы не
-          путать с disabled
+          On mobile the stepper is hidden — keyboard inputmode: numeric, validation on blur.
+          Focus-visible: white background, brand border and a 3 + 6 px ring — we do not darken the
+          background, so it is not confused with disabled
         </p>
       </Card>
     </div>
@@ -267,9 +290,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — инпуты</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — inputs</h3>
         <InputSpec />
       </div>
     </div>
@@ -298,9 +321,9 @@ export const States: Story = {
 
 export const Playground: Story = {
   args: {
-    label: 'Название пространства',
-    hint: 'От 3 до 50 символов',
-    placeholder: 'Введите название',
+    label: 'Workspace name',
+    hint: '3 to 50 characters',
+    placeholder: 'Enter a name',
     status: 'default',
     message: '',
     disabled: false,

@@ -1,8 +1,14 @@
+import type { ReactElement } from 'react';
 import { useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Select, fitChipCount, type SelectOption } from './select';
+import { renderWithIntl, type RenderWithIntlOptions } from '@/shared/lib/testing';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithIntlOptions = {}) =>
+  renderWithIntl(ui, { locale: 'ru', ...options });
 
 const options: SelectOption[] = [
   { value: 'all', label: 'Все участники' },
@@ -12,20 +18,20 @@ const options: SelectOption[] = [
 
 describe('Select (одиночный)', () => {
   it('shows the placeholder when nothing is selected', () => {
-    render(
+    renderRu(
       <Select options={options} value={[]} onValueChange={vi.fn()} placeholder="Выберите канал" />,
     );
     expect(screen.getByRole('button', { name: /Выберите канал/ })).toBeInTheDocument();
   });
 
   it('shows the selected label in the field', () => {
-    render(<Select options={options} value={['owner']} onValueChange={vi.fn()} />);
+    renderRu(<Select options={options} value={['owner']} onValueChange={vi.fn()} />);
     expect(screen.getByRole('button', { name: /Владелец и админы/ })).toBeInTheDocument();
   });
 
   it('opens the dropdown and selects an option', async () => {
     const onValueChange = vi.fn();
-    render(<Select options={options} value={[]} onValueChange={onValueChange} />);
+    renderRu(<Select options={options} value={[]} onValueChange={onValueChange} />);
     await userEvent.click(screen.getByRole('button', { name: /Выберите/ }));
     const option = screen.getByRole('option', { name: 'Только владельцы' });
     expect(option).toHaveAttribute('aria-selected', 'false');
@@ -34,7 +40,7 @@ describe('Select (одиночный)', () => {
   });
 
   it('marks the selected option with a check', async () => {
-    render(<Select options={options} value={['all']} onValueChange={vi.fn()} />);
+    renderRu(<Select options={options} value={['all']} onValueChange={vi.fn()} />);
     await userEvent.click(screen.getByRole('button'));
     const option = screen.getByRole('option', { name: 'Все участники' });
     expect(option).toHaveAttribute('aria-selected', 'true');
@@ -43,7 +49,7 @@ describe('Select (одиночный)', () => {
 
   it('moves focus with arrows and selects with Enter', async () => {
     const onValueChange = vi.fn();
-    render(<Select options={options} value={[]} onValueChange={onValueChange} />);
+    renderRu(<Select options={options} value={[]} onValueChange={onValueChange} />);
     await userEvent.click(screen.getByRole('button', { name: /Выберите/ }));
     // focus on open goes to the first option
     expect(screen.getByRole('option', { name: 'Все участники' })).toHaveFocus();
@@ -59,7 +65,7 @@ describe('Select (одиночный)', () => {
 
   it('selects the focused option with Space', async () => {
     const onValueChange = vi.fn();
-    render(<Select options={options} value={[]} onValueChange={onValueChange} />);
+    renderRu(<Select options={options} value={[]} onValueChange={onValueChange} />);
     await userEvent.click(screen.getByRole('button', { name: /Выберите/ }));
     await userEvent.keyboard('{ArrowDown}');
     await userEvent.keyboard('{Space}');
@@ -67,13 +73,13 @@ describe('Select (одиночный)', () => {
   });
 
   it('focuses the selected option when the dropdown opens', async () => {
-    render(<Select options={options} value={['only-owner']} onValueChange={vi.fn()} />);
+    renderRu(<Select options={options} value={['only-owner']} onValueChange={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: /Только владельцы/ }));
     expect(screen.getByRole('option', { name: 'Только владельцы' })).toHaveFocus();
   });
 
   it('filters options by search query', async () => {
-    render(<Select options={options} value={[]} onValueChange={vi.fn()} searchable />);
+    renderRu(<Select options={options} value={[]} onValueChange={vi.fn()} searchable />);
     await userEvent.click(screen.getByRole('button'));
     await userEvent.type(screen.getByLabelText('Поиск по списку'), 'владел');
     expect(screen.getByRole('option', { name: 'Владелец и админы' })).toBeInTheDocument();
@@ -82,7 +88,7 @@ describe('Select (одиночный)', () => {
   });
 
   it('moves from the search input to the options with ArrowDown and back with ArrowUp', async () => {
-    render(<Select options={options} value={[]} onValueChange={vi.fn()} searchable />);
+    renderRu(<Select options={options} value={[]} onValueChange={vi.fn()} searchable />);
     await userEvent.click(screen.getByRole('button'));
     const search = screen.getByLabelText('Поиск по списку');
     expect(search).toHaveFocus();
@@ -93,14 +99,16 @@ describe('Select (одиночный)', () => {
   });
 
   it('focuses the selected option from the search input', async () => {
-    render(<Select options={options} value={['only-owner']} onValueChange={vi.fn()} searchable />);
+    renderRu(
+      <Select options={options} value={['only-owner']} onValueChange={vi.fn()} searchable />,
+    );
     await userEvent.click(screen.getByRole('button', { name: /Только владельцы/ }));
     await userEvent.keyboard('{ArrowDown}');
     expect(screen.getByRole('option', { name: 'Только владельцы' })).toHaveFocus();
   });
 
   it('focuses the selected option in the filtered list, not at its index in the full list', async () => {
-    render(<Select options={options} value={['owner']} onValueChange={vi.fn()} searchable />);
+    renderRu(<Select options={options} value={['owner']} onValueChange={vi.fn()} searchable />);
     await userEvent.click(screen.getByRole('button', { name: /Владелец и админы/ }));
     // 'владел' leaves 'Владелец и админы' (index 0) and 'Только владельцы' (index 1) in the listbox;
     // the selected option is at index 0 of `filtered` but index 1 of `options`
@@ -140,7 +148,7 @@ describe('Select (множественный)', () => {
   }
 
   it('renders chips for the selected values and the counter', async () => {
-    render(<ControlledMultiple />);
+    renderRu(<ControlledMultiple />);
     await userEvent.click(screen.getByRole('button', { name: /PR открыт/ }));
     expect(screen.getByText('Выбрано: 2 из 5')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'PR открыт' })).toHaveAttribute(
@@ -150,7 +158,7 @@ describe('Select (множественный)', () => {
   });
 
   it('keeps the dropdown open and toggles an option on click', async () => {
-    render(<ControlledMultiple />);
+    renderRu(<ControlledMultiple />);
     await userEvent.click(screen.getByRole('button', { name: /PR открыт/ }));
     await userEvent.click(screen.getByRole('option', { name: 'Merge' }));
     expect(screen.getByRole('option', { name: 'Merge' })).toHaveAttribute('aria-selected', 'true');
@@ -159,7 +167,7 @@ describe('Select (множественный)', () => {
   });
 
   it('keeps the option row focused after a pointer click on its check box', async () => {
-    render(<ControlledMultiple />);
+    renderRu(<ControlledMultiple />);
     await userEvent.click(screen.getByRole('button', { name: /PR открыт/ }));
     const merge = screen.getByRole('option', { name: 'Merge' });
     await userEvent.click(merge.querySelector<HTMLElement>('[data-slot="select-option-check"]')!);
@@ -168,13 +176,13 @@ describe('Select (множественный)', () => {
   });
 
   it('removes a value via the chip cross', async () => {
-    render(<ControlledMultiple />);
+    renderRu(<ControlledMultiple />);
     await userEvent.click(screen.getAllByRole('button', { name: 'Убрать' })[0]!);
     expect(screen.queryByText('PR открыт')).toBeNull();
   });
 
   it('toggles an option by clicking its label text exactly once', async () => {
-    render(<ControlledMultiple />);
+    renderRu(<ControlledMultiple />);
     await userEvent.click(screen.getByRole('button', { name: /PR открыт/ }));
     const listbox = screen.getByRole('listbox');
     // click on the text inside the option row
@@ -188,7 +196,7 @@ describe('Select (множественный)', () => {
   });
 
   it('opens with Enter on the trigger, moves focus into the list and closes with Escape', async () => {
-    render(<ControlledMultiple />);
+    renderRu(<ControlledMultiple />);
     const trigger = screen.getByRole('button', { name: /PR открыт/ });
     trigger.focus();
     await userEvent.keyboard('{Enter}');
@@ -200,7 +208,7 @@ describe('Select (множественный)', () => {
   });
 
   it('navigates the list and toggles options with the keyboard', async () => {
-    render(<ControlledMultiple />);
+    renderRu(<ControlledMultiple />);
     const trigger = screen.getByRole('button', { name: /PR открыт/ });
     trigger.focus();
     await userEvent.keyboard('{Enter}');
@@ -220,7 +228,7 @@ describe('Select (множественный)', () => {
   });
 
   it('does not intercept keys from the chip remove button', async () => {
-    render(<ControlledMultiple />);
+    renderRu(<ControlledMultiple />);
     const remove = screen.getAllByRole('button', { name: 'Убрать' })[0]!;
     remove.focus();
     await userEvent.keyboard('{Enter}');
@@ -228,7 +236,7 @@ describe('Select (множественный)', () => {
   });
 
   it('does not toggle with keyboard when disabled', async () => {
-    render(<Select multiple disabled options={many} value={['pr']} onValueChange={vi.fn()} />);
+    renderRu(<Select multiple disabled options={many} value={['pr']} onValueChange={vi.fn()} />);
     const trigger = screen.getByRole('button', { name: /PR открыт/ });
     expect(trigger).toHaveAttribute('tabIndex', '-1');
     trigger.focus();
@@ -237,7 +245,7 @@ describe('Select (множественный)', () => {
   });
 
   it('renders no chip remove buttons when disabled', () => {
-    render(
+    renderRu(
       <Select multiple disabled options={many} value={['pr', 'review']} onValueChange={vi.fn()} />,
     );
     // the wrapper dims and ignores the mouse, but the cross would stay keyboard-reachable —
@@ -247,7 +255,7 @@ describe('Select (множественный)', () => {
   });
 
   it('keeps chips on one line with ellipsis by default, wraps when chipsWrap is on', () => {
-    const { rerender } = render(
+    const { rerender } = renderRu(
       <Select multiple options={many} value={['pr', 'review']} onValueChange={vi.fn()} />,
     );
     const trigger = screen.getByRole('button', { name: /PR открыт/ });
@@ -268,7 +276,7 @@ describe('Select (множественный)', () => {
   // The one-line field clips its children (overflow-hidden), so a ring on the stretched
   // trigger button would be cut off: the wrapper itself carries the focus and open ring.
   it('draws the multiple field focus and open ring on the wrapper, not the clipped trigger', async () => {
-    render(<Select multiple options={many} value={['pr']} onValueChange={vi.fn()} />);
+    renderRu(<Select multiple options={many} value={['pr']} onValueChange={vi.fn()} />);
     const trigger = screen.getByRole('button', { name: /PR открыт/ });
     const field = trigger.parentElement;
     expect(field).toHaveClass(
@@ -284,7 +292,7 @@ describe('Select (множественный)', () => {
   });
 
   it('exposes id, name and aria-label for form usage', () => {
-    render(
+    renderRu(
       <Select
         id="role"
         name="role"
@@ -303,7 +311,7 @@ describe('Select (множественный)', () => {
   });
 
   it('names the open dropdown after its trigger', async () => {
-    render(<ControlledMultiple />);
+    renderRu(<ControlledMultiple />);
     await userEvent.click(screen.getByRole('button', { name: /PR открыт/ }));
     expect(screen.getByRole('listbox', { name: /PR открыт/ })).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: /PR открыт/ })).toBeInTheDocument();

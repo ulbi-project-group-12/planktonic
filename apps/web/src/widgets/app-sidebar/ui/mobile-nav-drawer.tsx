@@ -2,6 +2,8 @@
 
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { LocaleSwitcher } from '@/features/locale-switch';
 import { cn } from '@/shared/lib';
 import { AppSidebar } from './app-sidebar';
 
@@ -11,6 +13,7 @@ interface MobileNavDrawerProps {
 }
 
 export function MobileNavDrawer({ open, onOpenChange }: MobileNavDrawerProps) {
+  const t = useTranslations('layout.mobileNav');
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -31,23 +34,29 @@ export function MobileNavDrawer({ open, onOpenChange }: MobileNavDrawerProps) {
           )}
           aria-describedby={undefined}
         >
-          <DialogPrimitive.Title className="sr-only">Навигация</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="sr-only">{t('title')}</DialogPrimitive.Title>
           <DialogPrimitive.Close asChild>
             <button
               type="button"
-              aria-label="Закрыть меню"
+              aria-label={t('close')}
               className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-md text-fg-muted outline-none transition-colors hover:bg-sunken hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-ring"
             >
               <X className="size-4" />
             </button>
           </DialogPrimitive.Close>
-          <div className="h-full overflow-auto">
-            <AppSidebar
-              className="border-r-0 !w-full"
-              onWorkspaceSelect={() => {
-                onOpenChange(false);
-              }}
-            />
+          <div className="flex h-full flex-col">
+            <div className="min-h-0 flex-1 overflow-auto">
+              <AppSidebar
+                className="border-r-0 !w-full"
+                onWorkspaceSelect={() => {
+                  onOpenChange(false);
+                }}
+              />
+            </div>
+            {/* The header hides the language switch on a phone; it lives here instead. */}
+            <div className="border-t border-line p-3">
+              <LocaleSwitcher className="w-fit" />
+            </div>
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

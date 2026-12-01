@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { Popover as PopoverPrimitive } from 'radix-ui';
 import { Check, ChevronDown, Search } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 import { Chip } from '@/shared/ui/chip';
 import { Input } from '@/shared/ui/input';
@@ -90,7 +91,7 @@ function Select({
   onValueChange,
   multiple = false,
   chipsWrap = false,
-  placeholder = 'Выберите…',
+  placeholder: placeholderProp,
   searchable = false,
   disabled = false,
   id,
@@ -102,6 +103,8 @@ function Select({
   portalContainer,
   className,
 }: SelectProps) {
+  const t = useTranslations('ui.select');
+  const placeholder = placeholderProp ?? t('placeholder');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const chipsRef = useRef<HTMLDivElement>(null);
@@ -418,8 +421,8 @@ function Select({
           {searchable ? (
             <div data-slot="select-search" className="border-b border-line p-2">
               <Input
-                aria-label="Поиск по списку"
-                placeholder="Найти…"
+                aria-label={t('searchLabel')}
+                placeholder={t('searchPlaceholder')}
                 icon={<Search className="size-3.5 text-fg-muted" />}
                 value={query}
                 onChange={(event) => {
@@ -448,7 +451,7 @@ function Select({
           >
             {filtered.length === 0 ? (
               <div className="flex h-9 items-center px-2 text-caption text-fg-muted">
-                Ничего не найдено
+                {t('empty')}
               </div>
             ) : multiple ? (
               filtered.map((option) => {
@@ -526,14 +529,10 @@ function Select({
           {searchable || multiple ? (
             <div className="flex flex-col gap-0.5 border-t border-line px-3 py-2 text-micro text-fg-muted">
               {multiple ? (
-                <span>
-                  Выбрано: {value.length} из {options.length}
-                </span>
+                <span>{t('selectedCount', { count: value.length, total: options.length })}</span>
               ) : null}
               {searchable ? (
-                <span>
-                  Показано {filtered.length} из {options.length} · скролл продолжает
-                </span>
+                <span>{t('shownCount', { count: filtered.length, total: options.length })}</span>
               ) : null}
             </div>
           ) : null}

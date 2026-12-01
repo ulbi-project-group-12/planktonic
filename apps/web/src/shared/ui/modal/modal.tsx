@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 import { Button, type ButtonPalette, type ButtonVariant } from '@/shared/ui/button';
 
@@ -70,6 +71,7 @@ function Modal({
   children,
   className,
 }: ModalProps) {
+  const t = useTranslations('ui.modal');
   const [dragOffset, setDragOffset] = useState(0);
   const dragStartYRef = useRef<number | null>(null);
   // The sentinel sits at the tree spot where the modal is mounted — the theme is read from it.
@@ -152,13 +154,13 @@ function Modal({
                 {title}
               </DialogPrimitive.Title>
             ) : (
-              <DialogPrimitive.Title className="sr-only">Диалог</DialogPrimitive.Title>
+              <DialogPrimitive.Title className="sr-only">{t('title')}</DialogPrimitive.Title>
             )}
             <DialogPrimitive.Close asChild>
               <button
                 type="button"
                 data-slot="modal-close"
-                aria-label="Закрыть"
+                aria-label={t('close')}
                 className="absolute top-4 right-4 hidden size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-muted transition-colors outline-none hover:bg-sunken hover:text-fg-primary focus-visible:ring-3 focus-visible:ring-brand-ring desktop-s:inline-flex"
               >
                 <X className="size-4" />

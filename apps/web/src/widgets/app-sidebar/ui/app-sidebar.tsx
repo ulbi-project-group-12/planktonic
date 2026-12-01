@@ -2,6 +2,7 @@
 
 import { useParams, usePathname } from 'next/navigation';
 import { FolderKanban, Inbox, Layers, Mail, MessageSquare } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
 import { NavItem } from './nav-item';
 import { ProjectNavList } from './project-nav-list';
@@ -30,6 +31,7 @@ export function AppSidebar({
   className,
   onWorkspaceSelect,
 }: AppSidebarProps) {
+  const t = useTranslations('layout.sidebar');
   const pathname = usePathname();
   const params = useParams();
   const workspaceSlug = isWorkspaceSlug(params.workspaceSlug) ? params.workspaceSlug : undefined;
@@ -78,7 +80,7 @@ export function AppSidebar({
 
   return (
     <aside
-      aria-label="Боковая панель"
+      aria-label={t('label')}
       className={cn('relative flex shrink-0 flex-col border-r border-line p-3', className)}
       style={{ width }}
     >
@@ -90,23 +92,23 @@ export function AppSidebar({
           of running past its edge. The padding keeps the focus rings from being clipped; nothing
           shrinks to make room (the 1px separator would vanish first). */}
       <nav
-        aria-label="Навигация по пространству"
+        aria-label={t('nav')}
         className="-m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1 *:shrink-0"
       >
         <NavItem href={routes.workspaces()} active={pathname === routes.workspaces()}>
           <Layers className="size-4" />
-          Все пространства
+          {t('allWorkspaces')}
         </NavItem>
 
         {workspaceSlug ? (
           <>
             <NavItem disabled>
               <Inbox className="size-4" />
-              Непрочитанное
+              {t('unread')}
             </NavItem>
             <NavItem disabled>
               <FolderKanban className="size-4" />
-              Моя работа
+              {t('myWork')}
             </NavItem>
 
             <Separator className="my-2" />
@@ -114,11 +116,11 @@ export function AppSidebar({
             <ProjectNavList workspaceSlug={workspaceSlug} />
             <NavItem disabled>
               <MessageSquare className="size-4" />
-              Каналы
+              {t('channels')}
             </NavItem>
             <NavItem disabled>
               <Mail className="size-4" />
-              Личные сообщения
+              {t('directMessages')}
             </NavItem>
           </>
         ) : (
@@ -126,26 +128,24 @@ export function AppSidebar({
             <Separator className="my-2" />
             <NavItem disabled>
               <FolderKanban className="size-4" />
-              Проекты
+              {t('projects')}
             </NavItem>
             <NavItem disabled>
               <MessageSquare className="size-4" />
-              Каналы
+              {t('channels')}
             </NavItem>
             <NavItem disabled>
               <Mail className="size-4" />
-              Личные сообщения
+              {t('directMessages')}
             </NavItem>
-            <p className="mt-2 text-caption text-fg-muted">
-              Разделы появятся после выбора пространства
-            </p>
+            <p className="mt-2 text-caption text-fg-muted">{t('noWorkspaceHint')}</p>
           </>
         )}
       </nav>
 
       <div
         role="separator"
-        aria-label="Ширина боковой панели"
+        aria-label={t('resize')}
         aria-orientation="vertical"
         aria-valuenow={width}
         aria-valuemin={MIN_WIDTH}

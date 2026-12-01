@@ -1,10 +1,16 @@
-import { screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { renderWithApi } from '@/shared/lib/testing';
+import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { MobileNavDrawer } from './mobile-nav-drawer';
 
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
+  renderWithApi(ui, { locale: 'ru', ...options });
+
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/workspaces',
   useParams: () => ({}),
   useRouter: () => ({ push: vi.fn() }),
@@ -12,14 +18,14 @@ vi.mock('next/navigation', () => ({
 
 describe('MobileNavDrawer', () => {
   it('renders the sidebar when open', () => {
-    renderWithApi(<MobileNavDrawer open onOpenChange={vi.fn()} />);
+    renderRu(<MobileNavDrawer open onOpenChange={vi.fn()} />);
     expect(screen.getByRole('complementary', { name: 'Боковая панель' })).toBeInTheDocument();
   });
 
   it('calls onOpenChange with false when the close button is clicked', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
-    renderWithApi(<MobileNavDrawer open onOpenChange={onOpenChange} />);
+    renderRu(<MobileNavDrawer open onOpenChange={onOpenChange} />);
 
     await user.click(screen.getByRole('button', { name: /Закрыть меню/ }));
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
@@ -28,7 +34,7 @@ describe('MobileNavDrawer', () => {
   it('closes with Escape', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
-    renderWithApi(<MobileNavDrawer open onOpenChange={onOpenChange} />);
+    renderRu(<MobileNavDrawer open onOpenChange={onOpenChange} />);
 
     await user.keyboard('{Escape}');
     await waitFor(() => {
@@ -45,7 +51,7 @@ describe('MobileNavDrawer', () => {
       body: JSON.stringify({ name: 'Alpha Mobile', slug: 'alpha-mobile' }),
     });
 
-    renderWithApi(<MobileNavDrawer open onOpenChange={onOpenChange} />);
+    renderRu(<MobileNavDrawer open onOpenChange={onOpenChange} />);
 
     await user.click(await screen.findByRole('button', { name: /Выберите пространство/ }));
     await user.click(await screen.findByRole('menuitem', { name: /Alpha Mobile/ }));
@@ -55,7 +61,7 @@ describe('MobileNavDrawer', () => {
 
   it('traps focus inside the drawer', async () => {
     const user = userEvent.setup();
-    renderWithApi(<MobileNavDrawer open onOpenChange={vi.fn()} />);
+    renderRu(<MobileNavDrawer open onOpenChange={vi.fn()} />);
 
     const closeButton = screen.getByRole('button', { name: /Закрыть меню/ });
     await waitFor(() => expect(closeButton).toHaveFocus());
@@ -63,6 +69,17 @@ describe('MobileNavDrawer', () => {
     await user.tab();
     expect(screen.getByRole('complementary', { name: 'Боковая панель' })).toContainElement(
       document.activeElement as HTMLElement,
+    );
+  });
+
+  it('names the drawer in English and carries the language switch', () => {
+    renderWithApi(<MobileNavDrawer open onOpenChange={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close menu' })).toBeInTheDocument();
+    const language = screen.getByRole('group', { name: 'Language' });
+    expect(within(language).getByRole('link', { name: 'Русский' })).toHaveAttribute(
+      'href',
+      '/set-locale?locale=ru&returnTo=%2Fworkspaces',
     );
   });
 });

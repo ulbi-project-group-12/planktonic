@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import { User } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 
 const avatarSizes = ['s', 'm', 'ml', 'l', 'xl'] as const;
@@ -58,13 +59,6 @@ const presenceClasses: Record<Presence, string> = {
   away: 'bg-warning',
   dnd: 'bg-danger',
   offline: 'bg-fg-muted',
-};
-
-const presenceLabels: Record<Presence, string> = {
-  online: 'В сети',
-  away: 'Отошёл',
-  dnd: 'Не беспокоить',
-  offline: 'Не в сети',
 };
 
 /** Deterministic avatar color from the name. */
@@ -141,17 +135,23 @@ function Avatar({ name, src, size = 'm', shape = 'circle', presence, className }
           {initialsOf(name)}
         </span>
       )}
-      {presence ? (
-        <span
-          data-slot="avatar-presence"
-          title={presenceLabels[presence]}
-          className={cn(
-            'absolute right-0 bottom-0 size-3 rounded-full ring-2 ring-surface',
-            presenceClasses[presence],
-          )}
-        />
-      ) : null}
+      {presence ? <PresenceDot presence={presence} /> : null}
     </span>
+  );
+}
+
+/** The presence dot; its title names the status in the current language. */
+function PresenceDot({ presence }: { presence: Presence }) {
+  const t = useTranslations('ui.avatar.presence');
+  return (
+    <span
+      data-slot="avatar-presence"
+      title={t(presence)}
+      className={cn(
+        'absolute right-0 bottom-0 size-3 rounded-full ring-2 ring-surface',
+        presenceClasses[presence],
+      )}
+    />
   );
 }
 
