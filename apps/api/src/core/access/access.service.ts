@@ -36,7 +36,8 @@ export type Permission =
   | 'project.update'
   | 'channel.read'
   | 'channel.message.send'
-  | 'channel.create';
+  | 'channel.create'
+  | 'channel.manage';
 
 /** What `channel.read` and `assertCanRead` decide on: the channel row's access-relevant fields. */
 export interface ChannelAccess {
@@ -44,7 +45,7 @@ export interface ChannelAccess {
   type: ChannelType;
   workspaceId: string;
   projectId: string | null;
-  /** Optional because plain read access ignores it; send access treats a missing value as unknown. */
+  /** Optional because plain read access ignores it; send and manage access treat a missing value as unknown. */
   archivedAt?: Date | null;
 }
 
@@ -152,6 +153,28 @@ export class AccessService {
       return this.isProjectMember(user, workspaceId, projectId);
     }
 
+    if (permission === 'channel.manage') {
+      const channel =
+        scope.channel ??
+        (scope.channelId === undefined ? null : await this.repository.findChannel(scope.channelId));
+      // Active channels expose archivedAt; snapshots without the field are treated as archived/unknown.
+      if (channel?.archivedAt !== null) return false;
+      const { workspaceRole, projectRole, channelRole } = await this.readChannelAccessFacts(
+        user,
+        channel,
+      );
+      if (!this.canReadChannelFacts({ channel, workspaceRole, projectRole, channelRole })) {
+        return false;
+      }
+      return this.canManageChannel(
+        workspaceRole,
+        projectRole,
+        channelRole,
+        channel.type,
+        channel.archivedAt,
+      );
+    }
+
     const { workspaceId, targetRole, targetUserId, newRole } = scope;
     if (!isWorkspacePermission(permission) || !workspaceId) return false;
 
@@ -184,6 +207,35 @@ export class AccessService {
   /** The `project.update` row of ADR-0002 §3 for roles already read under a row lock. */
   canUpdateProject(workspaceRole: WsRole, projectRole: ProjectRole | null): boolean {
     return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole === ADMIN;
+  }
+
+  /**
+   * The channel management row of ADR-0002 §5 for roles already read under transaction row locks.
+   * `DM` and `GROUP` are never manageable through the API; archived channels are read-only.
+   * Active workspace membership is mandatory.
+   */
+  canManageChannel(
+    workspaceRole: WsRole | null,
+    projectRole: ProjectRole | null,
+    channelRole: ChannelRole | null,
+    channelType: ChannelType,
+    archivedAt: Date | null,
+  ): boolean {
+    if (archivedAt !== null) return false;
+    if (channelType === 'DM' || channelType === 'GROUP') return false;
+    // Active workspace membership is mandatory for every channel management path (ADR-0002 §1).
+    if (workspaceRole === null) return false;
+    if (
+      workspaceRole === OWNER ||
+      workspaceRole === ADMIN ||
+      projectRole === ADMIN ||
+      channelRole === ADMIN
+    ) {
+      // `PUBLIC` needs project membership; `PRIVATE` also needs direct channel membership.
+      if (projectRole === null) return false;
+      return channelType === 'PUBLIC' || channelRole !== null;
+    }
+    return false;
   }
 
   /** The `project.create` row of the matrix for a role already read under a row lock. */
@@ -231,21 +283,31 @@ export class AccessService {
   }
 
   /**
+   * Reads the membership facts a channel visibility or management decision needs. Kept as one
+   * method so `channel.manage` reuses the same roles instead of querying them twice.
+   */
+  private async readChannelAccessFacts(
+    user: { id: string },
+    channel: ChannelAccess,
+  ): Promise<Omit<ChannelAccessFacts, 'channel'>> {
+    const workspaceRole = await this.getWorkspaceRole(user, channel.workspaceId);
+    const projectRole =
+      channel.projectId === null
+        ? null
+        : await this.repository.findProjectRole(user.id, channel.workspaceId, channel.projectId);
+    const channelRole = await this.repository.findChannelRole(user.id, channel.id);
+    return { workspaceRole, projectRole, channelRole };
+  }
+
+  /**
    * The one place where channel visibility is decided (UL-178): a `PUBLIC` channel to members of
    * its project, a `PRIVATE` one to channel members who are also project members, a `DM` or
    * `GROUP` to its channel members — every variant requires an active workspace membership
    * (ADR-0002 §4). A `channel_members` row alone grants nothing on a `PUBLIC` channel.
    */
   private async canReadChannel(user: { id: string }, channel: ChannelAccess): Promise<boolean> {
-    const workspaceRole = await this.getWorkspaceRole(user, channel.workspaceId);
-    if (workspaceRole === null) return false;
-    const projectRole =
-      channel.projectId === null
-        ? null
-        : await this.repository.findProjectRole(user.id, channel.workspaceId, channel.projectId);
-    const channelRole =
-      channel.type === 'PUBLIC' ? null : await this.repository.findChannelRole(user.id, channel.id);
-    return this.canReadChannelFacts({ channel, workspaceRole, projectRole, channelRole });
+    const facts = await this.readChannelAccessFacts(user, channel);
+    return this.canReadChannelFacts({ channel, ...facts });
   }
 
   /** An active workspace member who also belongs to the project. */
@@ -270,6 +332,18 @@ export class AccessService {
       throw apiError(404, 'channel.not_found');
     }
     return channel;
+  }
+
+  /**
+   * The channel the user may write to. Reuses `assertCanRead`, then forbids archived channels
+   * with 403 — they stay readable, but messages and settings are frozen (ADR-0002 §5).
+   */
+  async assertCanWrite(user: { id: string }, channelId: string) {
+    const channel = await this.assertCanRead(user, channelId);
+    if (channel.archivedAt !== null) {
+      throw apiError(403, 'message.send_forbidden');
+    }
+    return channel as ChannelAccess & { archivedAt: Date | null };
   }
 
   /**

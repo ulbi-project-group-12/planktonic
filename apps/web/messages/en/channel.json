@@ -20,6 +20,7 @@
   "view": {
     "loading": "Loading the channel",
     "inWorkspace": "In workspace {workspace}",
+    "archived": "Archived",
     "notFound": {
       "title": "Channel not found or no access",
       "hint": "The channel was deleted, you haven't been added to the project, or the address is wrong.",
@@ -32,7 +33,29 @@
   },
   "sidebar": {
     "label": "Project channels",
+    "archived": "Archived",
     "loading": "Loading channels",
     "loadFailed": "Couldn't load channels."
+  },
+  "settings": {
+    "open": "Settings",
+    "title": "Channel settings",
+    "nameLabel": "Name",
+    "descriptionLabel": "Description",
+    "forbidden": {
+      "title": "You can't manage this channel",
+      "hint": "Your permission to manage the channel may have changed. Refresh the page."
+    },
+    "failed": {
+      "title": "Couldn't save settings",
+      "hint": "The server returned an error. Try again a little later."
+    },
+    "archive": {
+      "button": "Archive channel",
+      "title": "Archive channel?",
+      "description": "After archiving, the channel will remain readable, but sending messages and changing settings will be disabled. Restoring from the archive is not available in this interface.",
+      "irreversible": "This action cannot be undone from this window.",
+      "confirm": "Archive"
+    }
   }
 }

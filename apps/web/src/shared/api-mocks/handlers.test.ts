@@ -462,6 +462,98 @@ it('keeps projects usable across a fresh handler set (a new page load)', async (
   }
 });
 
+function getChannel(slug: string, channelId: string): Promise<Response> {
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/channels/${channelId}`);
+}
+
+function patchChannel(
+  slug: string,
+  channelId: string,
+  body: unknown,
+  headers?: HeadersInit,
+): Promise<Response> {
+  const mergedHeaders = new Headers(headers);
+  mergedHeaders.set('content-type', 'application/json');
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/channels/${channelId}`, {
+    method: 'PATCH',
+    headers: mergedHeaders,
+    body: JSON.stringify(body),
+  });
+}
+
+it('updates a channel and persists the change across GET requests', async () => {
+  await postWorkspace({ name: 'Patch Team', slug: 'patch-team' });
+  await postProject('patch-team', { name: 'Web', key: 'WEB' });
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/patch-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'General' }),
+    },
+  );
+  const { id } = (await created.json()) as { id: string };
+
+  const patched = await patchChannel('patch-team', id, { name: '  Patched  ', description: 'D' });
+  expect(patched.status).toBe(200);
+  expect(await patched.json()).toMatchObject({ name: 'Patched', description: 'D' });
+
+  const detail = await getChannel('patch-team', id);
+  expect(await detail.json()).toMatchObject({ name: 'Patched', description: 'D' });
+});
+
+it('answers 409 when patching to a name taken in the workspace', async () => {
+  await postWorkspace({ name: 'Conflict Team', slug: 'conflict-team' });
+  await postProject('conflict-team', { name: 'Web', key: 'WEB' });
+  const first = await fetch(
+    'http://api.example.invalid/api/workspaces/conflict-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'First' }),
+    },
+  );
+  const { id } = (await first.json()) as { id: string };
+  await fetch('http://api.example.invalid/api/workspaces/conflict-team/projects/WEB/channels', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Second' }),
+  });
+
+  const conflict = await patchChannel('conflict-team', id, { name: 'second' });
+  expect(conflict.status).toBe(409);
+  expect(await conflict.json()).toMatchObject({ statusCode: 409, issues: [{ path: 'name' }] });
+});
+
+it('archives a channel and forbids further updates', async () => {
+  await postWorkspace({ name: 'Archive Mock Team', slug: 'archive-mock-team' });
+  await postProject('archive-mock-team', { name: 'Web', key: 'WEB' });
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/archive-mock-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'General' }),
+    },
+  );
+  const { id } = (await created.json()) as { id: string };
+
+  const archived = await patchChannel('archive-mock-team', id, { archived: true });
+  expect(archived.status).toBe(200);
+  const archivedBody = (await archived.json()) as { archivedAt: string | null };
+  expect(archivedBody.archivedAt).not.toBeNull();
+
+  const detail = (await getChannel('archive-mock-team', id)).json() as Promise<{
+    archivedAt: string | null;
+    canManageChannel: boolean;
+  }>;
+  expect((await detail).archivedAt).not.toBeNull();
+  expect((await detail).canManageChannel).toBe(false);
+
+  const rePatch = await patchChannel('archive-mock-team', id, { name: 'Renamed' });
+  expect(rePatch.status).toBe(403);
+});
+
 it('opens channels in a project created while localStorage refuses writes', async () => {
   await postWorkspace({ name: 'Channel Team Storage', slug: 'chan-storage' });
   // Storage full or blocked: the project lives only in the in-memory map of this handler set.

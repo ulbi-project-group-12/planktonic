@@ -1,10 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
+import type { ChannelDetailsResponse, ChannelResponse } from '@app/contracts';
 import {
   getChannelGetByIdQueryKey,
   getChannelListQueryKey,
+  hasApiStatus,
   useChannelCreate,
   useChannelGetById,
   useChannelList,
+  useChannelUpdate,
 } from '@/shared/api';
 
 /** Generated query keys (UL-178), under the entity's names for cache work outside hooks. */
@@ -32,6 +35,68 @@ export function useCreateChannel(slug: string, key: string) {
     mutation: {
       onSuccess: () =>
         queryClient.invalidateQueries({ queryKey: getChannelListQueryKey(slug, key) }),
+    },
+  });
+}
+
+/**
+ * PATCH a channel (UL-180). On success the saved channel is merged into the detail cache and into
+ * every loaded project channel list of this workspace, so the page header and the sidebar update
+ * at once. A background refetch reconciles the cache with the server. 403/404 drop stale rights
+ * or channel data.
+ */
+export function useUpdateChannel(slug: string, channelId: string) {
+  const queryClient = useQueryClient();
+  const isChannelListKey = (query: { queryKey: readonly unknown[] }) => {
+    const [first] = query.queryKey;
+    return (
+      typeof first === 'string' &&
+      first.startsWith(`/api/workspaces/${slug}/projects/`) &&
+      /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/.test(first)
+    );
+  };
+
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: channelKeys.detail(slug, channelId) }),
+      queryClient.invalidateQueries({ predicate: isChannelListKey }),
+    ]);
+
+  return useChannelUpdate({
+    mutation: {
+      onSuccess: (saved) => {
+        queryClient.setQueryData<ChannelDetailsResponse>(
+          channelKeys.detail(slug, channelId),
+          (cached) => {
+            if (!cached) return cached;
+            return {
+              ...cached,
+              name: saved.name,
+              description: saved.description,
+              archivedAt: saved.archivedAt,
+              canManageChannel: saved.archivedAt ? false : cached.canManageChannel,
+            };
+          },
+        );
+
+        queryClient.setQueriesData<ChannelResponse[]>({ predicate: isChannelListKey }, (cached) =>
+          cached?.map((channel) =>
+            channel.id === channelId
+              ? {
+                  ...channel,
+                  name: saved.name,
+                  description: saved.description,
+                  archivedAt: saved.archivedAt,
+                }
+              : channel,
+          ),
+        );
+
+        void refresh();
+      },
+      onError: async (error) => {
+        if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) await refresh();
+      },
     },
   });
 }

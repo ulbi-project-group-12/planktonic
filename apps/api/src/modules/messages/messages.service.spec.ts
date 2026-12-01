@@ -78,6 +78,21 @@ describe('MessagesService', () => {
     expect(create).toHaveBeenCalledWith(CHANNEL, AUTHOR, KEY, 'hello', expect.any(Function));
   });
 
+  it('throws 403 and publishes nothing when posting to an archived channel', async () => {
+    const access = {
+      assertCanRead: vi.fn().mockResolvedValue({ ...readableChannel, archivedAt: new Date() }),
+      can: vi.fn().mockResolvedValue(false),
+    };
+    const create = vi.fn();
+    const service = await setup({ create }, access);
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hello')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it('passes a found row through with created: false', async () => {
     const service = await setup({ create: vi.fn().mockResolvedValue({ row, created: false }) });
 

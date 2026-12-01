@@ -76,6 +76,7 @@ export const ERROR_MESSAGES = {
   'channel.not_found': 'Channel not found',
   'channel.name_taken': 'This name is already taken',
   'channel.create_forbidden': 'Channel creation forbidden',
+  'channel.update_forbidden': 'Channel update forbidden',
 
   'message.client_msg_id_reused': 'clientMsgId was already used in another channel',
   'message.send_forbidden': 'Message sending forbidden',
