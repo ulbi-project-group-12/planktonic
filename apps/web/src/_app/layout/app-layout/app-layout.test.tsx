@@ -1,8 +1,13 @@
+import type { ReactElement } from 'react';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { renderWithApi } from '@/shared/lib/testing';
+import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AppShell } from './app-layout';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
+  renderWithApi(ui, { locale: 'ru', ...options });
 
 let pathname = '/workspaces';
 const push = vi.fn();
@@ -16,7 +21,7 @@ vi.mock('next/navigation', () => ({
 describe('AppShell', () => {
   it('renders the full shell with header, sidebar and main content', () => {
     pathname = '/workspaces/my-team';
-    renderWithApi(
+    renderRu(
       <AppShell>
         <main>content</main>
       </AppShell>,
@@ -29,7 +34,7 @@ describe('AppShell', () => {
 
   it('renders the workspaces list without a workspace sidebar', () => {
     pathname = '/workspaces';
-    renderWithApi(
+    renderRu(
       <AppShell>
         <main>content</main>
       </AppShell>,
@@ -47,7 +52,7 @@ describe('AppShell', () => {
     '/workspaces/my-team/projects/create',
   ])('renders head-only shell on %s', (path) => {
     pathname = path;
-    renderWithApi(
+    renderRu(
       <AppShell>
         <main>content</main>
       </AppShell>,
@@ -61,7 +66,7 @@ describe('AppShell', () => {
 
   it('renders the page inside a single main landmark', () => {
     pathname = '/workspaces/my-team';
-    renderWithApi(
+    renderRu(
       <AppShell>
         <main>content</main>
       </AppShell>,
@@ -79,7 +84,7 @@ describe('AppShell', () => {
       </AppShell>
     );
     pathname = '/workspaces/my-team';
-    const { rerender } = renderWithApi(page());
+    const { rerender } = renderRu(page());
 
     await user.click(screen.getByRole('button', { name: 'Открыть меню' }));
     expect(screen.getByRole('dialog', { name: 'Навигация' })).toBeInTheDocument();

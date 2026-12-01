@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 import { Checkbox } from '@/shared/ui/checkbox';
 import { Dropdown, DropdownContent, DropdownItem, DropdownTrigger } from '@/shared/ui/dropdown';
@@ -70,7 +71,7 @@ interface TableProps<T> {
   actionLabel?: string;
   /** Skeleton rows instead of data. */
   loading?: boolean;
-  /** Content of the empty state row; defaults to "Нет данных". */
+  /** Content of the empty state row; defaults to the `ui.table.empty` message ("No data"). */
   empty?: ReactNode;
   /** Accessible name of the table (required: a table needs a name for screen readers). */
   caption: string;
@@ -200,7 +201,7 @@ function Table<T>({
   onSortChange,
   actions,
   headerActions,
-  actionLabel = 'Действия',
+  actionLabel: actionLabelProp,
   loading = false,
   empty,
   caption,
@@ -208,6 +209,8 @@ function Table<T>({
   portalContainer,
   className,
 }: TableProps<T>) {
+  const t = useTranslations('ui.table');
+  const actionLabel = actionLabelProp ?? t('actions');
   const [innerSelectedIds, setInnerSelectedIds] = useState<(string | number)[]>(
     defaultSelectedIds ?? [],
   );
@@ -304,9 +307,9 @@ function Table<T>({
       <div role="row" className="grid" style={{ gridTemplateColumns: 'var(--table-cols)' }}>
         {selectable ? (
           <div role="columnheader" className={cn(headerClass, 'px-3')}>
-            <span className="sr-only">Выбор строк</span>
+            <span className="sr-only">{t('selection')}</span>
             <Checkbox
-              aria-label="Выбрать все"
+              aria-label={t('selectAll')}
               checked={everySelected}
               indeterminate={someSelected && !everySelected}
               disabled={loading}
@@ -415,7 +418,7 @@ function Table<T>({
                 to the full spanned width instead of shrinking to a flex item. */}
           <div role="cell" style={{ gridColumn: '1 / -1' }}>
             {empty ?? (
-              <div className="px-3 py-8 text-center text-body-s text-fg-muted">Нет данных</div>
+              <div className="px-3 py-8 text-center text-body-s text-fg-muted">{t('empty')}</div>
             )}
           </div>
         </TableRow>
@@ -462,7 +465,7 @@ function Table<T>({
                   className={cn('flex items-center px-3 transition-colors', cellBorder, cellRowBg)}
                 >
                   <Checkbox
-                    aria-label="Выбрать строку"
+                    aria-label={t('selectRow')}
                     checked={isSelected}
                     onCheckedChange={() => {
                       toggleRow(key);

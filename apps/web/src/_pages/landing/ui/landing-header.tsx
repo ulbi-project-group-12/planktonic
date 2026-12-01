@@ -13,7 +13,6 @@ import { LandingCta, LandingLoginButton } from './landing-cta';
  */
 export function LandingHeader() {
   const t = useTranslations('landing.header');
-  const tTheme = useTranslations('layout.themeSwitcher');
   return (
     <header className="sticky top-0 z-10 border-b border-line bg-surface">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 desktop-s:px-6">
@@ -43,14 +42,7 @@ export function LandingHeader() {
         </nav>
         <div className="flex items-center gap-2">
           <LocaleSwitcher returnTo={routes.home()} />
-          <ThemeSwitcher
-            labels={{
-              trigger: tTheme('trigger'),
-              light: tTheme('light'),
-              dark: tTheme('dark'),
-              system: tTheme('system'),
-            }}
-          />
+          <ThemeSwitcher />
           <LandingLoginButton size="m" />
           <LandingCta size="m" className="hidden mobile-xl:inline-flex" />
         </div>

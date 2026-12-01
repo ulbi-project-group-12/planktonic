@@ -25,7 +25,8 @@ import { getThemeInitScript } from './theme-init-script';
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('layout.metadata');
   return {
-    title: PRODUCT_DISPLAY_NAME,
+    // A page that sets its own title (the 404) gets the product name after it.
+    title: { default: PRODUCT_DISPLAY_NAME, template: `%s · ${PRODUCT_DISPLAY_NAME}` },
     description: t('description'),
     metadataBase: new URL(getRequestOrigin(await headers())),
   };

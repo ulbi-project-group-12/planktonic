@@ -7,5 +7,65 @@
     "light": "Light",
     "dark": "Dark",
     "system": "System"
+  },
+  "header": {
+    "openMenu": "Open menu",
+    "workspace": {
+      "current": "Current workspace {slug}",
+      "choose": "Choose a workspace",
+      "fallback": "Workspace"
+    },
+    "userMenu": {
+      "loading": "Loading the user menu",
+      "label": "User menu {name}",
+      "profile": "Profile settings",
+      "devices": "Devices",
+      "signOut": "Sign out"
+    }
+  },
+  "sidebar": {
+    "label": "Sidebar",
+    "nav": "Workspace navigation",
+    "allWorkspaces": "All workspaces",
+    "unread": "Unread",
+    "myWork": "My work",
+    "projects": "Projects",
+    "channels": "Channels",
+    "directMessages": "Direct messages",
+    "noWorkspaceHint": "Sections appear once you choose a workspace",
+    "resize": "Sidebar width"
+  },
+  "projects": {
+    "section": "Workspace projects",
+    "title": "Projects",
+    "nav": "Projects",
+    "create": "Create project",
+    "loading": "Loading projects",
+    "loadFailed": "Couldn’t load projects.",
+    "empty": "No projects yet",
+    "notAdded": "You haven’t been added to any project yet",
+    "createChannel": "Create channel",
+    "createChannelIn": "Create a channel in {project}"
+  },
+  "workspaceSwitcher": {
+    "choose": "Choose a workspace",
+    "search": "Search workspaces",
+    "loadFailed": "Couldn’t load workspaces",
+    "empty": "Nothing found",
+    "create": "Create workspace"
+  },
+  "mobileNav": {
+    "title": "Navigation",
+    "close": "Close menu"
+  },
+  "sessionGate": {
+    "restoreFailed": "Couldn’t restore your session",
+    "profileFailed": "Couldn’t load your profile"
+  },
+  "workspaceAccess": {
+    "loading": "Loading the workspace…",
+    "signIn": "Sign in to open the workspace",
+    "loadFailed": "Couldn’t load the workspace.",
+    "retry": "Try again"
   }
 }

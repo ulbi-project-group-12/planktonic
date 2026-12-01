@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -11,8 +12,12 @@ import {
   setRefreshHandler,
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AppLayout } from './app-layout';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
+  renderWithApi(ui, { locale: 'ru', ...options });
 
 const push = vi.fn();
 const replace = vi.fn();
@@ -30,7 +35,7 @@ const profile = {
 };
 
 function renderLayout() {
-  return renderWithApi(
+  return renderRu(
     <AppLayout>
       <main>content</main>
     </AppLayout>,

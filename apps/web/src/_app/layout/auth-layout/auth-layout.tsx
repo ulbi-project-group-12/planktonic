@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import { LocaleSwitcher } from '@/features/locale-switch';
 import { ThemeSwitcher } from '@/features/theme-switch';
 import { routes } from '@/shared/config';
 
@@ -17,7 +18,10 @@ export function AuthLayout({ children }: Readonly<{ children: ReactNode }>) {
           </span>
           <span className="text-body-s font-bold">{PRODUCT_DISPLAY_NAME}</span>
         </Link>
-        <ThemeSwitcher />
+        <div className="flex items-center gap-2">
+          <LocaleSwitcher />
+          <ThemeSwitcher />
+        </div>
       </header>
       {/* A block, not a flex row: a page <main> must take the full width to centre its card. */}
       <div className="min-h-0 flex-1 overflow-auto">{children}</div>

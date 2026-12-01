@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 
 const chipPalettes = ['brand', 'success', 'warning', 'danger', 'info'] as const;
@@ -80,17 +81,23 @@ function Chip({
         <span data-slot="chip-dot" className={cn('size-1.5 rounded-full', dotClasses[palette])} />
       ) : null}
       {children}
-      {onRemove ? (
-        <button
-          type="button"
-          aria-label="Убрать"
-          onClick={onRemove}
-          className="-mr-1 pointer-events-auto inline-flex cursor-pointer items-center justify-center rounded-full p-px opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-current focus-visible:outline-none"
-        >
-          <X className="size-3" />
-        </button>
-      ) : null}
+      {onRemove ? <RemoveButton onRemove={onRemove} /> : null}
     </span>
+  );
+}
+
+/** The chip's remove control; only asks for messages when the chip is removable. */
+function RemoveButton({ onRemove }: { onRemove: () => void }) {
+  const t = useTranslations('ui.chip');
+  return (
+    <button
+      type="button"
+      aria-label={t('remove')}
+      onClick={onRemove}
+      className="-mr-1 pointer-events-auto inline-flex cursor-pointer items-center justify-center rounded-full p-px opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-current focus-visible:outline-none"
+    >
+      <X className="size-3" />
+    </button>
   );
 }
 

@@ -1,10 +1,15 @@
+import type { ReactElement } from 'react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { ensureSessionHandlers, sessionStore } from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
+import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AppSidebar } from './app-sidebar';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
+  renderWithApi(ui, { locale: 'ru', ...options });
 
 let pathname = '/workspaces';
 let params: { workspaceSlug?: string } = { workspaceSlug: undefined };
@@ -41,7 +46,7 @@ afterEach(() => {
 describe('AppSidebar', () => {
   it('renders the workspace switcher and navigation', () => {
     pathname = '/workspaces';
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
     expect(screen.getByRole('complementary', { name: 'Боковая панель' })).toBeInTheDocument();
     expect(
       screen.getByRole('navigation', { name: 'Навигация по пространству' }),
@@ -54,7 +59,7 @@ describe('AppSidebar', () => {
 
   it('marks the active nav item', () => {
     pathname = '/settings/profile';
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
     expect(screen.getByRole('link', { name: /Все пространства/ })).not.toHaveAttribute(
       'aria-current',
       'page',
@@ -63,7 +68,7 @@ describe('AppSidebar', () => {
 
   it('disables workspace sections when no workspace is selected', () => {
     pathname = '/workspaces';
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
     expect(screen.getByText('Проекты').closest('[aria-disabled]')).toBeInTheDocument();
     expect(screen.getByText('Каналы').closest('[aria-disabled]')).toBeInTheDocument();
     expect(screen.getByText('Личные сообщения').closest('[aria-disabled]')).toBeInTheDocument();
@@ -72,7 +77,7 @@ describe('AppSidebar', () => {
 
   it('calls onWidthChange within min and max bounds on drag', () => {
     const onWidthChange = vi.fn();
-    renderWithApi(<AppSidebar width={264} onWidthChange={onWidthChange} />);
+    renderRu(<AppSidebar width={264} onWidthChange={onWidthChange} />);
 
     const handle = screen.getByRole('separator', { name: 'Ширина боковой панели' });
     fireEvent.pointerDown(handle, { clientX: 264, pointerId: 1 });
@@ -88,7 +93,7 @@ describe('AppSidebar', () => {
 
   it('exposes the width to assistive technology and stops resizing when the gesture is cancelled', () => {
     const onWidthChange = vi.fn();
-    renderWithApi(<AppSidebar width={264} onWidthChange={onWidthChange} />);
+    renderRu(<AppSidebar width={264} onWidthChange={onWidthChange} />);
 
     const handle = screen.getByRole('separator', { name: 'Ширина боковой панели' });
     expect(handle).toHaveAttribute('aria-valuenow', '264');
@@ -103,7 +108,7 @@ describe('AppSidebar', () => {
 
   it('calls onWidthChange with arrow keys within min and max bounds', () => {
     const onWidthChange = vi.fn();
-    const { rerender } = renderWithApi(<AppSidebar width={264} onWidthChange={onWidthChange} />);
+    const { rerender } = renderRu(<AppSidebar width={264} onWidthChange={onWidthChange} />);
 
     const handle = screen.getByRole('separator', { name: 'Ширина боковой панели' });
     fireEvent.keyDown(handle, { key: 'ArrowRight' });
@@ -129,7 +134,7 @@ describe('project section', () => {
     await postProject('nav-team', { name: 'Mobile', key: 'MOB' });
     params = { workspaceSlug: 'nav-team' };
     pathname = '/workspaces/nav-team/projects/WEB';
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     const webLink = await screen.findByRole('link', { name: 'Web App' });
     expect(webLink).toHaveAttribute('href', '/workspaces/nav-team/projects/WEB');
@@ -147,7 +152,7 @@ describe('project section', () => {
   it('shows the create link when the api allows project creation', async () => {
     await postWorkspace({ name: 'Nav Team', slug: 'nav-team' });
     params = { workspaceSlug: 'nav-team' };
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     const createLink = await screen.findByRole('link', { name: 'Создать проект' });
     expect(createLink).toHaveAttribute('href', '/workspaces/nav-team/projects/create');
@@ -159,7 +164,7 @@ describe('project section', () => {
     ensureSessionHandlers();
     sessionStore.setState({ accessToken: 'msw-member-token' });
     params = { workspaceSlug: 'member-team' };
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     expect(await screen.findByRole('link', { name: 'Only Project' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Создать проект' })).not.toBeInTheDocument();
@@ -170,7 +175,7 @@ describe('project section', () => {
     ensureSessionHandlers();
     sessionStore.setState({ accessToken: 'msw-member-token' });
     params = { workspaceSlug: 'empty-team' };
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     expect(await screen.findByText('Вас пока не добавили ни в один проект')).toBeInTheDocument();
     expect(screen.queryByText('Пока нет проектов')).not.toBeInTheDocument();
@@ -180,7 +185,7 @@ describe('project section', () => {
   it('keeps "no projects yet" for a caller who may create one', async () => {
     await postWorkspace({ name: 'Empty Owner Team', slug: 'empty-owner-team' });
     params = { workspaceSlug: 'empty-owner-team' };
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     expect(await screen.findByText('Пока нет проектов')).toBeInTheDocument();
     expect(screen.queryByText('Вас пока не добавили ни в один проект')).not.toBeInTheDocument();
@@ -193,7 +198,7 @@ describe('project section', () => {
     await postProject('order-team', { name: 'beta', key: 'BB' });
     await postProject('order-team', { name: 'Альфа', key: 'CC' });
     params = { workspaceSlug: 'order-team' };
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     await screen.findByRole('link', { name: 'Альфа' });
     const links = within(screen.getByRole('navigation', { name: 'Проекты' }))
@@ -213,7 +218,7 @@ describe('project section', () => {
       ),
     );
     params = { workspaceSlug: 'err-team' };
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить проекты');
 
@@ -224,7 +229,7 @@ describe('project section', () => {
 
   it('shows the disabled stub, not a retry, when the workspace is not found', async () => {
     params = { workspaceSlug: 'no-such-team' };
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     await waitFor(() => {
       expect(screen.queryByRole('status', { name: 'Загружаем проекты' })).not.toBeInTheDocument();
@@ -239,7 +244,7 @@ describe('project section', () => {
     await postWorkspace({ name: 'Long Team', slug: 'long-team' });
     await postProject('long-team', { name, key: 'LONG' });
     params = { workspaceSlug: 'long-team' };
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     const link = await screen.findByRole('link', { name });
     const label = within(link).getByText(name);
@@ -250,7 +255,7 @@ describe('project section', () => {
   it('keeps the disabled stubs while no workspace is selected', async () => {
     params = { workspaceSlug: undefined };
     pathname = '/workspaces';
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
     await waitFor(() => {
       expect(
         screen.queryByRole('region', { name: 'Проекты пространства' }),
@@ -284,7 +289,7 @@ describe('channel section', () => {
     await postChannel('chan-team', 'WEB', { name: 'релизы' });
     params = { workspaceSlug: 'chan-team' };
     pathname = `/workspaces/chan-team/channels/${general.id}`;
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     const channels = await screen.findByRole('navigation', { name: 'Каналы проекта' });
     expect(within(channels).getByRole('link', { name: /общий/ })).toHaveAttribute(
@@ -311,7 +316,7 @@ describe('channel section', () => {
     await postWorkspace({ name: 'Plus Team', slug: 'plus-team' });
     await postProject('plus-team', { name: 'Web App', key: 'WEB' });
     params = { workspaceSlug: 'plus-team' };
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     const createLink = await screen.findByRole('link', { name: 'Создать канал в Web App' });
     expect(createLink).toHaveAttribute(
@@ -337,7 +342,7 @@ describe('channel section', () => {
       ),
     );
     params = { workspaceSlug: 'readonly-team' };
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     expect(await screen.findByRole('link', { name: 'Web App' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Создать канал/ })).not.toBeInTheDocument();
@@ -352,8 +357,45 @@ describe('channel section', () => {
       ),
     );
     params = { workspaceSlug: 'chan-err-team' };
-    renderWithApi(<AppSidebar />);
+    renderRu(<AppSidebar />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить каналы');
+  });
+
+  describe('in English', () => {
+    it('names the navigation and the sections without a workspace', () => {
+      pathname = '/workspaces';
+      renderWithApi(<AppSidebar />);
+      expect(screen.getByRole('complementary', { name: 'Sidebar' })).toBeInTheDocument();
+      expect(screen.getByRole('navigation', { name: 'Workspace navigation' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /All workspaces/ })).toBeInTheDocument();
+      expect(screen.getByText('Projects').closest('[aria-disabled]')).toBeInTheDocument();
+      expect(screen.getByText('Channels').closest('[aria-disabled]')).toBeInTheDocument();
+      expect(screen.getByText('Direct messages').closest('[aria-disabled]')).toBeInTheDocument();
+      expect(screen.getByText('Sections appear once you choose a workspace')).toBeInTheDocument();
+      expect(screen.getByRole('separator', { name: 'Sidebar width' })).toBeInTheDocument();
+    });
+
+    it('shows the workspace sections and the project actions', async () => {
+      await postWorkspace({ name: 'English Team', slug: 'english-team' });
+      await postProject('english-team', { name: 'Web', key: 'WEB' });
+      params = { workspaceSlug: 'english-team' };
+      renderWithApi(<AppSidebar />);
+
+      expect(screen.getByText('Unread')).toBeInTheDocument();
+      expect(screen.getByText('My work')).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: 'Create project' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Workspace projects' })).toBeInTheDocument();
+      expect(
+        await screen.findByRole('link', { name: 'Create a channel in Web' }),
+      ).toBeInTheDocument();
+    });
+
+    it('says "no projects yet" in English', async () => {
+      await postWorkspace({ name: 'Empty En Team', slug: 'empty-en-team' });
+      params = { workspaceSlug: 'empty-en-team' };
+      renderWithApi(<AppSidebar />);
+      expect(await screen.findByText('No projects yet')).toBeInTheDocument();
+    });
   });
 });
