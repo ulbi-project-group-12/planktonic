@@ -1,7 +1,7 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
@@ -164,6 +164,26 @@ describe('ChannelView', () => {
     expect(keys).toHaveLength(3);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('scrolls to a sent message also when the fifty-row page is already full', async () => {
+    const channel = await postChannel({ name: 'полная страница' });
+    for (let i = 1; i <= 50; i += 1) await postMessage(channel.id, `old ${String(i)}`);
+    // jsdom lays nothing out: give lists a height so "scrolled to the end" is observable.
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+    list.scrollTop = 0;
+    await user.type(screen.getByLabelText('Message'), 'newest');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(await within(list).findByText('newest')).toBeInTheDocument();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+    expect(list.scrollTop).toBe(1000);
+    height.mockRestore();
   });
 
   it('shows the api reason when sending is forbidden', async () => {

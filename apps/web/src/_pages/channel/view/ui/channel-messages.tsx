@@ -17,19 +17,20 @@ export function ChannelMessages({ workspaceSlug, channelId }: ChannelMessagesPro
   const messages = useChannelMessages(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
   const listRef = useRef<HTMLOListElement>(null);
-  const count = messages.data?.messages.length ?? 0;
+  const newestId = messages.data?.messages.at(-1)?.id;
 
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
   );
 
-  // The simple feed opens on its newest end. The effect runs when the page size changes, so the
-  // sender lands on the message they just posted too; a same-sized background refetch keeps the scroll.
+  // The simple feed opens on its newest end. The effect runs when the newest message changes, so the
+  // sender lands on the message they just posted too, also once the page is full (50 rows stay 50);
+  // a background refetch with nothing new keeps the scroll.
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [channelId, count]);
+  }, [channelId, newestId]);
 
   if (messages.isPending) {
     return (
