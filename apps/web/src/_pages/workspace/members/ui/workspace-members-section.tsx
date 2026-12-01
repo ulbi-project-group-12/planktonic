@@ -13,7 +13,7 @@ interface WorkspaceMembersSectionProps {
 }
 
 /**
- * The member roster section of the workspace members page (UL-221): the "УЧАСТНИКИ — N"
+ * The member roster section of the workspace members page (UL-221): the "MEMBERS — N"
  * caption, the table and its states — loading skeleton, generic load error with retry,
  * a no-rights state for non-members and an empty roster. Role-change failures surface in
  * an alert above the table.

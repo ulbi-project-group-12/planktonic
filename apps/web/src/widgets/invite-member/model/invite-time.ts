@@ -13,8 +13,8 @@ function yearIn(date: Date, timeZone: string | undefined): string {
 }
 
 /**
- * When an invitation stops working, in the interface language: "27 ноября в 14:32" /
- * "November 27 at 02:32 PM"; the year appears only when it differs from `now`'s.
+ * When an invitation stops working, in the interface language: "November 27 at
+ * 02:32 PM" (day first and 24-hour in ru); the year appears only when it differs from `now`'s.
  */
 export function formatInviteExpiresAt(
   format: Formatter,

@@ -20,7 +20,7 @@ const features = [
   { key: 'assistant', icon: Bot },
 ] as const satisfies readonly { key: string; icon: LucideIcon }[];
 
-/** «Возможности» — six cards with the product's main features from the brief. */
+/** "Features" — six cards with the product's main features from the brief. */
 export function FeaturesSection() {
   const t = useTranslations('landing.features');
   return (

@@ -12,7 +12,7 @@ interface InviteMemberButtonProps {
   inviterRole: WorkspaceRole;
 }
 
-/** «Пригласить» trigger: hidden for MEMBER, opens the invite dialog for OWNER/ADMIN. */
+/** "Invite" trigger: hidden for MEMBER, opens the invite dialog for OWNER/ADMIN. */
 export function InviteMemberButton({ workspaceSlug, inviterRole }: InviteMemberButtonProps) {
   const t = useTranslations('members.invite');
   const [open, setOpen] = useState(false);

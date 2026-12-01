@@ -32,7 +32,8 @@
     }
   },
   "dashboard": {
-    "title": "The {product} workspace page is coming soon"
+    "title": "The {product} workspace page is coming soon",
+    "address": "Address: {slug}"
   },
   "settings": {
     "title": "Workspace settings for {product} are coming soon"

@@ -75,7 +75,7 @@ run every check the required CI jobs run:
 pnpm check:all
 ```
 
-It runs, in order: `pnpm format:check`, `pnpm check:pins`, `pnpm lint:root`,
+It runs, in order: `pnpm format:check`, `pnpm check:pins`, `pnpm check:cyrillic`, `pnpm lint:root`,
 `pnpm turbo run lint typecheck test build`, `pnpm check:name`, `pnpm test:root`,
 `pnpm --filter @app/web lint:fsd` and `pnpm --filter @app/web build-storybook`.
 

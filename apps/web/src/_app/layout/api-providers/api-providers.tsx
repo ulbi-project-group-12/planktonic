@@ -1,6 +1,7 @@
 'use client';
 
 import { QueryClientProvider } from '@tanstack/react-query';
+import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useState } from 'react';
 import { createQueryClient, ensureSessionHandlers, ensureSocketSession } from '@/shared/api';
 import { Button } from '@/shared/ui';
@@ -10,6 +11,7 @@ export function ApiProviders({ children }: { children: ReactNode }) {
   // REST request from the MSW mock set, so screens work without the api.
   const mocking =
     process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_API_MOCKING === 'true';
+  const t = useTranslations('common');
   const [queryClient] = useState(() => createQueryClient());
   const [mockState, setMockState] = useState<'starting' | 'ready' | 'failed'>('starting');
 
@@ -43,17 +45,17 @@ export function ApiProviders({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       {mocking && mockState === 'starting' ? (
-        <p role="status">Starting API mocks…</p>
+        <p role="status">{t('apiMocks.starting')}</p>
       ) : mocking && mockState === 'failed' ? (
         <div>
-          <p role="alert">Could not start API mocks.</p>
+          <p role="alert">{t('apiMocks.failed')}</p>
           <Button
             type="button"
             onClick={() => {
               setMockState('starting');
             }}
           >
-            Retry
+            {t('actions.retry')}
           </Button>
         </div>
       ) : (

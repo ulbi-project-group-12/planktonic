@@ -19,7 +19,7 @@ const columnClass =
 
 /**
  * Project page (UL-219): name, key and description inside the workspace shell — the
- * «Участники»/«Создать канал» actions stay with their own tickets. A 404 gets a way
+ * "Members"/"Create channel" actions stay with their own tickets. A 404 gets a way
  * back to the workspace; other failures offer a retry.
  */
 export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewProps) {

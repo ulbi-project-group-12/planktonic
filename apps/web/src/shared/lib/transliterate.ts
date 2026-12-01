@@ -1,41 +1,48 @@
-const CYRILLIC_TO_LATIN: Record<string, string> = {
-  а: 'a',
-  б: 'b',
-  в: 'v',
-  г: 'g',
-  д: 'd',
-  е: 'e',
-  ё: 'yo',
-  ж: 'zh',
-  з: 'z',
-  и: 'i',
-  й: 'y',
-  к: 'k',
-  л: 'l',
-  м: 'm',
-  н: 'n',
-  о: 'o',
-  п: 'p',
-  р: 'r',
-  с: 's',
-  т: 't',
-  у: 'u',
-  ф: 'f',
-  х: 'kh',
-  ц: 'ts',
-  ч: 'ch',
-  ш: 'sh',
-  щ: 'shch',
-  ъ: '',
-  ы: 'y',
-  ь: '',
-  э: 'e',
-  ю: 'yu',
-  я: 'ya',
-};
+// Latin for the Russian lowercase alphabet U+0430…U+044F, in its order (hard and soft signs
+// drop out). The letter yo (U+0451) sits outside that range and is added separately. Built
+// from code points, so this source stays free of Cyrillic (UL-457, docs/i18n.md).
+const LATIN = [
+  'a',
+  'b',
+  'v',
+  'g',
+  'd',
+  'e',
+  'zh',
+  'z',
+  'i',
+  'y',
+  'k',
+  'l',
+  'm',
+  'n',
+  'o',
+  'p',
+  'r',
+  's',
+  't',
+  'u',
+  'f',
+  'kh',
+  'ts',
+  'ch',
+  'sh',
+  'shch',
+  '',
+  'y',
+  '',
+  'e',
+  'yu',
+  'ya',
+] as const;
+
+const CYRILLIC_TO_LATIN: Readonly<Record<string, string>> = Object.fromEntries([
+  ...LATIN.map((latin, index) => [String.fromCodePoint(0x0430 + index), latin] as const),
+  [String.fromCodePoint(0x0451), 'yo'],
+]);
 
 /**
- * Cyrillic → latin per character: "ёлка" → "yolka". Case and every other character pass
+ * Cyrillic → latin per character: the Russian for "fir tree" becomes "yolka". Case and every other character pass
  * through unchanged — the caller decides lower/upper-casing and allowed alphabets
  * (slugify keeps lowercase, keyify wants uppercase).
  */

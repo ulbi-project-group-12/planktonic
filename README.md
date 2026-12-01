@@ -275,30 +275,31 @@ a nonempty `instanceId`, and readiness must return 503 without leaking connectio
 
 ## Scripts
 
-| Script                                     | What it does                                                           |
-| ------------------------------------------ | ---------------------------------------------------------------------- |
-| `pnpm dev`                                 | Web (:3000) and api (:3001) in watch mode through Turbo (never cached) |
-| `pnpm services:up`                         | Start the dev services and wait until the bucket exists                |
-| `pnpm services:down`                       | Stop the dev services, keep the data                                   |
-| `pnpm services:reset`                      | Stop the dev services and delete their volumes                         |
-| `pnpm db:migrate`                          | Apply the committed migrations (`prisma migrate deploy`)               |
-| `pnpm db:migrate:dev`                      | Create and apply a new migration after a schema change (interactive)   |
-| `pnpm openapi:export`                      | Write `apps/api/dist/openapi.json` (see `docs/api-openapi.md`)         |
-| `pnpm gen:api`                             | Export OpenAPI and regenerate the web REST client, hooks and mocks     |
-| `pnpm build`                               | `turbo run build` in every package                                     |
-| `pnpm lint`                                | `turbo run lint` (ESLint, shared config)                               |
-| `pnpm typecheck`                           | `turbo run typecheck` (`tsc --noEmit`)                                 |
-| `pnpm test`                                | `turbo run test` (Vitest, ESLint preset tests)                         |
-| `pnpm format` / `pnpm format:check`        | Prettier write / check over the whole repo                             |
-| `pnpm check:pins`                          | Fails on any `^`/`~` range or a dependency outside the catalog         |
-| `pnpm check:name`                          | Product-name guard (see [Product name](#product-name))                 |
-| `pnpm lint:root`                           | ESLint for the root config and `scripts/`                              |
-| `pnpm test:root`                           | Tests for the name and pin guards (`node --test`)                      |
-| `pnpm turbo run lint typecheck test build` | The full pipeline, the same tasks CI runs                              |
-| `pnpm check:all`                           | Every check the required CI jobs run; use it before pushing            |
-| `pnpm --filter @app/web lint:fsd`          | Steiger: FSD layers and slice boundaries in `apps/web`                 |
-| `pnpm --filter @app/web storybook`         | Storybook for the UI kit on http://localhost:6006                      |
-| `pnpm --filter @app/web build-storybook`   | Static Storybook build into `apps/web/storybook-static/`               |
+| Script                                     | What it does                                                                                                     |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                 | Web (:3000) and api (:3001) in watch mode through Turbo (never cached)                                           |
+| `pnpm services:up`                         | Start the dev services and wait until the bucket exists                                                          |
+| `pnpm services:down`                       | Stop the dev services, keep the data                                                                             |
+| `pnpm services:reset`                      | Stop the dev services and delete their volumes                                                                   |
+| `pnpm db:migrate`                          | Apply the committed migrations (`prisma migrate deploy`)                                                         |
+| `pnpm db:migrate:dev`                      | Create and apply a new migration after a schema change (interactive)                                             |
+| `pnpm openapi:export`                      | Write `apps/api/dist/openapi.json` (see `docs/api-openapi.md`)                                                   |
+| `pnpm gen:api`                             | Export OpenAPI and regenerate the web REST client, hooks and mocks                                               |
+| `pnpm build`                               | `turbo run build` in every package                                                                               |
+| `pnpm lint`                                | `turbo run lint` (ESLint, shared config)                                                                         |
+| `pnpm typecheck`                           | `turbo run typecheck` (`tsc --noEmit`)                                                                           |
+| `pnpm test`                                | `turbo run test` (Vitest, ESLint preset tests)                                                                   |
+| `pnpm format` / `pnpm format:check`        | Prettier write / check over the whole repo                                                                       |
+| `pnpm check:pins`                          | Fails on any `^`/`~` range or a dependency outside the catalog                                                   |
+| `pnpm check:name`                          | Product-name guard (see [Product name](#product-name))                                                           |
+| `pnpm check:cyrillic`                      | Tracked `apps/`, `packages/` files: Cyrillic only in `messages/ru`, tests, fixtures, migrations (`docs/i18n.md`) |
+| `pnpm lint:root`                           | ESLint for the root config and `scripts/`                                                                        |
+| `pnpm test:root`                           | Tests for the name, pin and Cyrillic guards (`node --test`)                                                      |
+| `pnpm turbo run lint typecheck test build` | The full pipeline, the same tasks CI runs                                                                        |
+| `pnpm check:all`                           | Every check the required CI jobs run; use it before pushing                                                      |
+| `pnpm --filter @app/web lint:fsd`          | Steiger: FSD layers and slice boundaries in `apps/web`                                                           |
+| `pnpm --filter @app/web storybook`         | Storybook for the UI kit on http://localhost:6006                                                                |
+| `pnpm --filter @app/web build-storybook`   | Static Storybook build into `apps/web/storybook-static/`                                                         |
 
 ## Checks
 

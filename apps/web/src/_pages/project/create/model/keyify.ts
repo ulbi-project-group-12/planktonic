@@ -5,10 +5,10 @@ const MAX_LENGTH = 10; // ProjectKey: [A-Z][A-Z0-9]{1,9}
 
 /**
  * Suggests a project key from the name (contract `^[A-Z][A-Z0-9]{1,9}$`, e.g. `WEB`):
- * "Веб приложение" → "VP" (initials of each word), "Монолит" → "MONOLIT" (one word,
- * first letters up to the limit). Words not starting with a letter are skipped
- * ("1С Бухгалтерия" → "BUKHGALTER"). A suggestion the contract would reject — no
- * letter-starting word, or a single letter ("А" → "A") — is not offered: the result is ''
+ * Cyrillic is transliterated first, so a two-word Russian name gives its initials ("VP"),
+ * a one-word name its first letters up to the limit ("MONOLIT"). Words not starting with a
+ * letter are skipped ("1C Accounting" → "ACCOUNTING"). A suggestion the contract would reject
+ * — no letter-starting word, or a single letter ("A") — is not offered: the result is ''
  * and the user types the key by hand.
  */
 export function keyify(name: string): string {

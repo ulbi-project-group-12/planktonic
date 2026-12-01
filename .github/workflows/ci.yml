@@ -40,6 +40,11 @@ jobs:
       - run: pnpm format:check
       - run: pnpm check:pins
       - run: node --test --test-reporter=tap scripts/check-pins.test.mjs
+      # UL-457: scans the tracked files under apps/ and packages/ only. Cyrillic is allowed in
+      # messages/ru, tests, fixtures (stories, api-mocks) and prisma/migrations (docs/i18n.md "Guards").
+      # UI text in JSX is the i18n/no-jsx-text ESLint rule, run by `turbo run lint` below.
+      - run: pnpm check:cyrillic
+      - run: node --test --test-reporter=tap scripts/check-cyrillic.test.mjs
       - run: pnpm lint:root
       - run: pnpm turbo run lint
 
