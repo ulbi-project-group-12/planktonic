@@ -67,6 +67,8 @@ sequenceDiagram
 
 ### 4. Комнаты назначает сервер
 
+> **Заменено [ADR-0006](0006-channel-event-delivery.md) (2026-12-02) в части комнат `channel:{id}`:** комнат каналов больше нет, события канала уходят в `user:{id}` его читателей, прочитанных при отправке. Сервер по-прежнему назначает комнаты сам и до CONNECT (`user:{id}`, `session:{id}`).
+
 - **Выбрали.** Комната канала — `channel:{id}` (`channelRoom()` в [`rooms.ts`](../../apps/api/src/core/realtime/rooms.ts)). Сокет входит в комнаты в Socket.IO-middleware (`server.use`), до пакета CONNECT, поэтому клиент, увидевший `connect`, уже подписан, и догрузка после `connect` не пропустит сообщение между GET и входом в комнату. Если войти не удалось, клиент получает `connect_error`, а не соединение, которое молча теряет события. Клиент никогда не называет комнату сам.
 - **Почему.** Права проверяет сервер (STACK §4.1, §2.3); «join room X» от клиента — дыра в ACL.
 - **Подтверждено.** `realtime.gateway.spec.ts`: «joins every channel room before the connection completes», «refuses the connection when the room join fails» (unit-тесты middleware). `message-new.int-spec.ts`: «keeps events of different channels in their own rooms»; `realtime.int-spec.ts`: «does not deliver room broadcasts to a connected client outside the room» (на debug-комнате) (UL-124 PR #10, UL-127 PR #18).
