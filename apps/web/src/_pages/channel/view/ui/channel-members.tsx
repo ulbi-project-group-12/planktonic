@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Users } from 'lucide-react';
 import { useChannelMembers, useRemoveChannelMember } from '@/entities/channel';
+import { useApiErrorText } from '@/shared/api';
 import { ChannelInviteForm } from './channel-invite-form';
 import { Alert, Button, Modal, Skeleton, Typography } from '@/shared/ui';
 
@@ -17,6 +18,7 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
   const [open, setOpen] = useState(false);
   const roster = useChannelMembers(workspaceSlug, channelId, open);
   const removeMember = useRemoveChannelMember(workspaceSlug, channelId);
+  const errorText = useApiErrorText();
 
   return (
     <>
@@ -56,7 +58,13 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
           </div>
         ) : (
           <>
-            {removeMember.isError ? <Alert palette="danger" title={t('removeFailed')} /> : null}
+            {removeMember.isError ? (
+              <Alert
+                palette="danger"
+                title={t('removeFailed')}
+                description={errorText(removeMember.error)}
+              />
+            ) : null}
             {roster.data.canInvite ? (
               <ChannelInviteForm
                 workspaceSlug={workspaceSlug}

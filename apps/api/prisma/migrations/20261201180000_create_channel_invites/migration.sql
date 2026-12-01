@@ -27,3 +27,8 @@ ALTER TABLE "channel_invites" ADD CONSTRAINT "channel_invites_recipient_id_fkey"
 
 -- AddForeignKey
 ALTER TABLE "channel_invites" ADD CONSTRAINT "channel_invites_created_by_id_fkey" FOREIGN KEY ("created_by_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AlterTable: join time of a channel member. ADR-0002 §6 hands the ADMIN role of a PRIVATE channel
+-- that loses its last admin to the member who joined first. Rows written before this column existed
+-- get the migration time; ties are broken by user_id.
+ALTER TABLE "channel_members" ADD COLUMN "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;

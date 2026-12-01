@@ -2,7 +2,13 @@
 
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
-import { useChannelCreateInvite } from '@/shared/api';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  getChannelListMembersQueryKey,
+  hasApiStatus,
+  useApiErrorText,
+  useChannelCreateInvite,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { copyTextToClipboard } from '@/shared/lib';
 import { Alert, Button, Input, Typography } from '@/shared/ui';
@@ -21,14 +27,23 @@ export function ChannelInviteForm({
   const t = useTranslations('channel');
   const selectId = useId();
   const [recipientId, setRecipientId] = useState('');
+  const errorText = useApiErrorText();
+  const queryClient = useQueryClient();
   const invite = useChannelCreateInvite();
   const selected = candidates.find((candidate) => candidate.userId === recipientId);
+  const failure = invite.isError ? (
+    <Alert palette="danger" title={t('createInviteFailed')} description={errorText(invite.error)} />
+  ) : null;
 
+  // The reason stays on screen when the refetch after a refusal leaves nobody to invite.
   if (candidates.length === 0) {
     return (
-      <Typography size="caption" color="text-secondary">
-        {t('allJoined')}
-      </Typography>
+      <div className="flex flex-col gap-2 pb-3">
+        {failure}
+        <Typography size="caption" color="text-secondary">
+          {t('allJoined')}
+        </Typography>
+      </div>
     );
   }
 
@@ -38,7 +53,20 @@ export function ChannelInviteForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!selected || invite.isPending) return;
-        invite.mutate({ slug: workspaceSlug, channelId, data: { recipientId: selected.userId } });
+        invite.mutate(
+          { slug: workspaceSlug, channelId, data: { recipientId: selected.userId } },
+          {
+            onError: (error) => {
+              // 404 (recipient left the project) and 409 (already a member): the roster and the
+              // candidates are stale, so read them again.
+              if (hasApiStatus(error, 404) || hasApiStatus(error, 409)) {
+                void queryClient.invalidateQueries({
+                  queryKey: getChannelListMembersQueryKey(workspaceSlug, channelId),
+                });
+              }
+            },
+          },
+        );
       }}
     >
       <label htmlFor={selectId}>{t('selectRecipient')}</label>
@@ -64,7 +92,7 @@ export function ChannelInviteForm({
           {t('invite')}
         </Button>
       </div>
-      {invite.isError ? <Alert palette="danger" title={t('createInviteFailed')} /> : null}
+      {failure}
       {invite.isSuccess ? (
         <InvitationLink
           key={invite.data.id}

@@ -135,6 +135,7 @@ erDiagram
         uuid channel_id PK, FK
         uuid user_id PK, FK
         bigint last_read_seq
+        timestamptz created_at "вступление: преемник последнего админа PRIVATE (ADR-0002 §6)"
     }
     Message {
         uuid id PK

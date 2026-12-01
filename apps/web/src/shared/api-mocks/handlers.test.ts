@@ -1,4 +1,10 @@
-import { MessageSeq, RegisterResponseSchema } from '@app/contracts';
+import {
+  ChannelInviteResponseSchema,
+  ChannelMembersResponseSchema,
+  ChannelResponseSchema,
+  MessageSeq,
+  RegisterResponseSchema,
+} from '@app/contracts';
 import { expect, it, vi } from 'vitest';
 import { getAuthRegisterMockHandler409, getMessagesListResponseMock } from '.';
 import { ApiError, authRegister, messagesList } from '../api';
@@ -87,6 +93,58 @@ it('stores posted messages, pages them and answers a retry with the same row', a
   expect(page.messages).toHaveLength(1);
   expect(page.messages[0]).toMatchObject({ id: message.id, body: 'hello' });
   expect(page.hasMore).toBe(false);
+});
+
+it('keeps a private channel roster: invite, accept, remove (UL-179)', async () => {
+  await postWorkspace({ name: 'Private Team', slug: 'private-team' });
+  await postProject('private-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/private-team';
+  const json = (body: unknown) => ({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const created = await fetch(
+    `${base}/projects/WEB/channels`,
+    json({ name: 'secret', type: 'PRIVATE' }),
+  );
+  const channel = ChannelResponseSchema.parse(await created.json());
+  const roster = async () =>
+    ChannelMembersResponseSchema.parse(
+      await (await fetch(`${base}/channels/${channel.id}/members`)).json(),
+    );
+
+  const before = await roster();
+  expect(before.members).toEqual([expect.objectContaining({ role: 'ADMIN', canRemove: false })]);
+  const recipient = before.inviteCandidates[0]!;
+
+  const invited = await fetch(
+    `${base}/channels/${channel.id}/invites`,
+    json({ recipientId: recipient.userId }),
+  );
+  expect(invited.status).toBe(201);
+  const invite = ChannelInviteResponseSchema.parse(await invited.json());
+  const accepted = await fetch(`${base}/channels/${channel.id}/invites/${invite.id}/accept`, {
+    method: 'POST',
+  });
+  expect(accepted.status).toBe(200);
+  expect((await roster()).members).toContainEqual(
+    expect.objectContaining({ userId: recipient.userId, role: 'MEMBER', canRemove: true }),
+  );
+
+  const again = await fetch(
+    `${base}/channels/${channel.id}/invites`,
+    json({ recipientId: recipient.userId }),
+  );
+  expect(again.status).toBe(409);
+  expect(await again.json()).toMatchObject({ code: 'channel.invite_already_member' });
+
+  const remove = () =>
+    fetch(`${base}/channels/${channel.id}/members/${recipient.userId}`, { method: 'DELETE' });
+  expect((await remove()).status).toBe(204);
+  const gone = await remove();
+  expect(gone.status).toBe(404);
+  expect(await gone.json()).toMatchObject({ code: 'channel.member_not_found' });
 });
 
 // Workspace operations share an in-memory list, so each test uses its own slug.

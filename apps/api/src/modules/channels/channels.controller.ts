@@ -35,6 +35,7 @@ import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { ChannelsService } from './channels.service.js';
 
+/** HTTP adapter only (STACK §3.1): validation here, rules in ChannelsService and AccessService. */
 @Controller('workspaces/:slug')
 @ApiBearerAuth()
 export class ChannelsController {

@@ -220,7 +220,18 @@ export class ChannelsRepository {
     `;
   }
 
-  private async lockPrivateChannel(tx: Prisma.TransactionClient, slug: string, channelId: string) {
+  /**
+   * The project PRIVATE channel `channelId` under `slug`, row-locked for the writes below (invite,
+   * accept, remove): they decide on its archive state and memberships, so the channel row is the
+   * first lock, like the update and send transactions. The roster read passes `lock: false`.
+   */
+  private async lockPrivateChannel(
+    tx: Prisma.TransactionClient,
+    slug: string,
+    channelId: string,
+    { lock = true }: { lock?: boolean } = {},
+  ) {
+    const forUpdate = lock ? Prisma.sql`FOR UPDATE OF c` : Prisma.empty;
     const [channel] = await tx.$queryRaw<
       {
         workspaceId: string;
@@ -233,7 +244,7 @@ export class ChannelsRepository {
       FROM channels c JOIN workspaces w ON w.id = c.workspace_id
       WHERE c.id = ${channelId}::uuid AND w.slug = ${slug}
         AND c.type = 'PRIVATE' AND c.project_id IS NOT NULL
-      FOR UPDATE OF c
+      ${forUpdate}
     `;
     return channel;
   }
@@ -315,14 +326,17 @@ export class ChannelsRepository {
     });
   }
 
+  /**
+   * The roster of a PRIVATE channel, or `null` (404) unless the caller is an active member of it.
+   * A plain read without row locks: it decides nothing that is written, and locking the channel
+   * row would queue every message send of the channel behind each opened members window.
+   */
   async listMembers(slug: string, channelId: string, userId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const channel = await this.lockPrivateChannel(tx, slug, channelId);
+      const channel = await this.lockPrivateChannel(tx, slug, channelId, { lock: false });
       if (!channel) return null;
 
-      const activeMembers = await this.lockActiveProjectMembers(tx, channel, [userId]);
-      if (activeMembers.length === 0) return null;
-
+      // Only active project users are listed, so the caller is found only while they are one.
       const activeProjectUser = {
         deactivatedAt: null,
         workspaceMemberships: { some: { workspaceId: channel.workspaceId } },

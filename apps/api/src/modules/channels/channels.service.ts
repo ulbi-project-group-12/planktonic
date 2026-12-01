@@ -186,6 +186,7 @@ export class ChannelsService {
   ): Promise<ChannelDetailsResponse> {
     const channel = await this.access.assertCanRead({ id: userId }, channelId);
     const workspace = await this.repository.findWorkspaceBySlug(slug);
+    // An id minted under another workspace answers 404 under this slug.
     if (workspace?.id !== channel.workspaceId) {
       throw apiError(404, 'channel.not_found');
     }

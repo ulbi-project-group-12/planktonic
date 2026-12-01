@@ -115,9 +115,12 @@ describe('POST /api/workspaces/:slug/projects/:key/channels', () => {
     expect(
       await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } }),
     ).toMatchObject({ createdById: member.id });
-    expect(await stand.prisma.channelMember.findMany({ where: { channelId: channel.id } })).toEqual(
-      [{ channelId: channel.id, userId: member.id, role: ChannelRole.ADMIN }],
-    );
+    expect(
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: channel.id },
+        select: { channelId: true, userId: true, role: true },
+      }),
+    ).toEqual([{ channelId: channel.id, userId: member.id, role: ChannelRole.ADMIN }]);
   });
 
   it('returns 401 without an access token', async () => {
@@ -362,6 +365,99 @@ it('does not restore private channel access after a removed workspace member rej
   expect(listed.status).toBe(200);
   expect(await listed.json()).toEqual([]);
   expect((await api(member.id, byId(channel.id))).status).toBe(404);
+});
+
+describe('removing the last admin of a private channel from the workspace (ADR-0002 §6)', () => {
+  const removeFromWorkspace = (userId: string) =>
+    api(DEFAULT_AUTHOR_ID, `/workspaces/team/members/${userId}`, { method: 'DELETE' });
+
+  it('hands ADMIN to the active member who joined first', async () => {
+    const { member, project, wsMember, wsAdmin } = await setupProject();
+    const channel = await createChannel(member.id, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: wsMember.id, role: ProjectRole.MEMBER },
+    });
+    // wsAdmin joined first but is not in the project any more, so it is not an active member.
+    await stand.prisma.channelMember.createMany({
+      data: [
+        {
+          channelId: channel.id,
+          userId: wsAdmin.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(1_000),
+        },
+        {
+          channelId: channel.id,
+          userId: wsMember.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(2_000),
+        },
+        {
+          channelId: channel.id,
+          userId: DEFAULT_AUTHOR_ID,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(3_000),
+        },
+      ],
+    });
+
+    expect((await removeFromWorkspace(member.id)).status).toBe(204);
+
+    expect(
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: channel.id },
+        select: { userId: true, role: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ).toEqual([
+      { userId: wsAdmin.id, role: ChannelRole.MEMBER },
+      { userId: wsMember.id, role: ChannelRole.ADMIN },
+      { userId: DEFAULT_AUTHOR_ID, role: ChannelRole.MEMBER },
+    ]);
+    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(stored.archivedAt).toBeNull();
+    const roster = await api(wsMember.id, `${byId(channel.id)}/members`);
+    expect(roster.status).toBe(200);
+    expect(ChannelMembersResponseSchema.parse(await roster.json()).canInvite).toBe(true);
+  });
+
+  it('archives an active channel that has no active member left', async () => {
+    const { member, project, wsMember } = await setupProject();
+    const channel = await createChannel(member.id, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: wsMember.id, role: ProjectRole.MEMBER },
+    });
+    const invited = await api(member.id, `${byId(channel.id)}/invites`, {
+      body: { recipientId: wsMember.id },
+    });
+    expect(invited.status).toBe(201);
+
+    expect((await removeFromWorkspace(member.id)).status).toBe(204);
+
+    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(stored.archivedAt).not.toBeNull();
+    expect(await stand.prisma.channelMember.count({ where: { channelId: channel.id } })).toBe(0);
+    expect(await stand.prisma.channelInvite.count({ where: { channelId: channel.id } })).toBe(0);
+  });
+
+  it('keeps the other admin and touches nothing when an admin remains', async () => {
+    const { member } = await setupProject();
+    const channel = await createChannel(member.id, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.channelMember.create({
+      data: { channelId: channel.id, userId: DEFAULT_AUTHOR_ID, role: ChannelRole.ADMIN },
+    });
+
+    expect((await removeFromWorkspace(member.id)).status).toBe(204);
+
+    expect(
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: channel.id },
+        select: { userId: true, role: true },
+      }),
+    ).toEqual([{ userId: DEFAULT_AUTHOR_ID, role: ChannelRole.ADMIN }]);
+    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(stored.archivedAt).toBeNull();
+  });
 });
 
 it('cancels pending invitations when a private channel is archived', async () => {
@@ -699,7 +795,10 @@ describe('channel visibility', () => {
     });
     expect(privateChannel.type).toBe(ChannelType.PRIVATE);
     expect(
-      await stand.prisma.channelMember.findMany({ where: { channelId: privateChannel.id } }),
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: privateChannel.id },
+        select: { channelId: true, userId: true, role: true },
+      }),
     ).toEqual([
       { channelId: privateChannel.id, userId: DEFAULT_AUTHOR_ID, role: ChannelRole.ADMIN },
     ]);

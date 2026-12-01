@@ -3,6 +3,7 @@ import {
   EMAIL_LINK_TTL_MINUTES,
   EmailLinkRequestSchema,
   EmailLinkVerifyRequestSchema,
+  CreateChannelInviteRequestSchema,
   CreateChannelRequestSchema,
   CreateInviteRequestSchema,
   CreateMessageBody,
@@ -682,10 +683,11 @@ interface MockChannel {
 }
 
 /**
- * Channel mocks mirror the channel contract: a project-scoped list, create and get-by-id.
- * The api hides a channel from a caller outside its project; the mock has no membership
- * model, so every caller is treated as a member — visibility itself is covered by the
- * api's integration tests. Channel ids are UUIDv7, like the database makes them.
+ * Channel mocks mirror the channel contract: a project-scoped list, create, get-by-id and update
+ * (the private channel roster is `createChannelMemberHandlers`). The api hides a channel from a
+ * caller outside its project, and a PRIVATE one from everyone outside the channel; the mock has
+ * no project membership model, so every caller sees every channel — visibility itself is covered
+ * by the api's integration tests. Channel ids are UUIDv7, like the database makes them.
  */
 function createChannelHandlers(
   workspaces: Map<string, MockWorkspace>,
@@ -868,6 +870,196 @@ function createChannelHandlers(
         channels.set(channel.id, updated);
         saveMap(CHANNELS_KEY, channels);
         return HttpResponse.json(toChannelResponse(updated));
+      },
+    ),
+  ];
+}
+
+interface MockChannelMember {
+  userId: string;
+  name: string;
+  role: 'ADMIN' | 'MEMBER';
+}
+
+interface MockChannelInvite {
+  id: string;
+  channelId: string;
+  recipientId: string;
+  expiresAt: string;
+}
+
+const CHANNEL_INVITE_TTL_MS = 24 * 60 * 60 * 1_000;
+
+const channelError = (statusCode: 403 | 404 | 409, code: string, message: string) =>
+  HttpResponse.json(
+    {
+      statusCode,
+      code,
+      message,
+      error: { 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict' }[statusCode],
+    },
+    { status: statusCode },
+  );
+
+/**
+ * The PRIVATE channel roster and invitations (UL-179), in memory per handler set. The signed-in
+ * user is the channel admin (they created it); the `MEMBER_BEARER` caller is a plain member who
+ * can neither invite nor remove. The workspace seed people stand in for the project members who
+ * can be invited. One person uses the mock, so whoever opens an invitation link accepts it for
+ * its recipient. Only PRIVATE channels have a roster, like the api.
+ */
+function createChannelMemberHandlers(
+  workspaces: Map<string, MockWorkspace>,
+  channels: Map<string, MockChannel>,
+) {
+  const rosters = new Map<string, MockChannelMember[]>();
+  const invites = new Map<string, MockChannelInvite>();
+  const people = [
+    { userId: currentUser.id, name: currentUser.name },
+    SEED_MEMBER_MARIA,
+    SEED_MEMBER_DMITRY,
+  ];
+
+  const rosterOf = (channelId: string) => {
+    let roster = rosters.get(channelId);
+    if (!roster) {
+      roster = [{ userId: currentUser.id, name: currentUser.name, role: 'ADMIN' }];
+      rosters.set(channelId, roster);
+    }
+    return roster;
+  };
+  /** The PRIVATE channel under this slug, or undefined: the api's 404 for anything else. */
+  const privateChannel = (slug: string, channelId: string) => {
+    const channel = channels.get(channelId);
+    return workspaces.get(slug) && channel?.workspaceSlug === slug && channel.type === 'PRIVATE'
+      ? channel
+      : undefined;
+  };
+  const channelNotFound = () => channelError(404, 'channel.not_found', 'Channel not found');
+
+  return [
+    http.get<{ slug: string; channelId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId/members',
+      ({ params, request }) => {
+        const channel = privateChannel(params.slug, params.channelId);
+        if (!channel) return channelNotFound();
+        const roster = rosterOf(channel.id);
+        const isAdmin = !isMember(request);
+        const canInvite = isAdmin && !channel.archivedAt;
+        return HttpResponse.json({
+          canInvite,
+          inviteCandidates: canInvite
+            ? people
+                .filter((person) => !roster.some((member) => member.userId === person.userId))
+                .map(({ userId, name }) => ({ userId, name }))
+            : [],
+          members: roster.map((member) => ({
+            ...member,
+            canRemove: isAdmin && member.userId !== currentUser.id,
+          })),
+        });
+      },
+    ),
+    http.post<{ slug: string; channelId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId/invites',
+      async ({ params, request }) => {
+        const parsed = CreateChannelInviteRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        const channel = privateChannel(params.slug, params.channelId);
+        if (!channel) return channelNotFound();
+        if (isMember(request) || channel.archivedAt) {
+          return channelError(403, 'channel.invite_forbidden', 'Channel invitation forbidden');
+        }
+        const { recipientId } = parsed.data;
+        if (!people.some((person) => person.userId === recipientId)) {
+          return channelError(
+            404,
+            'channel.invite_recipient_not_found',
+            'Active project member not found',
+          );
+        }
+        if (rosterOf(channel.id).some((member) => member.userId === recipientId)) {
+          return channelError(
+            409,
+            'channel.invite_already_member',
+            'User already belongs to the channel',
+          );
+        }
+        // A pending, unexpired invitation is returned again, like the api.
+        let invite = [...invites.values()].find(
+          (entry) =>
+            entry.channelId === channel.id &&
+            entry.recipientId === recipientId &&
+            Date.parse(entry.expiresAt) > Date.now(),
+        );
+        if (!invite) {
+          invite = {
+            id: uuidv7(),
+            channelId: channel.id,
+            recipientId,
+            expiresAt: new Date(Date.now() + CHANNEL_INVITE_TTL_MS).toISOString(),
+          };
+          invites.set(invite.id, invite);
+        }
+        const { id, expiresAt } = invite;
+        return HttpResponse.json({ id, recipientId, expiresAt }, { status: 201 });
+      },
+    ),
+    http.post<{ slug: string; channelId: string; inviteId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId/accept',
+      ({ params }) => {
+        const channel = privateChannel(params.slug, params.channelId);
+        const invite = invites.get(params.inviteId);
+        if (!channel || channel.archivedAt || invite?.channelId !== channel.id) {
+          return channelError(404, 'invite.not_found', 'Invite not found');
+        }
+        if (Date.parse(invite.expiresAt) <= Date.now()) {
+          return HttpResponse.json(
+            {
+              statusCode: 410,
+              code: 'invite.expired',
+              message: 'Invite has expired',
+              error: 'Gone',
+            },
+            { status: 410 },
+          );
+        }
+        const person = people.find((entry) => entry.userId === invite.recipientId);
+        const roster = rosterOf(channel.id);
+        if (person && !roster.some((member) => member.userId === person.userId)) {
+          roster.push({ userId: person.userId, name: person.name, role: 'MEMBER' });
+        }
+        invites.delete(invite.id);
+        return HttpResponse.json({
+          id: channel.id,
+          name: channel.name,
+          description: channel.description,
+          type: channel.type,
+          archivedAt: channel.archivedAt ?? null,
+        });
+      },
+    ),
+    http.delete<{ slug: string; channelId: string; userId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId/members/:userId',
+      ({ params, request }) => {
+        const channel = privateChannel(params.slug, params.channelId);
+        if (!channel) return channelNotFound();
+        if (isMember(request) || params.userId.toLowerCase() === currentUser.id) {
+          return channelError(
+            403,
+            'channel.member_remove_forbidden',
+            'Removing this channel member is forbidden',
+          );
+        }
+        const roster = rosterOf(channel.id);
+        const index = roster.findIndex((member) => member.userId === params.userId.toLowerCase());
+        if (index === -1) {
+          return channelError(404, 'channel.member_not_found', 'Channel member not found');
+        }
+        roster.splice(index, 1);
+        return new HttpResponse(null, { status: 204 });
       },
     ),
   ];
@@ -1107,6 +1299,7 @@ export function createApiHandlers() {
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces, projects),
     ...createChannelHandlers(workspaces, projects, channels),
+    ...createChannelMemberHandlers(workspaces, channels),
     ...createMessageHandlers(channels),
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),

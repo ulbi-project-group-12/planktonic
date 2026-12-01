@@ -49,6 +49,8 @@ model ChannelMember {
   channelId String      @map("channel_id") @db.Uuid
   userId    String      @map("user_id") @db.Uuid
   role      ChannelRole
+  /// Join time: ADR-0002 §6 hands the last admin's role to the member who joined first.
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   user    User    @relation(fields: [userId], references: [id], onDelete: Restrict)
