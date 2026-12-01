@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -164,6 +164,35 @@ describe('ChannelView', () => {
     expect(keys).toHaveLength(3);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('shows a message sent while the first history load is still pending', async () => {
+    const channel = await postChannel({ name: 'ранняя отправка' });
+    let releaseFirstLoad = () => {};
+    const firstLoadHeld = new Promise<void>((resolve) => {
+      releaseFirstLoad = resolve;
+    });
+    let gets = 0;
+    server.use(
+      http.get(`*/api/channels/${channel.id}/messages`, async () => {
+        gets += 1;
+        if (gets > 1) return undefined;
+        // The first load read the channel before the send committed: an empty page, answered late.
+        await firstLoadHeld;
+        return HttpResponse.json({ messages: [], hasMore: false });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'early');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Message')).toHaveValue('');
+    });
+    releaseFirstLoad();
+
+    expect(await screen.findByText('early')).toBeInTheDocument();
   });
 
   it('scrolls to a sent message also when the fifty-row page is already full', async () => {

@@ -36,7 +36,11 @@ export function useSendMessage(channelId: string) {
             hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
           };
         });
-        void queryClient.invalidateQueries({ queryKey });
+        // Before the first page arrives an invalidation would join that in-flight request, which
+        // may have read the channel before this send committed: cancel it so the refetch starts now.
+        void queryClient
+          .cancelQueries({ queryKey })
+          .then(() => queryClient.invalidateQueries({ queryKey }));
       },
     },
   });
