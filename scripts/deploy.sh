@@ -160,4 +160,25 @@ code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 \
   --resolve "${host}:443:127.0.0.1" "https://${host}/api/health" || true)
 [[ "$code" == 200 ]] || { echo "deploy: https://${host}/api/health answered ${code}" >&2; exit 1; }
 
+# 5b. Check /api/health directly on every api replica
+mapfile -t api_containers < <(dc ps -q api)
+expected_api=${replicas:-2}
+if ((${#api_containers[@]} != expected_api)); then
+  echo "deploy: expected ${expected_api} running api replicas, found ${#api_containers[@]}" >&2
+  exit 1
+fi
+
+for id in "${api_containers[@]}"; do
+  if ! docker exec "$id" node -e "
+    require('node:http').get('http://127.0.0.1:3001/api/health', (r) => {
+      r.resume();
+      process.exitCode = r.statusCode === 200 ? 0 : 1;
+    }).on('error', () => { process.exitCode = 1; });
+  "; then
+    echo "deploy: /api/health smoke check failed on api replica ${id:0:12}" >&2
+    exit 1
+  fi
+  log "api replica ${id:0:12} /api/health OK"
+done
+
 log "${project}: ${tag} is live on ${host}"

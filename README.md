@@ -436,8 +436,17 @@ older line would move it backwards, so deploys always name an explicit version (
   `release.yml`, so publish in the UI or with `gh release create` and your own token.
 - **Hotfix:** fix it in a PR to `main`, cherry-pick the commit to `release/x.y` through a PR, then
   publish `vx.y.1`.
-- **Rollback:** redeploy the previous tag. Deploy is a stub until Phase 4 (server), so rollback
-  arrives with it in Phase 4.
+  - **Rollback:** redeploy the previous known-good tag (see [docs/server-setup.md](docs/server-setup.md#deploys) for full server layout):
+    1. **Via GitHub Actions (primary):** open **Actions → release**, select the workflow run for the previous stable tag (e.g. `v0.1.0`), and click **Re-run all jobs** (or publish a release pointing to the previous tag). `scripts/deploy.sh` pulls the old images, skips already-applied migrations, replaces the `api` and `web` replicas one generation at a time, and verifies `/api/health` on every replica.
+    2. **Manually over SSH (if GitHub is unavailable):**
+       ```sh
+       ssh deploy@<server-ip>
+       cd /opt/app/prod
+       git fetch --tags origin
+       git checkout --detach <previous-tag>
+       scripts/deploy.sh <previous-tag>
+       ```
+    3. **Database safety (`expand/contract`):** `scripts/deploy.sh` runs `prisma migrate deploy` as a separate gate before touching running replicas — if a migration fails, the deploy stops, `.env` reverts `APP_VERSION`, and the old version keeps serving. When rolling back code after a migration has already applied, schema changes must follow **expand/contract** (add new nullable/defaulted columns or tables in the current release; drop or rename old ones only in a subsequent release) so both versions remain compatible.
 - **Never push images to GHCR from a laptop.** The first push must come from `release.yml`, or the
   package is not linked to the repository and the workflow loses push access.
 - **Release branches are kept.** `release/x.y` is where hotfixes land, and once the rulesets are
