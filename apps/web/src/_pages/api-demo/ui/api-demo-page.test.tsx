@@ -16,5 +16,13 @@ it('shows the error state when a test overrides the mock', async () => {
   server.use(http.get('*/api/health', () => new HttpResponse(null, { status: 503 })));
   renderWithApi(<ApiDemoPage />);
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load API status.');
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load API status.");
+});
+
+it('speaks Russian', async () => {
+  renderWithApi(<ApiDemoPage />, { locale: 'ru' });
+
+  expect(screen.getByRole('heading', { name: 'Состояние API' })).toBeVisible();
+  expect(await screen.findByText('msw-demo')).toBeVisible();
+  expect(screen.getByText('Экземпляр')).toBeVisible();
 });

@@ -310,8 +310,14 @@ describe('mail settings (UL-458)', () => {
     );
   });
 
-  it('starts production with resend and a public URL', () => {
-    expect(resolveMailTransport(validateEnv({ ...production, ...resend }))).toBe('resend');
+  it('starts production with resend, a public URL and the product name', () => {
+    expect(
+      resolveMailTransport(validateEnv({ ...production, ...resend, PRODUCT_NAME: 'Product' })),
+    ).toBe('resend');
+  });
+
+  it('needs PRODUCT_NAME for letters in production', () => {
+    expect(errorOf({ ...production, ...resend })).toContain('PRODUCT_NAME: is required');
   });
 
   it('names every missing resend setting without echoing values', () => {

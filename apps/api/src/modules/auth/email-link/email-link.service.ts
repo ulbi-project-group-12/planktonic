@@ -13,6 +13,7 @@ import { appPublicUrl, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { mailLocaleFrom } from '../../../core/mail/mail-locale.js';
 import { MailService } from '../../../core/mail/mail.service.js';
+import { productName } from '../../../core/mail/product-name.js';
 import { signInLinkLetter } from '../../../core/mail/templates/sign-in-link.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
@@ -180,6 +181,7 @@ export class EmailLinkService {
       url: `${origin}/login/link#${token}`,
       code,
       ttlMinutes: EMAIL_LINK_TTL_MINUTES,
+      productName: await productName(this.config.get('PRODUCT_NAME', { infer: true })),
     });
     // MailService.send never rejects; a lost letter only means the user asks again.
     await this.mail.send('sign-in-link', {

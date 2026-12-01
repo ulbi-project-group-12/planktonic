@@ -289,9 +289,9 @@ describe('channel section', () => {
     await postChannel('chan-team', 'WEB', { name: 'релизы' });
     params = { workspaceSlug: 'chan-team' };
     pathname = `/workspaces/chan-team/channels/${general.id}`;
-    renderRu(<AppSidebar />);
+    renderWithApi(<AppSidebar />);
 
-    const channels = await screen.findByRole('navigation', { name: 'Каналы проекта' });
+    const channels = await screen.findByRole('navigation', { name: 'Project channels' });
     expect(within(channels).getByRole('link', { name: /общий/ })).toHaveAttribute(
       'href',
       `/workspaces/chan-team/channels/${general.id}`,
@@ -307,7 +307,7 @@ describe('channel section', () => {
     expect(projects.contains(channels)).toBe(true);
     // "Mobile" has no channels: an empty project renders no channel list at all.
     const channelNavs = within(projects).getAllByRole('navigation', {
-      name: 'Каналы проекта',
+      name: 'Project channels',
     });
     expect(channelNavs).toHaveLength(1);
   });
