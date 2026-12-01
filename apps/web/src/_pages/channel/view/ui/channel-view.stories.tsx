@@ -131,3 +131,12 @@ export const ServerError: Story = {
     ),
   ),
 };
+
+/** The channel in Russian, whatever the toolbar says. */
+export const DefaultRussian: Story = { globals: { locale: 'ru' }, loaders: Default.loaders };
+
+/** The "not found or no access" state in Russian. */
+export const NotFoundOrNoAccessRussian: Story = {
+  globals: { locale: 'ru' },
+  loaders: NotFoundOrNoAccess.loaders,
+};

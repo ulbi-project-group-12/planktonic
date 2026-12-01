@@ -98,7 +98,7 @@ describe('mergeMessages', () => {
 
 const KEY_A = '01900000-0000-7000-9000-00000000a001';
 const KEY_B = '01900000-0000-7000-9000-00000000b002';
-const NO_NETWORK: SendFailure = { retryable: true, reason: 'no connection to the server' };
+const NO_NETWORK: SendFailure = { retryable: true, reason: 'network' };
 
 /** The server's copy of a message this client sent with `clientMsgId`. */
 function delivered(clientMsgId: string, id: number, seq: string, body: string): MessageResponse {
@@ -329,42 +329,43 @@ describe('feedReducer identity', () => {
 });
 
 describe('send announcements', () => {
-  const REFUSED: SendFailure = {
-    retryable: false,
-    reason: 'the server rejected the message (400)',
-  };
+  const REFUSED: SendFailure = { retryable: false, reason: 'rejected', status: 400 };
+  const SENT = { kind: 'sent' } as const;
+  const SENDING = { kind: 'sending' } as const;
   const run = (...actions: Parameters<typeof feedReducer>[1][]) =>
     actions.reduce(announcedFeedReducer, initialAnnouncedFeed).announcement;
 
   it('says Sending for a new or retried row', () => {
-    expect(run(pending(KEY_A, 'a'))).toBe('Sending message…');
-    expect(run(pending(KEY_A, 'a'), failed(KEY_A), pending(KEY_A, 'a'))).toBe('Sending message…');
+    expect(run(pending(KEY_A, 'a'))).toEqual(SENDING);
+    expect(run(pending(KEY_A, 'a'), failed(KEY_A), pending(KEY_A, 'a'))).toEqual(SENDING);
   });
 
-  it('says Not sent with the Retry hint, or that retrying will not help', () => {
-    expect(run(pending(KEY_A, 'a'), failed(KEY_A))).toBe(
-      'Message not sent: no connection to the server. Press Retry to try again.',
-    );
-    expect(run(pending(KEY_A, 'a'), failed(KEY_A, REFUSED))).toBe(
-      'Message not sent: the server rejected the message (400). Retrying will not help.',
-    );
+  it('says Not sent with the failure, retryable or not', () => {
+    expect(run(pending(KEY_A, 'a'), failed(KEY_A))).toEqual({
+      kind: 'failed',
+      failure: NO_NETWORK,
+    });
+    expect(run(pending(KEY_A, 'a'), failed(KEY_A, REFUSED))).toEqual({
+      kind: 'failed',
+      failure: REFUSED,
+    });
   });
 
   it('says Sent, and ignores a failure after message:new confirmed the message', () => {
-    expect(run(pending(KEY_A, 'a'), merge(delivered(KEY_A, 1, '1', 'a')))).toBe('Message sent.');
-    expect(run(pending(KEY_A, 'a'), merge(delivered(KEY_A, 1, '1', 'a')), failed(KEY_A))).toBe(
-      'Message sent.',
+    expect(run(pending(KEY_A, 'a'), merge(delivered(KEY_A, 1, '1', 'a')))).toEqual(SENT);
+    expect(run(pending(KEY_A, 'a'), merge(delivered(KEY_A, 1, '1', 'a')), failed(KEY_A))).toEqual(
+      SENT,
     );
   });
 
   it('says Sent when message:new confirms a row that already failed', () => {
-    expect(run(pending(KEY_A, 'a'), failed(KEY_A), merge(delivered(KEY_A, 1, '1', 'a')))).toBe(
-      'Message sent.',
+    expect(run(pending(KEY_A, 'a'), failed(KEY_A), merge(delivered(KEY_A, 1, '1', 'a')))).toEqual(
+      SENT,
     );
   });
 
   it("stays quiet for messages that are not this client's sends", () => {
-    expect(run(merge(delivered(KEY_B, 1, '1', 'b')))).toBe('');
+    expect(run(merge(delivered(KEY_B, 1, '1', 'b')))).toBeNull();
     expect(sendAnnouncement(initialFeedState, initialFeedState)).toBeNull();
   });
 
@@ -374,8 +375,8 @@ describe('send announcements', () => {
     state = announcedFeedReducer(state, merge(delivered(KEY_A, 1, '1', 'a')));
     const first = state;
     state = announcedFeedReducer(state, merge(delivered(KEY_B, 2, '2', 'b')));
-    expect(state.announcement).toBe('Message sent.');
-    expect(first.announcement).toBe('Message sent.');
+    expect(state.announcement).toEqual(SENT);
+    expect(first.announcement).toEqual(SENT);
     expect(state.announcementId).toBe(first.announcementId + 1);
 
     let failing = announcedFeedReducer(initialAnnouncedFeed, pending(KEY_A, 'a'));
@@ -383,7 +384,7 @@ describe('send announcements', () => {
     failing = announcedFeedReducer(failing, failed(KEY_A));
     const firstFailure = failing;
     failing = announcedFeedReducer(failing, failed(KEY_B));
-    expect(failing.announcement).toBe(firstFailure.announcement);
+    expect(failing.announcement).toEqual(firstFailure.announcement);
     expect(failing.announcementId).toBe(firstFailure.announcementId + 1);
   });
 

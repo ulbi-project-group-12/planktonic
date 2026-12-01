@@ -76,7 +76,7 @@ describe('ChannelView', () => {
       }),
     );
     renderWithApi(view());
-    expect(screen.getByRole('status', { name: 'Загружаем канал' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading the channel' })).toBeInTheDocument();
   });
 
   it('shows the channel name, workspace caption and description', async () => {
@@ -84,7 +84,7 @@ describe('ChannelView', () => {
     renderWithApi(view(channel.id));
 
     expect(await screen.findByRole('heading', { name: 'общий' })).toBeInTheDocument();
-    expect(screen.getByText('В пространстве Alpha Team')).toBeInTheDocument();
+    expect(screen.getByText('In workspace Alpha Team')).toBeInTheDocument();
     expect(screen.getByText('Общие обсуждения')).toBeInTheDocument();
     expect(await screen.findByText('No messages in this channel yet')).toBeInTheDocument();
   });
@@ -272,12 +272,26 @@ describe('ChannelView', () => {
     renderWithApi(view(channel.id), { locale: 'ru' });
 
     expect(await screen.findByText('В канале пока нет сообщений')).toBeInTheDocument();
+    expect(screen.getByText('В пространстве Alpha Team')).toBeInTheDocument();
     expect(screen.getByLabelText('Сообщение')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Отправить' })).toBeInTheDocument();
   });
 
   it('answers "not found or no access" for a channel the api does not know', async () => {
     renderWithApi(view());
+
+    expect(
+      await screen.findByRole('heading', { name: 'Channel not found or no access' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to the workspace' })).toHaveAttribute(
+      'href',
+      `/workspaces/${SLUG}`,
+    );
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('says "not found or no access" in Russian', async () => {
+    renderWithApi(view(), { locale: 'ru' });
 
     expect(
       await screen.findByRole('heading', { name: 'Канал не найден или нет доступа' }),
@@ -298,7 +312,7 @@ describe('ChannelView', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(view(channel.id));
+    renderWithApi(view(channel.id), { locale: 'ru' });
 
     expect(
       await screen.findByRole('heading', { name: 'Не удалось загрузить канал' }),

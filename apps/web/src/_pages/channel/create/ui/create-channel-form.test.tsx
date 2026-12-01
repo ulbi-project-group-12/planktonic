@@ -47,12 +47,35 @@ describe('CreateChannelForm', () => {
   });
 
   it('renders the header, project subtitle and the fields', async () => {
-    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />);
+    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
 
     expect(screen.getByRole('heading', { name: 'Новый канал' })).toBeInTheDocument();
     expect(await screen.findByText('В проекте Веб приложение')).toBeInTheDocument();
     expect(nameField()).toHaveAttribute('placeholder', 'общий');
     expect(descriptionField()).toHaveAttribute('placeholder', 'О чём этот канал');
+  });
+
+  it('speaks English by default: header, fields, validation and the network hint', async () => {
+    server.use(http.post(createUrl, () => HttpResponse.error()));
+    const user = userEvent.setup();
+    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />);
+
+    expect(screen.getByRole('heading', { name: 'New channel' })).toBeInTheDocument();
+    expect(await screen.findByText('In project Веб приложение')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Name/)).toHaveAttribute('placeholder', 'general');
+    expect(screen.getByLabelText(/Description/)).toHaveAttribute(
+      'placeholder',
+      'What this channel is about',
+    );
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Create channel' }));
+    expect(await screen.findByText('Enter a channel name')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Name/), 'general');
+    await user.click(screen.getByRole('button', { name: 'Create channel' }));
+    expect(await screen.findByText("Couldn't create the channel")).toBeInTheDocument();
+    expect(screen.getByText('Check your internet connection and try again.')).toBeInTheDocument();
   });
 
   it('creates the channel, invalidates the list and opens the channel page', async () => {
@@ -69,6 +92,7 @@ describe('CreateChannelForm', () => {
     const user = userEvent.setup();
     const { queryClient } = renderWithApi(
       <CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />,
+      { locale: 'ru' },
     );
     // The sidebar loaded the list before the form was opened.
     queryClient.setQueryData(getChannelListQueryKey(SLUG, KEY), []);
@@ -103,7 +127,7 @@ describe('CreateChannelForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />);
+    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
 
     await user.type(nameField(), 'общий');
     await user.click(submitButton());
@@ -111,7 +135,7 @@ describe('CreateChannelForm', () => {
     await waitFor(() => {
       expect(nameField()).toHaveAttribute('aria-invalid', 'true');
       expect(nameField()).toHaveAccessibleDescription(
-        'This name is already taken. Choose another one.',
+        'Это название уже занято — придумайте другое',
       );
     });
     expect(nameField()).toHaveFocus();
@@ -135,7 +159,7 @@ describe('CreateChannelForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />);
+    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
 
     await user.type(nameField(), 'общий');
     await user.type(descriptionField(), 'О канале');
@@ -159,12 +183,14 @@ describe('CreateChannelForm', () => {
         }),
       ),
     );
-    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />);
+    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
 
     await waitFor(() => {
       expect(submitButton()).toBeDisabled();
     });
-    expect(screen.getByText('Only project members can create channels.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Создавать каналы могут только участники проекта.'),
+    ).toBeInTheDocument();
   });
 
   it('shows the forbidden banner when the api still answers 403', async () => {
@@ -177,13 +203,13 @@ describe('CreateChannelForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />);
+    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
 
     await user.type(nameField(), 'общий');
     await user.click(submitButton());
 
     expect(
-      await screen.findByText('Only project members can create channels.'),
+      await screen.findByText('Создавать каналы могут только участники проекта.'),
     ).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
@@ -195,12 +221,12 @@ describe('CreateChannelForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />);
+    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
 
     await user.type(nameField(), 'общий');
     await user.click(submitButton());
     expect(
-      await screen.findByText('The server answered with an error. Try again a little later.'),
+      await screen.findByText('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'),
     ).toBeInTheDocument();
 
     server.use(http.post(createUrl, () => HttpResponse.error()));
@@ -227,7 +253,7 @@ describe('CreateChannelForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />);
+    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
 
     await user.type(nameField(), 'общий');
     await user.click(submitButton());
@@ -270,7 +296,7 @@ describe('CreateChannelForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />);
+    renderWithApi(<CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
 
     await user.type(nameField(), 'общий');
     const form = nameField().closest('form');

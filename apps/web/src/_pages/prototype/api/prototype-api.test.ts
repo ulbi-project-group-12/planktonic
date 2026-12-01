@@ -1,6 +1,6 @@
 import type { MessageResponse } from '@app/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PROTOTYPE_CHANNEL_ID } from '../model/feed';
+import { PROTOTYPE_CHANNEL_ID, type SendFailure } from '../model/feed';
 import {
   classifySendError,
   fetchMessages,
@@ -138,70 +138,71 @@ describe('sendMessage', () => {
 });
 
 describe('classifySendError', () => {
-  it.each<{ kind: SendErrorKind; status?: number; retryable: boolean; reason: string }>([
-    { kind: 'network', retryable: true, reason: 'no connection to the server' },
-    { kind: 'timeout', retryable: true, reason: 'the server did not answer in time' },
+  it.each<{ kind: SendErrorKind; status?: number; expected: SendFailure }>([
+    { kind: 'network', expected: { retryable: true, reason: 'network' } },
+    { kind: 'timeout', expected: { retryable: true, reason: 'timeout' } },
     {
       kind: 'server',
       status: 500,
-      retryable: true,
-      reason: 'the server is unavailable right now (500)',
+      expected: { retryable: true, reason: 'unavailable', status: 500 },
     },
     {
       kind: 'server',
       status: 503,
-      retryable: true,
-      reason: 'the server is unavailable right now (503)',
+      expected: { retryable: true, reason: 'unavailable', status: 503 },
     },
     {
       kind: 'server',
       status: 408,
-      retryable: true,
-      reason: 'the server is unavailable right now (408)',
+      expected: { retryable: true, reason: 'unavailable', status: 408 },
     },
     {
       kind: 'server',
       status: 429,
-      retryable: true,
-      reason: 'the server is unavailable right now (429)',
+      expected: { retryable: true, reason: 'unavailable', status: 429 },
     },
-    { kind: 'server', retryable: true, reason: 'the server is unavailable right now' },
+    { kind: 'server', expected: { retryable: true, reason: 'unavailable' } },
     {
       kind: 'rejected',
       status: 400,
-      retryable: false,
-      reason: 'the server rejected the message (400)',
+      expected: { retryable: false, reason: 'rejected', status: 400 },
     },
-    { kind: 'rejected', status: 404, retryable: false, reason: 'the channel was not found (404)' },
+    {
+      kind: 'rejected',
+      status: 404,
+      expected: { retryable: false, reason: 'notFound', status: 404 },
+    },
     {
       kind: 'rejected',
       status: 409,
-      retryable: false,
-      reason: 'this message key was already used in another channel (409)',
+      expected: { retryable: false, reason: 'keyReused', status: 409 },
     },
-    { kind: 'rejected', status: 413, retryable: false, reason: 'the message is too large (413)' },
+    {
+      kind: 'rejected',
+      status: 413,
+      expected: { retryable: false, reason: 'tooLarge', status: 413 },
+    },
     {
       kind: 'rejected',
       status: 403,
-      retryable: false,
-      reason: 'the server rejected the message (403)',
+      expected: { retryable: false, reason: 'rejected', status: 403 },
     },
+    // The status of an unexpected answer (a 201 with a bad body) says nothing to the user.
     {
       kind: 'invalid-response',
       status: 201,
-      retryable: true,
-      reason: 'the server sent an unexpected response',
+      expected: { retryable: true, reason: 'invalidResponse' },
     },
-  ])('maps $kind $status to "$reason"', ({ kind, status, retryable, reason }) => {
+  ])('maps $kind $status to $expected.reason', ({ kind, status, expected }) => {
     const error = new SendMessageError(kind, status === undefined ? {} : { status });
-    expect(classifySendError(error)).toEqual({ retryable, reason });
+    expect(classifySendError(error)).toEqual(expected);
   });
 
   it.each([
     { name: 'a plain Error', error: new Error('server said: secret detail') },
     { name: 'a thrown string', error: 'boom' },
   ])('maps $name to a retryable generic reason', ({ error }) => {
-    expect(classifySendError(error)).toEqual({ retryable: true, reason: 'something went wrong' });
+    expect(classifySendError(error)).toEqual({ retryable: true, reason: 'unknown' });
   });
 });
 

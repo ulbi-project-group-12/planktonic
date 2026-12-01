@@ -1,1 +1,38 @@
-{}
+{
+  "form": {
+    "name": "Name",
+    "description": "Description",
+    "validation": {
+      "nameRequired": "Enter a channel name",
+      "nameTooLong": "Name must be {max} characters or fewer",
+      "descriptionTooLong": "Description must be {max} characters or fewer"
+    }
+  },
+  "create": {
+    "title": "New channel",
+    "inProject": "In project {project}",
+    "forbidden": "You can't create channels in this project",
+    "failed": "Couldn't create the channel",
+    "namePlaceholder": "general",
+    "descriptionPlaceholder": "What this channel is about",
+    "submit": "Create channel"
+  },
+  "view": {
+    "loading": "Loading the channel",
+    "inWorkspace": "In workspace {workspace}",
+    "notFound": {
+      "title": "Channel not found or no access",
+      "hint": "The channel was deleted, you haven't been added to the project, or the address is wrong.",
+      "back": "Back to the workspace"
+    },
+    "loadFailed": {
+      "title": "Couldn't load the channel",
+      "hint": "The server returned an error. Try again a little later."
+    }
+  },
+  "sidebar": {
+    "label": "Project channels",
+    "loading": "Loading channels",
+    "loadFailed": "Couldn't load channels."
+  }
+}
