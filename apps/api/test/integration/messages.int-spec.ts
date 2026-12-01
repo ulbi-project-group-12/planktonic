@@ -8,6 +8,7 @@
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { GetMessagesResponse, MessageResponse } from '@app/contracts';
+import { AccessService } from '../../src/core/access/access.service.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { MessagesRepository } from '../../src/modules/messages/messages.repository.js';
 import { createChannel, getMessages, postMessage } from './support/http.js';
@@ -109,6 +110,46 @@ describe('messages against Postgres', () => {
     expect((await post(channelId, 'hello')).status).toBe(404);
     expect((await getMessages(stand.apps[0]!, channelId)).status).toBe(404);
     expect(await lastSeq(channelId)).toBe(0n);
+  });
+
+  // The facts the insert transaction re-reads under row locks, with the real ADR-0002 rule: what
+  // decides a send that raced a membership change after the service-level check passed.
+  it('the in-transaction re-check reads project, channel and user facts from the rows', async () => {
+    const channelId = await newChannel();
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    const access = stand.apps[0]!.get(AccessService);
+    const send = (body: string) =>
+      repository().create(channelId, DEFAULT_AUTHOR_ID, randomUUIDv7(), body, (facts) =>
+        access.canSendMessageFacts(facts),
+      );
+    const membership = {
+      projectId_userId: { projectId: channel.projectId!, userId: DEFAULT_AUTHOR_ID },
+    };
+
+    expect(await send('member')).toMatchObject({ created: true });
+
+    await stand.prisma.projectMember.delete({ where: membership });
+    expect(await send('left the project')).toBe('forbidden');
+
+    await stand.prisma.projectMember.create({
+      data: { projectId: channel.projectId!, userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' },
+    });
+    await stand.prisma.channel.update({ where: { id: channelId }, data: { type: 'PRIVATE' } });
+    expect(await send('private, not a channel member')).toBe('forbidden');
+
+    await stand.prisma.channelMember.create({
+      data: { channelId, userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' },
+    });
+    expect(await send('private member')).toMatchObject({ created: true });
+
+    await stand.prisma.user.update({
+      where: { id: DEFAULT_AUTHOR_ID },
+      data: { deactivatedAt: new Date('2026-12-01T00:00:00.000Z') },
+    });
+    expect(await send('deactivated')).toBe('forbidden');
+
+    // Every refusal rolled back before the seq UPDATE: only the two sends spent a number.
+    expect(await lastSeq(channelId)).toBe(2n);
   });
 });
 
