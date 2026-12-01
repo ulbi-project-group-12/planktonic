@@ -1,7 +1,7 @@
+import { useFormatter, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef } from 'react';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { Button, Skeleton, Typography } from '@/shared/ui';
-import { formatMessageTime } from '../model/message-time';
 import { useChannelMessages } from '../model/messages';
 
 interface ChannelMessagesProps {
@@ -11,6 +11,9 @@ interface ChannelMessagesProps {
 
 /** The newest fifty messages of the open channel, oldest first, with author and time. */
 export function ChannelMessages({ workspaceSlug, channelId }: ChannelMessagesProps) {
+  const t = useTranslations('chat.feed');
+  const tCommon = useTranslations('common.actions');
+  const format = useFormatter();
   const messages = useChannelMessages(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
   const listRef = useRef<HTMLOListElement>(null);
@@ -32,7 +35,7 @@ export function ChannelMessages({ workspaceSlug, channelId }: ChannelMessagesPro
     return (
       <div
         role="status"
-        aria-label="Загружаем сообщения"
+        aria-label={t('loading')}
         className="flex min-h-0 flex-1 flex-col justify-end gap-3 py-2"
       >
         <Skeleton className="h-14 w-2/3" />
@@ -45,14 +48,14 @@ export function ChannelMessages({ workspaceSlug, channelId }: ChannelMessagesPro
   if (messages.isError) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-start justify-center gap-3">
-        <Typography color="text-secondary">Не удалось загрузить сообщения.</Typography>
+        <Typography color="text-secondary">{t('loadFailed')}</Typography>
         <Button
           type="button"
           variant="secondary"
           loading={messages.isFetching}
           onClick={() => void messages.refetch()}
         >
-          Повторить
+          {tCommon('retry')}
         </Button>
       </div>
     );
@@ -61,8 +64,8 @@ export function ChannelMessages({ workspaceSlug, channelId }: ChannelMessagesPro
   if (messages.data.messages.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 text-center">
-        <Typography weight="700">В канале пока нет сообщений</Typography>
-        <Typography color="text-secondary">Напишите первое сообщение ниже.</Typography>
+        <Typography weight="700">{t('emptyTitle')}</Typography>
+        <Typography color="text-secondary">{t('emptyHint')}</Typography>
       </div>
     );
   }
@@ -70,17 +73,19 @@ export function ChannelMessages({ workspaceSlug, channelId }: ChannelMessagesPro
   return (
     <ol
       ref={listRef}
-      aria-label="Сообщения канала"
+      aria-label={t('label')}
       className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto py-2"
     >
       {messages.data.messages.map((message) => (
         <li key={message.id} className="rounded-button px-3 py-2 hover:bg-sunken">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <Typography weight="700" className="wrap-anywhere">
-              {memberNames.get(message.authorId) ?? 'Участник'}
+              {memberNames.get(message.authorId) ?? t('unknownAuthor')}
             </Typography>
             <Typography as="span" size="caption" color="text-muted">
-              <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
+              <time dateTime={message.createdAt}>
+                {format.dateTime(new Date(message.createdAt), 'dateTime')}
+              </time>
             </Typography>
           </div>
           <Typography as="p" size="body-s" className="wrap-anywhere whitespace-pre-wrap">

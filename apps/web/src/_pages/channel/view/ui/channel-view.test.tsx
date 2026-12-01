@@ -86,7 +86,7 @@ describe('ChannelView', () => {
     expect(await screen.findByRole('heading', { name: 'общий' })).toBeInTheDocument();
     expect(screen.getByText('В пространстве Alpha Team')).toBeInTheDocument();
     expect(screen.getByText('Общие обсуждения')).toBeInTheDocument();
-    expect(await screen.findByText('В канале пока нет сообщений')).toBeInTheDocument();
+    expect(await screen.findByText('No messages in this channel yet')).toBeInTheDocument();
   });
 
   it('shows stored messages with author, time and text', async () => {
@@ -98,7 +98,7 @@ describe('ChannelView', () => {
     const item = text.closest('li');
     expect(item).toHaveTextContent('Ada');
     expect(item?.querySelector('time')).not.toBeNull();
-    expect(screen.queryByText('В канале пока нет сообщений')).not.toBeInTheDocument();
+    expect(screen.queryByText('No messages in this channel yet')).not.toBeInTheDocument();
   });
 
   it('sends a message and shows it again after a full remount', async () => {
@@ -106,9 +106,9 @@ describe('ChannelView', () => {
     const user = userEvent.setup();
     const first = renderWithApi(view(channel.id));
 
-    const input = await screen.findByLabelText('Сообщение');
+    const input = await screen.findByLabelText('Message');
     await user.type(input, 'Первое сообщение');
-    await user.click(screen.getByRole('button', { name: 'Отправить' }));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
 
     expect(await screen.findByText('Первое сообщение')).toBeInTheDocument();
     expect(input).toHaveValue('');
@@ -128,14 +128,47 @@ describe('ChannelView', () => {
     const user = userEvent.setup();
     renderWithApi(view(channel.id));
 
-    const input = await screen.findByLabelText('Сообщение');
+    const input = await screen.findByLabelText('Message');
     await user.type(input, 'Не отправилось');
-    await user.click(screen.getByRole('button', { name: 'Отправить' }));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(await screen.findByText("Couldn't send the message. Try again.")).toBeInTheDocument();
+    expect(input).toHaveValue('Не отправилось');
+  });
+
+  it('shows the api reason when sending is forbidden', async () => {
+    const channel = await postChannel({ name: 'архив' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json(
+          {
+            statusCode: 403,
+            code: 'message.send_forbidden',
+            message: 'Message sending forbidden',
+            error: 'Forbidden',
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'hi');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
 
     expect(
-      await screen.findByText('Не удалось отправить сообщение. Попробуйте ещё раз.'),
+      await screen.findByText('You cannot send messages to this channel.'),
     ).toBeInTheDocument();
-    expect(input).toHaveValue('Не отправилось');
+  });
+
+  it('speaks Russian in the feed and the composer', async () => {
+    const channel = await postChannel({ name: 'русский' });
+    renderWithApi(view(channel.id), { locale: 'ru' });
+
+    expect(await screen.findByText('В канале пока нет сообщений')).toBeInTheDocument();
+    expect(screen.getByLabelText('Сообщение')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Отправить' })).toBeInTheDocument();
   });
 
   it('answers "not found or no access" for a channel the api does not know', async () => {

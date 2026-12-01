@@ -1,5 +1,7 @@
+import { useTranslations } from 'next-intl';
 import { useState, type SubmitEvent } from 'react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
+import { getApiErrorCode, useApiErrorText } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
 import { Button, Input } from '@/shared/ui';
 import { useSendMessage } from '../model/messages';
@@ -10,10 +12,19 @@ interface MessageComposerProps {
 
 /** The temporary one-line composer of UL-183; statuses, retry and Markdown arrive in UL-192/193. */
 export function MessageComposer({ channelId }: MessageComposerProps) {
+  const t = useTranslations('chat.composer');
+  const errorText = useApiErrorText();
   const [draft, setDraft] = useState('');
   const send = useSendMessage(channelId);
   const sendDisabled =
     draft.trim() === '' || draft.length > MESSAGE_BODY_MAX_LENGTH || send.isPending;
+
+  // A coded api refusal (403 send_forbidden, 409, …) says why; anything else is a plain failure.
+  const errorMessage = !send.isError
+    ? undefined
+    : getApiErrorCode(send.error)?.code
+      ? errorText(send.error)
+      : t('failed');
 
   const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -29,23 +40,23 @@ export function MessageComposer({ channelId }: MessageComposerProps) {
   };
 
   return (
-    <form aria-label="Отправить сообщение" className="flex items-end gap-2" onSubmit={onSubmit}>
+    <form aria-label={t('form')} className="flex items-end gap-2" onSubmit={onSubmit}>
       <Input
-        label="Сообщение"
+        label={t('label')}
         value={draft}
         maxLength={MESSAGE_BODY_MAX_LENGTH}
         autoComplete="off"
-        placeholder="Напишите сообщение"
+        placeholder={t('placeholder')}
         disabled={send.isPending}
         status={send.isError ? 'error' : 'default'}
-        message={send.isError ? 'Не удалось отправить сообщение. Попробуйте ещё раз.' : undefined}
+        message={errorMessage}
         onChange={(event) => {
           setDraft(event.target.value);
           if (send.isError) send.reset();
         }}
       />
       <Button type="submit" disabled={sendDisabled} loading={send.isPending}>
-        Отправить
+        {t('send')}
       </Button>
     </form>
   );
