@@ -17,6 +17,9 @@ export function Copy({ count, name }: { count: number; name: string }) {
       <span aria-hidden="true">
         <b>A</b>
       </span>
+      <span aria-hidden={'true'}>B</span>
+      <span aria-hidden="false">Shown</span>
+      <span aria-hidden={false}>Read</span>
       <div className="text-lg" data-state="open" id="main" lang="en" />
       <input type="text" name="email" />
     </section>

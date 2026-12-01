@@ -4,7 +4,7 @@
 // this file holds none itself.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -166,6 +166,26 @@ describe('check-cyrillic', () => {
     assert.equal(status, 1);
     assert.ok(stderr.includes('apps/web/src/legacy.ts: not valid UTF-8'), stderr);
     assert.ok(!stderr.includes('font.woff2'), stderr);
+  });
+
+  it('skips a tracked file deleted from the working tree', () => {
+    const dir = makeRepo({ tracked: { 'apps/web/a.ts': 'x\n', 'apps/web/gone.ts': 'y\n' } });
+    unlinkSync(join(dir, 'apps/web/gone.ts'));
+    const { status, stderr } = runGuard(dir);
+    assert.equal(status, 0, stderr);
+  });
+
+  it('fails closed with exit 2 on a tracked file it cannot read', (t) => {
+    if (process.getuid?.() === 0) {
+      t.skip('root reads a mode-000 file');
+      return;
+    }
+    const dir = makeRepo({ tracked: { 'apps/web/locked.ts': `// ${RU}\n` } });
+    chmodSync(join(dir, 'apps/web/locked.ts'), 0o000);
+    const { status, stderr } = runGuard(dir);
+    chmodSync(join(dir, 'apps/web/locked.ts'), 0o644);
+    assert.equal(status, 2);
+    assert.ok(stderr.includes('apps/web/locked.ts: cannot read (EACCES)'), stderr);
   });
 
   it('fails closed with exit 2 outside a git repository', () => {

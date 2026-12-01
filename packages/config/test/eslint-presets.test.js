@@ -206,11 +206,21 @@ test('next(): i18n/no-jsx-text reports UI text in JSX, not in tests or stories (
   const hits = (messages.get('i18n/copy.tsx') ?? []).filter((m) => m.ruleId === 'i18n/no-jsx-text');
   assert.deepEqual(
     hits.map((m) => /UI text ("[^"]*")/.exec(m.message)?.[1]),
-    ['"Settings"', '"Save"', '"Cancel"', '"Search"', '"Search"', '"Avatar"', '"Photo"'],
+    [
+      '"Settings"',
+      '"Save"',
+      '"Cancel"',
+      '"Search"',
+      '"Search"',
+      '"Avatar"',
+      '"Photo"',
+      '"Shown"',
+      '"Read"',
+    ],
   );
   assert.deepEqual(
     hits.map((m) => m.line),
-    [8, 9, 10, 11, 11, 12, 12],
+    [8, 9, 10, 11, 11, 12, 12, 21, 22],
   );
   assert.deepEqual(ruleIds(messages.get('i18n/copy.tsx') ?? []), ['i18n/no-jsx-text']);
   assert.deepEqual(messages.get('i18n/copy.test.tsx'), []);

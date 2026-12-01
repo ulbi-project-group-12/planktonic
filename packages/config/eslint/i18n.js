@@ -39,11 +39,12 @@ function isAriaHidden(node) {
     const name = /** @type {{ name: unknown }} */ (attribute.name).name;
     if (name !== 'aria-hidden') return false;
     const value = /** @type {Node | null} */ (attribute.value);
-    // `aria-hidden` alone, `aria-hidden="true"` or `aria-hidden={true}`.
+    // `aria-hidden` alone, `aria-hidden="true"`, `aria-hidden={true}` or `aria-hidden={'true'}`.
     if (value === null) return true;
     if (value.type === 'Literal') return value.value === 'true';
     const expression = /** @type {Node} */ (value.expression);
-    return expression.type === 'Literal' && expression.value === true;
+    if (expression.type === 'Literal' && expression.value === true) return true;
+    return staticText(expression) === 'true';
   });
 }
 

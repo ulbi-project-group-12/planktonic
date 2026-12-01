@@ -19,9 +19,12 @@
 // clean run is not read as "every file was read". Any other file must be valid UTF-8: a legacy
 // 8-bit encoding would hide Russian text, so it fails.
 //
+// A tracked file missing from the working tree (deleted, unstaged) or a gitlink directory is
+// skipped; any other read error fails closed.
+//
 // Exit codes: 0 clean, 1 Cyrillic or non-UTF-8 text found (each hit on stderr as
-// path:line:column), 2 git cannot
-// list files (fail closed, never pass). Zero dependencies: `node:` built-ins only.
+// path:line:column), 2 git cannot list files or a tracked file cannot be read (fail closed,
+// never pass). Zero dependencies: `node:` built-ins only.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -105,6 +108,8 @@ try {
 
 /** @type {string[]} */
 const hits = [];
+/** @type {string[]} */
+const unreadable = [];
 let scanned = 0;
 let exempt = 0;
 let binary = 0;
@@ -118,8 +123,12 @@ for (const file of files) {
   let bytes;
   try {
     bytes = readFileSync(join(root, file));
-  } catch {
-    // Tracked but absent from the working tree (deleted, unstaged) or a gitlink directory.
+  } catch (error) {
+    // Tracked but absent from the working tree (deleted, unstaged), or a gitlink directory.
+    const code = /** @type {NodeJS.ErrnoException} */ (error).code;
+    if (code === 'ENOENT' || code === 'EISDIR') continue;
+    // Anything else (permissions, I/O) would hide the file from the scan: fail closed.
+    unreadable.push(`${file}: cannot read (${code ?? String(error)})`);
     continue;
   }
   if (bytes.includes(0)) {
@@ -145,6 +154,10 @@ for (const file of files) {
   }
 }
 
+if (unreadable.length > 0) {
+  console.error(unreadable.join('\n'));
+  failClosed(`${String(unreadable.length)} tracked file(s) could not be read, nothing was passed`);
+}
 if (hits.length > 0) {
   console.error(hits.join('\n'));
   console.error(

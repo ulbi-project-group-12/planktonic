@@ -80,7 +80,8 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
           >
             pl
           </span>
-          <span className="hidden text-body-s font-bold desktop-s:inline">
+          {/* Visually hidden on a phone, still the link's accessible name: the logo is aria-hidden. */}
+          <span className="sr-only text-body-s font-bold desktop-s:not-sr-only desktop-s:inline">
             {PRODUCT_DISPLAY_NAME}
           </span>
         </Link>
