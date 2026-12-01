@@ -136,6 +136,36 @@ describe('ChannelView', () => {
     expect(input).toHaveValue('Не отправилось');
   });
 
+  it('retries a failed send with the same clientMsgId, then starts a new key', async () => {
+    const channel = await postChannel({ name: 'повтор' });
+    const keys: string[] = [];
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+        const body = (await request.clone().json()) as { clientMsgId: string };
+        keys.push(body.clientMsgId);
+        // The first attempt is lost on the network; later ones fall through to the stateful mock.
+        return keys.length === 1 ? HttpResponse.error() : undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'Once');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText("Couldn't send the message. Try again.")).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Once')).toBeInTheDocument();
+
+    await user.type(input, 'Twice');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Twice')).toBeInTheDocument();
+
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
   it('shows the api reason when sending is forbidden', async () => {
     const channel = await postChannel({ name: 'архив' });
     server.use(

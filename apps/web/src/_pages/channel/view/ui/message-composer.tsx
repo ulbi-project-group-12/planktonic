@@ -1,5 +1,5 @@
 import { useTranslations } from 'next-intl';
-import { useState, type SubmitEvent } from 'react';
+import { useRef, useState, type SubmitEvent } from 'react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { getApiErrorCode, useApiErrorText } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
@@ -15,6 +15,10 @@ export function MessageComposer({ channelId }: MessageComposerProps) {
   const t = useTranslations('chat.composer');
   const errorText = useApiErrorText();
   const [draft, setDraft] = useState('');
+  // The idempotency key of the draft being sent (UL-126). A failed send keeps it, so pressing
+  // Send again after a lost response returns the stored message instead of posting a duplicate;
+  // it is dropped once the send succeeds or the text changes (then it is another message).
+  const clientMsgIdRef = useRef<string | null>(null);
   const send = useSendMessage(channelId);
   const sendDisabled =
     draft.trim() === '' || draft.length > MESSAGE_BODY_MAX_LENGTH || send.isPending;
@@ -29,10 +33,12 @@ export function MessageComposer({ channelId }: MessageComposerProps) {
   const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (sendDisabled) return;
+    clientMsgIdRef.current ??= uuidv7();
     send.mutate(
-      { channelId, data: { clientMsgId: uuidv7(), body: draft } },
+      { channelId, data: { clientMsgId: clientMsgIdRef.current, body: draft } },
       {
         onSuccess: () => {
+          clientMsgIdRef.current = null;
           setDraft('');
         },
       },
@@ -51,6 +57,7 @@ export function MessageComposer({ channelId }: MessageComposerProps) {
         status={send.isError ? 'error' : 'default'}
         message={errorMessage}
         onChange={(event) => {
+          if (event.target.value !== draft) clientMsgIdRef.current = null;
           setDraft(event.target.value);
           if (send.isError) send.reset();
         }}
