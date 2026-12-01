@@ -16,7 +16,7 @@ function setup() {
 describe('UsersRepository.updateProfile', () => {
   it('updates only the sent fields and returns the public profile', async () => {
     const { repository, update } = setup();
-    const stored = { id: userId, name: 'Ada', email: 'ada@example.com', tz: 'UTC' };
+    const stored = { id: userId, name: 'Ada', email: 'ada@example.com', tz: 'UTC', locale: null };
     update.mockResolvedValue(stored);
 
     const patch = UpdateMeRequestSchema.parse({ tz: 'UTC' });
@@ -24,7 +24,7 @@ describe('UsersRepository.updateProfile', () => {
     expect(update).toHaveBeenCalledExactlyOnceWith({
       where: { id: userId },
       data: patch,
-      select: { id: true, name: true, email: true, tz: true },
+      select: { id: true, name: true, email: true, tz: true, locale: true },
     });
   });
 });

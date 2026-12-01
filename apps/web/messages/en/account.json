@@ -22,7 +22,9 @@
         "nameLength": "Name must be 2 to 15 characters",
         "nameTooLong": "Name must be at most 15 characters",
         "timeZoneRequired": "Choose a time zone"
-      }
+      },
+      "language": "Language",
+      "languageHint": "The app and emails to you use this language"
     }
   },
   "devices": {

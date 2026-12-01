@@ -176,6 +176,7 @@ it('returns the current user', async () => {
     name: 'Ada',
     email: 'ada@example.com',
     tz: 'Europe/Berlin',
+    locale: null,
   });
 });
 

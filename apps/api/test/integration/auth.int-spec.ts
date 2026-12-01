@@ -28,10 +28,14 @@ const request: RegisterRequest = {
   confirmPassword: 'example-passphrase',
 };
 
-async function register(email: string, instance = 0): Promise<Response> {
+async function register(
+  email: string,
+  instance = 0,
+  headers: Record<string, string> = {},
+): Promise<Response> {
   return fetch(`${await stand.apps[instance]!.getUrl()}/api/auth/register`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify({ ...request, email }),
   });
 }
@@ -42,10 +46,14 @@ async function expectEmailConflict(response: Response): Promise<void> {
   expect(body.issues.map(({ path }) => path)).toEqual(['email']);
 }
 
-async function login(email: string, instance = 0): Promise<Response> {
+async function login(
+  email: string,
+  instance = 0,
+  headers: Record<string, string> = {},
+): Promise<Response> {
   return fetch(`${await stand.apps[instance]!.getUrl()}/api/auth/login`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify({ email, password: request.password }),
   });
 }
@@ -130,7 +138,53 @@ it('signs in a registered user across API instances with a case-insensitive emai
     headers: { authorization: `Bearer ${accessToken}` },
   });
   expect(me.status).toBe(200);
-  expect(await me.json()).toEqual({ ...user, tz: 'Europe/Moscow' });
+  expect(await me.json()).toEqual({ ...user, tz: 'Europe/Moscow', locale: 'en' });
+});
+
+describe('the saved language (UL-451)', () => {
+  it('keeps the language the account was registered in', async () => {
+    const registration = await register(request.email, 0, { 'accept-language': 'ru-RU,ru;q=0.9' });
+    expect(registration.status).toBe(201);
+    const user = RegisterResponseSchema.parse(await registration.json());
+    const stored = await stand.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(stored.locale).toBe('ru');
+
+    // Signing in later from an English browser does not overwrite the choice.
+    expect((await login(request.email, 1, { 'accept-language': 'en' })).status).toBe(200);
+    await expect(
+      stand.prisma.user.findUniqueOrThrow({ where: { id: user.id } }),
+    ).resolves.toMatchObject({ locale: 'ru' });
+  });
+
+  it('defaults to English when the request names no language we have', async () => {
+    const registration = await register(request.email, 0, { 'accept-language': 'de, fr' });
+    const user = RegisterResponseSchema.parse(await registration.json());
+    await expect(
+      stand.prisma.user.findUniqueOrThrow({ where: { id: user.id } }),
+    ).resolves.toMatchObject({ locale: 'en' });
+  });
+
+  it('gives an account from before UL-451 the language of its first sign-in', async () => {
+    const registration = await register(request.email);
+    const user = RegisterResponseSchema.parse(await registration.json());
+    await stand.prisma.user.update({ where: { id: user.id }, data: { locale: null } });
+
+    const response = await login(request.email, 0, { 'accept-language': 'ru' });
+    expect(response.status).toBe(200);
+    const { accessToken } = LoginResponseSchema.parse(await response.json());
+    const me = await fetch(`${await stand.apps[1]!.getUrl()}/api/auth/me`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(MeResponseSchema.parse(await me.json()).locale).toBe('ru');
+  });
+
+  it('refuses a language outside the list at the database too', async () => {
+    const registration = await register(request.email);
+    const user = RegisterResponseSchema.parse(await registration.json());
+    await expect(
+      stand.prisma.user.update({ where: { id: user.id }, data: { locale: 'de' } }),
+    ).rejects.toThrow(/users_locale_check/);
+  });
 });
 
 it('returns the authenticated profile and rejects the token after account deactivation', async () => {
@@ -153,7 +207,7 @@ it('returns the authenticated profile and rejects the token after account deacti
   });
   expect(me.status).toBe(200);
   const profile: unknown = await me.json();
-  const expected = { ...user, tz: 'Europe/Moscow' };
+  const expected = { ...user, tz: 'Europe/Moscow', locale: 'en' };
   expect(MeResponseSchema.parse(profile)).toEqual(expected);
   expect(profile).toEqual(expected);
 

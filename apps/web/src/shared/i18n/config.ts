@@ -11,6 +11,13 @@ export const DEFAULT_LOCALE: Locale = 'en';
 /** The cookie the language switcher writes; read on every request. */
 export const LOCALE_COOKIE = 'locale';
 
+/**
+ * The signed-in user's saved language (UL-451), mirrored from the profile by the app
+ * (`features/locale-switch`) so the server can render the first byte in it. It comes first in
+ * `resolveLocale`; sign-out removes it. Not a secret: the same value the profile shows.
+ */
+export const PROFILE_LOCALE_COOKIE = 'profile_locale';
+
 /** A year: the choice should outlive the session and still hold on the next visit. */
 export const LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 

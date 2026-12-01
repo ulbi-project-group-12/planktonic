@@ -20,6 +20,7 @@ const refreshSecret = 'test-only-refresh-token-signing-secret';
 const request = { email: 'ada@example.com', password: ' example-passphrase ' };
 const userId = '019a8f00-0000-7000-8000-000000000004';
 const findActiveByEmail = vi.fn<LoginRepository['findActiveByEmail']>();
+const fillLocale = vi.fn<LoginRepository['fillLocale']>();
 
 const attempts = {
   begin: vi.fn<LoginAttemptsStore['begin']>(),
@@ -43,7 +44,7 @@ beforeAll(async () => {
       run: (operation: (store: typeof attempts) => Promise<unknown>) => operation(attempts),
     })
     .overrideProvider(LoginRepository)
-    .useValue({ findActiveByEmail })
+    .useValue({ findActiveByEmail, fillLocale })
     .overrideProvider(SessionRepository)
     .useValue({ create: createSession })
     .overrideProvider(EmailLinkRepository)
@@ -60,6 +61,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   findActiveByEmail.mockReset();
+  fillLocale.mockReset().mockResolvedValue(undefined);
   createSession.mockReset().mockResolvedValue({ id: '019a8f00-0000-7000-8000-000000000005' });
   attempts.begin.mockReset().mockResolvedValue({ id: 'reservation' });
   attempts.finish.mockReset().mockResolvedValue(undefined);
@@ -113,6 +115,8 @@ describe('POST /api/auth/login', () => {
     expect(claims.sid).toBeTypeOf('string');
     expect(claims.exp - claims.iat).toBe(15 * 60);
     expect(findActiveByEmail).toHaveBeenCalledWith(request.email);
+    // No Accept-Language: an account without a saved language gets the default (UL-451).
+    expect(fillLocale).toHaveBeenCalledExactlyOnceWith(userId, 'en');
 
     const setCookie = response.headers.get('set-cookie');
     expect(setCookie).toBeTruthy();

@@ -29,8 +29,8 @@ export function localeFromAcceptLanguage(header: string | null | undefined): Loc
 
 /**
  * The language of a request, decided on the server so the page never flashes the other one:
- * the user's profile setting (UL-451; nothing passes it yet) → the switcher's cookie → the
- * browser's `Accept-Language` → English.
+ * the signed-in user's saved language (UL-451, the `profile_locale` cookie) → the switcher's
+ * cookie → the browser's `Accept-Language` → English.
  */
 export function resolveLocale({
   profile,

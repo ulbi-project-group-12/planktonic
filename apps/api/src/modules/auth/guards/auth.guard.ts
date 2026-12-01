@@ -68,8 +68,8 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException();
     }
 
-    const { id, name, email, tz } = user;
-    request.user = { id, name, email, tz };
+    const { id, name, email, tz, locale } = user;
+    request.user = { id, name, email, tz, locale };
     return true;
   }
 }

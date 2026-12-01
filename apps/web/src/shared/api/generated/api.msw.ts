@@ -292,6 +292,7 @@ export const getAuthMeResponseMock = (
   name: faker.string.alpha({ length: { min: 10, max: 20 } }),
   email: faker.internet.email(),
   tz: faker.string.alpha({ length: { min: 10, max: 64 } }),
+  locale: faker.helpers.arrayElement([faker.helpers.arrayElement(['en', 'ru'] as const), null]),
   ...overrideResponse,
 });
 
@@ -302,6 +303,7 @@ export const getAuthMeResponseMock200 = (
   name: faker.string.alpha({ length: { min: 10, max: 20 } }),
   email: faker.internet.email(),
   tz: faker.string.alpha({ length: { min: 10, max: 64 } }),
+  locale: faker.helpers.arrayElement([faker.helpers.arrayElement(['en', 'ru'] as const), null]),
   ...overrideResponse,
 });
 
@@ -1180,6 +1182,7 @@ export const getUsersUpdateMeResponseMock = (
   name: faker.string.alpha({ length: { min: 10, max: 20 } }),
   email: faker.internet.email(),
   tz: faker.string.alpha({ length: { min: 10, max: 64 } }),
+  locale: faker.helpers.arrayElement([faker.helpers.arrayElement(['en', 'ru'] as const), null]),
   ...overrideResponse,
 });
 
@@ -1190,6 +1193,7 @@ export const getUsersUpdateMeResponseMock200 = (
   name: faker.string.alpha({ length: { min: 10, max: 20 } }),
   email: faker.internet.email(),
   tz: faker.string.alpha({ length: { min: 10, max: 64 } }),
+  locale: faker.helpers.arrayElement([faker.helpers.arrayElement(['en', 'ru'] as const), null]),
   ...overrideResponse,
 });
 

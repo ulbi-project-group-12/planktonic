@@ -3,7 +3,9 @@
 The api sends mail through one module, `apps/api/src/core/mail` (UL-458). Today it sends the
 sign-in letter of passwordless sign-in; email confirmation (UL-158) reuses the same module. Code
 that needs mail renders a template (`core/mail/templates/*`, English and Russian, plain text and
-simple HTML) and calls `MailService.send(kind, message)`.
+simple HTML) and calls `MailService.send(kind, message)`. The template's language is the
+recipient's, from `letterLocale(savedLocale, acceptLanguage)` (UL-451; the rule is in
+[i18n.md](i18n.md#letters)).
 
 ## Transports
 

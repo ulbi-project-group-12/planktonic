@@ -38,7 +38,13 @@ it('stores the new name and time zone and serves them from GET /api/auth/me', as
 
   const response = await patchMe({ name: '  Lovelace ', tz: 'Asia/Tokyo' }, ada.id);
   expect(response.status).toBe(200);
-  const expected = { id: ada.id, name: 'Lovelace', email: ada.email, tz: 'Asia/Tokyo' };
+  const expected = {
+    id: ada.id,
+    name: 'Lovelace',
+    email: ada.email,
+    tz: 'Asia/Tokyo',
+    locale: null,
+  };
   const body: unknown = await response.json();
   expect(body).toEqual(expected);
   expect(MeResponseSchema.parse(body)).toEqual(expected);
@@ -56,6 +62,37 @@ it('stores the new name and time zone and serves them from GET /api/auth/me', as
   await expect(stand.prisma.user.findUniqueOrThrow({ where: { id: other.id } })).resolves.toEqual(
     other,
   );
+});
+
+it('stores the language (UL-451) and serves it from GET /api/auth/me', async () => {
+  const ada = await createUser('Ada');
+  const other = await createUser('Grace');
+
+  const response = await patchMe({ locale: 'ru' }, ada.id);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ name: ada.name, tz: ada.tz, locale: 'ru' });
+  expect(MeResponseSchema.parse(await (await getMe(ada.id)).json()).locale).toBe('ru');
+
+  expect(await (await patchMe({ locale: 'en' }, ada.id)).json()).toMatchObject({ locale: 'en' });
+  await expect(stand.prisma.user.findUniqueOrThrow({ where: { id: other.id } })).resolves.toEqual(
+    other,
+  );
+});
+
+it('lets only the signed-in user change their own language', async () => {
+  const ada = await createUser('Ada');
+  const anonymous = await patchMe({ locale: 'ru' });
+  expect(anonymous.status).toBe(401);
+  // The body cannot name another account: only the token decides whose profile changes.
+  const grace = await createUser('Grace');
+  const response = await patchMe({ locale: 'ru', id: grace.id }, ada.id);
+  expect(response.status).toBe(200);
+  await expect(stand.prisma.user.findUniqueOrThrow({ where: { id: grace.id } })).resolves.toEqual(
+    grace,
+  );
+  await expect(
+    stand.prisma.user.findUniqueOrThrow({ where: { id: ada.id } }),
+  ).resolves.toMatchObject({ locale: 'ru' });
 });
 
 it('accepts either spelling of a zone that engines list differently', async () => {
@@ -87,6 +124,7 @@ it('changes nothing but name and time zone, whatever else the body carries', asy
     name: 'Lovelace',
     email: ada.email,
     tz: ada.tz,
+    locale: null,
   });
 
   await expect(stand.prisma.user.findUniqueOrThrow({ where: { id: ada.id } })).resolves.toEqual({
@@ -104,6 +142,9 @@ it('refuses invalid fields with a 400 that names the field and stores nothing', 
     [{ name: 'A' }, 'name'],
     [{ name: 'A'.repeat(16) }, 'name'],
     [{ name: 'Lovelace', tz: 'europe/berlin' }, 'tz'],
+    [{ locale: 'de' }, 'locale'],
+    [{ locale: 'RU' }, 'locale'],
+    [{ locale: null }, 'locale'],
     [{}, ''],
   ] as const) {
     const response = await patchMe(body, ada.id);

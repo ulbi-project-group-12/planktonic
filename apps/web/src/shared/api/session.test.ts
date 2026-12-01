@@ -64,6 +64,24 @@ it('stops sending the token after sign-out', async () => {
   expect(new Headers(fetcher.mock.calls[2]?.[1]?.headers).has('Authorization')).toBe(false);
 });
 
+it('forgets the account’s saved language on sign-out and keeps the one on screen', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ accessToken: 'test-access-token' }))
+    .mockResolvedValueOnce(Response.json({}));
+  document.cookie = 'profile_locale=ru; Path=/';
+  document.cookie = 'locale=ru; Path=/';
+
+  try {
+    await signIn(credentials);
+    await signOut();
+
+    expect(document.cookie).not.toContain('profile_locale');
+    expect(document.cookie).toContain('locale=ru');
+  } finally {
+    document.cookie = 'locale=; Path=/; Max-Age=0';
+  }
+});
+
 it('does not refresh on either of two reloads after a failed logout', async () => {
   const fetcher = vi
     .spyOn(globalThis, 'fetch')

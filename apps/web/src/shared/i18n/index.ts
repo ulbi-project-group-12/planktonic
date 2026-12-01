@@ -10,10 +10,12 @@ export {
   LOCALE_TAGS,
   LOCALES,
   NAMESPACES,
+  PROFILE_LOCALE_COOKIE,
   type Locale,
   type Namespace,
 } from './config';
 export { errorMessages } from './error-messages';
 export { formats } from './formats';
+export { forgetProfileLocale, readCookie, rememberProfileLocale } from './profile-locale';
 export { localeFromAcceptLanguage, parseLocale, resolveLocale } from './resolve-locale';
 export { safeReturnTo, SET_LOCALE_PATH, setLocaleHref } from './set-locale';

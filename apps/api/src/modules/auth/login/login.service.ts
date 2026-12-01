@@ -1,5 +1,5 @@
 import { HttpException, Injectable } from '@nestjs/common';
-import type { LoginRequest } from '@app/contracts';
+import { DEFAULT_LOCALE, type Locale, type LoginRequest } from '@app/contracts';
 import { verify } from 'argon2';
 import { LoginAttemptsConnection } from './login-attempts.connection.js';
 import type { AttemptOutcome } from './login-attempts.store.js';
@@ -25,6 +25,7 @@ export class LoginService {
     { email, password }: LoginRequest,
     ip: string,
     userAgent?: string,
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<LoginResult> {
     this.sessions.secrets();
 
@@ -51,6 +52,7 @@ export class LoginService {
         throw apiError(401, 'auth.invalid_credentials');
       }
 
+      await this.repository.fillLocale(user.id, locale);
       const session = await this.sessions.issue(user.id, userAgent);
       outcome = 'success';
       return session;
