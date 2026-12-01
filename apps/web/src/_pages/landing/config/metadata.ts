@@ -7,6 +7,8 @@ import { LOCALE_TAGS, LOCALES } from '@/shared/i18n';
  * The landing's title, description and link preview in the request's language. Both
  * languages live at the same URL (`/`), so there are no per-language `alternates`; the og
  * image's absolute URL comes from the root layout's `metadataBase` (the request origin).
+ * The title is `absolute`: it already names the product, so the root `%s · product` template
+ * must not add the name a second time.
  */
 export async function generateLandingMetadata(): Promise<Metadata> {
   const locale = await getLocale();
@@ -14,7 +16,7 @@ export async function generateLandingMetadata(): Promise<Metadata> {
   const title = t('title', { product: PRODUCT_DISPLAY_NAME });
   const description = t('description');
   return {
-    title,
+    title: { absolute: title },
     description,
     openGraph: {
       type: 'website',

@@ -1,6 +1,7 @@
 'use client';
 
 import { CircleAlert, CircleCheck, CircleX, Info, X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 
 const alertPalettes = ['success', 'warning', 'danger', 'info'] as const;
@@ -73,6 +74,7 @@ function Alert({
   onClose,
   className,
 }: AlertProps) {
+  const t = useTranslations('ui.alert');
   const Icon = paletteIcons[palette];
   const { box, title: titleColor, ring } = paletteClasses[palette];
 
@@ -112,7 +114,7 @@ function Alert({
         <button
           type="button"
           data-slot="alert-close"
-          aria-label="Закрыть"
+          aria-label={t('close')}
           onClick={onClose}
           className={cn(
             'flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-muted transition-colors outline-none hover:bg-surface hover:text-fg-primary focus-visible:ring-3',

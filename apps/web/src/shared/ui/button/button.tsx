@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
 import { LoaderCircle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 
 const buttonVariants = ['solid', 'secondary', 'subtle'] as const;
@@ -79,6 +80,12 @@ interface ButtonProps extends ComponentProps<'button'> {
   fullWidth?: boolean;
 }
 
+/** The default caption of a loading button without its own text; only asks for messages when shown. */
+function LoadingLabel() {
+  const t = useTranslations('ui.button');
+  return t('loading');
+}
+
 /** The button look as a class string, for the rare case the element is a link rather than a
  *  button (navigation keeps the native anchor semantics), e.g. `<Link className={buttonClassName(...)}>`. */
 function buttonClassName({
@@ -125,7 +132,7 @@ function Button({
       {loading ? (
         <>
           <LoaderCircle className="animate-spin" />
-          {children ?? 'Загрузка…'}
+          {children ?? <LoadingLabel />}
         </>
       ) : (
         children

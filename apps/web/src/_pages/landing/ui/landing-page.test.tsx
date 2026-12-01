@@ -6,6 +6,7 @@ import { LandingPage } from './landing-page';
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => '/',
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 describe('LandingPage in English (the default)', () => {

@@ -4,23 +4,23 @@ import { Spinner, spinnerSizes, type SpinnerSize } from './spinner';
 
 function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
   const label: Record<SpinnerSize, string> = {
-    s: '16 — инлайн в тексте',
-    m: '20 — кнопки',
-    l: '24 — карточки',
-    xl: '32 — страницы',
+    s: '16 — inline in text',
+    m: '20 — buttons',
+    l: '24 — cards',
+    xl: '32 — pages',
   };
 
   return (
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — спиннер</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — spinner</h3>
         <div className="flex flex-col gap-6">
           <div className="rounded-xl border border-line bg-app p-6">
             <div className="mb-6 text-micro font-medium tracking-wider text-fg-muted uppercase">
-              Размеры — spin 0.8 s linear
+              Sizes — spin 0.8 s linear
             </div>
             <div className="flex flex-wrap items-center gap-10">
               {spinnerSizes.map((size) => (
@@ -33,15 +33,15 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
           </div>
           <div className="rounded-xl border border-line bg-app p-6">
             <div className="mb-6 text-micro font-medium tracking-wider text-fg-muted uppercase">
-              В кнопке — «Отправка…»
+              In a button — "Sending…"
             </div>
             <Button disabled>
               <Spinner size="s" />
-              Отправка…
+              Sending…
             </Button>
           </div>
           <p className="text-[11px] text-fg-muted">
-            ИИ-генерация — spin 1.2 s (замедленный, через className)
+            AI generation — spin 1.2 s (slowed down, via className)
           </p>
           <Spinner className="animate-[spin_1.2s_linear_infinite]" size="l" />
         </div>

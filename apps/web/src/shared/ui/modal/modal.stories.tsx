@@ -65,13 +65,13 @@ function ModalDemo({
 function ConfirmExample() {
   return (
     <ModalDemo
-      label="Подтверждение — destructive"
-      title="Удалить канал?"
+      label="Confirmation — destructive"
+      title="Delete channel?"
       size="s"
-      secondaryAction={{ label: 'Отмена' }}
-      primaryAction={{ label: 'Удалить', palette: 'danger' }}
+      secondaryAction={{ label: 'Cancel' }}
+      primaryAction={{ label: 'Delete', palette: 'danger' }}
     >
-      История будет удалена безвозвратно.
+      The history will be deleted permanently.
     </ModalDemo>
   );
 }
@@ -79,14 +79,14 @@ function ConfirmExample() {
 function FormExample() {
   return (
     <ModalDemo
-      label="Форма — создание задачи"
-      title="Новая задача"
-      secondaryAction={{ label: 'Отмена' }}
-      primaryAction={{ label: 'Создать' }}
+      label="Form — create a task"
+      title="New task"
+      secondaryAction={{ label: 'Cancel' }}
+      primaryAction={{ label: 'Create' }}
     >
       <div className="flex flex-col gap-3">
-        <Input label="Название задачи" placeholder="Название задачи" />
-        <Input label="Исполнитель" placeholder="Исполнитель" />
+        <Input label="Task title" placeholder="Task title" />
+        <Input label="Assignee" placeholder="Assignee" />
       </div>
     </ModalDemo>
   );
@@ -96,21 +96,21 @@ function SettingsExample() {
   const [notifications, setNotifications] = useState(true);
   const [isPrivate, setIsPrivate] = useState(false);
   return (
-    <ModalDemo label="Настройки — без футера" title="# дизайн" size="s">
+    <ModalDemo label="Settings — no footer" title="# design" size="s">
       <div className="flex flex-col gap-3">
         <Switch
           checked={notifications}
           onCheckedChange={(checked) => {
             setNotifications(checked);
           }}
-          label="Уведомления"
+          label="Notifications"
         />
         <Switch
           checked={isPrivate}
           onCheckedChange={(checked) => {
             setIsPrivate(checked);
           }}
-          label="Приватный"
+          label="Private"
         />
       </div>
     </ModalDemo>
@@ -141,12 +141,12 @@ function SizesExample() {
           key={size}
           isShown={openSize === size}
           onClose={close}
-          title={`Размер ${size.toUpperCase()}`}
+          title={`Size ${size.toUpperCase()}`}
           size={size}
-          primaryAction={{ label: 'Понятно', onClick: close }}
+          primaryAction={{ label: 'Got it', onClick: close }}
         >
-          Ширина окна на десктопе — {size === 's' ? 400 : size === 'm' ? 560 : 720} px. Мобильная
-          шторка всегда во всю ширину экрана.
+          Window width on desktop — {size === 's' ? 400 : size === 'm' ? 560 : 720} px. The mobile
+          sheet is always full screen width.
         </Modal>
       ))}
     </div>
@@ -156,20 +156,20 @@ function SizesExample() {
 function ModalSpec() {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Диалоги — overlay + card">
+      <Card label="Dialogs — overlay + card">
         <div className="flex flex-wrap items-start gap-6">
           <ConfirmExample />
           <FormExample />
           <SettingsExample />
         </div>
       </Card>
-      <Card label="Размеры — S 400 · M 560 · L 720 (desktop)">
+      <Card label="Sizes — S 400 · M 560 · L 720 (desktop)">
         <SizesExample />
       </Card>
       <p className="text-[11px] text-fg-muted">
-        bg/overlay #0F121C 48% · radius 16 · z/modal 50 · Esc и клик по оверлею закрывают · focus
-        trap внутри · до 1023 px шторка снизу со смахиванием вниз, от 1024 px окно по центру с
-        крестиком
+        bg/overlay #0F121C 48% · radius 16 · z/modal 50 · Esc and overlay click close · focus trap
+        inside · up to 1023 px a bottom sheet with swipe-down, from 1024 px a centered window with a
+        close button
       </p>
     </div>
   );
@@ -180,9 +180,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — модалки</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — modals</h3>
         <ModalSpec />
       </div>
     </div>
@@ -215,11 +215,11 @@ export const States: Story = {
 export const Playground: Story = {
   args: {
     isShown: true,
-    title: 'Новая задача',
+    title: 'New task',
     size: 'm',
-    children: 'Тело модалки: описание, форма или настройки.',
-    secondaryAction: { label: 'Отмена' },
-    primaryAction: { label: 'Создать' },
+    children: 'Modal body: a description, a form or settings.',
+    secondaryAction: { label: 'Cancel' },
+    primaryAction: { label: 'Create' },
   },
   argTypes: {
     size: { control: 'select', options: modalSizes },

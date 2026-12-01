@@ -12,22 +12,22 @@ function ToastSpec({ theme, onShow }: { theme: 'light' | 'dark'; onShow: () => v
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — тосты</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — toasts</h3>
         <div className="flex flex-col gap-6">
           <div className="rounded-xl border border-line bg-app p-6">
             <div className="mb-6 text-micro font-medium tracking-wider text-fg-muted uppercase">
-              Живой пример — сколько кликов, столько тостов · стек друг под другом
+              Live example — one toast per click · stacked on top of each other
             </div>
-            <Button onClick={onShow}>Показать тост</Button>
+            <Button onClick={onShow}>Show toast</Button>
           </div>
           <p className="text-[11px] text-fg-muted">
-            палитры: success — иконка success · danger — ошибка + повтор · info — события github ·
-            warning — дедлайны, лимиты
+            palettes: success — success icon · danger — error + retry · info — github events ·
+            warning — deadlines, limits
           </p>
           <p className="text-[11px] text-fg-muted">
-            в приложении: один раз {'<Toaster />'} в корне + вызов toast({'{...}'}) из любого места
+            in the app: once {'<Toaster />'} at the root + call toast({'{...}'}) from anywhere
           </p>
         </div>
       </div>
@@ -71,7 +71,7 @@ function ToastSpecDemo() {
           show(true);
         }}
       />
-      <ToastProvider viewportLabel="Уведомления — живой пример">
+      <ToastProvider viewportLabel="Notifications — live example">
         {items.map((item) => (
           <div key={item.id} className={item.dark ? 'dark' : undefined}>
             <Toast
@@ -80,9 +80,9 @@ function ToastSpecDemo() {
                 if (!open) dismiss(item.id);
               }}
               palette="success"
-              title="Задача создана"
-              description={`Тост ${String(item.id)} — стек друг под другом`}
-              action={{ label: 'Открыть', onClick: fn() }}
+              title="Task created"
+              description={`Toast ${String(item.id)} — stacked on top of each other`}
+              action={{ label: 'Open', onClick: fn() }}
             />
           </div>
         ))}
@@ -101,10 +101,10 @@ function ToastStates({ labelSuffix = '' }: { labelSuffix?: string }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-[120px_1fr] items-center gap-4">
-        <span className="text-[11px] text-fg-muted">Базовый</span>
+        <span className="text-[11px] text-fg-muted">Basic</span>
         <ToastProvider
           viewportClassName={statesViewport}
-          viewportLabel={`Уведомления — базовый${labelSuffix}`}
+          viewportLabel={`Notifications — basic${labelSuffix}`}
         >
           {toastPalettes.map((palette) => (
             <Toast
@@ -115,10 +115,10 @@ function ToastStates({ labelSuffix = '' }: { labelSuffix?: string }) {
               palette={palette}
               title={
                 {
-                  success: 'Задача создана',
-                  danger: 'Не отправлено',
-                  info: 'PR #128 влит',
-                  warning: 'Срок завтра',
+                  success: 'Task created',
+                  danger: 'Not sent',
+                  info: 'PR #128 merged',
+                  warning: 'Due tomorrow',
                 }[palette]
               }
             />
@@ -126,10 +126,10 @@ function ToastStates({ labelSuffix = '' }: { labelSuffix?: string }) {
         </ToastProvider>
       </div>
       <div className="grid grid-cols-[120px_1fr] items-center gap-4">
-        <span className="text-[11px] text-fg-muted">С описанием</span>
+        <span className="text-[11px] text-fg-muted">With description</span>
         <ToastProvider
           viewportClassName={statesViewport}
-          viewportLabel={`Уведомления — с описанием${labelSuffix}`}
+          viewportLabel={`Notifications — with description${labelSuffix}`}
         >
           {toastPalettes.map((palette) => (
             <Toast
@@ -140,18 +140,18 @@ function ToastStates({ labelSuffix = '' }: { labelSuffix?: string }) {
               palette={palette}
               title={
                 {
-                  success: 'Сводка готова',
-                  danger: 'Генерация не удалась',
-                  info: 'Стендап через 15 мин',
-                  warning: 'Лимит файла 25 МБ',
+                  success: 'Summary ready',
+                  danger: 'Generation failed',
+                  info: 'Standup in 15 min',
+                  warning: 'File limit 25 MB',
                 }[palette]
               }
               description={
                 {
-                  success: 'ИИ собрал отчёт за неделю',
-                  danger: 'Попробуйте ещё раз позже',
-                  info: 'Ответы собираются до 12:00',
-                  warning: 'Сожмите изображение',
+                  success: 'AI compiled the weekly report',
+                  danger: 'Try again later',
+                  info: 'Answers are collected until 12:00',
+                  warning: 'Compress the image',
                 }[palette]
               }
             />
@@ -173,7 +173,7 @@ type Story = StoryObj<typeof meta>;
 export const States: Story = {
   // renders the light and dark blocks itself, so the toolbar theme is locked to light
   globals: { theme: 'light' },
-  args: { open: true, onOpenChange: fn(), title: 'Задача создана' },
+  args: { open: true, onOpenChange: fn(), title: 'Task created' },
   parameters: { layout: 'fullscreen' },
   render: () => (
     <div className="flex flex-col gap-10 bg-app p-8 font-sans">
@@ -181,7 +181,7 @@ export const States: Story = {
         <div key={theme} className={theme === 'dark' ? 'dark' : undefined}>
           <div className="rounded-2xl border border-line bg-surface p-6">
             <h3 className="mb-4 text-body-l font-bold text-fg-primary">
-              Атомы — тосты · состояния · {theme === 'dark' ? 'Dark' : 'Light'}
+              Atoms — toasts · states · {theme === 'dark' ? 'Dark' : 'Light'}
             </h3>
             <ToastStates labelSuffix={theme === 'dark' ? ' · Dark' : ''} />
           </div>
@@ -197,9 +197,9 @@ export const Playground: Story = {
     defaultOpen: true,
     onOpenChange: fn(),
     palette: 'success',
-    title: 'Задача создана',
-    description: 'PL-42 в колонке «Нужно сделать»',
-    action: { label: 'Открыть', onClick: fn() },
+    title: 'Task created',
+    description: 'PL-42 in the "To do" column',
+    action: { label: 'Open', onClick: fn() },
     duration: 5000,
   },
   argTypes: {
@@ -234,13 +234,13 @@ export const Imperative: StoryObj = {
             toast({
               palette,
               title: {
-                success: 'Задача создана',
-                danger: 'Не отправлено',
-                info: 'PR #128 влит',
-                warning: 'Срок завтра',
+                success: 'Task created',
+                danger: 'Not sent',
+                info: 'PR #128 merged',
+                warning: 'Due tomorrow',
               }[palette],
-              description: 'Появляется через Toaster в корне приложения',
-              action: { label: 'Открыть', onClick: fn() },
+              description: 'Appears via the Toaster at the app root',
+              action: { label: 'Open', onClick: fn() },
             });
           }}
         >
@@ -250,18 +250,18 @@ export const Imperative: StoryObj = {
       <Button
         size="s"
         onClick={() => {
-          ['Задача создана', 'PR #128 влит', 'Сводка готова'].forEach((title, index) => {
+          ['Task created', 'PR #128 merged', 'Summary ready'].forEach((title, index) => {
             window.setTimeout(() => {
               toast({
                 palette: (['success', 'info', 'warning'] as const)[index],
                 title,
-                description: `Тост ${String(index + 1)} из 3 — стекуются друг под другом`,
+                description: `Toast ${String(index + 1)} of 3 — stacked on top of each other`,
               });
             }, index * 400);
           });
         }}
       >
-        Три подряд
+        Three in a row
       </Button>
     </div>
   ),

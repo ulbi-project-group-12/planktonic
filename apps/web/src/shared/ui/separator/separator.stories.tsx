@@ -27,18 +27,18 @@ function Row({ name, note, children }: { name: string; note: string; children: R
 
 function HorizontalSpec() {
   return (
-    <Card label="Separator · горизонтальный">
+    <Card label="Separator · horizontal">
       <div className="flex flex-col gap-6">
-        <Row name="По умолчанию" note="border.default · 1px">
+        <Row name="Default" note="border.default · 1px">
           <Separator />
         </Row>
-        <Row name="Сильный" note="border.strong · 1px">
+        <Row name="Strong" note="border.strong · 1px">
           <Separator tone="strong" />
         </Row>
-        <Row name="Толстый" note="border.default · 2px">
+        <Row name="Thick" note="border.default · 2px">
           <Separator tone="thick" />
         </Row>
-        <Row name="Брендовый" note="brand.primary · 2px">
+        <Row name="Brand" note="brand.primary · 2px">
           <Separator tone="brand" />
         </Row>
       </div>
@@ -48,16 +48,16 @@ function HorizontalSpec() {
 
 function LabeledSpec() {
   return (
-    <Card label="Separator · с подписью">
+    <Card label="Separator · with label">
       <div className="flex flex-col gap-6">
-        <Row name="Текст по центру" note="«или» между половинами">
-          <Separator>или</Separator>
+        <Row name="Centered text" note="“or” between the halves">
+          <Separator>or</Separator>
         </Row>
-        <Row name="Дата в ленте" note="группировка сообщений">
-          <Separator>12 ноября</Separator>
+        <Row name="Date in the feed" note="message grouping">
+          <Separator>November 12</Separator>
         </Row>
-        <Row name="Секция" note="верхний регистр">
-          <Separator section>Новые</Separator>
+        <Row name="Section" note="uppercase">
+          <Separator section>New</Separator>
         </Row>
       </div>
     </Card>
@@ -78,11 +78,11 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — разделитель</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — separator</h3>
         <SeparatorSpec />
-        <p className="mt-6 text-[11px] text-fg-muted">Горизонтальный, с подписью, оттенки</p>
+        <p className="mt-6 text-[11px] text-fg-muted">Horizontal, with label, shades</p>
       </div>
     </div>
   );
@@ -112,7 +112,7 @@ export const States: Story = {
 export const Playground: Story = {
   args: {
     tone: 'default',
-    children: 'или',
+    children: 'or',
     section: false,
     className: 'w-72',
   },

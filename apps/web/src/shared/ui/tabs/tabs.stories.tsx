@@ -35,18 +35,18 @@ function ControlledTabs(props: {
 }
 
 const projectTabs: TabItem[] = [
-  { value: 'discussions', label: 'Обсуждения' },
-  { value: 'tasks', label: 'Задачи', count: 12 },
-  { value: 'board', label: 'Канбан', count: 3 },
-  { value: 'decisions', label: 'Решения', count: 1 },
-  { value: 'archive', label: 'Архив', disabled: true },
+  { value: 'discussions', label: 'Discussions' },
+  { value: 'tasks', label: 'Tasks', count: 12 },
+  { value: 'board', label: 'Kanban', count: 3 },
+  { value: 'decisions', label: 'Decisions', count: 1 },
+  { value: 'archive', label: 'Archive', disabled: true },
 ];
 
 function TabsWithPanels({ idPrefix }: { idPrefix: string }) {
   const [value, setValue] = useState('tasks');
   const panels = [
-    { value: 'tasks', label: 'Задачи', text: 'Список задач канала…' },
-    { value: 'board', label: 'Канбан', text: 'Карточки канбан-доски…' },
+    { value: 'tasks', label: 'Tasks', text: 'Channel task list…' },
+    { value: 'board', label: 'Kanban', text: 'Kanban board cards…' },
   ];
   return (
     <div className="flex flex-col gap-3">
@@ -81,70 +81,70 @@ function TabsWithPanels({ idPrefix }: { idPrefix: string }) {
 function TabsSpec({ idPrefix }: { idPrefix: string }) {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Underline — основной стиль">
+      <Card label="Underline — the main style">
         <div className="flex flex-col gap-6">
           <ControlledTabs
             initial="tasks"
             tabs={[
-              { value: 'discussions', label: 'Обсуждения' },
-              { value: 'tasks', label: 'Задачи' },
-              { value: 'board', label: 'Канбан' },
+              { value: 'discussions', label: 'Discussions' },
+              { value: 'tasks', label: 'Tasks' },
+              { value: 'board', label: 'Kanban' },
             ]}
           />
           <ControlledTabs initial="tasks" tabs={projectTabs} />
           <p className="text-[11px] text-fg-muted">
-            active: bar 2px brand.primary · hover: текст fg-primary
+            active: bar 2px brand.primary · hover: fg-primary text
           </p>
         </div>
       </Card>
-      <Card label="Pill — сегмент-фильтр">
+      <Card label="Pill — segmented filter">
         <div className="flex flex-col gap-6">
           <ControlledTabs
             variant="pill"
             initial="tasks"
             tabs={[
-              { value: 'tasks', label: 'Задачи' },
-              { value: 'board', label: 'Канбан' },
+              { value: 'tasks', label: 'Tasks' },
+              { value: 'board', label: 'Kanban' },
             ]}
           />
           <ControlledTabs
             variant="pill"
             initial="all"
             tabs={[
-              { value: 'all', label: 'Все' },
-              { value: 'mine', label: 'Мои' },
-              { value: 'watching', label: 'Смотрю' },
+              { value: 'all', label: 'All' },
+              { value: 'mine', label: 'Mine' },
+              { value: 'watching', label: 'Watching' },
             ]}
           />
-          <p className="text-[11px] text-fg-muted">pill: surface на sunken · активный — тень</p>
+          <p className="text-[11px] text-fg-muted">pill: surface on sunken · active — shadow</p>
         </div>
       </Card>
-      <Card label="Компакт — мобайл · фильтры">
+      <Card label="Compact — mobile · filters">
         <div className="flex flex-col gap-6">
           <ControlledTabs
             variant="pill"
             initial="week"
             tabs={[
-              { value: 'week', label: 'Неделя' },
-              { value: 'month', label: 'Месяц' },
+              { value: 'week', label: 'Week' },
+              { value: 'month', label: 'Month' },
             ]}
           />
           <ControlledTabs
             initial="channels"
             tabs={[
-              { value: 'channels', label: 'каналы', icon: <Hash className="size-3.5" /> },
-              { value: 'mentions', label: 'упоминания', icon: <AtSign className="size-3.5" /> },
-              { value: 'tasks', label: 'Задачи', count: 4 },
+              { value: 'channels', label: 'channels', icon: <Hash className="size-3.5" /> },
+              { value: 'mentions', label: 'mentions', icon: <AtSign className="size-3.5" /> },
+              { value: 'tasks', label: 'Tasks', count: 4 },
             ]}
           />
         </div>
       </Card>
-      <Card label="Связь с панелями">
+      <Card label="Link to panels">
         <div className="flex flex-col gap-6">
           <TabsWithPanels idPrefix={idPrefix} />
           <p className="text-[11px] text-fg-muted">
-            панель задаётся на странице: tab.panelId → aria-controls на вкладке, у панели — тот же
-            id · без панели aria-controls не рендерится (нет битой ссылки)
+            the panel is defined on the page: tab.panelId → aria-controls on the tab, the panel has
+            the same id · without a panel aria-controls is not rendered (no broken reference)
           </p>
         </div>
       </Card>
@@ -160,9 +160,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — табы</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — tabs</h3>
         <TabsSpec idPrefix={idPrefix} />
       </div>
     </div>

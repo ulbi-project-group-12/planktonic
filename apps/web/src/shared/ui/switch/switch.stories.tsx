@@ -16,23 +16,23 @@ function Card({ label, children }: { label: string; children: ReactNode }) {
 function SwitchSpec() {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Состояния">
+      <Card label="States">
         <div className="grid grid-cols-2 gap-x-8 gap-y-4 md:grid-cols-4">
-          <Switch label="Выключен" />
-          <Switch defaultChecked label="Включён" />
-          <Switch disabled label="Отключён" />
-          <Switch defaultChecked disabled label="Включён · отключён" />
+          <Switch label="Off" />
+          <Switch defaultChecked label="On" />
+          <Switch disabled label="Disabled" />
+          <Switch defaultChecked disabled label="On · disabled" />
         </div>
       </Card>
-      <Card label="Без подписи — с aria-label">
+      <Card label="No label — with aria-label">
         <div className="flex items-center gap-8">
-          <Switch aria-label="Уведомления" />
-          <Switch defaultChecked aria-label="Уведомления" />
+          <Switch aria-label="Notifications" />
+          <Switch defaultChecked aria-label="Notifications" />
         </div>
       </Card>
       <p className="text-[11px] text-fg-muted">
-        Трек 40 × 24 · knob 20, inset 2 · включён — brand без рамки, выключен — bg/sunken +
-        border/default · фокус — кольцо brand/ring · отключён — opacity 45%
+        Track 40 × 24 · knob 20, inset 2 · on — brand with no border, off — bg/sunken +
+        border/default · focus — brand/ring ring · disabled — opacity 45%
       </p>
     </div>
   );
@@ -43,9 +43,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — свитчеры</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — switches</h3>
         <SwitchSpec />
       </div>
     </div>
@@ -75,7 +75,7 @@ export const States: Story = {
 export const Playground: Story = {
   args: {
     defaultChecked: false,
-    label: 'Уведомления',
+    label: 'Notifications',
     disabled: false,
   },
   argTypes: {

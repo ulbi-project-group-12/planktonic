@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { LogOut, Menu, MonitorSmartphone, Settings } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import { LocaleSwitcher } from '@/features/locale-switch';
 import { ThemeSwitcher } from '@/features/theme-switch';
 import { signOut, useAuthMe } from '@/shared/api';
 import { routes } from '@/shared/config';
@@ -26,6 +28,7 @@ function isWorkspaceSlug(value: unknown): value is string {
 function CompactWorkspaceSwitcher({ onClick }: { onClick: () => void }) {
   const params = useParams();
   const slug = isWorkspaceSlug(params.workspaceSlug) ? params.workspaceSlug : undefined;
+  const t = useTranslations('layout.header.workspace');
 
   return (
     <Button
@@ -33,9 +36,9 @@ function CompactWorkspaceSwitcher({ onClick }: { onClick: () => void }) {
       size="s"
       onClick={onClick}
       className="max-w-[140px] truncate desktop-s:hidden"
-      aria-label={slug ? `Текущее пространство ${slug}` : 'Выберите пространство'}
+      aria-label={slug ? t('current', { slug }) : t('choose')}
     >
-      <span className="truncate">{slug ?? 'Пространство'}</span>
+      <span className="truncate">{slug ?? t('fallback')}</span>
     </Button>
   );
 }
@@ -48,6 +51,7 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuthMe();
+  const t = useTranslations('layout.header');
 
   const isPending = user.isPending;
 
@@ -59,7 +63,7 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
             variant="secondary"
             size="icon"
             className="desktop-s:hidden"
-            aria-label="Открыть меню"
+            aria-label={t('openMenu')}
             onClick={onOpenMobileSidebar}
           >
             <Menu className="size-5" />
@@ -81,6 +85,8 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
       <div className="flex items-center gap-2">
         {onOpenMobileSidebar ? <CompactWorkspaceSwitcher onClick={onOpenMobileSidebar} /> : null}
 
+        {/* On a phone the header has no room for it: the mobile menu carries the switcher. */}
+        <LocaleSwitcher className={onOpenMobileSidebar ? 'hidden desktop-s:flex' : undefined} />
         <ThemeSwitcher />
 
         <Dropdown>
@@ -91,8 +97,8 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
               className="shrink gap-0 border-transparent bg-transparent pl-0 pr-0 hover:border-transparent hover:bg-transparent active:border-transparent active:bg-transparent desktop-s:gap-1.5 desktop-s:border-line desktop-s:bg-sunken desktop-s:pl-1.5 desktop-s:pr-1.5 desktop-s:hover:border-line desktop-s:hover:bg-line desktop-s:active:border-line-strong desktop-s:active:bg-line-strong"
               aria-label={
                 isPending
-                  ? 'Загрузка меню пользователя'
-                  : `Меню пользователя ${user.data?.name ?? ''}`
+                  ? t('userMenu.loading')
+                  : t('userMenu.label', { name: user.data?.name ?? '' })
               }
             >
               {isPending ? (
@@ -114,7 +120,7 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
               }}
             >
               <Settings className="size-4" />
-              Настройки профиля
+              {t('userMenu.profile')}
             </DropdownItem>
             <DropdownItem
               onClick={() => {
@@ -122,7 +128,7 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
               }}
             >
               <MonitorSmartphone className="size-4" />
-              Устройства
+              {t('userMenu.devices')}
             </DropdownItem>
             <DropdownItem
               danger
@@ -132,7 +138,7 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
               }}
             >
               <LogOut className="size-4" />
-              Выйти
+              {t('userMenu.signOut')}
             </DropdownItem>
           </DropdownContent>
         </Dropdown>

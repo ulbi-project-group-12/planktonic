@@ -56,50 +56,50 @@ function PaginationSpec({ labelSuffix = '' }: { labelSuffix?: string }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card label="Номера — десктоп · списки">
+        <Card label="Numbers — desktop · lists">
           <div className="flex flex-col gap-6">
             <ControlledPagination
               totalPages={12}
               initial={1}
-              aria-label={`Пагинация — страница 1${labelSuffix}`}
+              aria-label={`Pagination — page 1${labelSuffix}`}
             />
             <ControlledPagination
               totalPages={12}
               initial={5}
-              aria-label={`Пагинация — страница 5${labelSuffix}`}
+              aria-label={`Pagination — page 5${labelSuffix}`}
             />
             <ControlledPagination
               totalPages={12}
               initial={12}
-              aria-label={`Пагинация — страница 12${labelSuffix}`}
+              aria-label={`Pagination — page 12${labelSuffix}`}
             />
             <p className="text-[11px] text-fg-muted">
-              элементы 28×28 · radius 8 · активная — fill brand
+              items 28×28 · radius 8 · active — fill brand
             </p>
           </div>
         </Card>
-        <Card label="Компакт — мобайл">
+        <Card label="Compact — mobile">
           <div className="flex flex-col gap-6">
             <ControlledPagination
               totalPages={12}
               initial={3}
               variant="compact"
-              aria-label={`Пагинация — компакт 3${labelSuffix}`}
+              aria-label={`Pagination — compact 3${labelSuffix}`}
             />
             <ControlledPagination
               totalPages={1}
               initial={1}
               variant="compact"
-              aria-label={`Пагинация — компакт 1${labelSuffix}`}
+              aria-label={`Pagination — compact 1${labelSuffix}`}
             />
           </div>
         </Card>
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card label="Загрузить ещё — история чата">
+        <Card label="Load more — chat history">
           <LoadMoreDemo />
         </Card>
-        <Card label="Статус — счётчик выдачи">
+        <Card label="Status — results counter">
           <PaginationStatus shown={20} total={134} />
         </Card>
       </div>
@@ -112,10 +112,10 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — пагинация</h3>
-        <PaginationSpec labelSuffix={theme === 'dark' ? ' · тёмная тема' : ''} />
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — pagination</h3>
+        <PaginationSpec labelSuffix={theme === 'dark' ? ' · dark theme' : ''} />
       </div>
     </div>
   );

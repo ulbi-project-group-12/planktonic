@@ -1,8 +1,14 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { THEME_STORAGE_KEY } from '../model/theme';
 import { ThemeSwitcher } from './theme-switcher';
+import { renderWithIntl, type RenderWithIntlOptions } from '@/shared/lib/testing';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithIntlOptions = {}) =>
+  renderWithIntl(ui, { locale: 'ru', ...options });
 
 describe('ThemeSwitcher', () => {
   beforeEach(() => {
@@ -17,13 +23,13 @@ describe('ThemeSwitcher', () => {
   });
 
   it('renders the theme button with an accessible label', () => {
-    render(<ThemeSwitcher />);
+    renderRu(<ThemeSwitcher />);
     expect(screen.getByRole('button', { name: /Тема оформления/ })).toBeInTheDocument();
   });
 
   it('opens the dropdown and marks the current theme', async () => {
     const user = userEvent.setup();
-    render(<ThemeSwitcher />);
+    renderRu(<ThemeSwitcher />);
 
     await user.click(screen.getByRole('button', { name: /Тема оформления/ }));
     const items = screen.getAllByRole('menuitem');
@@ -35,7 +41,7 @@ describe('ThemeSwitcher', () => {
 
   it('selects light theme', async () => {
     const user = userEvent.setup();
-    render(<ThemeSwitcher />);
+    renderRu(<ThemeSwitcher />);
 
     await user.click(screen.getByRole('button', { name: /Тема оформления/ }));
     await user.click(screen.getByRole('menuitem', { name: /Светлая/ }));
@@ -47,7 +53,7 @@ describe('ThemeSwitcher', () => {
 
   it('selects dark theme', async () => {
     const user = userEvent.setup();
-    render(<ThemeSwitcher />);
+    renderRu(<ThemeSwitcher />);
 
     await user.click(screen.getByRole('button', { name: /Тема оформления/ }));
     await user.click(screen.getByRole('menuitem', { name: /Тёмная/ }));
@@ -73,7 +79,7 @@ describe('ThemeSwitcher', () => {
     );
 
     const user = userEvent.setup();
-    render(<ThemeSwitcher />);
+    renderRu(<ThemeSwitcher />);
 
     await user.click(screen.getByRole('button', { name: /Тема оформления/ }));
     await user.click(screen.getByRole('menuitem', { name: /Как в системе/ }));
@@ -84,7 +90,7 @@ describe('ThemeSwitcher', () => {
 
   it('shows a checkmark only on the active item', async () => {
     const user = userEvent.setup();
-    render(<ThemeSwitcher />);
+    renderRu(<ThemeSwitcher />);
 
     await user.click(screen.getByRole('button', { name: /Тема оформления/ }));
     await user.click(screen.getByRole('menuitem', { name: /Тёмная/ }));
@@ -97,5 +103,17 @@ describe('ThemeSwitcher', () => {
     expect(lightItem.querySelectorAll('svg').length).toBe(1);
     expect(darkItem).toHaveAttribute('aria-current', 'true');
     expect(lightItem).not.toHaveAttribute('aria-current');
+  });
+
+  it('speaks English by default', async () => {
+    const user = userEvent.setup();
+    renderWithIntl(<ThemeSwitcher />);
+    await user.click(screen.getByRole('button', { name: 'Color theme' }));
+    expect(screen.getByRole('menuitem', { name: 'Light' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Dark' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'System' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
   });
 });

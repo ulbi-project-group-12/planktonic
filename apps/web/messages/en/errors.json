@@ -5,6 +5,17 @@
     "digest": "Error code: {digest}",
     "retry": "Try again"
   },
+  "errorPage": {
+    "title": "Something went wrong",
+    "description": "{product} couldn’t load this page.",
+    "digest": "Error code: {digest}",
+    "retry": "Try again"
+  },
+  "notFound": {
+    "metaTitle": "Page not found",
+    "description": "This page doesn’t exist in {product}",
+    "home": "Go to the home page"
+  },
   "api": {
     "request": {
       "invalid": "The request is invalid.",

@@ -1,1 +1,56 @@
-{}
+{
+  "button": {
+    "loading": "Загрузка…"
+  },
+  "spinner": {
+    "label": "Загрузка"
+  },
+  "modal": {
+    "title": "Диалог",
+    "close": "Закрыть"
+  },
+  "alert": {
+    "close": "Закрыть"
+  },
+  "toast": {
+    "close": "Закрыть",
+    "region": "Уведомления",
+    "item": "Уведомление"
+  },
+  "chip": {
+    "remove": "Убрать"
+  },
+  "avatar": {
+    "presence": {
+      "online": "В сети",
+      "away": "Отошёл",
+      "dnd": "Не беспокоить",
+      "offline": "Не в сети"
+    }
+  },
+  "select": {
+    "placeholder": "Выберите…",
+    "searchLabel": "Поиск по списку",
+    "searchPlaceholder": "Найти…",
+    "empty": "Ничего не найдено",
+    "selectedCount": "Выбрано: {count} из {total}",
+    "shownCount": "Показано {count} из {total} · скролл продолжает"
+  },
+  "table": {
+    "actions": "Действия",
+    "selection": "Выбор строк",
+    "selectAll": "Выбрать все",
+    "selectRow": "Выбрать строку",
+    "empty": "Нет данных"
+  },
+  "pagination": {
+    "label": "Пагинация",
+    "previous": "Назад",
+    "next": "Вперёд",
+    "page": "Страница {page}",
+    "loadMore": "Загрузить ещё",
+    "loadingMore": "Загружаем…",
+    "batch": "подгрузит {count, plural, one {# сообщение} few {# сообщения} many {# сообщений} other {# сообщения}}",
+    "status": "Показано {shown} из {total}"
+  }
+}

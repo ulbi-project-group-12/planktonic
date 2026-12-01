@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -12,8 +13,12 @@ import {
   signOut,
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { SessionGate } from './session-gate';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
+  renderWithApi(ui, { locale: 'ru', ...options });
 
 const replace = vi.fn();
 
@@ -42,7 +47,7 @@ function signInAs(accessToken: string) {
 }
 
 function renderGate() {
-  return renderWithApi(
+  return renderRu(
     <SessionGate>
       <p>Закрытая страница</p>
     </SessionGate>,
@@ -330,5 +335,21 @@ describe('SessionGate', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Повторить' }));
 
     expect(await screen.findByText('Закрытая страница')).toBeInTheDocument();
+  });
+
+  it('says in English that the session could not be restored', async () => {
+    sessionStore.setState({ restoreStatus: 'idle' });
+    server.use(http.post('/api/auth/refresh', () => new HttpResponse(null, { status: 503 })));
+
+    renderWithApi(
+      <SessionGate>
+        <p>Private page</p>
+      </SessionGate>,
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t restore your session');
+    expect(alert).toHaveTextContent('Check your internet connection and try again.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 });

@@ -1,33 +1,19 @@
 'use client';
 
 import { Check, Monitor, Moon, Sun } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button, Dropdown, DropdownContent, DropdownItem, DropdownTrigger } from '@/shared/ui';
 import { type Theme, useTheme } from '../model/use-theme';
 
 const themeIcons: Record<Theme, typeof Sun> = { light: Sun, dark: Moon, system: Monitor };
 
-export interface ThemeSwitcherLabels {
-  trigger: string;
-  light: string;
-  dark: string;
-  system: string;
-}
-
-// The app is Russian; the bilingual landing passes its own labels.
-const defaultLabels: ThemeSwitcherLabels = {
-  trigger: 'Тема оформления',
-  light: 'Светлая',
-  dark: 'Тёмная',
-  system: 'Как в системе',
-};
-
-export function ThemeSwitcher({
-  labels = defaultLabels,
-}: Readonly<{ labels?: ThemeSwitcherLabels }>) {
+/** Light / dark / system, labelled in the request's language (`layout.themeSwitcher`). */
+export function ThemeSwitcher() {
+  const t = useTranslations('layout.themeSwitcher');
   const { theme, setTheme } = useTheme();
   const themeOptions = (['light', 'dark', 'system'] as const).map((value) => ({
     value,
-    label: labels[value],
+    label: t(value),
     icon: themeIcons[value],
   }));
   const CurrentIcon = themeOptions.find((option) => option.value === theme)?.icon ?? Monitor;
@@ -35,7 +21,7 @@ export function ThemeSwitcher({
   return (
     <Dropdown>
       <DropdownTrigger>
-        <Button variant="secondary" size="icon" aria-label={labels.trigger}>
+        <Button variant="secondary" size="icon" aria-label={t('trigger')}>
           <CurrentIcon className="size-5" />
         </Button>
       </DropdownTrigger>

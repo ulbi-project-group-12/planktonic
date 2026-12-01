@@ -1,14 +1,22 @@
 import { screen } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
-import { renderWithIntl } from '@/shared/lib/testing';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { IntlTestProvider, renderWithIntl } from '@/shared/lib/testing';
 import { LocaleSwitcher } from './locale-switcher';
+
+let search = '';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/workspaces/acme',
+  useSearchParams: () => new URLSearchParams(search),
 }));
 
 describe('LocaleSwitcher', () => {
+  beforeEach(() => {
+    search = '';
+  });
+
   it('is a labelled group of plain links back to the current page', () => {
     renderWithIntl(<LocaleSwitcher />);
 
@@ -21,6 +29,39 @@ describe('LocaleSwitcher', () => {
       'href',
       '/set-locale?locale=en&returnTo=%2Fworkspaces%2Facme',
     );
+  });
+
+  it('keeps the query of the current page, e.g. the sign-in return address', () => {
+    search = 'next=%2Fworkspaces%2Facme%3Ftab%3Dmembers&invite=abc';
+    renderWithIntl(<LocaleSwitcher />);
+
+    const href = screen.getByRole('link', { name: 'Русский' }).getAttribute('href') ?? '';
+    const params = new URL(href, 'http://localhost').searchParams;
+    expect(params.get('locale')).toBe('ru');
+    expect(params.get('returnTo')).toBe(
+      '/workspaces/acme?next=%2Fworkspaces%2Facme%3Ftab%3Dmembers&invite=abc',
+    );
+  });
+
+  it('keeps the query already in the server HTML, before hydration and without JS', () => {
+    search = 'next=%2Fworkspaces%2Facme&token=abc';
+    const html = renderToString(
+      <IntlTestProvider>
+        <LocaleSwitcher />
+      </IntlTestProvider>,
+    );
+
+    // No Suspense fallback with a path-only link: both links carry the full address.
+    expect(html).not.toContain('<!--$');
+    const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map(([, href]) =>
+      new URL((href ?? '').replaceAll('&amp;', '&'), 'http://localhost').searchParams.get(
+        'returnTo',
+      ),
+    );
+    expect(hrefs).toEqual([
+      '/workspaces/acme?next=%2Fworkspaces%2Facme&token=abc',
+      '/workspaces/acme?next=%2Fworkspaces%2Facme&token=abc',
+    ]);
   });
 
   it('announces the current language', () => {

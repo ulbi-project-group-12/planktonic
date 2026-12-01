@@ -1,13 +1,18 @@
 import type { ReactElement } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Toast, ToastProvider } from './toast';
 import { dismissToast, DEFAULT_TOAST_DURATION_MS, toast } from './toast-store';
 import { Toaster } from './toaster';
+import { renderWithIntl, type RenderWithIntlOptions } from '@/shared/lib/testing';
+
+// These tests assert the Russian texts; English has its own cases.
+const renderRu = (ui: ReactElement, options: RenderWithIntlOptions = {}) =>
+  renderWithIntl(ui, { locale: 'ru', ...options });
 
 function renderToast(ui: ReactElement) {
-  return render(<ToastProvider>{ui}</ToastProvider>);
+  return renderRu(<ToastProvider>{ui}</ToastProvider>);
 }
 
 describe('Toast', () => {
@@ -57,7 +62,7 @@ describe('Toast', () => {
 
 describe('Toaster (императивный)', () => {
   it('shows a toast via toast() and hides it via dismissToast()', async () => {
-    render(<Toaster />);
+    renderRu(<Toaster />);
     let id = '';
     act(() => {
       id = toast({ title: 'Императивный тост', palette: 'warning' });
@@ -76,7 +81,7 @@ describe('Toaster (автозакрытие)', () => {
   it('auto-dismisses a toast after the default duration', () => {
     vi.useFakeTimers();
     try {
-      render(<Toaster />);
+      renderRu(<Toaster />);
       act(() => {
         toast({ title: 'Автотост' });
       });
@@ -94,7 +99,7 @@ describe('Toaster (автозакрытие)', () => {
   it('respects a custom duration', () => {
     vi.useFakeTimers();
     try {
-      render(<Toaster />);
+      renderRu(<Toaster />);
       act(() => {
         toast({ title: 'Быстрый тост', duration: 1000 });
       });
@@ -113,7 +118,7 @@ describe('Toaster (автозакрытие)', () => {
   it('keeps auto-dismiss working for the rest after a manual close', () => {
     vi.useFakeTimers();
     try {
-      render(<Toaster />);
+      renderRu(<Toaster />);
       let firstId = '';
       act(() => {
         firstId = toast({ title: 'Первый тост' });
@@ -140,7 +145,7 @@ describe('Toaster (автозакрытие)', () => {
   it('auto-dismisses remaining toasts after closing the last one', () => {
     vi.useFakeTimers();
     try {
-      render(<Toaster />);
+      renderRu(<Toaster />);
       let secondId = '';
       act(() => {
         toast({ title: 'Тост А' });
@@ -161,7 +166,7 @@ describe('Toaster (автозакрытие)', () => {
 
 describe('Toaster (стек)', () => {
   it('stacks several toasts one under another', async () => {
-    render(<Toaster />);
+    renderRu(<Toaster />);
     act(() => {
       toast({ title: 'Первый тост' });
       toast({ title: 'Второй тост' });
