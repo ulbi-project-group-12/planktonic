@@ -8,8 +8,11 @@ import type { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { SessionRepository } from '../../../src/modules/auth/session/session.repository.js';
 import { DEFAULT_AUTHOR_ID } from '../../../src/modules/messages/default-author.js';
 
-/** Authenticate as an active fixture user, defaulting to the one seeded by resetData. */
-export async function authorization(app: INestApplication, userId = DEFAULT_AUTHOR_ID) {
+/**
+ * A fresh session and its access token for an active fixture user, defaulting to the one seeded
+ * by resetData: what a signed-in client holds. The socket handshake takes it as it is.
+ */
+export async function accessToken(app: INestApplication, userId = DEFAULT_AUTHOR_ID) {
   const sessionId = randomUUID();
   await app.get(SessionRepository).create({
     id: sessionId,
@@ -20,10 +23,12 @@ export async function authorization(app: INestApplication, userId = DEFAULT_AUTH
     expiresAt: new Date(Date.now() + 15 * 60 * 1000),
   });
   const secret = app.get(ConfigService<Env, true>).get('JWT_ACCESS_SECRET', { infer: true });
-  const token = app
-    .get(JwtService)
-    .sign({ sub: userId, sid: sessionId }, { secret, expiresIn: '15m' });
-  return `Bearer ${token}`;
+  return app.get(JwtService).sign({ sub: userId, sid: sessionId }, { secret, expiresIn: '15m' });
+}
+
+/** The `Authorization` header of a REST request by that user. */
+export async function authorization(app: INestApplication, userId = DEFAULT_AUTHOR_ID) {
+  return `Bearer ${await accessToken(app, userId)}`;
 }
 
 /**

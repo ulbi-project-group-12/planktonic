@@ -42,12 +42,11 @@ export class ChannelsService {
   ) {}
 
   /**
-   * Channels whose events a socket receives. The prototype has no auth and no membership (one
-   * placeholder author), so that is every channel. Phase 3 replaces this with the authenticated
-   * user's `channel_members`.
+   * Channels whose events a user's socket receives: the ones they may read, by the same rule as
+   * the channel lists (ADR-0002 §4).
    */
-  channelIdsForSocket(): Promise<string[]> {
-    return this.repository.findAllIds();
+  channelIdsForSocket(userId: string): Promise<string[]> {
+    return this.access.listAllReadableChannelIds({ id: userId });
   }
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */

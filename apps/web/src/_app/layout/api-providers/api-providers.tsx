@@ -2,7 +2,7 @@
 
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
-import { createQueryClient, ensureSessionHandlers } from '@/shared/api';
+import { createQueryClient, ensureSessionHandlers, ensureSocketSession } from '@/shared/api';
 import { Button } from '@/shared/ui';
 
 export function ApiProviders({ children }: { children: ReactNode }) {
@@ -15,6 +15,8 @@ export function ApiProviders({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     ensureSessionHandlers();
+    // One socket per tab, connected while somebody is signed in (UL-184).
+    ensureSocketSession();
   }, []);
 
   useEffect(() => {

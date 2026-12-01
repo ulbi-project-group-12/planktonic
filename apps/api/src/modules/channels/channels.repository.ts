@@ -68,11 +68,6 @@ function isNameUniqueViolation(error: unknown): boolean {
 export class ChannelsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAllIds(): Promise<string[]> {
-    const rows = await this.prisma.channel.findMany({ select: { id: true } });
-    return rows.map((row) => row.id);
-  }
-
   findWorkspaceBySlug(slug: string) {
     return this.prisma.workspace.findUnique({ where: { slug }, select: { id: true } });
   }

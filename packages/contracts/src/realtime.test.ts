@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { MESSAGE_NEW_EVENT, MessageNewEvent } from './realtime.js';
+import { ERROR_MESSAGES } from './errors.js';
+import {
+  CONNECTION_STATES,
+  MESSAGE_NEW_EVENT,
+  MessageNewEvent,
+  SOCKET_CONNECT_ERROR_CODES,
+  SOCKET_PATH,
+  SocketConnectErrorData,
+  SocketHandshakeAuth,
+} from './realtime.js';
 
 const message = {
   id: '00000000-0000-7000-8000-000000000003',
@@ -26,5 +35,40 @@ describe('MessageNewEvent', () => {
         false,
       );
     }
+  });
+});
+
+describe('socket handshake', () => {
+  it('opens on /socket.io', () => {
+    expect(SOCKET_PATH).toBe('/socket.io');
+  });
+
+  it('carries the access token as a non-empty string', () => {
+    expect(SocketHandshakeAuth.parse({ token: 'jwt' })).toEqual({ token: 'jwt' });
+    for (const auth of [{}, { token: '' }, { token: 42 }, null, 'jwt']) {
+      expect(SocketHandshakeAuth.safeParse(auth).success).toBe(false);
+    }
+  });
+
+  it('refuses with codes the error dictionary knows', () => {
+    expect(SOCKET_CONNECT_ERROR_CODES).toEqual(['auth.unauthorized', 'service.unavailable']);
+    for (const code of SOCKET_CONNECT_ERROR_CODES) {
+      expect(ERROR_MESSAGES[code]).toBeTypeOf('string');
+      expect(SocketConnectErrorData.parse({ code })).toEqual({ code });
+    }
+    expect(SocketConnectErrorData.safeParse({ code: 'channel.not_found' }).success).toBe(false);
+    expect(SocketConnectErrorData.safeParse(undefined).success).toBe(false);
+  });
+});
+
+describe('connection states', () => {
+  it('are the five a client shows', () => {
+    expect(CONNECTION_STATES).toEqual([
+      'connecting',
+      'connected',
+      'syncing',
+      'reconnecting',
+      'offline',
+    ]);
   });
 });

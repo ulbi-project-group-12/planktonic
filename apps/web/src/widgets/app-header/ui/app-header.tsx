@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import { ConnectionIndicator } from '@/features/connection-status';
 import { LocaleSwitcher } from '@/features/locale-switch';
 import { ThemeSwitcher } from '@/features/theme-switch';
 import { signOut, useAuthMe } from '@/shared/api';
@@ -83,6 +84,8 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
       </div>
 
       <div className="flex items-center gap-2">
+        {/* The socket lives as long as the session, so its state shows on every page (UL-184). */}
+        <ConnectionIndicator compact className="mr-1" />
         {onOpenMobileSidebar ? <CompactWorkspaceSwitcher onClick={onOpenMobileSidebar} /> : null}
 
         {/* On a phone the header has no room for it: the mobile menu carries the switcher. */}

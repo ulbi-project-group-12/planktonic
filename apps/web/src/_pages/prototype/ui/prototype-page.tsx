@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { useStore } from 'zustand';
 import { MESSAGE_BODY_MAX_LENGTH, MESSAGE_NEW_EVENT, MessageNewEvent } from '@app/contracts';
+import { ConnectionIndicator } from '@/features/connection-status';
 import { getSocket, registerCatchUp, syncWith } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
 import { Button, Input } from '@/shared/ui';
@@ -20,7 +21,6 @@ import {
   type SendFailure,
 } from '../model/feed';
 import { createFeedStore, createFeedSync, type FeedSync } from '../model/feed-sync';
-import { ConnectionIndicator } from './connection-indicator';
 
 type Instance = { kind: 'loading' } | { kind: 'ready'; id: string } | { kind: 'unavailable' };
 
