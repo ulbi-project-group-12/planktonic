@@ -6,30 +6,30 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — прогресс</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — progress</h3>
         <div className="flex flex-col gap-6">
           <div className="rounded-xl border border-line bg-app p-6">
             <div className="mb-6 text-micro font-medium tracking-wider text-fg-muted uppercase">
-              Загрузка файла
+              File upload
             </div>
             <div className="flex flex-col gap-6">
               <div className="flex flex-col gap-2">
-                <span className="text-micro text-fg-secondary">Загрузка файла — 60%</span>
-                <Progress value={60} aria-label="Загрузка файла" />
+                <span className="text-micro text-fg-secondary">File upload — 60%</span>
+                <Progress value={60} aria-label="File upload" />
               </div>
               <div className="flex flex-col gap-2">
-                <span className="text-micro text-fg-secondary">Начало — 8%</span>
-                <Progress value={8} aria-label="Начало загрузки" />
+                <span className="text-micro text-fg-secondary">Start — 8%</span>
+                <Progress value={8} aria-label="Upload started" />
               </div>
               <div className="flex flex-col gap-2">
-                <span className="text-micro text-fg-secondary">Почти готово — 92%</span>
-                <Progress value={92} aria-label="Почти готово" />
+                <span className="text-micro text-fg-secondary">Almost done — 92%</span>
+                <Progress value={92} aria-label="Almost done" />
               </div>
             </div>
           </div>
-          <p className="text-[11px] text-fg-muted">трек sunken · заливка brand · radius full</p>
+          <p className="text-[11px] text-fg-muted">track sunken · fill brand · radius full</p>
         </div>
       </div>
     </div>
@@ -64,8 +64,8 @@ export const Playground: Story = {
   },
   render: (args) => (
     <div className="flex flex-col gap-2 p-10">
-      <span className="text-micro text-fg-secondary">Загрузка файла — {args.value}%</span>
-      <Progress {...args} aria-label="Загрузка файла" />
+      <span className="text-micro text-fg-secondary">File upload — {args.value}%</span>
+      <Progress {...args} aria-label="File upload" />
     </div>
   ),
 };

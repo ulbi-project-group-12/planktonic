@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { InviteMemberDialog } from './invite-member-dialog';
 
 /**
- * UL-220 «Пригласить» window on the default MSW mocks: the link is a fresh token
+ * UL-220 "Invite" window on the default MSW mocks: the link is a fresh token
  * from POST /api/workspaces/:slug/invites. Role select is bounded by the inviter.
  */
 const meta = {

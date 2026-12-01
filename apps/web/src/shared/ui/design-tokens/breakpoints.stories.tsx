@@ -16,19 +16,19 @@ const breakpointTokens: BreakpointToken[] = [
     name: 'mobile-s',
     cssVar: '--breakpoint-mobile-s',
     px: 320,
-    usage: 'минимальная ширина мобильного',
+    usage: 'minimum mobile width',
   },
-  { name: 'mobile-m', cssVar: '--breakpoint-mobile-m', px: 360, usage: 'базовый телефон' },
-  { name: 'mobile-l', cssVar: '--breakpoint-mobile-l', px: 540, usage: 'крупный телефон' },
-  { name: 'mobile-xl', cssVar: '--breakpoint-mobile-xl', px: 768, usage: 'планшет' },
+  { name: 'mobile-m', cssVar: '--breakpoint-mobile-m', px: 360, usage: 'standard phone' },
+  { name: 'mobile-l', cssVar: '--breakpoint-mobile-l', px: 540, usage: 'large phone' },
+  { name: 'mobile-xl', cssVar: '--breakpoint-mobile-xl', px: 768, usage: 'tablet' },
   {
     name: 'desktop-s',
     cssVar: '--breakpoint-desktop-s',
     px: 1024,
-    usage: 'граница: мобильный → десктоп',
+    usage: 'boundary: mobile → desktop',
   },
-  { name: 'desktop-m', cssVar: '--breakpoint-desktop-m', px: 1280, usage: 'ноутбук' },
-  { name: 'desktop-l', cssVar: '--breakpoint-desktop-l', px: 1440, usage: 'широкий монитор' },
+  { name: 'desktop-m', cssVar: '--breakpoint-desktop-m', px: 1280, usage: 'laptop' },
+  { name: 'desktop-l', cssVar: '--breakpoint-desktop-l', px: 1440, usage: 'wide monitor' },
 ];
 
 const DESKTOP_L = 1440;
@@ -55,7 +55,7 @@ function activeToken(width: number): BreakpointToken {
   const matched = [...breakpointTokens].reverse().find((token) => width >= token.px);
   if (matched) return matched;
   const fallback = breakpointTokens[0];
-  if (!fallback) throw new Error('Список breakpointTokens пуст');
+  if (!fallback) throw new Error('The breakpointTokens list is empty');
   return fallback;
 }
 
@@ -68,9 +68,7 @@ function BreakpointRow({ token, width }: { token: BreakpointToken; width: number
       <div className="w-28 shrink-0">
         <div className="text-caption font-bold text-fg-primary">
           {token.name}
-          {isActive ? (
-            <span className="ml-2 text-micro font-bold text-success">активен</span>
-          ) : null}
+          {isActive ? <span className="ml-2 text-micro font-bold text-success">active</span> : null}
         </div>
         <div className="text-micro text-fg-muted">{token.px} px</div>
       </div>
@@ -123,20 +121,20 @@ function BreakpointsScale() {
   return (
     <div className="flex flex-col gap-6 p-8 font-sans">
       <div>
-        <h2 className="mb-1 text-body-s font-bold text-fg-primary">Брейкпоинты</h2>
+        <h2 className="mb-1 text-body-s font-bold text-fg-primary">Breakpoints</h2>
         <p className="max-w-3xl text-caption text-fg-secondary">
-          Токены лежат в <code>tokens/breakpoints.css</code> и генерируют одноимённые варианты
+          Tokens live in <code>tokens/breakpoints.css</code> and generate same-named variants
           Tailwind: <code>mobile-s:</code>, <code>mobile-m:</code>, <code>mobile-l:</code>,{' '}
           <code>mobile-xl:</code>, <code>desktop-s:</code>, <code>desktop-m:</code>,{' '}
-          <code>desktop-l:</code> (и <code>max-…:</code> для «до»). Правило проекта: мобильная
-          версия — всё до 1023 px, десктоп — от <code>desktop-s</code> (1024 px). CSS-переменные
-          нельзя подставить в условие @media — в обычном CSS используйте эти же значения.
+          <code>desktop-l:</code> (and <code>max-…:</code> for "up to"). Project rule: the mobile
+          version is everything up to 1023 px, desktop is from <code>desktop-s</code> (1024 px). CSS
+          variables cannot be used in an @media condition — in plain CSS use the same values.
         </p>
       </div>
 
       <div className="rounded-xl border border-line bg-surface p-6">
         <div className="mb-4 text-micro font-medium tracking-wider text-fg-muted uppercase">
-          Текущая ширина viewport: {width} px · активен токен «{active.name}»
+          Current viewport width: {width} px · active token "{active.name}"
         </div>
         <div className="flex flex-col gap-3">
           {breakpointTokens.map((token) => (
@@ -147,20 +145,20 @@ function BreakpointsScale() {
 
       <div className="rounded-xl border border-line bg-surface p-6">
         <div className="mb-4 text-micro font-medium tracking-wider text-fg-muted uppercase">
-          Применение — кнопка меняет высоту на desktop-s (1024 px)
+          Usage — the button changes height at desktop-s (1024 px)
         </div>
         <div className="flex flex-wrap items-center gap-4">
           <div ref={demoRef} className="w-fit">
-            <Button size="m">Кнопка M</Button>
+            <Button size="m">Button M</Button>
           </div>
           <span className="text-caption text-fg-secondary">
-            сейчас высота {demoHeight ?? '…'} px (
-            {width >= 1024 ? 'десктоп, h-10' : 'мобильная, h-9'})
+            current height {demoHeight ?? '…'} px ({width >= 1024 ? 'desktop, h-10' : 'mobile, h-9'}
+            )
           </span>
         </div>
         <p className="mt-4 text-micro text-fg-muted">
-          Размеры кнопок mobile-first: S 32→36, M 36→40, L 40→44, icon 36→40. Сужайте и расширяйте
-          окно — надпись и высота пересчитываются.
+          Button sizes are mobile-first: S 32→36, M 36→40, L 40→44, icon 36→40. Narrow and widen the
+          window — the label and height are recalculated.
         </p>
       </div>
     </div>

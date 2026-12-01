@@ -11,15 +11,15 @@ import {
 const weights: { weight: TypographyWeight; description: string }[] = [
   {
     weight: '200',
-    description: '200 ExtraLight — декоративные акценты, большие числа, пустые состояния',
+    description: '200 ExtraLight — decorative accents, large numbers, empty states',
   },
   {
     weight: '400',
-    description: '400 Regular — весь интерфейс и сообщения, основная толщина',
+    description: '400 Regular — all UI and messages, the main weight',
   },
   {
     weight: '700',
-    description: '700 Bold — заголовки h1–h6, авторы сообщений, ключевые цифры',
+    description: '700 Bold — h1–h6 headings, message authors, key figures',
   },
 ];
 
@@ -33,37 +33,37 @@ const headings: {
     meta: 'h1 — 40/48 → 28/36 — −0.02em',
     size: 'h1',
     tracking: 'tracking-[-0.02em]',
-    sample: 'Заголовок h1',
+    sample: 'Heading h1',
   },
   {
     meta: 'h2 — 32/40 → 24/32 — −0.015em',
     size: 'h2',
     tracking: 'tracking-[-0.015em]',
-    sample: 'Заголовок h2',
+    sample: 'Heading h2',
   },
   {
     meta: 'h3 — 28/36 → 20/28 — −0.01em',
     size: 'h3',
     tracking: 'tracking-[-0.01em]',
-    sample: 'Заголовок h3',
+    sample: 'Heading h3',
   },
   {
     meta: 'h4 — 24/32 → 18/26 — −0.005em',
     size: 'h4',
     tracking: 'tracking-[-0.005em]',
-    sample: 'Заголовок h4',
+    sample: 'Heading h4',
   },
   {
     meta: 'h5 — 20/28 → 16/24 — 0',
     size: 'h5',
     tracking: 'tracking-normal',
-    sample: 'Заголовок h5',
+    sample: 'Heading h5',
   },
   {
     meta: 'h6 — 16/24 → 14/20 — 0.01em',
     size: 'h6',
     tracking: 'tracking-[0.01em]',
-    sample: 'Заголовок h6',
+    sample: 'Heading h6',
   },
 ];
 
@@ -77,31 +77,32 @@ const bodyTexts: {
     meta: 'text/xs — 12/16 — 0.01em',
     size: 'caption',
     tracking: 'tracking-[0.01em]',
-    sample: '12:48 — сообщение отредактировано — было изменено вами',
+    sample: '12:48 — message edited — changed by you',
   },
   {
     meta: 'text/s — 14/20 — 0',
     size: 'body-s',
     tracking: 'tracking-normal',
-    sample: 'Основной текст интерфейса и сообщений. Реакция 👍 3 — ветка «Деплой падает»',
+    sample: 'Main UI and message text. Reaction 👍 3 — thread "Deploy is failing"',
   },
   {
     meta: 'text/m — 16/24 (22 mob)',
     size: 'body',
     tracking: 'tracking-normal',
-    sample: 'Описание задачи, поле ввода, абзацы описаний. Проверь PL-42 — там обновился статус.',
+    sample:
+      'Task description, input field, description paragraphs. Check PL-42 — its status was updated.',
   },
   {
     meta: 'text/l — 18/26 (24 mob)',
     size: 'body-l',
     tracking: 'tracking-normal',
-    sample: 'Лид-абзацы и описания карточек задач. Используем pnpm dlx prisma migrate dev',
+    sample: 'Lead paragraphs and task card descriptions. We use pnpm dlx prisma migrate dev',
   },
   {
     meta: 'text/xl — 20/28',
     size: 'body-xl',
     tracking: 'tracking-normal',
-    sample: 'Крупные описания и пустые состояния: «Здесь появятся сообщения канала».',
+    sample: 'Large descriptions and empty states: "Channel messages will appear here."',
   },
 ];
 
@@ -128,7 +129,7 @@ function SpecRow({ meta, children }: { meta: string; children: ReactNode }) {
 function TypeScale() {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Начертания">
+      <Card label="Font weights">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
           {weights.map((item) => (
             <div key={item.weight} className="min-w-0">
@@ -136,7 +137,7 @@ function TypeScale() {
                 Aa
               </Typography>
               <Typography as="p" size="body-l" weight={item.weight} className="mt-2">
-                Обсуждения, задачи и код — в одном месте
+                Discussions, tasks and code — in one place
               </Typography>
               <p className="mt-2 text-micro text-fg-muted">{item.description}</p>
             </div>
@@ -144,7 +145,7 @@ function TypeScale() {
         </div>
       </Card>
 
-      <Card label="Заголовки — всегда 700 — desktop → mobile от 1023px">
+      <Card label="Headings — always 700 — desktop → mobile from 1023px">
         <div className="flex flex-col">
           {headings.map((item) => (
             <SpecRow key={item.meta} meta={item.meta}>
@@ -156,7 +157,7 @@ function TypeScale() {
         </div>
       </Card>
 
-      <Card label="Текст — xs → xl">
+      <Card label="Text — xs → xl">
         <div className="flex flex-col">
           {bodyTexts.map((item) => (
             <SpecRow key={item.meta} meta={item.meta}>
@@ -176,10 +177,10 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
         <h3 className="mb-4 text-body-l font-bold text-fg-primary">
-          Типографика — Onest (200 / 400 / 700)
+          Typography — Onest (200 / 400 / 700)
         </h3>
         <TypeScale />
       </div>
@@ -207,7 +208,7 @@ export const TypeScaleStory = {
 
 export const Playground = {
   args: {
-    children: 'Планктон — основа пищевой цепи',
+    children: 'Plankton — the base of the food chain',
     size: 'caption',
     color: 'text-primary',
     weight: '400',

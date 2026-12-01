@@ -16,33 +16,33 @@ function Card({ label, children }: { label: string; children: ReactNode }) {
 function TextareaSpec() {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Состояния">
+      <Card label="States">
         <div className="grid max-w-3xl gap-6 desktop-s:grid-cols-2">
-          <Textarea label="По умолчанию" placeholder="Расскажите о проекте…" />
-          <Textarea label="Заполненное" defaultValue={'Многострочный текст.\nВторой абзац.'} />
+          <Textarea label="Default" placeholder="Tell us about the project…" />
+          <Textarea label="Filled" defaultValue={'Multiline text.\nSecond paragraph.'} />
           <Textarea
-            label="С подсказкой"
-            placeholder="Коротко, 2–3 предложения"
-            hint="Подсказка под полем, 12 px muted"
+            label="With hint"
+            placeholder="Briefly, 2–3 sentences"
+            hint="Hint below the field, 12 px muted"
           />
           <Textarea
-            label="Ошибка"
+            label="Error"
             placeholder="user@example.com"
             status="error"
-            message="Текст слишком короткий"
+            message="The text is too short"
           />
           <Textarea
-            label="Успех"
-            defaultValue="Всё заполнено верно"
+            label="Success"
+            defaultValue="Everything is filled in correctly"
             status="success"
-            message="Проверено"
+            message="Verified"
           />
-          <Textarea label="Отключённое" placeholder="Недоступно" disabled />
+          <Textarea label="Disabled" placeholder="Unavailable" disabled />
         </div>
       </Card>
       <p className="text-micro text-fg-muted">
-        Геометрия как у Input: radius 10 · text 14/400 · высота тянется за контентом (min-height 96)
-        · ошибка/успех — цветная рамка и сообщение · отключено — sunken + muted
+        Same geometry as Input: radius 10 · text 14/400 · height follows the content (min-height 96)
+        · error/success — colored border and message · disabled — sunken + muted
       </p>
     </div>
   );
@@ -53,9 +53,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — многострочное поле</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — textarea</h3>
         <TextareaSpec />
       </div>
     </div>
@@ -84,8 +84,8 @@ export const States: Story = {
 
 export const Playground: Story = {
   args: {
-    label: 'Описание',
-    placeholder: 'Введите текст…',
+    label: 'Description',
+    placeholder: 'Enter text…',
     hint: '',
     status: 'default',
     message: '',

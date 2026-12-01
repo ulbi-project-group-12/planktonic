@@ -20,40 +20,40 @@ interface SpecRowConfig {
 const solidRows: SpecRowConfig[] = [
   {
     name: 'Primary',
-    label: 'Сохранить',
+    label: 'Save',
     palette: 'primary',
     tokenCaption: 'fill: $light.brand.primary',
   },
   {
     name: 'Success',
-    label: 'Подтвердить',
+    label: 'Confirm',
     palette: 'success',
-    tokenCaption: 'fill: --success-fill (одинаков в темах)',
+    tokenCaption: 'fill: --success-fill (same in both themes)',
   },
   {
     name: 'Warning',
-    label: 'Отложить',
+    label: 'Snooze',
     palette: 'warning',
-    tokenCaption: 'fill: --warning-fill (одинаков в темах)',
+    tokenCaption: 'fill: --warning-fill (same in both themes)',
   },
   {
     name: 'Danger',
-    label: 'Удалить',
+    label: 'Delete',
     palette: 'danger',
-    tokenCaption: 'fill: --danger-fill (одинаков в темах)',
+    tokenCaption: 'fill: --danger-fill (same in both themes)',
   },
   {
     name: 'Info',
-    label: 'Подробнее',
+    label: 'Learn more',
     palette: 'info',
-    tokenCaption: 'fill: --info-fill (одинаков в темах)',
+    tokenCaption: 'fill: --info-fill (same in both themes)',
   },
 ];
 
 const secondaryRows: SpecRowConfig[] = [
   {
     name: 'Secondary',
-    label: 'Отмена',
+    label: 'Cancel',
     palette: 'primary',
     tokenCaption: 'fill: $light.bg.sunken + border',
   },
@@ -62,29 +62,29 @@ const secondaryRows: SpecRowConfig[] = [
 const subtleRows: SpecRowConfig[] = [
   {
     name: 'Primary',
-    label: 'Настроить',
+    label: 'Configure',
     palette: 'primary',
     tokenCaption: 'fill: $light.brand.subtle',
   },
   {
     name: 'Success',
-    label: 'Принять',
+    label: 'Accept',
     palette: 'success',
     tokenCaption: 'fill: $light.success.subtle',
   },
   {
     name: 'Warning',
-    label: 'Напомнить',
+    label: 'Remind me',
     palette: 'warning',
     tokenCaption: 'fill: $light.warning.subtle',
   },
   {
     name: 'Danger',
-    label: 'Отклонить',
+    label: 'Decline',
     palette: 'danger',
     tokenCaption: 'fill: $light.danger.subtle',
   },
-  { name: 'Info', label: 'Детали', palette: 'info', tokenCaption: 'fill: $light.info.subtle' },
+  { name: 'Info', label: 'Details', palette: 'info', tokenCaption: 'fill: $light.info.subtle' },
 ];
 
 function Card({ label, children }: { label: string; children: ReactNode }) {
@@ -129,7 +129,7 @@ function VariantTable({ variant, rows }: { variant: ButtonVariant; rows: SpecRow
           </div>
           <div>
             <Button variant={variant} palette={row.palette} size="m" loading>
-              Загрузка…
+              Loading…
             </Button>
           </div>
         </div>
@@ -149,69 +149,69 @@ function SizeItem({ caption, children }: { caption: string; children: ReactNode 
 
 function SizesAndGeometry() {
   return (
-    <Card label="Размеры, иконки и геометрия — desktop / mobile">
+    <Card label="Sizes, icons and geometry — desktop / mobile">
       <div className="text-micro font-medium tracking-wider text-fg-muted uppercase">
-        Desktop — основные размеры, точный курсор
+        Desktop — main sizes, precise pointer
       </div>
       <div className="mt-4 mb-8 flex flex-wrap items-start gap-6">
         <SizeItem caption="S — 36 px · 13/20">
-          <Button size="s">Малая</Button>
+          <Button size="s">Small</Button>
         </SizeItem>
         <SizeItem caption="M — 40 px · 14/20">
-          <Button size="m">Средняя</Button>
+          <Button size="m">Medium</Button>
         </SizeItem>
         <SizeItem caption="L — 44 px · 14/20">
-          <Button size="l">Большая</Button>
+          <Button size="l">Large</Button>
         </SizeItem>
-        <SizeItem caption="иконка + подпись">
+        <SizeItem caption="icon + label">
           <Button size="m">
             <Plus />
-            Новый проект
+            New project
           </Button>
         </SizeItem>
         <SizeItem caption="icon-only — 40×40">
-          <Button size="icon" aria-label="Добавить">
+          <Button size="icon" aria-label="Add">
             <Plus />
           </Button>
         </SizeItem>
       </div>
 
       <div className="text-micro font-medium tracking-wider text-fg-muted uppercase">
-        Mobile — компактнее, чтобы влезть в 390 px, чаще во всю ширину
+        Mobile — more compact to fit 390 px, usually full width
       </div>
       <div className="mt-4 flex flex-wrap items-start gap-6">
         <SizeItem caption="S — 32 px · 12/20">
           <Button size="s" className="h-8! text-caption! md:h-8! md:text-caption!">
-            Малая
+            Small
           </Button>
         </SizeItem>
         <SizeItem caption="M — 36 px · 14/20">
           <Button size="m" className="h-9! md:h-9!">
-            Средняя
+            Medium
           </Button>
         </SizeItem>
         <SizeItem caption="L — 40 px · 14/20">
           <Button size="l" className="h-10! md:h-10!">
-            Большая
+            Large
           </Button>
         </SizeItem>
         <SizeItem caption="icon-only — 36×36">
-          <Button size="icon" aria-label="Добавить" className="size-9! md:size-9!">
+          <Button size="icon" aria-label="Add" className="size-9! md:size-9!">
             <Plus />
           </Button>
         </SizeItem>
         <SizeItem caption="full-width — 40">
           <div className="w-56">
             <Button size="m" fullWidth>
-              Основное действие
+              Primary action
             </Button>
           </div>
         </SizeItem>
       </div>
 
       <p className="mt-8 text-[11px] text-fg-muted">
-        Радиус 10 — паддинг по бокам 16 — gap иконка/текст 8 — тач-цель на мобильных держим не ниже
-        36 px по высоте
+        Radius 10 — side padding 16 — icon/text gap 8 — on mobile we keep the touch target no
+        smaller than 36 px tall
       </p>
     </Card>
   );
@@ -220,13 +220,13 @@ function SizesAndGeometry() {
 function ButtonSpec() {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Solid — основное действие на экране, одна на форму">
+      <Card label="Solid — the primary action on a screen, one per form">
         <VariantTable variant="solid" rows={solidRows} />
       </Card>
-      <Card label="Secondary — нейтральные действия (отмена, фильтры)">
+      <Card label="Secondary — neutral actions (cancel, filters)">
         <VariantTable variant="secondary" rows={secondaryRows} />
       </Card>
-      <Card label="Subtle — тихие действия в карточках и списках">
+      <Card label="Subtle — quiet actions in cards and lists">
         <VariantTable variant="subtle" rows={subtleRows} />
       </Card>
       <SizesAndGeometry />
@@ -239,9 +239,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — кнопки</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — buttons</h3>
         <ButtonSpec />
       </div>
     </div>
@@ -270,7 +270,7 @@ export const States: Story = {
 
 export const Playground: Story = {
   args: {
-    children: 'Сохранить',
+    children: 'Save',
     variant: 'solid',
     palette: 'primary',
     size: 'm',

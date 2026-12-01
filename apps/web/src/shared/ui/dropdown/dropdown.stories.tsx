@@ -47,7 +47,7 @@ function Card({
 
 function MenuDemo({
   children,
-  label = 'Меню',
+  label = 'Menu',
   portalContainer,
 }: {
   children: ReactNode;
@@ -70,15 +70,15 @@ function MenuDemo({
 function SortDemo({ portalContainer }: { portalContainer?: HTMLElement | null }) {
   const [order, setOrder] = useState<'new' | 'old'>('new');
   return (
-    <MenuDemo label="Сортировка" portalContainer={portalContainer}>
-      <DropdownLabel>Сортировка</DropdownLabel>
+    <MenuDemo label="Sort" portalContainer={portalContainer}>
+      <DropdownLabel>Sort</DropdownLabel>
       <DropdownCheckboxItem
         checked={order === 'new'}
         onSelect={() => {
           setOrder('new');
         }}
       >
-        Сначала новые
+        Newest first
       </DropdownCheckboxItem>
       <DropdownCheckboxItem
         checked={order === 'old'}
@@ -86,7 +86,7 @@ function SortDemo({ portalContainer }: { portalContainer?: HTMLElement | null })
           setOrder('old');
         }}
       >
-        Сначала старые
+        Oldest first
       </DropdownCheckboxItem>
     </MenuDemo>
   );
@@ -94,24 +94,24 @@ function SortDemo({ portalContainer }: { portalContainer?: HTMLElement | null })
 
 function SubmenuDemo({ portalContainer }: { portalContainer?: HTMLElement | null }) {
   return (
-    <MenuDemo label="Действия" portalContainer={portalContainer}>
+    <MenuDemo label="Actions" portalContainer={portalContainer}>
       <DropdownItem>
         <Pencil className="size-3.5 text-fg-muted" />
-        Редактировать
+        Edit
       </DropdownItem>
       <DropdownSub>
-        <DropdownSubTrigger>Перенести</DropdownSubTrigger>
+        <DropdownSubTrigger>Move</DropdownSubTrigger>
         <DropdownSubContent portalContainer={portalContainer}>
-          <DropdownLabel>Перенести в</DropdownLabel>
-          <DropdownItem onSelect={fn()}>Задачи</DropdownItem>
-          <DropdownItem onSelect={fn()}>Канбан</DropdownItem>
-          <DropdownItem onSelect={fn()}>Решения</DropdownItem>
+          <DropdownLabel>Move to</DropdownLabel>
+          <DropdownItem onSelect={fn()}>Tasks</DropdownItem>
+          <DropdownItem onSelect={fn()}>Kanban</DropdownItem>
+          <DropdownItem onSelect={fn()}>Decisions</DropdownItem>
         </DropdownSubContent>
       </DropdownSub>
       <DropdownSeparator />
       <DropdownItem danger>
         <Trash2 className="size-3.5" />
-        Удалить
+        Delete
       </DropdownItem>
     </MenuDemo>
   );
@@ -121,68 +121,69 @@ function DropdownSpec({ portalContainer }: { portalContainer?: HTMLElement | nul
   return (
     <div className="flex flex-col gap-6">
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card label="Базовое" caption="меню сообщения · radius 10 · item 28">
+        <Card label="Basic" caption="message menu · radius 10 · item 28">
           <MenuDemo portalContainer={portalContainer}>
-            <DropdownItem>Ответить в ветке</DropdownItem>
-            <DropdownItem>Создать задачу</DropdownItem>
-            <DropdownItem>Закрепить</DropdownItem>
-            <DropdownItem>Копировать ссылку</DropdownItem>
+            <DropdownItem>Reply in thread</DropdownItem>
+            <DropdownItem>Create task</DropdownItem>
+            <DropdownItem>Pin</DropdownItem>
+            <DropdownItem>Copy link</DropdownItem>
           </MenuDemo>
         </Card>
-        <Card label="С иконками" caption="гнёзд 11px">
+        <Card label="With icons" caption="icon slots 11px">
           <MenuDemo portalContainer={portalContainer}>
             <DropdownItem>
               <CornerUpLeft className="size-3.5 text-fg-muted" />
-              Ответить
+              Reply
             </DropdownItem>
             <DropdownItem>
               <Plus className="size-3.5 text-fg-muted" />
-              Создать задачу
+              Create task
             </DropdownItem>
             <DropdownItem>
-              <Star className="size-3.5 text-fg-muted" />В избранное
+              <Star className="size-3.5 text-fg-muted" />
+              Add to favorites
             </DropdownItem>
             <DropdownItem>
               <AtSign className="size-3.5 text-fg-muted" />
-              Упомянуть
+              Mention
             </DropdownItem>
           </MenuDemo>
         </Card>
-        <Card label="С хоткеями" caption="kbd справа">
+        <Card label="With hotkeys" caption="kbd on the right">
           <MenuDemo portalContainer={portalContainer}>
             <DropdownItem>
-              Редактировать
+              Edit
               <Kbd>E</Kbd>
             </DropdownItem>
             <DropdownItem>
-              Ответить
+              Reply
               <Kbd>R</Kbd>
             </DropdownItem>
             <DropdownItem>
-              Закрепить
+              Pin
               <Kbd>P</Kbd>
             </DropdownItem>
           </MenuDemo>
         </Card>
-        <Card label="Danger" caption="удаление внизу">
+        <Card label="Danger" caption="delete at the bottom">
           <MenuDemo portalContainer={portalContainer}>
             <DropdownItem>
               <Copy className="size-3.5 text-fg-muted" />
-              Копировать текст
+              Copy text
             </DropdownItem>
             <DropdownSeparator />
             <DropdownItem danger>
               <Trash2 className="size-3.5" />
-              Удалить сообщение
+              Delete message
             </DropdownItem>
           </MenuDemo>
         </Card>
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card label="Состояния — выбор" caption="выбран · off · подпись">
+        <Card label="States — selection" caption="selected · off · label">
           <SortDemo portalContainer={portalContainer} />
         </Card>
-        <Card label="Состояния — подменю и disabled" caption="сабменю открывается справа">
+        <Card label="States — submenu and disabled" caption="submenu opens to the right">
           <SubmenuDemo portalContainer={portalContainer} />
         </Card>
       </div>
@@ -205,9 +206,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div ref={containerRef} className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — дропдаун</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — dropdown</h3>
         <DropdownSpec portalContainer={portalContainer} />
       </div>
     </div>
@@ -251,22 +252,22 @@ export const Playground: Story = {
       <Dropdown {...args}>
         <DropdownTrigger>
           <Button size="s" variant="secondary">
-            Меню
+            Menu
           </Button>
         </DropdownTrigger>
         <DropdownContent>
           <DropdownItem>
             <Pin className="size-3.5 text-fg-muted" />
-            Закрепить
+            Pin
           </DropdownItem>
           <DropdownItem>
             <Link2 className="size-3.5 text-fg-muted" />
-            Копировать ссылку
+            Copy link
           </DropdownItem>
           <DropdownSeparator />
           <DropdownItem danger>
             <Trash2 className="size-3.5" />
-            Удалить сообщение
+            Delete message
           </DropdownItem>
         </DropdownContent>
       </Dropdown>

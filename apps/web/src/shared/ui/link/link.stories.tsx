@@ -33,25 +33,25 @@ function Column({
 }
 
 const navItems: { name: string; variant?: LinkVariant; active?: boolean; disabled?: boolean }[] = [
-  { name: '# общий' },
-  { name: '# дизайн' },
+  { name: '# general' },
+  { name: '# design' },
   { name: `# ${PRODUCT_SLUG}`, active: true },
-  { name: '# рандом' },
-  { name: 'архив', disabled: true },
+  { name: '# random' },
+  { name: 'archive', disabled: true },
 ];
 
 function LinkSpec() {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Состояния — hover / active смотрим интерактивно">
+      <Card label="States — check hover / active interactively">
         <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
-          <Column label="Inline" caption="в тексте сообщения">
-            <Link href="#">Регламент в гайде</Link>
+          <Column label="Inline" caption="in message text">
+            <Link href="#">Rules in the guide</Link>
             <Link disabled href="#">
-              Регламент в гайде
+              Rules in the guide
             </Link>
           </Column>
-          <Column label="External" caption="↗ открывается в новой вкладке">
+          <Column label="External" caption="↗ opens in a new tab">
             <Link variant="external" href="#">
               {`github.com/${PRODUCT_SLUG}`}
             </Link>
@@ -59,12 +59,12 @@ function LinkSpec() {
               PR #128
             </Link>
             <Link variant="external" disabled href="#">
-              документация
+              documentation
             </Link>
           </Column>
         </div>
       </Card>
-      <Card label="Навигационная — свободно, active — brand.subtle">
+      <Card label="Navigation — idle, active — brand.subtle">
         <div className="flex flex-wrap items-center gap-1">
           {navItems.map((item) => (
             <Link
@@ -92,9 +92,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — ссылки</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — links</h3>
         <LinkSpec />
       </div>
     </div>
@@ -123,7 +123,7 @@ export const States: Story = {
 
 export const Playground: Story = {
   args: {
-    children: 'Регламент в гайде',
+    children: 'Rules in the guide',
     variant: 'inline',
     active: false,
     disabled: false,

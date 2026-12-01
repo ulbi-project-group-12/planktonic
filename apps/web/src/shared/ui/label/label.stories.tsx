@@ -17,29 +17,29 @@ function Card({ label, children }: { label: string; children: ReactNode }) {
 function LabelSpec({ idPrefix }: { idPrefix: string }) {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Состояния">
+      <Card label="States">
         <div className="grid max-w-2xl grid-cols-2 gap-6">
           <div className="flex flex-col gap-2">
-            <Label htmlFor={`${idPrefix}-default`}>По умолчанию</Label>
-            <Input id={`${idPrefix}-default`} placeholder="Введите email" />
+            <Label htmlFor={`${idPrefix}-default`}>Default</Label>
+            <Input id={`${idPrefix}-default`} placeholder="Enter your email" />
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor={`${idPrefix}-required`} required>
-              Обязательное
+              Required
             </Label>
-            <Input id={`${idPrefix}-required`} placeholder="Введите пароль" />
+            <Input id={`${idPrefix}-required`} placeholder="Enter your password" />
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor={`${idPrefix}-disabled`} disabled>
-              Отключённое поле
+              Disabled field
             </Label>
-            <Input id={`${idPrefix}-disabled`} placeholder="Недоступно" disabled />
+            <Input id={`${idPrefix}-disabled`} placeholder="Unavailable" disabled />
           </div>
         </div>
       </Card>
       <p className="text-micro text-fg-muted">
-        Подпись 13/700 · клик по подписи фокусирует поле (htmlFor) · * — маркер обязательности ·
-        отключено — muted
+        Label 13/700 · clicking the label focuses the field (htmlFor) · * — required marker ·
+        disabled — muted
       </p>
     </div>
   );
@@ -50,9 +50,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — подписи</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — labels</h3>
         {/* a unique prefix per theme block — the story renders both blocks at once,
             and duplicate label/control ids would clash (htmlFor would point at two fields) */}
         <LabelSpec idPrefix={`label-${theme}`} />

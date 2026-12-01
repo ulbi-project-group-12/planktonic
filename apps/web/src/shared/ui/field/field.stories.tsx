@@ -10,9 +10,9 @@ import { Textarea } from '@/shared/ui/textarea';
 import { Field } from './field';
 
 const roleOptions: SelectOption[] = [
-  { value: 'dev', label: 'Разработка' },
-  { value: 'design', label: 'Дизайн' },
-  { value: 'manage', label: 'Менеджмент' },
+  { value: 'dev', label: 'Development' },
+  { value: 'design', label: 'Design' },
+  { value: 'manage', label: 'Management' },
 ];
 
 function Card({ label, children }: { label: string; children: ReactNode }) {
@@ -29,22 +29,22 @@ function Card({ label, children }: { label: string; children: ReactNode }) {
 function FieldSpec({ portalContainer }: { portalContainer: HTMLElement | null }) {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Подсказка и ошибка">
+      <Card label="Hint and error">
         <div className="grid max-w-3xl gap-6 desktop-s:grid-cols-2">
-          <Field label="Email" hint="Мы не передаём адрес третьим лицам">
+          <Field label="Email" hint="We never share your address with third parties">
             <Input type="email" placeholder="user@example.com" />
           </Field>
-          <Field label="Email" error="Этот адрес уже занят">
+          <Field label="Email" error="This address is already taken">
             <Input type="email" placeholder="user@example.com" status="error" />
           </Field>
         </div>
       </Card>
-      <Card label="Обязательность и разные контролы">
+      <Card label="Required fields and different controls">
         <div className="grid max-w-3xl gap-6 desktop-s:grid-cols-2">
-          <Field label="Имя" required>
-            <Input required placeholder="Как к вам обращаться" />
+          <Field label="Name" required>
+            <Input required placeholder="What should we call you" />
           </Field>
-          <Field label="Направление" hint="Покажем подходящие шаблоны">
+          <Field label="Focus area" hint="We will show matching templates">
             <Select
               options={roleOptions}
               value={['dev']}
@@ -52,14 +52,14 @@ function FieldSpec({ portalContainer }: { portalContainer: HTMLElement | null })
               portalContainer={portalContainer}
             />
           </Field>
-          <Field label="Принимаю условия" hint="Клик по подписи тоже переключает">
-            <Checkbox aria-label="Принимаю условия" />
+          <Field label="I accept the terms" hint="Clicking the label also toggles it">
+            <Checkbox aria-label="I accept the terms" />
           </Field>
         </div>
       </Card>
       <p className="text-micro text-fg-muted">
-        Подпись связана с полем через htmlFor · подсказка и ошибка — через aria-describedby · ошибка
-        ставит aria-invalid · id поля генерируется сам, если не задан
+        The label is linked to the field via htmlFor · hint and error — via aria-describedby · the
+        error sets aria-invalid · the field id is generated automatically if not set
       </p>
     </div>
   );
@@ -77,9 +77,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div ref={containerRef} className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — поле формы</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — form field</h3>
         <FieldSpec portalContainer={portalContainer} />
       </div>
     </div>
@@ -92,9 +92,9 @@ function SignupForm() {
 
   return (
     <div className="mx-auto w-full max-w-sm rounded-2xl border border-line bg-surface p-6">
-      <h3 className="mb-1 text-body-l font-bold text-fg-primary">Регистрация</h3>
+      <h3 className="mb-1 text-body-l font-bold text-fg-primary">Sign up</h3>
       <p className="mb-6 text-caption text-fg-secondary">
-        Пример связки Field + Input + Textarea + Select + Checkbox + Button
+        An example of Field + Input + Textarea + Select + Checkbox + Button together
       </p>
       <form
         className="flex flex-col gap-4"
@@ -102,10 +102,10 @@ function SignupForm() {
           event.preventDefault();
         }}
       >
-        <Field label="Имя" required>
-          <Input required placeholder="Как к вам обращаться" autoComplete="name" />
+        <Field label="Name" required>
+          <Input required placeholder="What should we call you" autoComplete="name" />
         </Field>
-        <Field label="Email" required error="Этот адрес уже занят">
+        <Field label="Email" required error="This address is already taken">
           <Input
             required
             type="email"
@@ -114,29 +114,25 @@ function SignupForm() {
             autoComplete="email"
           />
         </Field>
-        <Field label="Пароль" required hint="Минимум 8 символов">
+        <Field label="Password" required hint="At least 8 characters">
           <Input required type="password" placeholder="••••••••" autoComplete="new-password" />
         </Field>
-        <Field label="О себе">
-          <Textarea placeholder="Пара слов о вашем опыте (необязательно)" />
+        <Field label="About you">
+          <Textarea placeholder="A few words about your experience (optional)" />
         </Field>
-        <Field label="Направление">
+        <Field label="Focus area">
           <Select
             options={roleOptions}
             value={role}
             onValueChange={setRole}
-            placeholder="Выберите…"
+            placeholder="Select…"
           />
         </Field>
         <Field>
-          <Checkbox
-            checked={agree}
-            onCheckedChange={setAgree}
-            label="Принимаю условия использования"
-          />
+          <Checkbox checked={agree} onCheckedChange={setAgree} label="I accept the terms of use" />
         </Field>
         <Button type="submit" className="mt-2" loading={false}>
-          Создать аккаунт
+          Create account
         </Button>
       </form>
     </div>
