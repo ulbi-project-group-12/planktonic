@@ -1,4 +1,3 @@
-import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import type { MailLocale } from '../mail-locale.js';
 import { escapeHtml, layout } from './html.js';
 
@@ -8,6 +7,8 @@ export interface SignInLinkLetter {
   /** The 6-digit code. */
   code: string;
   ttlMinutes: number;
+  /** The product's display name; the api reads it from PRODUCT_NAME (see product-name.ts). */
+  productName: string;
 }
 
 interface Copy {
@@ -28,11 +29,11 @@ function minutesRu(minutes: number): string {
   return `${String(minutes)} минут`;
 }
 
-const COPY: Record<MailLocale, Copy> = {
+const copyFor = (product: string): Record<MailLocale, Copy> => ({
   en: {
-    subject: (code) => `${code} is your ${PRODUCT_DISPLAY_NAME} sign-in code`,
-    intro: `Someone asked to sign in to ${PRODUCT_DISPLAY_NAME} with this email address.`,
-    button: `Sign in to ${PRODUCT_DISPLAY_NAME}`,
+    subject: (code) => `${code} is your ${product} sign-in code`,
+    intro: `Someone asked to sign in to ${product} with this email address.`,
+    button: `Sign in to ${product}`,
     codeIntro: 'Or enter this code on the sign-in page:',
     expiry: (minutes) =>
       `The link and the code work once and expire in ${String(minutes)} minutes. ` +
@@ -41,9 +42,9 @@ const COPY: Record<MailLocale, Copy> = {
     manual: 'If the button does not work, copy this address into your browser:',
   },
   ru: {
-    subject: (code) => `${code} — код для входа в ${PRODUCT_DISPLAY_NAME}`,
-    intro: `Кто-то попросил войти в ${PRODUCT_DISPLAY_NAME} с этим адресом почты.`,
-    button: `Войти в ${PRODUCT_DISPLAY_NAME}`,
+    subject: (code) => `${code} — код для входа в ${product}`,
+    intro: `Кто-то попросил войти в ${product} с этим адресом почты.`,
+    button: `Войти в ${product}`,
     codeIntro: 'Или введите этот код на странице входа:',
     expiry: (minutes) =>
       `Ссылка и код срабатывают один раз и действуют ${minutesRu(minutes)}. ` +
@@ -51,14 +52,14 @@ const COPY: Record<MailLocale, Copy> = {
     ignore: 'Если это были не вы, просто удалите письмо: без него войти нельзя.',
     manual: 'Если кнопка не работает, скопируйте адрес в браузер:',
   },
-};
+});
 
 /** The sign-in letter in `locale`: subject, plain text and HTML with the same content. */
 export function signInLinkLetter(
   locale: MailLocale,
-  { url, code, ttlMinutes }: SignInLinkLetter,
+  { url, code, ttlMinutes, productName }: SignInLinkLetter,
 ): { subject: string; text: string; html: string } {
-  const copy = COPY[locale];
+  const copy = copyFor(productName)[locale];
   const subject = copy.subject(code);
   const text = [
     copy.intro,
