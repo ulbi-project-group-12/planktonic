@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/react';
+import { HttpResponse, http } from 'msw';
+import { createElement } from 'react';
 import { MESSAGE_NEW_EVENT, type MessageResponse } from '@app/contracts';
 import {
   applyMessageNewEvent,
   CHANNEL_MESSAGES_LIMIT,
   subscribeToChannelMessages,
+  useChannelMessages,
 } from './messages';
 import { createQueryClient, getMessagesListQueryKey, type AppSocket } from '@/shared/api';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const OTHER_CHANNEL = '00000000-0000-7000-8000-000000000002';
@@ -109,6 +114,55 @@ describe('applyMessageNewEvent', () => {
     await waitFor(() => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
     });
+  });
+});
+
+function MessagesProbe() {
+  useChannelMessages(CHANNEL);
+  return null;
+}
+
+describe('useChannelMessages', () => {
+  it('keeps a live message that arrives while a refetch is in flight', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const stalePage = { messages: [msg(1), msg(2)], hasMore: false };
+    let calls = 0;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, async () => {
+        calls += 1;
+        if (calls > 1) await gate;
+        return HttpResponse.json(stalePage);
+      }),
+    );
+
+    renderWithApi(createElement(MessagesProbe), { queryClient });
+    await waitFor(() => {
+      expect(queryClient.getQueryData(queryKey())).toEqual(stalePage);
+    });
+    expect(calls).toBe(1);
+
+    const refetch = queryClient.refetchQueries({ queryKey: queryKey() });
+    try {
+      await waitFor(() => {
+        expect(calls).toBe(2);
+      });
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(3) });
+      expect(
+        queryClient
+          .getQueryData<{ messages: MessageResponse[] }>(queryKey())
+          ?.messages.map((message) => message.seq),
+      ).toEqual(['1', '2', '3']);
+    } finally {
+      release();
+    }
+    await refetch;
+
+    const page = queryClient.getQueryData<{ messages: MessageResponse[] }>(queryKey());
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3']);
   });
 });
 

@@ -6,12 +6,14 @@ import {
   mergeMessages,
   MessageNewEvent,
   type MessageResponse,
+  resetFeed,
 } from '@app/contracts';
 import {
   type AppSocket,
   getMessagesListQueryKey,
   getSocket,
   type MessagesList200,
+  messagesList,
   useMessagesCreate,
   useMessagesList,
 } from '@/shared/api';
@@ -27,6 +29,19 @@ function messagesQueryKey(channelId: string) {
 
 function insertMessage(page: MessagesList200, message: MessageResponse): MessagesList200 {
   const merged = mergeMessages(page.messages, [message]);
+  return {
+    ...page,
+    messages: merged.slice(-CHANNEL_MESSAGES_LIMIT),
+    hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
+  };
+}
+
+function mergeRefetchedPage(
+  current: MessagesList200 | undefined,
+  page: MessagesList200,
+): MessagesList200 {
+  if (!current) return page;
+  const merged = resetFeed(current.messages, page.messages);
   return {
     ...page,
     messages: merged.slice(-CHANNEL_MESSAGES_LIMIT),
@@ -117,7 +132,18 @@ export function useLiveChannelMessages(channelId: string): void {
 }
 
 export function useChannelMessages(channelId: string) {
-  return useMessagesList(channelId, historyParams);
+  const queryClient = useQueryClient();
+  return useMessagesList(channelId, historyParams, {
+    query: {
+      queryFn: async ({ signal }) => {
+        const page = await messagesList(channelId, historyParams, { signal });
+        return mergeRefetchedPage(
+          queryClient.getQueryData<MessagesList200>(messagesQueryKey(channelId)),
+          page,
+        );
+      },
+    },
+  });
 }
 
 /**
