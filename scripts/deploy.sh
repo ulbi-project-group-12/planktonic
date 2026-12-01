@@ -170,10 +170,10 @@ fi
 
 for id in "${api_containers[@]}"; do
   if ! docker exec "$id" node -e "
-    require('node:http').get('http://127.0.0.1:3001/api/health', (r) => {
-      r.resume();
-      process.exitCode = r.statusCode === 200 ? 0 : 1;
-    }).on('error', () => { process.exitCode = 1; });
+      setTimeout(() => process.exit(1), 5000).unref();
+      require('node:http').get('http://127.0.0.1:3001/api/health', (r) => {
+        process.exit(r.statusCode === 200 ? 0 : 1);
+      }).on('error', () => process.exit(1));
   "; then
     echo "deploy: /api/health smoke check failed on api replica ${id:0:12}" >&2
     exit 1
