@@ -7,10 +7,6 @@ export const ChannelId = z.uuid().brand<'ChannelId'>();
 
 export type ChannelId = z.infer<typeof ChannelId>;
 
-/**
- * `PRIVATE`, `DM` and `GROUP` are reserved for later tickets; UL-178 creates `PUBLIC` only. The
- * enum ships now so the database type and the wire format never change.
- */
 export const ChannelType = z.enum(['PUBLIC', 'PRIVATE', 'DM', 'GROUP']);
 
 export type ChannelType = z.infer<typeof ChannelType>;
@@ -42,10 +38,11 @@ export const ChannelDescriptionSchema = z
   });
 
 /**
- * Body of `POST` a channel. UL-178 opens only public channels of a project, so the type is not
- * asked for: a channel created here is `PUBLIC`.
+ * Body of `POST` a channel of a project: `PUBLIC` (the default) or `PRIVATE` (UL-179). `DM` and
+ * `GROUP` are not project channels and are never created here.
  */
 export const CreateChannelRequestSchema = z.object({
+  type: z.enum(['PUBLIC', 'PRIVATE']).default('PUBLIC'),
   name: ChannelNameSchema,
   description: ChannelDescriptionSchema.default(''),
 });
@@ -96,6 +93,43 @@ export type UpdateChannelRequest = z.infer<typeof UpdateChannelRequestSchema>;
 export const ChannelIdParamsSchema = WorkspaceSlugParamsSchema.extend({ channelId: z.uuid() });
 
 export type ChannelIdParams = z.infer<typeof ChannelIdParamsSchema>;
+
+export const ChannelMembersResponseSchema = z.object({
+  canInvite: z.boolean(),
+  inviteCandidates: z.array(z.object({ userId: z.uuid(), name: z.string() })),
+  members: z.array(
+    z.object({
+      userId: z.uuid(),
+      name: z.string(),
+      role: z.enum(['ADMIN', 'MEMBER']),
+      canRemove: z.boolean(),
+    }),
+  ),
+});
+
+export type ChannelMembersResponse = z.infer<typeof ChannelMembersResponseSchema>;
+
+export const ChannelMemberParamsSchema = ChannelIdParamsSchema.extend({ userId: z.uuid() });
+
+export type ChannelMemberParams = z.infer<typeof ChannelMemberParamsSchema>;
+
+export const ChannelInviteParamsSchema = ChannelIdParamsSchema.extend({ inviteId: z.uuid() });
+
+export type ChannelInviteParams = z.infer<typeof ChannelInviteParamsSchema>;
+
+export const CreateChannelInviteRequestSchema = z.object({
+  recipientId: z.uuid(),
+});
+
+export type CreateChannelInviteRequest = z.infer<typeof CreateChannelInviteRequestSchema>;
+
+export const ChannelInviteResponseSchema = z.object({
+  id: z.uuidv7(),
+  recipientId: z.uuid(),
+  expiresAt: z.iso.datetime(),
+});
+
+export type ChannelInviteResponse = z.infer<typeof ChannelInviteResponseSchema>;
 
 export const ChannelNameConflictResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(409),

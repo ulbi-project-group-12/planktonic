@@ -61,6 +61,7 @@ describe('CreateChannelRequestSchema', () => {
     expect(CreateChannelRequestSchema.parse({ name: '  Общий  ' })).toEqual({
       name: 'Общий',
       description: '',
+      type: 'PUBLIC',
     });
   });
 

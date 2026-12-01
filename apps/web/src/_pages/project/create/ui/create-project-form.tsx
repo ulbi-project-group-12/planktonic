@@ -36,7 +36,7 @@ interface CreateProjectFormProps {
 
 /**
  * Create-project form (mockup screen.proj.create): name + key + description under an info
- * banner about the key's role in task numbers. The «Участники» and «GitHub-репозиторий»
+ * banner about the key's role in task numbers. The "Members" and "GitHub repository"
  * sections of the mockup belong to later tickets. The create right is known upfront from
  * the workspace details (`canCreateProject`): without it the submit is blocked — and the
  * server 403 is still handled, since rights can change between load and submit.
@@ -78,7 +78,7 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
     setValue('key', suggestion, { shouldValidate: isSubmitted });
   }, [name, setValue, getValues, isSubmitted]);
 
-  // «Отмена» during a create request: the project may still be created, but the user has
+  // "Cancel" during a create request: the project may still be created, but the user has
   // already left — the late answer must not navigate to the new project's page.
   const attemptRef = useRef(0);
   const leaveAttempt = () => {

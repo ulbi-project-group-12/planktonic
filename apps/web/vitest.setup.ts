@@ -15,14 +15,14 @@ beforeEach(() => {
   faker.seed(1);
 });
 
-// jsdom не реализует Pointer Events полностью — radix (Toast и др.) зовёт hasPointerCapture.
+// jsdom does not implement Pointer Events fully, and Radix (Toast and others) calls hasPointerCapture.
 if (typeof Element !== 'undefined') {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => undefined;
   Element.prototype.releasePointerCapture = () => undefined;
 }
 
-// jsdom не реализует matchMedia; theme hook и другие компоненты используют его для prefers-color-scheme.
+// jsdom has no matchMedia; the theme hook and other components use it for prefers-color-scheme.
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
   value: vi.fn().mockImplementation((query: string) => ({

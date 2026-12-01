@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import type { MouseEvent } from 'react';
 import { useStore } from 'zustand';
 import { sessionStore } from '@/shared/api';
-import { type Locale, LOCALES, setLocaleHref } from '@/shared/i18n';
+import { type Locale, localeName, LOCALES, setLocaleHref } from '@/shared/i18n';
 import { cn } from '@/shared/lib';
 import { toast } from '@/shared/ui/toast';
 import { useSaveLocale } from '../model/use-save-locale';
@@ -27,7 +27,7 @@ interface LocaleSwitcherProps {
  * `/set-locale`.
  *
  * Accessibility: a labelled group («Language»); each link reads the language's own name in
- * that language (`English`, `Русский`); the current one carries `aria-current`.
+ * that language (`localeName`: `English` for `en` in every UI language); the current one carries `aria-current`.
  */
 export function LocaleSwitcher({ returnTo, className }: LocaleSwitcherProps) {
   const signedIn = useStore(sessionStore, (state) => state.accessToken !== undefined);
@@ -131,7 +131,7 @@ function LocaleLinks({
             )}
           >
             <span aria-hidden>{locale.toUpperCase()}</span>
-            <span className="sr-only">{t(`names.${locale}`)}</span>
+            <span className="sr-only">{localeName(locale)}</span>
           </a>
         );
       })}

@@ -81,6 +81,170 @@ describe('ChannelView', () => {
     expect(screen.getByRole('status', { name: 'Loading the channel' })).toBeInTheDocument();
   });
 
+  it('loads the private channel roster when the members dialog opens', async () => {
+    const channel = await postChannel({ name: 'релизы', type: 'PRIVATE' });
+    const readRoster = vi.fn(() =>
+      HttpResponse.json({
+        canInvite: false,
+        inviteCandidates: [],
+        members: [{ userId: uuidv7(), name: 'Анна', role: 'ADMIN', canRemove: false }],
+      }),
+    );
+    server.use(http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}/members`, readRoster));
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id), { locale: 'ru' });
+
+    const members = await screen.findByRole('button', { name: 'Участники' });
+    expect(readRoster).not.toHaveBeenCalled();
+    await user.click(members);
+
+    const dialog = screen.getByRole('dialog', { name: 'Участники канала' });
+    expect(await within(dialog).findByText('Анна')).toBeInTheDocument();
+    expect(within(dialog).getByText('Админ канала')).toBeInTheDocument();
+  });
+
+  it('removes a channel member and refreshes the roster from the API', async () => {
+    const channel = await postChannel({ name: 'план релиза', type: 'PRIVATE' });
+    const admin = { userId: uuidv7(), name: 'Анна', role: 'ADMIN', canRemove: false };
+    const member = { userId: uuidv7(), name: 'Борис', role: 'MEMBER', canRemove: true };
+    const rosterUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}/members`;
+    let members = [admin, member];
+    const remove = vi.fn(() => {
+      members = [admin];
+      return new HttpResponse(null, { status: 204 });
+    });
+    server.use(
+      http.get(rosterUrl, () =>
+        HttpResponse.json({ canInvite: true, inviteCandidates: [], members }),
+      ),
+      http.delete(`${rosterUrl}/${member.userId}`, remove),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id), { locale: 'ru' });
+    await user.click(await screen.findByRole('button', { name: 'Участники' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Участники канала' }));
+    const removeButton = await dialog.findByRole('button', { name: 'Удалить Борис' });
+    expect(dialog.queryByRole('button', { name: 'Удалить Анна' })).not.toBeInTheDocument();
+    await user.click(removeButton);
+
+    await waitFor(() => {
+      expect(dialog.queryByText('Борис')).not.toBeInTheDocument();
+    });
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(dialog.getByText('Анна')).toBeInTheDocument();
+  });
+
+  it('creates an invitation for the selected project member', async () => {
+    const channel = await postChannel({ name: 'закрытое обсуждение', type: 'PRIVATE' });
+    const recipientId = uuidv7();
+    const inviteId = uuidv7();
+    const channelUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}`;
+    const createInvite = vi.fn(async ({ request }: { request: Request }) => {
+      const body: unknown = await request.json();
+      expect(body).toEqual({ recipientId });
+      return HttpResponse.json(
+        { id: inviteId, recipientId, expiresAt: new Date().toISOString() },
+        { status: 201 },
+      );
+    });
+    server.use(
+      http.get(`${channelUrl}/members`, () =>
+        HttpResponse.json({
+          canInvite: true,
+          inviteCandidates: [{ userId: recipientId, name: 'Борис' }],
+          members: [],
+        }),
+      ),
+      http.post(`${channelUrl}/invites`, createInvite),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id), { locale: 'ru' });
+    await user.click(await screen.findByRole('button', { name: 'Участники' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Участники канала' }));
+    const inviteButton = await dialog.findByRole('button', { name: 'Пригласить' });
+    expect(inviteButton).toBeDisabled();
+    await user.selectOptions(dialog.getByLabelText('Кого пригласить'), recipientId);
+    await user.click(inviteButton);
+
+    expect(await dialog.findByText(/Приглашение создано/)).toBeInTheDocument();
+    expect(dialog.getByLabelText('Ссылка на приглашение')).toHaveValue(
+      new URL(`/channel-invite/${SLUG}/${channel.id}/${inviteId}`, window.location.origin).href,
+    );
+    expect(createInvite).toHaveBeenCalledTimes(1);
+    expect(dialog.queryByText('Борис', { selector: 'li' })).not.toBeInTheDocument();
+  });
+
+  it('explains a refused invitation by its code and reloads the stale roster', async () => {
+    const channel = await postChannel({ name: 'invite refused', type: 'PRIVATE' });
+    const recipient = { userId: uuidv7(), name: 'Boris' };
+    const channelUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}`;
+    let candidates = [recipient];
+    const readRoster = vi.fn(() =>
+      HttpResponse.json({ canInvite: true, inviteCandidates: candidates, members: [] }),
+    );
+    server.use(
+      http.get(`${channelUrl}/members`, readRoster),
+      http.post(`${channelUrl}/invites`, () => {
+        candidates = [];
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'channel.invite_already_member',
+            message: 'User already belongs to the channel',
+          },
+          { status: 409 },
+        );
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
+    await user.selectOptions(await dialog.findByLabelText('Invite someone'), recipient.userId);
+    await user.click(dialog.getByRole('button', { name: 'Invite' }));
+
+    expect(
+      await dialog.findByText('This person already belongs to the channel.'),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(readRoster).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('explains a failed removal by its code', async () => {
+    const channel = await postChannel({ name: 'removal refused', type: 'PRIVATE' });
+    const member = { userId: uuidv7(), name: 'Boris', role: 'MEMBER', canRemove: true };
+    const rosterUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}/members`;
+    server.use(
+      http.get(rosterUrl, () =>
+        HttpResponse.json({ canInvite: false, inviteCandidates: [], members: [member] }),
+      ),
+      http.delete(`${rosterUrl}/${member.userId}`, () =>
+        HttpResponse.json(
+          {
+            statusCode: 403,
+            code: 'channel.member_remove_forbidden',
+            message: 'Removing this channel member is forbidden',
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
+    await user.click(await dialog.findByRole('button', { name: 'Remove Boris' }));
+
+    expect(
+      await dialog.findByText('Only a channel admin can remove another member.'),
+    ).toBeInTheDocument();
+  });
+
   it('shows the channel name, workspace caption and description', async () => {
     const channel = await postChannel({ name: 'general', description: 'Team discussions' });
     renderWithApi(view(channel.id));

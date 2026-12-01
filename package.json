@@ -18,8 +18,9 @@
     "prepare": "husky",
     "check:pins": "node scripts/check-pins.mjs",
     "check:name": "node scripts/check-product-name.mjs",
+    "check:cyrillic": "node scripts/check-cyrillic.mjs",
     "lint:root": "eslint eslint.config.js scripts tools --max-warnings=0",
-    "test:root": "node --test --test-reporter=tap scripts/check-product-name.test.mjs scripts/check-pins.test.mjs",
+    "test:root": "node --test --test-reporter=tap scripts/check-product-name.test.mjs scripts/check-pins.test.mjs scripts/check-cyrillic.test.mjs",
     "services:up": "docker compose up -d && docker compose wait s3-init",
     "services:down": "docker compose --profile \"*\" down",
     "services:reset": "docker compose --profile \"*\" down -v",
@@ -30,7 +31,7 @@
     "db:migrate:dev": "pnpm --filter @app/api db:migrate:dev",
     "db:seed": "pnpm --filter @app/api db:seed",
     "demo:walk": "node tools/demo-walk/walk.mjs",
-    "check:all": "pnpm format:check && pnpm check:pins && pnpm lint:root && pnpm check:api && turbo run lint typecheck test build && pnpm check:name && pnpm test:root && pnpm --filter @app/web lint:fsd && pnpm --filter @app/web build-storybook"
+    "check:all": "pnpm format:check && pnpm check:pins && pnpm check:cyrillic && pnpm lint:root && pnpm check:api && turbo run lint typecheck test build && pnpm check:name && pnpm test:root && pnpm --filter @app/web lint:fsd && pnpm --filter @app/web build-storybook"
   },
   "prettier": "@app/config/prettier",
   "lint-staged": {

@@ -39,9 +39,9 @@ interface CreatedWorkspace {
 
 /**
  * Create-workspace wizard (mockup screen.ws.create1 → screen.ws.create2).
- * «Продолжить» creates the workspace and advances; step 2 invites members into it by link —
+ * "Continue" creates the workspace and advances; step 2 invites members into it by link —
  * an invite must point at a workspace that exists, which is what the real api will require
- * (UL-148). Going «Назад» and resubmitting the same values does not create a second
+ * (UL-148). Going "Back" and resubmitting the same values does not create a second
  * workspace; changed values create a new one (a PATCH for the first is beyond this ticket).
  */
 export function CreateWorkspaceForm() {
@@ -86,7 +86,7 @@ export function CreateWorkspaceForm() {
     setValue('slug', suggestion, { shouldValidate: isSubmitted });
   }, [name, setValue, getValues, isSubmitted]);
 
-  // "Отмена" or «Назад» during a create request: the workspace may still be created, but the
+  // "Cancel" or "Back" during a create request: the workspace may still be created, but the
   // user has already left the step — the answer must not switch the screen. A newer attempt
   // makes an older in-flight request stale the same way.
   const attemptRef = useRef(0);

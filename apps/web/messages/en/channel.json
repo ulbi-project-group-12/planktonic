@@ -57,5 +57,31 @@
       "irreversible": "This action cannot be undone from this window.",
       "confirm": "Archive"
     }
-  }
+  },
+  "privateChannel": "Private channel",
+  "members": "Members",
+  "membersTitle": "Channel members",
+  "loadingMembers": "Loading members",
+  "loadMembersFailed": "Couldn’t load channel members",
+  "retry": "Try again",
+  "removeFailed": "Couldn’t remove the member",
+  "admin": "Channel admin",
+  "member": "Member",
+  "removeMember": "Remove {name}",
+  "remove": "Remove",
+  "allJoined": "Everyone in the project is already in this channel.",
+  "selectRecipient": "Invite someone",
+  "selectProjectMember": "Choose a project member",
+  "invite": "Invite",
+  "createInviteFailed": "Couldn’t create the invitation",
+  "inviteCreated": "Invitation created. The recipient can join by accepting it.",
+  "inviteLink": "Invitation link",
+  "copyLink": "Copy link",
+  "linkCopied": "Link copied.",
+  "copyFailed": "Copy the link from the field above.",
+  "inviteTitle": "Private channel invitation",
+  "inviteExpired": "This invitation has expired",
+  "inviteUnavailable": "This invitation is unavailable",
+  "acceptFailed": "Couldn’t accept the invitation",
+  "acceptInvite": "Accept invitation"
 }

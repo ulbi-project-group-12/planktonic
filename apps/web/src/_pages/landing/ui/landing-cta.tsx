@@ -34,7 +34,7 @@ interface LandingCtaProps {
 }
 
 /**
- * The «Зарегистрироваться» button (UL-153). The session lives in the tab's memory plus a refresh
+ * The "Sign up" button (UL-153). The session lives in the tab's memory plus a refresh
  * cookie neither the server nor a proxy can read, so the choice "the app or the
  * registration" is made here, on the client: a signed-in visitor goes to the workspace
  * list, a guest — to the registration. The restore starts on mount, so by the click
@@ -108,7 +108,7 @@ export function LandingCta({
   );
 }
 
-/** «Войти» — a link to the login in the button look, for the header and the hero: a real
+/** "Sign in" — a link to the login in the button look, for the header and the hero: a real
  *  anchor, so the context menu, «open in a new tab» and screen readers all work natively. */
 export function LandingLoginButton({
   size = 'l',

@@ -41,6 +41,8 @@ export const routes = {
   prototype: () => '/prototype',
   /** Outside the shell, but behind the login: only a signed-in user accepts an invite. */
   invite: (token: string) => `/invite/${encodeURIComponent(token)}`,
+  channelInvite: (slug: string, channelId: string, inviteId: string) =>
+    `/channel-invite/${encodeURIComponent(slug)}/${encodeURIComponent(channelId)}/${encodeURIComponent(inviteId)}`,
   /** Without a token: the "confirm your email" screen. With a token: the link page. */
   verifyEmail: (token?: string) => withQuery('/verify-email', { token }),
 

@@ -21,6 +21,7 @@ interface ProjectChannelsProps {
  */
 export function ProjectChannels({ workspaceSlug, projectKey }: ProjectChannelsProps) {
   const t = useTranslations('channel.sidebar');
+  const tChannel = useTranslations('channel');
   const pathname = usePathname();
   const channels = useChannels(workspaceSlug, projectKey);
 
@@ -54,6 +55,9 @@ export function ProjectChannels({ workspaceSlug, projectKey }: ProjectChannelsPr
             {/* A name can be 80 characters without a space: one line, the rest in the title. */}
             <span className="truncate" title={channel.name}>
               {channel.name}
+              {channel.type === 'PRIVATE' ? (
+                <span className="sr-only"> ({tChannel('privateChannel')})</span>
+              ) : null}
             </span>
             {isArchived ? (
               <span className="ml-auto inline-flex items-center gap-1 text-caption text-fg-muted">
