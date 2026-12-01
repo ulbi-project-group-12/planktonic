@@ -378,11 +378,17 @@ The open channel feed subscribes to `message:new` in `_pages/channel/view/model/
 (UL-185). The listener is the only one on that page and is removed on unmount; it validates the
 payload, ignores other channels, merges the message into the TanStack Query newest-page cache and
 deduplicates by `id` and author + `clientMsgId`. A skipped `seq` invalidates the page so a
-lost live event does not leave a hole until reload. Every `connect` while the feed is open
-refetches it too: the first one covers a message saved between the page's `GET` and the socket
-joining its rooms, a later one the events lost while offline. A refetched page is merged with
-`resetFeed`, so a live message that arrived during the request is kept. The seq-based catch-up
-is UL-186.
+lost live event does not leave a hole until reload. The newest page is also read again whenever
+the feed opens (a cached page misses what arrived while the channel was closed, even within
+`staleTime`; a first load in flight is joined, not repeated) and on every `connect` while it is
+open (the first one covers a message saved before the socket joined its rooms, a later one the
+events lost while offline). A refetched page is merged with `resetFeed`, so a live message that
+arrived during the request is kept. The seq-based catch-up is UL-186.
+
+`channel:removed` (ADR-0006) is handled app-wide by `useChannelAccessEvents` (`entities/channel`,
+mounted in `ApiProviders` while somebody is signed in): channel lists and the lost channel refetch,
+so an open channel shows its "not found or no access" state, and the lost channel's cached feed and
+roster are dropped. The server has already stopped sending its messages; this only tidies the UI.
 
 ## Prototype page (UL-128)
 

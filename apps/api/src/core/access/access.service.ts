@@ -361,15 +361,18 @@ export class AccessService {
   }
 
   /**
-   * Ids of every channel `user` may read, in all their workspaces — the `channel:{id}` rooms of
-   * their sockets (ADR-0002 §4, UL-184). Empty for a deactivated account.
+   * Ids of every channel `user` may read, in all their workspaces (ADR-0002 §4). Empty for a
+   * deactivated account. Used to tell which channels a removal took away (`channel:removed`).
    */
   async listAllReadableChannelIds(user: { id: string }): Promise<string[]> {
     const rows = await this.repository.listAllReadableChannelIds(user.id);
     return rows.map(({ id }) => id);
   }
 
-  /** Ids of the active users who may read the channel right now (ADR-0002 §4). */
+  /**
+   * Ids of the active users who may read the channel right now (ADR-0002 §4): the recipients of
+   * its realtime events, read per event after the commit (ADR-0006).
+   */
   async listReadableUserIds(channelId: string): Promise<string[]> {
     const rows = await this.repository.listReadableUserIds(channelId);
     return rows.map(({ id }) => id);

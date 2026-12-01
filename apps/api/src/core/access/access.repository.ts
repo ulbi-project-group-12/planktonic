@@ -61,7 +61,8 @@ export class AccessRepository {
   /**
    * The reading rule of ADR-0002 §4 as SQL: a `PUBLIC` channel to members of its project, a
    * `PRIVATE` one to channel members who are also project members, a `DM` or `GROUP` to its
-   * channel members. Both lists below filter by it, so a list and a socket room cannot disagree.
+   * channel members. Every list below filters by it, so a channel list and the recipients of the
+   * channel's realtime events (ADR-0006) cannot disagree.
    */
   private readableBy(userId: string | Prisma.Sql) {
     const id = typeof userId === 'string' ? Prisma.sql`${userId}::uuid` : userId;

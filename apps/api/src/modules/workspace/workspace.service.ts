@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
+  CHANNEL_REMOVED_EVENT,
   type AcceptInviteOutcome,
   AcceptInviteOutcomeSchema,
   type ChangeWorkspaceMemberRoleRequest,
@@ -33,7 +34,8 @@ import {
   type WorkspaceSlugConflictResponse,
   fieldConflictIssue,
 } from '@app/contracts';
-import { RealtimeRooms } from '../../core/realtime/realtime-rooms.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { userRoom } from '../../core/realtime/rooms.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
@@ -52,7 +54,7 @@ export class WorkspaceService {
   constructor(
     private readonly repository: WorkspaceRepository,
     private readonly access: AccessService,
-    private readonly realtimeRooms: RealtimeRooms,
+    private readonly realtime: RealtimePublisher,
   ) {}
 
   async listForUser(userId: string): Promise<ListWorkspacesResponse> {
@@ -138,33 +140,31 @@ export class WorkspaceService {
         message: 'Workspace membership changed concurrently',
       });
     }
-    await this.leaveUnreadableChannelRooms(workspaceId, targetUserId.toLowerCase());
+    await this.announceLostChannels(workspaceId, targetUserId.toLowerCase());
   }
 
   /**
-   * After a committed removal, takes the user's open sockets out of every channel room of the
-   * workspace they may not read any more (by the handshake's ACL rule), on every replica. When the
-   * lists cannot be read it disconnects the user's sockets instead (fail safe): the client
-   * reconnects and the handshake reads the rooms from the database again. Never fails the request.
+   * After a committed removal, tells the user's open tabs which channels of the workspace they
+   * can no longer read (`channel:removed`), so the sidebar and an open feed tidy up. Access does
+   * not depend on it: channel events go to the readers read per message (ADR-0006), so a failure
+   * here is logged and costs only a stale sidebar until the next refetch.
    */
-  private async leaveUnreadableChannelRooms(workspaceId: string, userId: string): Promise<void> {
-    let channelIds: string[];
+  private async announceLostChannels(workspaceId: string, userId: string): Promise<void> {
     try {
       const [inWorkspace, readable] = await Promise.all([
         this.repository.listChannelIds(workspaceId),
         this.access.listAllReadableChannelIds({ id: userId }),
       ]);
       const stillReadable = new Set(readable);
-      channelIds = inWorkspace.filter((id) => !stillReadable.has(id));
+      const channelIds = inWorkspace.filter((id) => !stillReadable.has(id));
+      if (channelIds.length === 0) return;
+      this.realtime.publish(userRoom(userId), CHANNEL_REMOVED_EVENT, { channelIds });
     } catch (error) {
       this.logger.error(
-        `Failed to read the channel rooms of user:${userId} in workspace:${workspaceId}; disconnecting their sockets`,
+        `Failed to announce the lost channels of user:${userId} in workspace:${workspaceId}`,
         error instanceof Error ? error.stack : String(error),
       );
-      await this.realtimeRooms.disconnectUser(userId);
-      return;
     }
-    await this.realtimeRooms.leaveUserFromChannels(userId, channelIds);
   }
 
   async changeMemberRole(

@@ -92,10 +92,16 @@ export function applyMessageNewEvent(
 
 /**
  * One subscription for the open channel. It only adds and removes listeners: the socket itself
- * belongs to the session, and `off` on unmount leaves the cache untouched. Every `connect` seen
- * while subscribed refetches the newest page: the first one closes the window between the page's
- * `GET` and the socket joining its rooms, a later one the events lost while it was down (at most
- * once, STACK §4.3). The seq-based catch-up is UL-186.
+ * belongs to the session, and `off` on unmount leaves the cache untouched. The feed reads the
+ * newest page again whenever it may have missed something:
+ * - when the subscription starts: events of this channel are ignored while it is not open, so a
+ *   cached page (even one still fresh by `staleTime`) misses what arrived meanwhile. A first load
+ *   already in flight is joined, not repeated;
+ * - on every `connect` while subscribed: the first one closes the window between the page's `GET`
+ *   and the socket joining its rooms, a later one the events lost while it was down (at most once,
+ *   STACK §4.3).
+ * A refetched page is merged with what is cached (`resetFeed`), so a live message that arrived
+ * during the request stays. The seq-based catch-up is UL-186.
  */
 export function subscribeToChannelMessages(
   channelId: string,
@@ -110,6 +116,10 @@ export function subscribeToChannelMessages(
   };
   socket.on(MESSAGE_NEW_EVENT, onMessage);
   socket.on('connect', onConnect);
+  void queryClient.invalidateQueries(
+    { queryKey: messagesQueryKey(channelId) },
+    { cancelRefetch: false },
+  );
   return () => {
     socket.off(MESSAGE_NEW_EVENT, onMessage);
     socket.off('connect', onConnect);

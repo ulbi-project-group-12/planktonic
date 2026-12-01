@@ -6,12 +6,25 @@ import type { ServerToClientEvents } from '@app/contracts';
  *
  * Delivery is at most once. Callers publish only after their transaction commits, and a lost
  * event is healed by the client (a `seq` gap or the reconnect catch-up, STACK §4.3/§4.4), so
- * `publish` never throws into the request that triggered it.
+ * neither method throws into the request that triggered it.
  */
 export abstract class RealtimePublisher {
+  /** Emits to a room the caller names: a `user:{id}` room for personal events. */
   abstract publish<E extends keyof ServerToClientEvents>(
     room: string,
     event: E,
     ...args: Parameters<ServerToClientEvents[E]>
   ): void;
+
+  /**
+   * Emits a channel event to the users who may read the channel at this moment (ADR-0006): reads
+   * the readers once, by the same ACL rule as every channel read, and emits to their `user:{id}`
+   * rooms. Call it after the commit. The only way to send a channel's content to sockets: there
+   * are no channel rooms whose membership could be stale.
+   */
+  abstract publishToChannel<E extends keyof ServerToClientEvents>(
+    channelId: string,
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): Promise<void>;
 }

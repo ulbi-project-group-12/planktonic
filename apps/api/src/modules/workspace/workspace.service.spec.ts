@@ -3,7 +3,7 @@ import { CreateWorkspaceRequestSchema, WorkspaceSlugConflictResponseSchema } fro
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { WorkspaceRepository } from './workspace.repository.js';
-import type { RealtimeRooms } from '../../core/realtime/realtime-rooms.js';
+import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { WorkspaceService } from './workspace.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 
@@ -27,8 +27,7 @@ function setup() {
   const listAllReadableChannelIds = vi
     .fn<AccessService['listAllReadableChannelIds']>()
     .mockResolvedValue([]);
-  const leaveUserFromChannels = vi.fn<RealtimeRooms['leaveUserFromChannels']>();
-  const disconnectUser = vi.fn<RealtimeRooms['disconnectUser']>();
+  const publish = vi.fn<RealtimePublisher['publish']>();
   const service = new WorkspaceService(
     {
       createWithOwner,
@@ -48,7 +47,7 @@ function setup() {
       canRemoveWorkspaceMember,
       listAllReadableChannelIds,
     } as unknown as AccessService,
-    { leaveUserFromChannels, disconnectUser } as unknown as RealtimeRooms,
+    { publish } as unknown as RealtimePublisher,
   );
   return {
     service,
@@ -66,8 +65,7 @@ function setup() {
     getWorkspaceRole,
     listChannelIds,
     listAllReadableChannelIds,
-    leaveUserFromChannels,
-    disconnectUser,
+    publish,
   };
 }
 
@@ -228,7 +226,7 @@ describe('WorkspaceService.removeMember', () => {
     expect(canRemoveWorkspaceMember).toHaveBeenCalledExactlyOnceWith('ADMIN', 'ADMIN');
   });
 
-  it('takes the removed member out of the rooms of the channels they can no longer read', async () => {
+  it('tells the removed member which channels they can no longer read', async () => {
     const setupResult = setup();
     const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
     findBySlug.mockResolvedValue(workspace);
@@ -241,12 +239,14 @@ describe('WorkspaceService.removeMember', () => {
     await service.removeMember(input.slug, userId, targetId);
 
     expect(setupResult.listChannelIds).toHaveBeenCalledExactlyOnceWith(workspace.id);
-    expect(setupResult.leaveUserFromChannels).toHaveBeenCalledExactlyOnceWith(targetId, [
-      'channel-a',
-    ]);
+    expect(setupResult.publish).toHaveBeenCalledExactlyOnceWith(
+      `user:${targetId}`,
+      'channel:removed',
+      { channelIds: ['channel-a'] },
+    );
   });
 
-  it('disconnects the removed member when their channel rooms cannot be worked out', async () => {
+  it('only logs when the lost channels cannot be worked out: access does not depend on it', async () => {
     const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const setupResult = setup();
     const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
@@ -258,8 +258,8 @@ describe('WorkspaceService.removeMember', () => {
 
     await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
 
-    expect(setupResult.disconnectUser).toHaveBeenCalledExactlyOnceWith(targetId);
-    expect(setupResult.leaveUserFromChannels).not.toHaveBeenCalled();
+    expect(setupResult.publish).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledOnce();
     logError.mockRestore();
   });
 
@@ -272,7 +272,7 @@ describe('WorkspaceService.removeMember', () => {
     removeMember.mockResolvedValue('conflict');
 
     await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow();
-    expect(setupResult.leaveUserFromChannels).not.toHaveBeenCalled();
+    expect(setupResult.publish).not.toHaveBeenCalled();
   });
 
   it.each([workspace, null])(

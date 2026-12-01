@@ -10,9 +10,8 @@ import {
   SocketHandshakeAuth,
 } from '@app/contracts';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
-import { channelRoom, userRoom } from '../../core/realtime/rooms.js';
+import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
-import { AccessService } from '../../core/access/access.service.js';
 import { DEBUG_ROOM, RealtimeService } from './realtime.service.js';
 
 /** What the handshake leaves on an accepted socket (`socket.data`). */
@@ -50,7 +49,6 @@ export class RealtimeGateway implements OnGatewayInit {
 
   constructor(
     private readonly realtime: RealtimeService,
-    private readonly access: AccessService,
     private readonly verifier: AccessTokenVerifier,
   ) {}
 
@@ -58,10 +56,10 @@ export class RealtimeGateway implements OnGatewayInit {
     this.realtime.bindServer(server);
     // Middleware, not a guard on handleConnection (STACK §4.6): socket.io sends CONNECT only
     // after every middleware has called next(), so nothing reaches a socket that failed the
-    // check, and a client that sees `connect` is signed in and already in its rooms. Its
-    // reconnect catch-up (GET ?afterSeq on `connect`, STACK §4.4) then cannot miss a message
-    // committed between the GET and the join. If the client drops meanwhile, socket.io's cleanup
-    // leaves the rooms again.
+    // check, and a client that sees `connect` is signed in and already in its user room, which
+    // every channel event targets (ADR-0006). Its catch-up (GET on `connect`, STACK §4.4) then
+    // cannot miss a message committed between the GET and the join. If the client drops
+    // meanwhile, socket.io's cleanup leaves the rooms again.
     server.use((socket, next) => {
       this.admit(socket as AppSocket).then(
         (refusal) => {
@@ -86,24 +84,28 @@ export class RealtimeGateway implements OnGatewayInit {
    */
   async admit(socket: AppSocket): Promise<SocketConnectErrorCode | undefined> {
     const auth = SocketHandshakeAuth.safeParse(socket.handshake.auth);
-    const access = auth.success ? await this.verifier.verify(auth.data.token) : null;
+    if (!auth.success) return 'auth.unauthorized';
+    const access = await this.verifier.verify(auth.data.token);
     if (!access) return 'auth.unauthorized';
 
     socket.data.userId = access.user.id;
     socket.data.sessionId = access.sessionId;
-    await this.joinRooms(socket, access.user.id);
+    await this.joinRooms(socket, access.user.id, access.sessionId);
+    // A session revoked between the check above and the join sent its disconnect before this
+    // socket was in `session:{id}`: check again now that a later revocation would reach it.
+    if (!(await this.verifier.verify(auth.data.token))) return 'auth.unauthorized';
     return undefined;
   }
 
   /**
-   * Joins `user:{id}` and `channel:{id}` for each channel the user may read (STACK §4.1), from
-   * the database as it is now. Nothing the client sends picks a room.
+   * Joins `user:{id}` and `session:{id}` (core/realtime/rooms.ts). Both follow from who the socket
+   * is, never from what it may read: channel events are addressed to the readers' user rooms at
+   * emit time (ADR-0006), so no room has to follow access changes. Nothing the client sends picks
+   * a room.
    */
-  private async joinRooms(socket: AppSocket, userId: string): Promise<void> {
-    const channelIds = await this.access.listAllReadableChannelIds({ id: userId });
-    const rooms: string[] = [userRoom(userId), ...channelIds.map(channelRoom)];
+  private async joinRooms(socket: AppSocket, userId: string, sessionId: string): Promise<void> {
+    const rooms: string[] = [userRoom(userId), sessionRoom(sessionId)];
     if (this.realtime.debugEnabled) rooms.push(DEBUG_ROOM);
     await socket.join(rooms);
-    this.logger.debug(`Socket ${socket.id} joined ${String(channelIds.length)} channel rooms`);
   }
 }

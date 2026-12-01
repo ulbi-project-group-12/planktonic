@@ -133,6 +133,8 @@ export {
   syncedSeq,
 } from './feed-sync.js';
 export {
+  CHANNEL_REMOVED_EVENT,
+  ChannelRemovedEvent,
   type ClientToServerEvents,
   CONNECTION_STATES,
   type ConnectionState,

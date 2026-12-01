@@ -1,42 +1,42 @@
-// UL-127: REST send → `message:new` in the channel room, across two app instances in one process
-// (shared Postgres and Redis, Redis Streams adapter between them). Run with `pnpm test:integration`.
+// UL-127/UL-185: REST send → `message:new` to the channel's readers, across two app instances in
+// one process (shared Postgres and Redis, Redis Streams adapter between them). The readers are
+// read after the commit and the event goes to their `user:{id}` rooms (ADR-0006), so a user whose
+// access ended never gets a later message, whatever rooms their socket is in.
+// Run with `pnpm test:integration`.
 //
 // "No event" is proven with a control event, not a timer: the instance that would have emitted
-// the unwanted event then emits a wanted one to the same room. One instance's broadcasts stay in
+// the unwanted event then emits a wanted one to the same socket. One instance's broadcasts stay in
 // order: socket.io-adapter's ClusterAdapter awaits each XADD on one Redis connection before the
 // next, and receivers XREAD the single stream in order. So once the wanted event has arrived, the
 // unwanted one can no longer come.
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import type { Env } from '../../src/core/config/env.js';
 import type { Socket } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CHANNEL_REMOVED_EVENT,
+  ChannelRemovedEvent,
   ChannelResponseSchema,
   MESSAGE_NEW_EVENT,
   MessageNewEvent,
   MessageResponse,
 } from '@app/contracts';
 import { PrismaService } from '../../src/core/prisma/prisma.service.js';
-import { channelRoom } from '../../src/core/realtime/rooms.js';
+import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
+import { userRoom } from '../../src/core/realtime/rooms.js';
 import { RealtimeGateway } from '../../src/modules/realtime/realtime.gateway.js';
 import { RealtimeService } from '../../src/modules/realtime/realtime.service.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { recordEvents, waitForEvent, type EventRecorder } from './support/events.js';
-import { authorization, createChannel, postMessage } from './support/http.js';
+import { accessToken, authorization, createChannel, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
 const { apps } = stand;
-
-/**
- * The gateway joins rooms in connection middleware, so by `connect` the socket must already be in
- * the room. No polling: a client cannot poll either, and its catch-up starts on `connect`.
- */
-function expectInRoom(app: INestApplication, client: Socket, channelId: string): void {
-  const { server } = app.get(RealtimeGateway);
-  expect(server.sockets.adapter.rooms.get(channelRoom(channelId))?.has(client.id ?? '')).toBe(true);
-}
 
 interface Listener {
   client: Socket;
@@ -44,8 +44,8 @@ interface Listener {
 }
 
 /**
- * A fresh channel with one recording client on each instance ("A" on 1, "B" on 2), both already
- * in its room. `prefix` keeps the labels apart when a test makes more than one channel.
+ * A fresh channel with one recording client on each instance ("A" on 1, "B" on 2), both signed in
+ * as its reader. `prefix` keeps the labels apart when a test makes more than one channel.
  */
 async function channelWithListeners(
   prefix = '',
@@ -54,7 +54,6 @@ async function channelWithListeners(
   const on = (await Promise.all(
     apps.slice(0, 2).map(async (app, index) => {
       const client = await stand.connect(app, `${prefix}${index === 0 ? 'A' : 'B'}`);
-      expectInRoom(app, client, channelId);
       return { client, events: recordEvents(client, MESSAGE_NEW_EVENT, MessageNewEvent.parse) };
     }),
   )) as [Listener, Listener];
@@ -144,24 +143,54 @@ async function createChannelOverHttp(
   return ChannelResponseSchema.parse(await created.json());
 }
 
-function inRoom(app: INestApplication, client: Socket, channelId: string): boolean {
-  const { server } = app.get(RealtimeGateway);
-  return server.sockets.adapter.rooms.get(channelRoom(channelId))?.has(client.id ?? '') ?? false;
+/**
+ * Proves `client` got no `message:new` from `events` beyond `expected`: a control event from the
+ * same instance to the client's own user room arrives after anything that instance sent before.
+ */
+async function expectOnly(
+  app: INestApplication,
+  client: Socket,
+  userId: string,
+  events: EventRecorder<MessageNewEvent>,
+  expected: MessageResponse[],
+): Promise<void> {
+  const control = MessageResponse.parse({
+    id: randomUUIDv7(),
+    seq: '1',
+    channelId: randomUUID(),
+    authorId: DEFAULT_AUTHOR_ID,
+    clientMsgId: randomUUIDv7(),
+    body: `control for ${client.id ?? ''}`,
+    createdAt: new Date().toISOString(),
+  });
+  app.get(RealtimePublisher).publish(userRoom(userId), MESSAGE_NEW_EVENT, { message: control });
+  await events.waitForCount(expected.length + 1);
+  expect(events.events).toEqual([...expected, control].map((message) => ({ message })));
 }
 
-/**
- * Proves the listener got nothing: a control message sent to a room the listener is in arrives,
- * and the recorder holds only it. Events travel through one adapter stream in order.
- */
-async function expectNothingBefore(
-  events: EventRecorder<MessageNewEvent>,
-  controlChannelId: string,
-): Promise<void> {
-  const control = MessageResponse.parse(
-    await (await postMessage(apps[0]!, controlChannelId, 'control')).json(),
-  );
-  await events.waitForCount(1);
-  expect(events.events).toEqual([{ message: control }]);
+/** A private channel of the seeded author in a fresh team, with `member` as a channel member. */
+async function privateChannelWithMember() {
+  const team = await teamWithProject();
+  const channel = await createChannelOverHttp(team.workspace.slug, team.project.key, {
+    name: 'Secret',
+    type: 'PRIVATE',
+  });
+  await stand.prisma.channelMember.create({
+    data: { channelId: channel.id, userId: team.member.id, role: 'MEMBER' },
+  });
+  return { ...team, channel };
+}
+
+function removeFromChannel(slug: string, channelId: string, userId: string) {
+  return request(DEFAULT_AUTHOR_ID, `/workspaces/${slug}/channels/${channelId}/members/${userId}`, {
+    method: 'DELETE',
+  });
+}
+
+async function post(channelId: string, body: string, app = apps[0]!): Promise<MessageResponse> {
+  const response = await postMessage(app, channelId, body);
+  expect(response.status).toBe(201);
+  return MessageResponse.parse(await response.json());
 }
 
 describe('message:new after commit, across instances', () => {
@@ -170,8 +199,6 @@ describe('message:new after commit, across instances', () => {
     const channelId = await createChannel(stand.prisma);
     const a = await stand.connect(apps[0]!, 'A');
     const b = await stand.connect(apps[1]!, 'B');
-    expectInRoom(apps[0]!, a, channelId);
-    expectInRoom(apps[1]!, b, channelId);
     const received = waitForEvent(b, MESSAGE_NEW_EVENT, { parse: MessageNewEvent.parse });
     // The sender's own socket gets the event too (decision recorded in the UL-127 PR): the
     // client merges it with the POST response by `id`.
@@ -271,8 +298,8 @@ describe('message:new after commit, across instances', () => {
     const { channelId, on } = await channelWithListeners();
     const [, remote] = on;
 
-    // No socket can be in a missing channel's room, so watch the publisher itself as well.
-    const publish = vi.spyOn(apps[0]!.get(RealtimeService), 'publish');
+    // A missing channel has no readers, so watch the publisher itself as well.
+    const publish = vi.spyOn(apps[0]!.get(RealtimeService), 'publishToChannel');
     try {
       const missing = await postMessage(apps[0]!, randomUUID(), 'nowhere');
       expect(missing.status).toBe(404);
@@ -280,81 +307,45 @@ describe('message:new after commit, across instances', () => {
 
       const control = await postMessage(apps[0]!, channelId, 'control');
       const message = MessageResponse.parse(await control.json());
-      expect(publish).toHaveBeenCalledExactlyOnceWith(channelRoom(channelId), MESSAGE_NEW_EVENT, {
-        message,
-      });
+      expect(publish).toHaveBeenCalledExactlyOnceWith(channelId, MESSAGE_NEW_EVENT, { message });
       await expectEvents(remote, [message]);
     } finally {
       publish.mockRestore();
     }
   });
 
-  it('keeps events of different channels in their own rooms', async () => {
-    const first = await channelWithListeners('first-');
-    const second = await channelWithListeners('second-');
-    const remote = apps[1]!.get(RealtimeGateway).server;
-    // Each listener socket joined every channel that existed when it connected, so the second
-    // channel's sockets are in both rooms and the first channel's only in the first.
-    expect(
-      remote.sockets.adapter.rooms.get(channelRoom(second.channelId))?.has(first.on[1].client.id!),
-    ).toBeFalsy();
-
-    const response = await postMessage(apps[0]!, second.channelId, 'second only');
-    const message = MessageResponse.parse(await response.json());
-    const control = await postMessage(apps[0]!, first.channelId, 'first');
-    const firstMessage = MessageResponse.parse(await control.json());
-
-    await expectEvents(first.on[1], [firstMessage]);
-    // The second channel's listener is in both rooms, so it sees both, in send order.
-    await expectEvents(second.on[1], [message, firstMessage]);
-  });
-
-  it('joins sockets that were already open when their channel is created', async () => {
+  it('delivers a new channel to sockets opened before it existed, and only to its readers', async () => {
     const { workspace, project, member, workspaceOnly } = await teamWithProject();
-
-    // Every socket connects before the channel exists, so none has its room from the handshake.
+    // Every socket connects before the channel exists.
     const author = await stand.connect(apps[0]!, 'author', { as: DEFAULT_AUTHOR_ID });
     const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
     const outsideProject = await stand.connect(apps[1]!, 'workspace-only', {
       as: workspaceOnly.id,
     });
+    const outsideEvents = recordEvents(outsideProject, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
 
     const channel = await createChannelOverHttp(workspace.slug, project.key, { name: 'General' });
-
     const echoed = waitForEvent(author, MESSAGE_NEW_EVENT, { parse: MessageNewEvent.parse });
     const received = waitForEvent(memberSocket, MESSAGE_NEW_EVENT, {
       parse: MessageNewEvent.parse,
     });
-    const posted = await postMessage(
-      apps[0]!,
-      channel.id,
-      'after the room join',
-      '019a8f00-0000-7000-8000-000000000001',
-    );
-    expect(posted.status).toBe(201);
-    const message = MessageResponse.parse(await posted.json());
+    const message = await post(channel.id, 'after the channel appeared');
     expect(await received).toEqual({ message });
     expect(await echoed).toEqual({ message });
 
-    // The workspace member who is not in the project never enters the room, on either instance.
-    expectInRoom(apps[0]!, author, channel.id);
-    expectInRoom(apps[1]!, memberSocket, channel.id);
-    for (const app of apps.slice(0, 2)) {
-      const { server } = app.get(RealtimeGateway);
-      expect(
-        server.sockets.adapter.rooms.get(channelRoom(channel.id))?.has(outsideProject.id!),
-      ).toBeFalsy();
-    }
+    // The workspace member who is not in the project gets nothing.
+    await expectOnly(apps[0]!, outsideProject, workspaceOnly.id, outsideEvents, []);
   });
-  it('joins an open socket when its user accepts a private channel invite', async () => {
+
+  it('delivers a private channel to a user from the moment they accept its invite', async () => {
     const { workspace, project, member } = await teamWithProject();
     const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
+    const events = recordEvents(memberSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
     const channel = await createChannelOverHttp(workspace.slug, project.key, {
       name: 'Secret',
       type: 'PRIVATE',
     });
-    // Only the creator reads a new private channel.
-    expect(inRoom(apps[1]!, memberSocket, channel.id)).toBe(false);
+    const before = await post(channel.id, 'before the invite');
 
     const byId = `/workspaces/${workspace.slug}/channels/${channel.id}`;
     const invited = await request(DEFAULT_AUTHOR_ID, `${byId}/invites`, {
@@ -362,60 +353,116 @@ describe('message:new after commit, across instances', () => {
     });
     expect(invited.status).toBe(201);
     const { id: inviteId } = (await invited.json()) as { id: string };
-    expect(
-      (await request(member.id, `${byId}/invites/${inviteId}/accept`, { body: {} })).status,
-    ).toBe(200);
+    const accepted = await request(member.id, `${byId}/invites/${inviteId}/accept`, { body: {} });
+    expect(accepted.status).toBe(200);
 
-    await vi.waitFor(() => {
-      expect(inRoom(apps[1]!, memberSocket, channel.id)).toBe(true);
+    const after = await post(channel.id, 'welcome');
+    expect(before.seq).toBe('1');
+    await expectOnly(apps[0]!, memberSocket, member.id, events, [after]);
+  });
+
+  it('never delivers a later private message to a removed member, and tells them', async () => {
+    const { workspace, member, channel } = await privateChannelWithMember();
+    const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
+    const events = recordEvents(memberSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+    const removedEvent = waitForEvent(memberSocket, CHANNEL_REMOVED_EVENT, {
+      parse: ChannelRemovedEvent.parse,
     });
-    const received = waitForEvent(memberSocket, MESSAGE_NEW_EVENT, {
+    const before = await post(channel.id, 'still a member');
+
+    // Upper case on purpose: UUIDs are case-insensitive, the event's ids are not.
+    expect(
+      (await removeFromChannel(workspace.slug, channel.id.toUpperCase(), member.id.toUpperCase()))
+        .status,
+    ).toBe(204);
+    expect(await removedEvent).toEqual({ channelIds: [channel.id] });
+
+    await post(channel.id, 'after the removal', apps[0]);
+    await post(channel.id, 'after the removal, other instance', apps[1]);
+    await expectOnly(apps[0]!, memberSocket, member.id, events, [before]);
+    await expectOnly(apps[1]!, memberSocket, member.id, events, [
+      before,
+      events.events[1]!.message,
+    ]);
+  });
+
+  it('does not deliver to a socket whose handshake raced the removal', async () => {
+    const { workspace, member, channel } = await privateChannelWithMember();
+    // The handshake and the removal run at the same time; whichever finishes first, the socket
+    // must not get the channel's later messages.
+    const [memberSocket, removed] = await Promise.all([
+      stand.connect(apps[1]!, 'member', { as: member.id }),
+      removeFromChannel(workspace.slug, channel.id, member.id),
+    ]);
+    expect(removed.status).toBe(204);
+    const events = recordEvents(memberSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+
+    await post(channel.id, 'after the removal');
+    await expectOnly(apps[0]!, memberSocket, member.id, events, []);
+  });
+
+  it('does not deliver through a stale channel room joined after the removal', async () => {
+    const { workspace, member, channel } = await privateChannelWithMember();
+    const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
+    const events = recordEvents(memberSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+    expect((await removeFromChannel(workspace.slug, channel.id, member.id)).status).toBe(204);
+
+    // A late or duplicated join, as a delayed adapter publish from the old design would apply it:
+    // the socket ends up in a channel-named room on both instances. Nothing sends to such rooms.
+    for (const app of apps.slice(0, 2)) {
+      app
+        .get(RealtimeGateway)
+        .server.in(userRoom(member.id))
+        .socketsJoin([`channel:${channel.id}`]);
+    }
+    await vi.waitFor(() => {
+      const { server } = apps[1]!.get(RealtimeGateway);
+      expect(server.sockets.adapter.rooms.get(`channel:${channel.id}`)?.size).toBe(1);
+    });
+
+    await post(channel.id, 'after the stale join');
+    await expectOnly(apps[0]!, memberSocket, member.id, events, []);
+  });
+
+  it('does not deliver to a member removed while Redis publishes were failing', async () => {
+    const { workspace, member, channel } = await privateChannelWithMember();
+    const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
+    const authorSocket = await stand.connect(apps[1]!, 'author', { as: DEFAULT_AUTHOR_ID });
+    const events = recordEvents(memberSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+    const removedEvents = recordEvents(memberSocket, CHANNEL_REMOVED_EVENT);
+
+    // Instance 1 cannot publish to the stream while the member is removed through it: the
+    // `channel:removed` it sends is lost (at most once), and so would any room change be.
+    const adapter = apps[0]!.get(RealtimeGateway).server.of('/').adapter as unknown as {
+      doPublish: (message: unknown) => Promise<string>;
+    };
+    const failing = vi
+      .spyOn(adapter, 'doPublish')
+      .mockRejectedValue(new Error('redis publish failed'));
+    try {
+      expect((await removeFromChannel(workspace.slug, channel.id, member.id)).status).toBe(204);
+    } finally {
+      failing.mockRestore();
+    }
+
+    // Redis is back. The member still gets nothing; the author, still a reader, does.
+    const authorGot = waitForEvent(authorSocket, MESSAGE_NEW_EVENT, {
       parse: MessageNewEvent.parse,
     });
-    const message = MessageResponse.parse(
-      await (await postMessage(apps[0]!, channel.id, 'welcome')).json(),
-    );
-    expect(await received).toEqual({ message });
+    const message = await post(channel.id, 'after the outage');
+    expect(await authorGot).toEqual({ message });
+    await expectOnly(apps[0]!, memberSocket, member.id, events, []);
+    expect(removedEvents.events).toEqual([]);
   });
 
-  it('takes an open socket out of a private channel room when its user is removed', async () => {
+  it('never delivers a later message to a member removed from the workspace, and tells them', async () => {
     const { workspace, project, member } = await teamWithProject();
-    const channel = await createChannelOverHttp(workspace.slug, project.key, {
-      name: 'Secret',
-      type: 'PRIVATE',
-    });
     const general = await createChannelOverHttp(workspace.slug, project.key, { name: 'General' });
-    await stand.prisma.channelMember.create({
-      data: { channelId: channel.id, userId: member.id, role: 'MEMBER' },
-    });
     const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
-    expectInRoom(apps[1]!, memberSocket, channel.id);
-
-    const removed = await request(
-      DEFAULT_AUTHOR_ID,
-      // Upper case on purpose: rooms are case-sensitive, UUIDs are not.
-      `/workspaces/${workspace.slug}/channels/${channel.id.toUpperCase()}/members/${member.id.toUpperCase()}`,
-      { method: 'DELETE' },
-    );
-    expect(removed.status).toBe(204);
-    await vi.waitFor(() => {
-      expect(inRoom(apps[1]!, memberSocket, channel.id)).toBe(false);
-    });
-    // Still in the public channel of the project.
-    expectInRoom(apps[1]!, memberSocket, general.id);
-
     const events = recordEvents(memberSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
-    expect((await postMessage(apps[0]!, channel.id, 'after removal')).status).toBe(201);
-    await expectNothingBefore(events, general.id);
-  });
-
-  it('takes an open socket out of every channel room when its user leaves the workspace', async () => {
-    const { workspace, project, member } = await teamWithProject();
-    const general = await createChannelOverHttp(workspace.slug, project.key, { name: 'General' });
-    const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
-    expectInRoom(apps[1]!, memberSocket, general.id);
-    // On the same instance as the member: once it has the message, the member would have it too.
-    const authorSocket = await stand.connect(apps[1]!, 'author');
+    const removedEvent = waitForEvent(memberSocket, CHANNEL_REMOVED_EVENT, {
+      parse: ChannelRemovedEvent.parse,
+    });
 
     const removed = await request(
       DEFAULT_AUTHOR_ID,
@@ -423,14 +470,40 @@ describe('message:new after commit, across instances', () => {
       { method: 'DELETE' },
     );
     expect(removed.status).toBe(204);
-    await vi.waitFor(() => {
-      expect(inRoom(apps[1]!, memberSocket, general.id)).toBe(false);
-    });
+    expect(await removedEvent).toEqual({ channelIds: [general.id] });
 
-    const events = recordEvents(memberSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
-    const authorEvents = recordEvents(authorSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
-    expect((await postMessage(apps[0]!, general.id, 'after removal')).status).toBe(201);
-    await authorEvents.waitForCount(1);
-    expect(events.events).toEqual([]);
+    await post(general.id, 'after the removal');
+    await expectOnly(apps[0]!, memberSocket, member.id, events, []);
+  });
+
+  it('disconnects the sockets of a session that logs out, on both instances', async () => {
+    const { member } = await teamWithProject();
+    const app = apps[0]!;
+    const token = await accessToken(app, member.id);
+    const { sid } = app.get(JwtService).decode<{ sid: string }>(token);
+    const refreshSecret = app
+      .get(ConfigService<Env, true>)
+      .get('JWT_REFRESH_SECRET', { infer: true });
+    const refreshToken = app
+      .get(JwtService)
+      .sign({ sub: member.id, sid, jti: randomUUID() }, { secret: refreshSecret, expiresIn: '1d' });
+    const onOne = await stand.connect(apps[0]!, 'member here', { token });
+    const onTwo = await stand.connect(apps[1]!, 'member there', { token });
+    const other = await stand.connect(apps[1]!, 'member, other session', { as: member.id });
+    const gone = [onOne, onTwo].map(
+      (client) =>
+        new Promise<string>((resolve) => {
+          client.once('disconnect', resolve);
+        }),
+    );
+
+    const logout = await fetch(`${await apps[0]!.getUrl()}/api/auth/logout`, {
+      method: 'POST',
+      headers: { cookie: `refresh_token=${encodeURIComponent(refreshToken)}` },
+    });
+    expect(logout.status).toBeLessThan(300);
+
+    expect(await Promise.all(gone)).toEqual(['io server disconnect', 'io server disconnect']);
+    expect(other.connected).toBe(true);
   });
 });

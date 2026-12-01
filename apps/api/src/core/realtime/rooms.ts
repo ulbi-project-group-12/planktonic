@@ -1,16 +1,19 @@
 /**
- * Socket.IO room names (STACK §4.1). Rooms are joined server-side only; a client never names one.
- * Every emitter builds the name here, so producers and the gateway cannot disagree on its form.
- * Room names are case-sensitive while a UUID is not (`z.uuid()` accepts upper case): ids are
- * lower-cased here, the form Postgres prints, so a route id and a database id name one room.
+ * Socket.IO room names (STACK §4.1). Rooms are joined server-side only, in the handshake; a client
+ * never names one. Every emitter builds the name here, so producers and the gateway cannot disagree
+ * on its form. Room names are case-sensitive while a UUID is not (`z.uuid()` accepts upper case):
+ * ids are lower-cased here, the form Postgres prints.
+ *
+ * There are no channel rooms (ADR-0006): channel events go to the `user:{id}` rooms of the
+ * channel's readers, read at emit time, so room membership never has to follow access changes.
  */
 
-/** Every socket of one user, on any device and replica: personal events (mentions, removals). */
+/** Every socket of one user, on any device and replica: personal events and channel events. */
 export function userRoom(userId: string): `user:${string}` {
   return `user:${userId.toLowerCase()}`;
 }
 
-/** Every socket whose user may read the channel. */
-export function channelRoom(channelId: string): `channel:${string}` {
-  return `channel:${channelId.toLowerCase()}`;
+/** Every socket opened with one session's tokens, so a revoked session can be disconnected. */
+export function sessionRoom(sessionId: string): `session:${string}` {
+  return `session:${sessionId.toLowerCase()}`;
 }

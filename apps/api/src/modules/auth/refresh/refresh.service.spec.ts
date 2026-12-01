@@ -20,7 +20,7 @@ async function setup(
   const findActiveByIdWithUser = vi.fn<SessionRepository['findActiveByIdWithUser']>();
   const findActiveById = vi.fn<AuthRepository['findActiveById']>();
   const rotateRefreshToken = vi.fn<SessionRepository['rotateRefreshToken']>();
-  const revoke = vi.fn<SessionRepository['revoke']>();
+  const revoke = vi.fn<SessionRepository['revoke']>().mockResolvedValue({ count: 1 });
   const config = {
     get: (key: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET') =>
       key === 'JWT_ACCESS_SECRET'

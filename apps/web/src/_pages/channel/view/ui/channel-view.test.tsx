@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
-import { ensureSessionHandlers, sessionStore } from '@/shared/api';
+import { ensureSessionHandlers, getMessagesListQueryKey, sessionStore } from '@/shared/api';
+import { CHANNEL_MESSAGES_LIMIT } from '../model/messages';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
@@ -53,6 +54,9 @@ async function postMessage(channelId: string, body: string): Promise<void> {
     throw new Error(`postMessage failed: ${String(response.status)} ${await response.text()}`);
   }
 }
+
+const feedKey = (channelId: string) =>
+  getMessagesListQueryKey(channelId, { limit: String(CHANNEL_MESSAGES_LIMIT) });
 
 const view = (channelId = CHANNEL_ID) => <ChannelView workspaceSlug={SLUG} channelId={channelId} />;
 
@@ -282,6 +286,23 @@ describe('ChannelView', () => {
     first.unmount();
     renderWithApi(view(channel.id));
     expect(await screen.findByText('First message')).toBeInTheDocument();
+  });
+
+  it('shows a message sent while the channel was closed when it is reopened within staleTime', async () => {
+    const channel = await postChannel({ name: 'away' });
+    await postMessage(channel.id, 'Before leaving');
+    const first = renderWithApi(view(channel.id));
+    expect(await screen.findByText('Before leaving')).toBeInTheDocument();
+    // Leave the channel: its feed stops listening, so a live event for it would be ignored.
+    first.unmount();
+
+    // Somebody posts meanwhile. The cached page is still fresh (staleTime 30 s).
+    await postMessage(channel.id, 'Sent while away');
+    expect(first.queryClient.getQueryState(feedKey(channel.id))?.isInvalidated).toBe(false);
+
+    renderWithApi(view(channel.id), { queryClient: first.queryClient });
+    expect(await screen.findByText('Sent while away')).toBeInTheDocument();
+    expect(screen.getByText('Before leaving')).toBeInTheDocument();
   });
 
   it('keeps the draft and explains a failed send', async () => {

@@ -183,12 +183,27 @@ describe('subscribeToChannelMessages', () => {
     expect(listenerCount()).toBe(0);
   });
 
+  it('refetches a cached page when the subscription starts, even a fresh one', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), { messages: [msg(1)], hasMore: false });
+    expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(false);
+    const { socket } = fakeSocket();
+
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket);
+
+    await waitFor(() => {
+      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
+    });
+    unsubscribe();
+  });
+
   it('refetches the page on every connect while subscribed, the first one included', async () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), { messages: [msg(1)], hasMore: false });
     const { socket, emit } = fakeSocket();
     const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket);
-    expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(false);
+    // Subscribing reads the page again (see the next test); start from a valid page.
+    queryClient.setQueryData(queryKey(), { messages: [msg(1)], hasMore: false });
 
     // The first connect after the page loaded: a message saved before the socket joined the
     // channel room never comes as an event.

@@ -1,5 +1,6 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
+  CHANNEL_REMOVED_EVENT,
   type ChannelInviteResponse,
   type ChannelMembersResponse,
   type ChannelDetailsResponse,
@@ -15,7 +16,8 @@ import {
   fieldConflictIssue,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
-import { RealtimeRooms } from '../../core/realtime/realtime-rooms.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { userRoom } from '../../core/realtime/rooms.js';
 import { ChannelsRepository } from './channels.repository.js';
 import { apiError } from '../../core/errors/api-error.js';
 
@@ -41,12 +43,10 @@ function toResponse(channel: ChannelRow): ChannelResponse {
 
 @Injectable()
 export class ChannelsService {
-  private readonly logger = new Logger(ChannelsService.name);
-
   constructor(
     private readonly repository: ChannelsRepository,
     private readonly access: AccessService,
-    private readonly realtimeRooms: RealtimeRooms,
+    private readonly realtime: RealtimePublisher,
   ) {}
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
@@ -102,9 +102,6 @@ export class ChannelsService {
       };
       throw new ConflictException(response);
     }
-    // The insert is committed here. Sockets that connected before this channel existed join its
-    // room without reconnecting; sockets that connect later get it in the handshake.
-    await this.syncChannelRoom(channel.id, { join: 'all' });
     return ChannelResponseSchema.parse(toResponse(channel));
   }
 
@@ -148,7 +145,6 @@ export class ChannelsService {
     const channel = await this.repository.acceptInvite(slug, channelId, inviteId, userId);
     if (channel === 'not_found') throw apiError(404, 'invite.not_found');
     if (channel === 'expired') throw apiError(410, 'invite.expired');
-    await this.syncChannelRoom(channelId, { join: [userId.toLowerCase()] });
     return ChannelResponseSchema.parse(toResponse(channel));
   }
 
@@ -177,58 +173,11 @@ export class ChannelsService {
     if (result === 'channel_not_found') throw apiError(404, 'channel.not_found');
     if (result === 'forbidden') throw apiError(403, 'channel.member_remove_forbidden');
     if (result === 'member_not_found') throw apiError(404, 'channel.member_not_found');
-    await this.syncChannelRoom(channelId, { leave: targetId.toLowerCase() });
-  }
-
-  /**
-   * After a committed change, moves already open sockets in or out of the channel room by the
-   * same ACL rule as the handshake: `join` users who may read the channel now (`'all'` for every
-   * reader), `leave` a user who may not any more. Never fails the request: a missed change heals on
-   * the next reconnect, which reads the rooms from the database again. Ids are compared lower-case,
-   * the form Postgres returns, whatever case the route used.
-   */
-  private async syncChannelRoom(
-    channelId: string,
-    change: { join: readonly string[] | 'all' } | { leave: string },
-  ): Promise<void> {
-    const id = channelId.toLowerCase();
-    if ('leave' in change) {
-      const userId = change.leave.toLowerCase();
-      // Fail safe: when the readers cannot be read, the user leaves the room anyway. Losing a
-      // channel's events until a reconnect beats keeping a private channel's.
-      const readers = await this.readersOrNull(id);
-      if (!readers?.has(userId)) await this.realtimeRooms.leaveUserFromChannels(userId, [id]);
-      return;
-    }
-
-    const readers = await this.readersOrNull(id);
-    if (!readers) return;
-    const joined = change.join === 'all' ? [...readers] : change.join.map((u) => u.toLowerCase());
-    const join = joined.filter((userId) => readers.has(userId));
-    if (join.length === 0) return;
-    await this.realtimeRooms.joinUsersToChannel(join, id);
-
-    // A removal that committed after the read above may have sent its leave before this join
-    // landed, putting the user back. The join has been published by now, so read again and undo it
-    // for anyone who lost access: this leave reaches every replica after the join (one stream).
-    const after = await this.readersOrNull(id);
-    for (const userId of join) {
-      if (!after?.has(userId)) {
-        await this.realtimeRooms.leaveUserFromChannels(userId, [id]);
-      }
-    }
-  }
-
-  private async readersOrNull(channelId: string): Promise<Set<string> | null> {
-    try {
-      return new Set(await this.access.listReadableUserIds(channelId));
-    } catch (error) {
-      this.logger.error(
-        `Failed to read the readers of channel:${channelId} for its socket room`,
-        error instanceof Error ? error.stack : String(error),
-      );
-      return null;
-    }
+    // Committed: the user gets no later message of this channel whatever this event does (the
+    // readers are read per message, ADR-0006). The event only lets their open tabs tidy up.
+    this.realtime.publish(userRoom(targetId), CHANNEL_REMOVED_EVENT, {
+      channelIds: [channelId.toLowerCase()],
+    });
   }
 
   async getChannel(

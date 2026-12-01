@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { z } from 'zod';
 import type { Env } from '../../../core/config/env.js';
+import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { apiError } from '../../../core/errors/api-error.js';
 
@@ -14,6 +15,8 @@ export class LogoutService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService<Env>,
     private readonly sessions: SessionRepository,
+    // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
+    @Optional() private readonly sockets?: SessionSockets,
   ) {}
 
   async logout(refreshToken: string | undefined): Promise<void> {
@@ -34,6 +37,8 @@ export class LogoutService {
     // already replaced by a rotation: POST /auth/refresh ends the session on a replaced token
     // too, so comparing the hash here would protect nothing and would only leave the session
     // (and its access token) alive after the user asked to leave.
-    await this.sessions.revokeOwned(claims.data.sid, claims.data.sub, new Date());
+    const revoked = await this.sessions.revokeOwned(claims.data.sid, claims.data.sub, new Date());
+    // The session's sockets end too, on every device, and their reconnect is refused (ADR-0006).
+    if (revoked.count > 0) this.sockets?.disconnectSession(claims.data.sid);
   }
 }
