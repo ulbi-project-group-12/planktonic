@@ -147,7 +147,13 @@ describe('LocaleSwitcher for a signed-in user (UL-451)', () => {
   });
 
   it('drops an answer that arrives after sign-out (UL-451 review)', async () => {
-    let answer: () => void = () => undefined;
+    // The handler holds its answer until the test releases it; `entered` settles once the PATCH
+    // has reached the handler and `answer` is set, so the release cannot come too early.
+    let answer!: () => void;
+    let entered!: () => void;
+    const handlerEntered = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
     server.use(
       http.patch(
         '*/api/users/me',
@@ -164,6 +170,7 @@ describe('LocaleSwitcher for a signed-in user (UL-451)', () => {
                 }),
               );
             };
+            entered();
           }),
       ),
     );
@@ -171,9 +178,7 @@ describe('LocaleSwitcher for a signed-in user (UL-451)', () => {
     const { queryClient } = renderWithApi(<LocaleSwitcher />);
 
     await user.click(screen.getByRole('link', { name: 'Русский' }));
-    await waitFor(() => {
-      expect(screen.getByRole('group', { name: 'Language' })).toHaveAttribute('aria-busy', 'true');
-    });
+    await handlerEntered;
     await signOut();
     answer();
 
