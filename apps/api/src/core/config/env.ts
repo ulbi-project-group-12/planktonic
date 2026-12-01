@@ -2,6 +2,7 @@
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
 import { z } from 'zod';
+import { productNameFromFile } from '../mail/product-name.js';
 
 /** `.env.example` documents `NAME=` (empty) as "use the default", so empty means unset. */
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
@@ -124,10 +125,15 @@ function mailRules(env: Env): { path: string; message: string }[] {
   if (transport === 'smtp' && !env.SMTP_URL) {
     problems.push({ path: 'SMTP_URL', message: 'is required for MAIL_TRANSPORT=smtp' });
   }
-  if (production && (transport === 'resend' || transport === 'smtp') && !env.PRODUCT_NAME) {
+  if (
+    production &&
+    (transport === 'resend' || transport === 'smtp') &&
+    !env.PRODUCT_NAME &&
+    !productNameFromFile()
+  ) {
     problems.push({
       path: 'PRODUCT_NAME',
-      message: 'is required for letters in production (the image sets it from the build arg)',
+      message: "is required for letters in production (or the image's product-name file)",
     });
   }
   if ((transport === 'resend' || transport === 'smtp') && !env.MAIL_FROM) {

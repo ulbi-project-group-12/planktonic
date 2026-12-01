@@ -33,6 +33,11 @@ RUN pnpm --filter @app/api build
 # Copies the package `files` (dist and the migration inputs), package.json and production
 # node_modules only.
 RUN pnpm --filter @app/api deploy --prod /out
+# The product's display name for letters, from the one place it is spelled (D-07). The runtime
+# cannot import @app/config (a dev dependency with TypeScript source), so the name ships as a
+# file next to dist; a PRODUCT_NAME env value still wins (core/mail/product-name.ts).
+RUN sed -n "s/^export const PRODUCT_DISPLAY_NAME = '\\(.*\\)';$/\\1/p" packages/config/product.ts > /out/product-name \
+  && test -s /out/product-name
 
 # --- runtime: dist + production dependencies, non-root ---
 FROM node:26.13.0-alpine3.24@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216 AS runtime
