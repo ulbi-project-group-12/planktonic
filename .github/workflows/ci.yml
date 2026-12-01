@@ -126,6 +126,55 @@ jobs:
       - run: pnpm db:migrate
       - run: pnpm --filter @app/api test:integration
 
+  # Browser harness (UL-207). Deliberately NOT a required check yet: the lead adds it to
+  # the ruleset only after it has run stably for about a week. It uses its own database and
+  # Redis logical DB so the integration job's destructive test stand can never intersect it.
+  e2e:
+    name: e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.6-pg18@sha256:2ba9ca5f2e7daa0f0e7723cba1ee9167bab54efd3640516a44ac1a928dd67e7a
+        env:
+          POSTGRES_DB: app_e2e
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -p 5432 -U app -d app_e2e"
+          --health-interval 5s --health-timeout 5s --health-retries 20 --health-start-period 10s
+      redis:
+        image: redis:8.10.2@sha256:97ec88159e6d7cfb5ddef9015386087d58a912de80112f06ebdfa78fa5989901
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping | grep -q PONG"
+          --health-interval 5s --health-timeout 5s --health-retries 20 --health-start-period 5s
+    env:
+      E2E_DATABASE_URL: postgresql://app:app_ci_password@127.0.0.1:5432/app_e2e
+      E2E_REDIS_URL: redis://127.0.0.1:6379/2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Install the Playwright browser
+        run: pnpm --filter @app/e2e exec playwright install --with-deps chromium
+      - name: Run browser tests
+        run: pnpm e2e
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
   # Required check: FSD layers and slice boundaries in apps/web (D-19).
   steiger:
     name: steiger

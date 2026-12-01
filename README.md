@@ -180,6 +180,22 @@ replicas, requests with one cookie value always reach the same `instanceId`, and
 long-polling session is refused by the other replica. The full runbook (ports, networks,
 environment, deploying a tag) is [docs/prod-compose.md](docs/prod-compose.md).
 
+## Browser e2e tests
+
+`pnpm e2e` runs the Playwright browser harness. It uses its own `app_e2e` database, Redis logical
+database and ports, applies migrations and the dev seed, starts the real web app and api, and
+checks the registration → sign-in → protected-page → sign-out path in Chromium.
+
+```sh
+pnpm --filter @app/e2e exec playwright install chromium   # once per machine
+pnpm e2e
+```
+
+The harness never deletes the development database or volumes. Test users are generated with
+unique emails, so repeat runs are expected to pass. Rules for writing browser tests (accessible
+locators, no timer sleeps, per-test data, saved login state) and debugging instructions are in
+[e2e/README.md](e2e/README.md).
+
 ## Environment variables
 
 `cp .env.example .env` gives you working local values; compose, the api and the Prisma CLI read
@@ -282,6 +298,7 @@ a nonempty `instanceId`, and readiness must return 503 without leaking connectio
 | `pnpm services:down`                       | Stop the dev services, keep the data                                                                             |
 | `pnpm services:reset`                      | Stop the dev services and delete their volumes                                                                   |
 | `pnpm db:migrate`                          | Apply the committed migrations (`prisma migrate deploy`)                                                         |
+| `pnpm e2e`                                 | Prepare the e2e stand and run browser tests                                                                      |
 | `pnpm db:migrate:dev`                      | Create and apply a new migration after a schema change (interactive)                                             |
 | `pnpm openapi:export`                      | Write `apps/api/dist/openapi.json` (see `docs/api-openapi.md`)                                                   |
 | `pnpm gen:api`                             | Export OpenAPI and regenerate the web REST client, hooks and mocks                                               |
@@ -318,6 +335,7 @@ cache (`FULL TURBO`).
 | `packages/contracts`      | Shared zod schemas, compiled package `@app/contracts`                                              |
 | `packages/config`         | ESLint presets (see its README), TS and Prettier config, `product.ts`                              |
 | `scripts`                 | Repo tooling: pin check, name guard, PR hygiene, `apply-repo-rules.sh`                             |
+| `e2e`                     | Playwright browser tests and their harness ([README](e2e/README.md))                               |
 | `tools/demo-walk`         | Recorded click-through of the app on the compose stand ([README](tools/demo-walk/README.md))       |
 | `.github`                 | CI and release workflows, rulesets as code, CODEOWNERS, PR template                                |
 | `compose.yaml`, `docker/` | Dev services (Postgres, Redis, SeaweedFS, API, web, Traefik) and Postgres init SQL                 |
