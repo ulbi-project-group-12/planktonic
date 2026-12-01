@@ -59,10 +59,8 @@ export function ChannelSettingsDialog({
   const dialogSessionRef = useRef(0);
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
-      reset(initialValues);
-    }
-    if (isOpen) {
       dialogSessionRef.current += 1;
+      reset(initialValues);
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, initialValues, reset]);
@@ -168,7 +166,8 @@ export function ChannelSettingsDialog({
               title={t('forbidden.title')}
               description={t('forbidden.hint')}
             />
-          ) : update.isError && !errors.name ? (
+          ) : update.isError &&
+            !(hasApiStatus(update.error, 409) && errors.name && !confirmArchive) ? (
             <Alert palette="danger" title={t('failed.title')} description={t('failed.hint')} />
           ) : null}
 
