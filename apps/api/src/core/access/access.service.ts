@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type {
   ChannelRole,
   ChannelType,
@@ -6,6 +6,7 @@ import type {
   WsRole,
 } from '../../generated/prisma/enums.js';
 import { AccessRepository } from './access.repository.js';
+import { apiError } from '../errors/api-error.js';
 
 const OWNER = 'OWNER' satisfies WsRole;
 const ADMIN = 'ADMIN' satisfies WsRole;
@@ -34,6 +35,7 @@ export type Permission =
   | 'project.read'
   | 'project.update'
   | 'channel.read'
+  | 'channel.message.send'
   | 'channel.create'
   | 'channel.manage';
 
@@ -43,8 +45,21 @@ export interface ChannelAccess {
   type: ChannelType;
   workspaceId: string;
   projectId: string | null;
-  archivedAt: Date | null;
+  /** Optional because plain read access ignores it; send and manage access treat a missing value as unknown. */
+  archivedAt?: Date | null;
 }
+
+/** Channel ACL inputs after their membership rows have been read under transaction row locks. */
+export interface ChannelAccessFacts {
+  channel: ChannelAccess;
+  workspaceRole: WsRole | null;
+  projectRole: ProjectRole | null;
+  channelRole: ChannelRole | null;
+}
+
+export type MessageSendFacts = Omit<ChannelAccessFacts, 'channel'> & {
+  channel: ChannelAccess & { archivedAt: Date | null };
+};
 
 export interface AccessScope {
   workspaceId?: string;
@@ -119,6 +134,17 @@ export class AccessService {
       return channel !== null && (await this.canReadChannel(user, channel));
     }
 
+    if (permission === 'channel.message.send') {
+      const channel =
+        scope.channel ??
+        (scope.channelId === undefined ? null : await this.repository.findChannel(scope.channelId));
+      return (
+        channel !== null &&
+        channel.archivedAt === null &&
+        (await this.canReadChannel(user, channel))
+      );
+    }
+
     if (permission === 'channel.create') {
       const { workspaceId, projectId } = scope;
       // Only a public or private channel of a project can be created through the API (UL-178);
@@ -144,7 +170,7 @@ export class AccessService {
         projectRole,
         channelRole,
         channel.type,
-        channel.archivedAt,
+        channel.archivedAt ?? null,
       );
     }
 
@@ -183,8 +209,9 @@ export class AccessService {
   }
 
   /**
-   * The channel management row of ADR-0002 §5 for roles already read under a row lock.
+   * The channel management row of ADR-0002 §5 for roles already read under transaction row locks.
    * `DM` and `GROUP` are never manageable through the API; archived channels are read-only.
+   * Active workspace membership is mandatory.
    */
   canManageChannel(
     workspaceRole: WsRole | null,
@@ -232,6 +259,28 @@ export class AccessService {
     );
   }
 
+  /** The `channel.read` row of ADR-0002 §4 for facts already read under transaction row locks. */
+  canReadChannelFacts({
+    channel,
+    workspaceRole,
+    projectRole,
+    channelRole,
+  }: ChannelAccessFacts): boolean {
+    if (workspaceRole === null) return false;
+    if (channel.type === 'PUBLIC') {
+      return channel.projectId !== null && projectRole !== null;
+    }
+    if (channel.type === 'PRIVATE') {
+      return channel.projectId !== null && projectRole !== null && channelRole !== null;
+    }
+    return channelRole !== null;
+  }
+
+  /** Sending is reading plus one extra fact: the channel must not be archived. */
+  canSendMessageFacts(facts: MessageSendFacts): boolean {
+    return facts.channel.archivedAt === null && this.canReadChannelFacts(facts);
+  }
+
   /**
    * The one place where channel visibility is decided (UL-178): a `PUBLIC` channel to members of
    * its project, a `PRIVATE` one to channel members who are also project members, a `DM` or
@@ -239,23 +288,15 @@ export class AccessService {
    * (ADR-0002 §4). A `channel_members` row alone grants nothing on a `PUBLIC` channel.
    */
   private async canReadChannel(user: { id: string }, channel: ChannelAccess): Promise<boolean> {
-    if (channel.type === 'PUBLIC') {
-      return (
-        channel.projectId !== null &&
-        (await this.isProjectMember(user, channel.workspaceId, channel.projectId))
-      );
-    }
-    if (channel.type === 'PRIVATE') {
-      return (
-        channel.projectId !== null &&
-        (await this.isProjectMember(user, channel.workspaceId, channel.projectId)) &&
-        (await this.repository.findChannelRole(user.id, channel.id)) !== null
-      );
-    }
-    return (
-      (await this.getWorkspaceRole(user, channel.workspaceId)) !== null &&
-      (await this.repository.findChannelRole(user.id, channel.id)) !== null
-    );
+    const workspaceRole = await this.getWorkspaceRole(user, channel.workspaceId);
+    if (workspaceRole === null) return false;
+    const projectRole =
+      channel.projectId === null
+        ? null
+        : await this.repository.findProjectRole(user.id, channel.workspaceId, channel.projectId);
+    const channelRole =
+      channel.type === 'PUBLIC' ? null : await this.repository.findChannelRole(user.id, channel.id);
+    return this.canReadChannelFacts({ channel, workspaceRole, projectRole, channelRole });
   }
 
   /** An active workspace member who also belongs to the project. */
@@ -277,7 +318,7 @@ export class AccessService {
   async assertCanRead(user: { id: string }, channelId: string) {
     const channel = await this.repository.findChannel(channelId);
     if (!channel || !(await this.canReadChannel(user, channel))) {
-      throw new NotFoundException('Channel not found');
+      throw apiError(404, 'channel.not_found');
     }
     return channel;
   }
@@ -289,9 +330,9 @@ export class AccessService {
   async assertCanWrite(user: { id: string }, channelId: string) {
     const channel = await this.assertCanRead(user, channelId);
     if (channel.archivedAt !== null) {
-      throw new ForbiddenException('Channel is archived');
+      throw apiError(403, 'message.send_forbidden');
     }
-    return channel;
+    return channel as ChannelAccess & { archivedAt: Date | null };
   }
 
   /**

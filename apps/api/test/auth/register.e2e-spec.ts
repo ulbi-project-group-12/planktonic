@@ -1,6 +1,11 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { ValidationErrorResponse, type RegisterRequest } from '@app/contracts';
+import {
+  PASSWORD_MIN_LENGTH,
+  USER_NAME_MIN_LENGTH,
+  ValidationErrorResponse,
+  type RegisterRequest,
+} from '@app/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApp } from '../../src/app.setup.js';
 import { AuthModule } from '../../src/modules/auth/auth.module.js';
@@ -9,6 +14,7 @@ import { LoginRepository } from '../../src/modules/auth/login/login.repository.j
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import { RegisterRepository } from '../../src/modules/auth/register/register.repository.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
+import { EmailLinkRepository } from '../../src/modules/auth/email-link/email-link.repository.js';
 
 const request: RegisterRequest = {
   name: 'Ada',
@@ -36,6 +42,8 @@ beforeAll(async () => {
     .overrideProvider(LoginRepository)
     .useValue({})
     .overrideProvider(SessionRepository)
+    .useValue({})
+    .overrideProvider(EmailLinkRepository)
     .useValue({})
     .overrideProvider(AuthRepository)
     .useValue({})
@@ -83,7 +91,9 @@ describe('POST /api/auth/register', () => {
     expect(ValidationErrorResponse.parse(await response.json()).issues).toEqual([
       {
         path: 'password',
-        message: 'Этот пароль слишком распространён или встречался в утечках. Выберите другой.',
+        code: 'auth.password_compromised',
+        message:
+          'This password is too common or has appeared in a data breach. Choose another one.',
       },
     ]);
     expect(create).not.toHaveBeenCalled();
@@ -117,6 +127,36 @@ describe('POST /api/auth/register', () => {
     },
   );
 
+  it('gives every validation issue a code and its params', async () => {
+    const response = await register({
+      name: ' ',
+      email: 'invalid',
+      password: 'short',
+      confirmPassword: 'other',
+    });
+
+    expect(response.status).toBe(400);
+    const error = ValidationErrorResponse.parse(await response.json());
+    expect(error.code).toBe('validation.failed');
+    expect(error.issues.map(({ path, code, params }) => ({ path, code, params }))).toEqual([
+      { path: 'name', code: 'validation.too_short', params: { minimum: USER_NAME_MIN_LENGTH } },
+      { path: 'email', code: 'validation.invalid_email', params: undefined },
+      {
+        path: 'password',
+        code: 'auth.password_too_short',
+        params: { minimum: PASSWORD_MIN_LENGTH },
+      },
+      { path: 'confirmPassword', code: 'auth.passwords_mismatch', params: undefined },
+    ]);
+  });
+
+  it('codes a missing field as required', async () => {
+    const response = await register({});
+
+    const error = ValidationErrorResponse.parse(await response.json());
+    expect(new Set(error.issues.map(({ code }) => code))).toEqual(new Set(['validation.required']));
+  });
+
   it('returns 409 with only the email conflict details', async () => {
     create.mockResolvedValue(null);
 
@@ -125,8 +165,9 @@ describe('POST /api/auth/register', () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
       statusCode: 409,
+      code: 'auth.email_taken',
       message: 'Email is already in use',
-      issues: [{ path: 'email', message: 'Email is already in use' }],
+      issues: [{ path: 'email', code: 'auth.email_taken', message: 'Email is already in use' }],
     });
     expect(create).toHaveBeenCalledOnce();
   });
@@ -139,6 +180,7 @@ describe('POST /api/auth/register', () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({
       statusCode: 500,
+      code: 'server.internal',
       message: 'Internal server error',
     });
     expect(create).toHaveBeenCalledOnce();

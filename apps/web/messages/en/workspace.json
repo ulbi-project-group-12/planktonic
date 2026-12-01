@@ -1,0 +1,40 @@
+{
+  "list": {
+    "title": "Your workspaces",
+    "create": "Create",
+    "loadFailed": "Couldn’t load workspaces",
+    "emptyTitle": "You don’t have any workspaces yet",
+    "emptyHint": "Create your first workspace to get started.",
+    "createFirst": "Create workspace"
+  },
+  "create": {
+    "stepName": "Step 1 of 2 — name and address",
+    "stepInvite": "Step 2 of 2 — {name}",
+    "progressName": "Step 1 of 2",
+    "progressInvite": "Step 2 of 2",
+    "titleName": "Create a workspace",
+    "titleInvite": "Invite members",
+    "failed": "Couldn’t create the workspace",
+    "name": "Name",
+    "namePlaceholder": "Marketing team",
+    "slug": "Address",
+    "slugHint": "The workspace address — Latin letters, digits and hyphens",
+    "slugPlaceholder": "my-team",
+    "continue": "Continue",
+    "back": "Back",
+    "open": "Open workspace",
+    "linkHint": "The link works only once. You can skip this — you can invite people later too.",
+    "validation": {
+      "nameRequired": "Enter a workspace name",
+      "nameTooLong": "Name must be {max} characters or fewer",
+      "slugInvalid": "Only Latin letters, digits and hyphens, no hyphen at the start or end",
+      "slugReserved": "This address is reserved"
+    }
+  },
+  "dashboard": {
+    "title": "The {product} workspace page is coming soon"
+  },
+  "settings": {
+    "title": "Workspace settings for {product} are coming soon"
+  }
+}

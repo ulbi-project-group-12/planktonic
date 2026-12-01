@@ -4,12 +4,14 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ErrorParams } from './errorParams';
 import type { InviteGet410Code } from './inviteGet410Code';
 import type { InviteGet410StatusCode } from './inviteGet410StatusCode';
 
 export type InviteGet410 = {
   statusCode: InviteGet410StatusCode;
+  code: InviteGet410Code;
+  params?: ErrorParams;
   message: string;
   error: string;
-  code: InviteGet410Code;
 };

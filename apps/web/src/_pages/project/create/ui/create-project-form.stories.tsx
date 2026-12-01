@@ -116,3 +116,6 @@ export const ServerError: Story = {
     ),
   ),
 };
+
+/** The form in Russian, whatever the toolbar says. */
+export const DefaultRussian: Story = { globals: { locale: 'ru' }, loaders: Default.loaders };

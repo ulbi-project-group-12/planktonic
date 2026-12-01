@@ -57,6 +57,8 @@ describe('pnpm openapi:export', () => {
       'patch /api/workspaces/{slug}/channels/{channelId} Channel_update',
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',
       'patch /api/workspaces/{slug}/projects/{key} Project_update',
+      'post /api/auth/email-link Auth_requestEmailLink',
+      'post /api/auth/email-link/verify Auth_verifyEmailLink',
       'post /api/auth/login Auth_login',
       'post /api/auth/logout Auth_logout',
       'post /api/auth/refresh Auth_refresh',
@@ -128,6 +130,7 @@ describe('pnpm openapi:export', () => {
       parameters: [
         { name: 'channelId', in: 'path', required: true, schema: { format: 'uuid' } },
         { name: 'afterSeq', in: 'query', required: false, schema: { type: 'string' } },
+        { name: 'beforeSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'limit', in: 'query', required: false, schema: { type: 'string' } },
       ],
       responses: {
@@ -147,16 +150,19 @@ describe('pnpm openapi:export', () => {
       (operation as { responses: Record<number, { content: Record<string, { schema: unknown }> }> })
         .responses[status]?.content['application/json']?.schema;
     expect(errorSchema(messages?.post, 400)).toMatchObject({
-      required: ['statusCode', 'message', 'issues'],
+      required: ['statusCode', 'code', 'message', 'issues'],
+    });
+    expect(errorSchema(messages?.post, 403)).toMatchObject({
+      required: ['statusCode', 'code', 'message', 'error'],
     });
     expect(errorSchema(messages?.post, 404)).toMatchObject({
-      required: ['statusCode', 'message', 'error'],
+      required: ['statusCode', 'code', 'message', 'error'],
     });
     expect(errorSchema(messages?.post, 409)).toMatchObject({
-      required: ['statusCode', 'message', 'error'],
+      required: ['statusCode', 'code', 'message', 'error'],
     });
     expect(errorSchema(messages?.get, 400)).toMatchObject({
-      required: ['statusCode', 'message', 'issues'],
+      required: ['statusCode', 'code', 'message', 'issues'],
     });
     expect(document.paths['/api/health']?.get).toMatchObject({
       responses: {

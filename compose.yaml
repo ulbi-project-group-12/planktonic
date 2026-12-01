@@ -82,6 +82,24 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  # Catches every letter the api sends in development (UL-458): SMTP on MAILPIT_SMTP_PORT, the web
+  # inbox at http://127.0.0.1:${MAILPIT_UI_PORT:-58025}. Nothing leaves the machine. Not part of
+  # the s3-init ready signal: the api starts without it and only mail sends would fail.
+  mailpit:
+    image: axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce # pushed 2026-11-07
+    environment:
+      MP_MAX_MESSAGES: 500
+    ports:
+      - 127.0.0.1:${MAILPIT_SMTP_PORT:-51025}:1025
+      - 127.0.0.1:${MAILPIT_UI_PORT:-58025}:8025
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
   # One-shot job: creates the dev bucket if it is missing; safe to re-run. It starts only when
   # postgres, redis and seaweedfs are all healthy, so its exit code 0 means the dev services are
   # ready: `docker compose wait s3-init` is the ready signal (`up --wait` fails on any one-shot).
@@ -139,10 +157,17 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-only-refresh-token-secret-not-for-production}
       # Local stand only: lets POST /api/debug/realtime/ping prove delivery across replicas.
       REALTIME_DEBUG: 'true'
+      # Letters go to Mailpit; links point at this stand's Traefik.
+      MAIL_TRANSPORT: smtp
+      SMTP_URL: smtp://mailpit:1025
+      MAIL_FROM: Dev <noreply@localhost.test>
+      APP_PUBLIC_URL: http://localhost:${TRAEFIK_PORT:-58080}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      mailpit:
         condition: service_healthy
     labels:
       - traefik.enable=true

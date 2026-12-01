@@ -19,10 +19,14 @@ pnpm db:seed
 
 `generate` writes the Prisma client to `src/generated/prisma` (git-ignored), which the seed
 imports. `@app/contracts` is read from its built `dist/index.js` at runtime. Turbo builds
-contracts and runs `generate` before `dev`, `build` and `test`, but `db:seed` and the commands
-below that call vitest directly do not.
-`pnpm db:seed` (`prisma db seed`, run by `tsx`) upserts one test user and one test channel,
-`00000000-0000-7000-8000-000000000001`.
+contracts and runs `generate` before `dev`, `build` and `test`; `db:seed` runs `generate` itself,
+but the commands below that call vitest directly do not.
+`pnpm db:seed` (`prisma db seed`, run by `tsx`) upserts the development fixtures: two users with
+the documented dev-only passwords, workspace `dev` (`owner@users.invalid` is the owner,
+`member@users.invalid` a member), project `DEV`, both users' project memberships and one test
+channel, `00000000-0000-7000-8000-000000000001`. The credentials are in the root README's
+[Development seed data](../../README.md#development-seed-data). The seed runs only with
+`NODE_ENV` unset, empty, `development` or `test`.
 
 Then `pnpm dev` (web + api) or `pnpm --filter @app/api dev` (api only) runs it in watch mode on
 http://127.0.0.1:3001/api. With the api running, try the messages endpoints:
@@ -231,6 +235,15 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   URL loses the `token` and `X-Amz-*` query params and the invite token of
   `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret in its
   path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
+- `redact` is the second net for values a manual log call or a future serializer accidentally
+  includes: the authorization, proxy-authorization, cookie, set-cookie, `x-hub-signature-256`
+  and Telegram secret headers of any `headers` object one level down (`req`, `res`, a socket
+  `handshake`), and the keys `token`, `accessToken`, `refreshToken`, `password`,
+  `passwordHash`, `secret`, `apiKey`, `auth`, `authorization`, `cookie`, `body`, `content`,
+  `prompt` and `completion`, directly on the logged object or one level inside it (`err`, `req`). It is no
+  license to log request objects or message rows: fast-redact paths are not recursive and do
+  not look into arrays, so the whitelist above stays the primary defence. A new credential
+  field name goes into `SENSITIVE_LOG_KEYS` in `src/core/logging/request-logging.ts`.
 - Levels are pino's numbers (30 info, 40 warn, 50 error). A 5xx response or a response
   stream error is logged at error, everything else at info (a client that hangs up early too). `API_LOG_LEVEL` sets the threshold: one of
   `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.
@@ -266,7 +279,7 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 | `generate`         | `prisma generate`                                               |
 | `db:migrate`       | `prisma migrate deploy` (committed migrations)                  |
 | `db:migrate:dev`   | `prisma migrate dev` (new migration, interactive)               |
-| `db:seed`          | `prisma db seed` (test user and channel)                        |
+| `db:seed`          | `prisma generate`, then `prisma db seed` (development fixtures) |
 | `typecheck`        | `tsc --noEmit`                                                  |
 | `lint`             | ESLint with the `nest()` preset, `--max-warnings=0`             |
 | `test`             | `vitest run`                                                    |

@@ -1,0 +1,26 @@
+// Emailed sign-in links (UL-458): one letter carries a link token and a 6-digit code. Only their
+// hashes are stored: sha256 of the token, an HMAC of the code bound to the row id. At most one
+// live link per user (unused, not superseded): sign_in_links_live_user_key, a partial unique
+// index written in SQL because Prisma cannot express it.
+model SignInLink {
+  id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  tokenHash        String    @unique @map("token_hash")
+  codeHash         String    @map("code_hash")
+  /// Wrong codes entered for this link; the code stops working at the limit, the token does not.
+  codeAttempts     Int       @default(0) @map("code_attempts")
+  /// In-app path to open after signing in (e.g. an invite page). Kept here, never in the link,
+  /// because it can carry a secret (an invite token) and link paths and queries reach access logs.
+  nextPath         String?   @map("next_path")
+  requestIp        String?   @map("request_ip")
+  requestUserAgent String?   @map("request_user_agent")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt           DateTime? @map("used_at") @db.Timestamptz(3)
+  supersededAt     DateTime? @map("superseded_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("sign_in_links")
+}

@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { LoginAttemptsConnection } from './login-attempts.connection.js';
 import { LoginAttemptsStore } from './login-attempts.store.js';
 import { LoginRepository } from './login.repository.js';
+import { SessionIssuer } from '../session/session-issuer.js';
 import { LoginService } from './login.service.js';
 import { SessionRepository } from '../session/session.repository.js';
 
@@ -43,6 +44,7 @@ async function setup(
   const moduleRef = await Test.createTestingModule({
     providers: [
       LoginService,
+      SessionIssuer,
       {
         provide: LoginAttemptsConnection,
         useValue: {

@@ -28,3 +28,6 @@ export const Mocked: Story = { loaders: withApiMocks() };
 export const Unavailable: Story = {
   loaders: withApiMocks(http.get('*/api/health', () => new HttpResponse(null, { status: 503 }))),
 };
+
+/** The page in Russian, whatever the toolbar says. */
+export const MockedRussian: Story = { globals: { locale: 'ru' }, loaders: Mocked.loaders };

@@ -64,7 +64,7 @@ describe('RegisterForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<RegisterForm next={next} />);
+    renderWithApi(<RegisterForm next={next} />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -82,7 +82,7 @@ describe('RegisterForm', () => {
 
   it('toggles each password visibility independently', async () => {
     const user = userEvent.setup();
-    renderWithApi(<RegisterForm />);
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
 
     const password = screen.getByLabelText(/^Пароль/);
     expect(password).toHaveAccessibleDescription('Не короче 15 символов');
@@ -116,7 +116,7 @@ describe('RegisterForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<RegisterForm />);
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
 
     await fill(user, { name: 'A', email: 'not-an-email', password: 'short', confirm: 'other' });
     await user.click(submit());
@@ -142,7 +142,7 @@ describe('RegisterForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<RegisterForm />);
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
 
     await fill(user, { terms: 'no' });
     expect(submit()).toBeDisabled();
@@ -168,7 +168,7 @@ describe('RegisterForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<RegisterForm />);
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -192,7 +192,7 @@ describe('RegisterForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<RegisterForm />);
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -208,7 +208,7 @@ describe('RegisterForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<RegisterForm />);
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -221,7 +221,7 @@ describe('RegisterForm', () => {
   it('shows a banner on a network error and keeps the entered values', async () => {
     server.use(http.post('*/api/auth/register', () => HttpResponse.error()));
     const user = userEvent.setup();
-    renderWithApi(<RegisterForm />);
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -252,7 +252,7 @@ describe('RegisterForm', () => {
       );
     });
     const user = userEvent.setup();
-    renderWithApi(<RegisterForm />);
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -288,7 +288,7 @@ describe('RegisterForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<RegisterForm />);
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
 
     await fill(user);
     await user.click(submit());
@@ -301,5 +301,52 @@ describe('RegisterForm', () => {
     await waitFor(() => {
       expect(push).toHaveBeenCalledWith('/login');
     });
+  });
+});
+
+describe('in English', () => {
+  it('labels the form and explains every error in English', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'en' });
+
+    expect(screen.getByLabelText('Name')).toHaveAttribute('placeholder', 'Ada Lovelace');
+    const password = screen.getByLabelText(/^Password/);
+    expect(password).toHaveAccessibleDescription('At least 15 characters');
+    expect(screen.getByRole('button', { name: 'Show password' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Show repeated password' })).toBeVisible();
+
+    await user.type(screen.getByLabelText('Name'), 'A');
+    await user.type(screen.getByLabelText('Email'), 'not-an-email');
+    await user.type(password, 'short');
+    await user.type(screen.getByLabelText('Repeat password'), 'other');
+    // The submit stays disabled until the terms are accepted.
+    await user.click(screen.getByRole('checkbox', { name: 'I agree to the terms of use' }));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText('Name must be 2 to 15 characters')).toBeVisible();
+    expect(screen.getByText('Enter a valid email')).toBeVisible();
+    expect(screen.getByText('Password must be at least 15 characters')).toBeVisible();
+    expect(screen.getByText('Passwords don’t match')).toBeVisible();
+  });
+
+  it('puts the API conflict on the email field in English', async () => {
+    server.use(
+      http.post('*/api/auth/register', () =>
+        HttpResponse.json(
+          { statusCode: 409, code: 'auth.email_taken', message: 'Email taken' },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'en' });
+    await user.type(screen.getByLabelText('Name'), 'Ada');
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await user.type(screen.getByLabelText(/^Password/), PASSWORD);
+    await user.type(screen.getByLabelText('Repeat password'), PASSWORD);
+    await user.click(screen.getByRole('checkbox', { name: 'I agree to the terms of use' }));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText(/This email is already registered/)).toBeVisible();
   });
 });

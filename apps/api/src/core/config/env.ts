@@ -2,6 +2,7 @@
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
 import { z } from 'zod';
+import { productNameFromFile } from '../mail/product-name.js';
 
 /** `.env.example` documents `NAME=` (empty) as "use the default", so empty means unset. */
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
@@ -45,6 +46,36 @@ export const envSchema = z.object({
   ),
   JWT_ACCESS_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
   JWT_REFRESH_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
+  // Mail (UL-458, docs/mail.md). The transport that sends letters: `resend` (HTTP API, servers),
+  // `smtp` (any SMTP server; Mailpit locally), `log` (writes one line per letter without its body
+  // or recipient; development and tests only) or `disabled` (nothing is sent and email sign-in
+  // answers 503). Unset picks resend when RESEND_API_KEY is set, smtp when SMTP_URL is, and
+  // otherwise log, except in production, which must choose explicitly (see `mailRules`).
+  MAIL_TRANSPORT: z.preprocess(
+    emptyAsUnset,
+    z.enum(['resend', 'smtp', 'log', 'disabled']).optional(),
+  ),
+  // Sender of every letter, e.g. `Product <noreply@example.com>`; its domain must be
+  // verified with the provider.
+  MAIL_FROM: z.preprocess(emptyAsUnset, z.string().trim().min(3).max(320).optional()),
+  RESEND_API_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // The product's display name in letters; the image exports it from the PRODUCT_NAME build arg.
+  PRODUCT_NAME: z.preprocess(emptyAsUnset, z.string().trim().min(1).max(80).optional()),
+  // smtp://host:port or smtps://user:pass@host:port.
+  SMTP_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^smtps?$/ }).optional()),
+  // Origin of the web app that letters link to, e.g. https://app.example.com. Links are built
+  // from this value only, never from the request's Host header. Unset means the local web app,
+  // http://localhost:3000, except in production with a real transport, where it is required.
+  APP_PUBLIC_URL: z.preprocess(
+    emptyAsUnset,
+    z
+      .url({ protocol: /^https?$/ })
+      // Links append `/login/link?…#…`: a query or fragment here would swallow that path.
+      .refine((value) => !value.includes('?') && !value.includes('#'), {
+        message: 'must be an origin without a query or fragment',
+      })
+      .optional(),
+  ),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(
@@ -57,6 +88,69 @@ export const envSchema = z.object({
 });
 
 export type Env = z.output<typeof envSchema>;
+
+export type MailTransportName = 'resend' | 'smtp' | 'log' | 'disabled';
+
+/** The transport the api uses: the explicit choice, or the one the configured variables imply. */
+export function resolveMailTransport(
+  env: Pick<Env, 'MAIL_TRANSPORT' | 'RESEND_API_KEY' | 'SMTP_URL'>,
+): MailTransportName {
+  if (env.MAIL_TRANSPORT) return env.MAIL_TRANSPORT;
+  if (env.RESEND_API_KEY) return 'resend';
+  if (env.SMTP_URL) return 'smtp';
+  return 'log';
+}
+
+/**
+ * Mail problems that stop the api at startup. Production never falls back to `log`: a server that
+ * silently drops sign-in letters looks broken to users and healthy to us, so it must name a real
+ * transport or say `disabled` on purpose.
+ */
+function mailRules(env: Env): { path: string; message: string }[] {
+  const problems: { path: string; message: string }[] = [];
+  const transport = resolveMailTransport(env);
+  const production = env.NODE_ENV === 'production';
+  if (production && env.MAIL_TRANSPORT === undefined && transport === 'log') {
+    problems.push({
+      path: 'MAIL_TRANSPORT',
+      message: 'production needs resend or smtp with their settings, or disabled',
+    });
+  }
+  if (production && env.MAIL_TRANSPORT === 'log') {
+    problems.push({ path: 'MAIL_TRANSPORT', message: 'log is for development and tests only' });
+  }
+  if (transport === 'resend' && !env.RESEND_API_KEY) {
+    problems.push({ path: 'RESEND_API_KEY', message: 'is required for MAIL_TRANSPORT=resend' });
+  }
+  if (transport === 'smtp' && !env.SMTP_URL) {
+    problems.push({ path: 'SMTP_URL', message: 'is required for MAIL_TRANSPORT=smtp' });
+  }
+  if (
+    production &&
+    (transport === 'resend' || transport === 'smtp') &&
+    !env.PRODUCT_NAME &&
+    !productNameFromFile()
+  ) {
+    problems.push({
+      path: 'PRODUCT_NAME',
+      message: "is required for letters in production (or the image's product-name file)",
+    });
+  }
+  if ((transport === 'resend' || transport === 'smtp') && !env.MAIL_FROM) {
+    problems.push({ path: 'MAIL_FROM', message: `is required for MAIL_TRANSPORT=${transport}` });
+  }
+  if (production && (transport === 'resend' || transport === 'smtp') && !env.APP_PUBLIC_URL) {
+    problems.push({ path: 'APP_PUBLIC_URL', message: 'is required to put links in letters' });
+  }
+  return problems;
+}
+
+const LOCAL_WEB_ORIGIN = 'http://localhost:3000';
+
+/** The origin letters link to, without a trailing slash. */
+export function appPublicUrl(env: Pick<Env, 'APP_PUBLIC_URL'>): string {
+  return (env.APP_PUBLIC_URL ?? LOCAL_WEB_ORIGIN).replace(/\/+$/, '');
+}
 
 // One shared secret would let a 7-day refresh token pass as an access token and the reverse.
 const distinctTokenSecrets = envSchema.refine(
@@ -72,9 +166,15 @@ const distinctListenerPorts = distinctTokenSecrets.refine(
   { path: ['API_METRICS_PORT'], message: 'must differ from API_PORT' },
 );
 
+const mailConfigured = distinctListenerPorts.superRefine((env, context) => {
+  for (const { path, message } of mailRules(env)) {
+    context.addIssue({ code: 'custom', path: [path], message });
+  }
+});
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = distinctListenerPorts.safeParse(raw);
+  const result = mailConfigured.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,

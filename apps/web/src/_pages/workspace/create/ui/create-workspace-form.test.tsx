@@ -34,7 +34,7 @@ describe('CreateWorkspaceForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'Команда маркетинга');
     expect(screen.getByLabelText(/Адрес/)).toHaveValue('komanda-marketinga');
@@ -54,7 +54,7 @@ describe('CreateWorkspaceForm', () => {
 
   it('offers an invite link for the created workspace on step 2', async () => {
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     await user.click(continueButton());
@@ -66,7 +66,7 @@ describe('CreateWorkspaceForm', () => {
 
   it('goes back to step 1 keeping the entered values', async () => {
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'Back Team');
     await user.click(continueButton());
@@ -91,7 +91,7 @@ describe('CreateWorkspaceForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'Repeat Team');
     await user.click(continueButton());
@@ -119,7 +119,7 @@ describe('CreateWorkspaceForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
     const nameInput = screen.getByLabelText(/Название/);
     const slugInput = screen.getByLabelText(/Адрес/);
 
@@ -153,7 +153,7 @@ describe('CreateWorkspaceForm', () => {
       ),
     );
     const user = userEvent.setup();
-    const { queryClient } = renderWithApi(<CreateWorkspaceForm />);
+    const { queryClient } = renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
     // The shell's switcher loaded the list before the form was opened.
     queryClient.setQueryData(getWorkspaceListQueryKey(), []);
 
@@ -166,7 +166,7 @@ describe('CreateWorkspaceForm', () => {
 
   it('stops suggesting once the address was edited by hand', async () => {
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     const slug = screen.getByLabelText(/Адрес/);
     await user.type(slug, 'hq');
@@ -177,7 +177,7 @@ describe('CreateWorkspaceForm', () => {
 
   it('does not bring the suggestion back after the address was fully cleared', async () => {
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'Команда маркетинга');
     const slug = screen.getByLabelText(/Адрес/);
@@ -196,7 +196,7 @@ describe('CreateWorkspaceForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     const slug = screen.getByLabelText(/Адрес/);
     await user.clear(slug);
@@ -226,7 +226,7 @@ describe('CreateWorkspaceForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     await user.click(continueButton());
@@ -248,7 +248,7 @@ describe('CreateWorkspaceForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     await user.click(continueButton());
@@ -278,7 +278,7 @@ describe('CreateWorkspaceForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     const submit = continueButton();
@@ -306,7 +306,7 @@ describe('CreateWorkspaceForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     await user.click(continueButton());
@@ -333,7 +333,7 @@ describe('CreateWorkspaceForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     const submit = continueButton();
@@ -354,7 +354,7 @@ describe('CreateWorkspaceForm', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     await user.click(continueButton());
@@ -367,7 +367,7 @@ describe('CreateWorkspaceForm', () => {
   it('shows a banner on a network error and keeps the entered values', async () => {
     server.use(http.post('/api/workspaces', () => HttpResponse.error()));
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     await user.click(continueButton());
@@ -394,7 +394,7 @@ describe('CreateWorkspaceForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     const submit = continueButton();
@@ -422,7 +422,7 @@ describe('CreateWorkspaceForm', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<CreateWorkspaceForm />);
+    renderWithApi(<CreateWorkspaceForm />, { locale: 'ru' });
 
     await user.type(screen.getByLabelText(/Название/), 'My Team');
     const submit = continueButton();
@@ -431,5 +431,72 @@ describe('CreateWorkspaceForm', () => {
     await waitFor(() => expect(submit).toBeDisabled());
     release();
     await screen.findByText('Пригласите участников');
+  });
+});
+
+describe('CreateWorkspaceForm — in English', () => {
+  beforeEach(() => {
+    push.mockClear();
+  });
+
+  it('labels both steps in English', async () => {
+    server.use(
+      http.post('/api/workspaces', () =>
+        HttpResponse.json({ id: 'ws-1', name: 'Marketing', slug: 'marketing' }, { status: 201 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<CreateWorkspaceForm />);
+
+    expect(screen.getByRole('heading', { name: 'Create a workspace' })).toBeVisible();
+    expect(screen.getByText('Step 1 of 2 — name and address')).toBeVisible();
+    expect(screen.getByPlaceholderText('Marketing team')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
+
+    await user.type(screen.getByLabelText(/Name/), 'Marketing');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('heading', { name: 'Invite members' })).toBeVisible();
+    expect(screen.getByText('Step 2 of 2 — Marketing')).toBeVisible();
+    expect(
+      screen.getByText(
+        'The link works only once. You can skip this — you can invite people later too.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Open workspace' })).toBeVisible();
+  });
+
+  it('shows validation errors in English', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<CreateWorkspaceForm />);
+
+    await user.type(screen.getByLabelText(/Address/), 'bad address!');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByText('Enter a workspace name')).toBeVisible();
+    expect(
+      screen.getByText('Only Latin letters, digits and hyphens, no hyphen at the start or end'),
+    ).toBeVisible();
+  });
+
+  it('shows the taken address in English', async () => {
+    server.use(
+      http.post('/api/workspaces', () =>
+        HttpResponse.json(
+          { statusCode: 409, message: 'Workspace slug is already taken', error: 'Conflict' },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<CreateWorkspaceForm />);
+
+    await user.type(screen.getByLabelText(/Name/), 'My Team');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(
+      await screen.findByText('This address is already taken. Choose another one.'),
+    ).toBeVisible();
   });
 });

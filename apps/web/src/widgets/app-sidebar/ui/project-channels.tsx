@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock } from 'lucide-react';
 import { useChannels } from '@/entities/channel';
 import { routes } from '@/shared/config';
@@ -19,12 +20,13 @@ interface ProjectChannelsProps {
  * state is on the channel page itself.
  */
 export function ProjectChannels({ workspaceSlug, projectKey }: ProjectChannelsProps) {
+  const t = useTranslations('channel.sidebar');
   const pathname = usePathname();
   const channels = useChannels(workspaceSlug, projectKey);
 
   if (channels.isPending) {
     return (
-      <div className="px-1 pl-7" role="status" aria-label="Загружаем каналы">
+      <div className="px-1 pl-7" role="status" aria-label={t('loading')}>
         <Skeleton className="h-9 rounded-button" />
       </div>
     );
@@ -33,7 +35,7 @@ export function ProjectChannels({ workspaceSlug, projectKey }: ProjectChannelsPr
   if (channels.isError) {
     return (
       <p role="alert" className="px-3 py-1 pl-7 text-caption text-fg-muted">
-        Не удалось загрузить каналы.
+        {t('loadFailed')}
       </p>
     );
   }
@@ -41,14 +43,14 @@ export function ProjectChannels({ workspaceSlug, projectKey }: ProjectChannelsPr
   if (channels.data.length === 0) return null;
 
   return (
-    <nav aria-label="Каналы проекта" className="flex flex-col gap-1 pl-4">
+    <nav aria-label={t('label')} className="flex flex-col gap-1 pl-4">
       {channels.data.map((channel) => {
         const href = routes.channel(workspaceSlug, channel.id);
         const Icon = channel.type === 'PUBLIC' ? Hash : Lock;
         const isArchived = channel.archivedAt !== null;
         return (
           <NavItem key={channel.id} href={href} active={pathname === href}>
-            <Icon className="size-4 shrink-0" />
+            <Icon className="size-4 shrink-0" aria-hidden />
             {/* A name can be 80 characters without a space: one line, the rest in the title. */}
             <span className="truncate" title={channel.name}>
               {channel.name}
@@ -56,7 +58,7 @@ export function ProjectChannels({ workspaceSlug, projectKey }: ProjectChannelsPr
             {isArchived ? (
               <span className="ml-auto inline-flex items-center gap-1 text-caption text-fg-muted">
                 <Archive className="size-3.5" aria-hidden />
-                Архив
+                {t('archived')}
               </span>
             ) : null}
           </NavItem>

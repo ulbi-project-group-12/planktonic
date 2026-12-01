@@ -33,7 +33,7 @@ export class InviteController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(404, 'Invite not found', InviteNotFoundResponseSchema)
   @ApiZodResponse(410, 'Invite is no longer valid', InviteGoneResponseSchema)
@@ -52,7 +52,7 @@ export class InviteController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(403, 'Invitation revocation forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Invite not found', HttpErrorResponse)
@@ -71,7 +71,7 @@ export class InviteController {
   @ApiZodResponse(
     401,
     'Authentication required',
-    HttpErrorResponse.pick({ statusCode: true, message: true }),
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
   )
   @ApiZodResponse(403, 'Invitation acceptance forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Invite not found', InviteNotFoundResponseSchema)

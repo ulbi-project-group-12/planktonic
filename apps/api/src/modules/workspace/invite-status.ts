@@ -11,7 +11,7 @@ export function requireActiveInvite<T extends InviteState>(invite: T | null, now
   if (!invite) {
     const response: InviteNotFoundResponse = {
       statusCode: 404,
-      code: 'invite_not_found',
+      code: 'invite.not_found',
       message: 'Invite not found',
       error: 'Not Found',
     };
@@ -19,11 +19,11 @@ export function requireActiveInvite<T extends InviteState>(invite: T | null, now
   }
 
   const code = invite.revokedAt
-    ? 'invite_revoked'
+    ? 'invite.revoked'
     : invite.consumedAt
-      ? 'invite_consumed'
+      ? 'invite.consumed'
       : invite.expiresAt <= now
-        ? 'invite_expired'
+        ? 'invite.expired'
         : undefined;
 
   if (code) {

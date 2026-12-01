@@ -1,7 +1,7 @@
 # apps/api image: multi-stage pnpm build of the NestJS api (D-16).
 # Build from the repo root: docker build -f apps/api/Dockerfile .
 # No product name in this file, so it stays rename-proof (D-34). The apps take the name from
-# @app/config/product at build time; the PRODUCT_NAME build-arg is exported for future runtime use.
+# @app/config/product at build time; the PRODUCT_NAME build-arg is exported and read at runtime (letters).
 # OCI labels come from docker/metadata-action in release.yml, not from this file.
 # Base: node:26.13.0-alpine3.24, digest built 2026-11-05 (amd64 19:25Z, arm64 20:10Z). It is
 # younger than 14 days until 2026-11-19 and kept under the Phase 1 D-29 exception until then
@@ -33,6 +33,11 @@ RUN pnpm --filter @app/api build
 # Copies the package `files` (dist and the migration inputs), package.json and production
 # node_modules only.
 RUN pnpm --filter @app/api deploy --prod /out
+# The product's display name for letters, from the one place it is spelled (D-07). The runtime
+# cannot import @app/config (a dev dependency with TypeScript source), so the name ships as a
+# file next to dist; a PRODUCT_NAME env value still wins (core/mail/product-name.ts).
+RUN sed -n "s/^export const PRODUCT_DISPLAY_NAME = '\\(.*\\)';$/\\1/p" packages/config/product.ts > /out/product-name \
+  && test -s /out/product-name
 
 # --- runtime: dist + production dependencies, non-root ---
 FROM node:26.13.0-alpine3.24@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216 AS runtime

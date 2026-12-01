@@ -25,7 +25,7 @@ export class MessagesController {
   @HttpCode(201)
   @ApiZodResponse(201, 'The stored message, new or retried', MessageResponse)
   @ApiZodResponse(400, 'The channel id or the body failed its contract', ValidationErrorResponse)
-  @ApiZodResponse(403, 'Channel is archived', HttpErrorResponse)
+  @ApiZodResponse(403, 'Sending to this channel is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
   @ApiZodResponse(409, 'clientMsgId was already used in another channel', HttpErrorResponse)
   async create(
@@ -42,7 +42,7 @@ export class MessagesController {
     return message;
   }
 
-  /** `?afterSeq=&limit=` (both optional, strings on the wire; see `GetMessagesQuery`). */
+  /** `?afterSeq=` / `?beforeSeq=` / `?limit=` (optional strings on the wire; see `GetMessagesQuery`). */
   @Get()
   @ApiZodResponse(200, 'One page of the channel, oldest first', GetMessagesResponse)
   @ApiZodResponse(400, 'The channel id or the query failed its contract', ValidationErrorResponse)

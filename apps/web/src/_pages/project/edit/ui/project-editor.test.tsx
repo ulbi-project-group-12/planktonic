@@ -29,7 +29,7 @@ it('blocks a direct visit when the server denies edit access', async () => {
   server.use(
     http.get(`${url}/${key}`, () => HttpResponse.json({ ...original, canEditProject: false })),
   );
-  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
   expect(await screen.findByText('Нет права редактировать проект')).toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Название' })).not.toBeInTheDocument();
 });
@@ -52,6 +52,7 @@ it('updates both project queries after saving and returns to the project', async
       <ProjectList />
       <ProjectEditor workspaceSlug={slug} projectKey={key} />
     </>,
+    { locale: 'ru' },
   );
 
   const name = await screen.findByRole('textbox', { name: 'Название' });
@@ -81,7 +82,7 @@ it('shows Russian validation messages and sends nothing for an empty name', asyn
     }),
   );
   const user = userEvent.setup();
-  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
 
   await user.clear(await screen.findByRole('textbox', { name: 'Название' }));
   await user.type(screen.getByRole('textbox', { name: 'Название' }), '   ');
@@ -104,7 +105,9 @@ it('refreshes the cached edit right when saving is forbidden', async () => {
     }),
   );
   const user = userEvent.setup();
-  const { queryClient } = renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+  const { queryClient } = renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+  });
 
   await screen.findByRole('textbox', { name: 'Название' });
   await user.click(screen.getByRole('button', { name: 'Сохранить' }));
@@ -125,7 +128,7 @@ it('clears a failed-save banner once a field is edited', async () => {
     ),
   );
   const user = userEvent.setup();
-  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
 
   const name = await screen.findByRole('textbox', { name: 'Название' });
   await user.click(screen.getByRole('button', { name: 'Сохранить' }));
@@ -147,7 +150,9 @@ it('returns to the project even if the refetch after saving takes the edit right
     }),
   );
   const user = userEvent.setup();
-  const { queryClient } = renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+  const { queryClient } = renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+  });
 
   const name = await screen.findByRole('textbox', { name: 'Название' });
   await user.clear(name);
@@ -160,4 +165,29 @@ it('returns to the project even if the refetch after saving takes the edit right
   expect(queryClient.getQueryData(projectKeys.detail(slug, key))).toMatchObject({
     name: 'Новый сайт',
   });
+});
+
+it('speaks English in English, validation included', async () => {
+  server.use(
+    http.get(`${url}/${key}`, () => HttpResponse.json({ ...original, canEditProject: true })),
+  );
+  const user = userEvent.setup();
+  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+
+  expect(await screen.findByRole('heading', { name: 'Edit project' })).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Key' })).toHaveValue(key);
+  expect(screen.getByRole('link', { name: 'Cancel' })).toBeInTheDocument();
+  await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByText('Enter a project name')).toBeInTheDocument();
+});
+
+it('says in English that the edit right is missing', async () => {
+  server.use(
+    http.get(`${url}/${key}`, () => HttpResponse.json({ ...original, canEditProject: false })),
+  );
+  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
+  expect(await screen.findByText('You can’t edit this project')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to project' })).toBeInTheDocument();
 });

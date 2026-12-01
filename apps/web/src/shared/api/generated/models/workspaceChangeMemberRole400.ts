@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { WorkspaceChangeMemberRole400Code } from './workspaceChangeMemberRole400Code';
 import type { WorkspaceChangeMemberRole400IssuesItem } from './workspaceChangeMemberRole400IssuesItem';
 import type { WorkspaceChangeMemberRole400StatusCode } from './workspaceChangeMemberRole400StatusCode';
 
 export type WorkspaceChangeMemberRole400 = {
   statusCode: WorkspaceChangeMemberRole400StatusCode;
+  code: WorkspaceChangeMemberRole400Code;
   message: string;
   issues: WorkspaceChangeMemberRole400IssuesItem[];
 };

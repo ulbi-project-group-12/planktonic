@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ValidationErrorResponse } from '../errors.js';
+import { ValidationErrorResponse, ValidationIssue } from '../errors.js';
 import { UserName } from '../user.js';
 
 /** Longest address a mailbox can have (RFC 5321 path limit); also keeps `lower(email)` indexable. */
@@ -27,7 +27,8 @@ export const RegisterRequestSchema = z
       .max(PASSWORD_MAX_LENGTH)
       // String.length counts UTF-16 units. Count Unicode code points for the minimum.
       .refine((password) => Array.from(password).length >= PASSWORD_MIN_LENGTH, {
-        message: `Password must be at least ${String(PASSWORD_MIN_LENGTH)} characters long`,
+        error: `Password must be at least ${String(PASSWORD_MIN_LENGTH)} characters long`,
+        params: { code: 'auth.password_too_short', minimum: PASSWORD_MIN_LENGTH },
       })
       .meta({
         minLength: PASSWORD_MIN_LENGTH,
@@ -45,7 +46,8 @@ export const RegisterRequestSchema = z
   })
   .refine(({ password, confirmPassword }) => password === confirmPassword, {
     path: ['confirmPassword'],
-    message: 'Passwords must match',
+    error: 'Passwords must match',
+    params: { code: 'auth.passwords_mismatch' },
   });
 
 export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
@@ -60,7 +62,8 @@ export type RegisterResponse = z.infer<typeof RegisterResponseSchema>;
 
 export const RegisterConflictResponseSchema = ValidationErrorResponse.extend({
   statusCode: z.literal(409),
-  issues: z.array(z.object({ path: z.literal('email'), message: z.string() })).min(1),
+  code: z.literal('auth.email_taken'),
+  issues: z.array(ValidationIssue.extend({ path: z.literal('email') })).min(1),
 });
 
 export type RegisterConflictResponse = z.infer<typeof RegisterConflictResponseSchema>;

@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { AuthRegister409Code } from './authRegister409Code';
 import type { AuthRegister409IssuesItem } from './authRegister409IssuesItem';
 import type { AuthRegister409StatusCode } from './authRegister409StatusCode';
 
 export type AuthRegister409 = {
   statusCode: AuthRegister409StatusCode;
+  code: AuthRegister409Code;
   message: string;
   /** @minItems 1 */
   issues: AuthRegister409IssuesItem[];

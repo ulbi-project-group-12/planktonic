@@ -153,17 +153,22 @@ describe('ChannelResponseSchema', () => {
 });
 
 it('requires a name field issue for a channel name conflict', () => {
-  const error = { statusCode: 409, message: 'Name taken', error: 'Conflict' };
+  const error = {
+    statusCode: 409,
+    code: 'channel.name_taken',
+    message: 'Name taken',
+    error: 'Conflict',
+  };
   expect(
     ChannelNameConflictResponseSchema.safeParse({
       ...error,
-      issues: [{ path: 'name', message: 'Taken' }],
+      issues: [{ path: 'name', code: 'channel.name_taken', message: 'Taken' }],
     }).success,
   ).toBe(true);
   expect(
     ChannelNameConflictResponseSchema.safeParse({
       ...error,
-      issues: [{ path: 'key', message: 'Taken' }],
+      issues: [{ path: 'key', code: 'channel.name_taken', message: 'Taken' }],
     }).success,
   ).toBe(false);
 });

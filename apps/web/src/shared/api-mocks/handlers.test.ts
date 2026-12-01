@@ -2,7 +2,7 @@ import { MessageSeq, RegisterResponseSchema } from '@app/contracts';
 import { expect, it, vi } from 'vitest';
 import { getAuthRegisterMockHandler409, getMessagesListResponseMock } from '.';
 import { ApiError, authRegister, messagesList } from '../api';
-import { createApiHandlers } from '.';
+import { createApiHandlers, MOCK_EMAIL_LINK_CODE } from '.';
 import { server } from '../api-mocks-node';
 
 const registration = {
@@ -32,8 +32,11 @@ it('mocks registration through the default handler set without a backend', async
 it('lets one test replace a response with a generated error handler', async () => {
   const body = {
     statusCode: 409 as const,
+    code: 'auth.email_taken' as const,
     message: 'Email is taken',
-    issues: [{ path: 'email' as const, message: 'Email is taken' }],
+    issues: [
+      { path: 'email' as const, code: 'auth.email_taken' as const, message: 'Email is taken' },
+    ],
   };
   server.use(getAuthRegisterMockHandler409(body));
 
@@ -46,12 +49,44 @@ it('restores the default response after a test that overrode it', async () => {
   await expect(authRegister(registration)).resolves.toMatchObject({ name: 'Ada' });
 });
 
-it('generates message sequence numbers the contract accepts', async () => {
+it('generates message sequence numbers the contract accepts', () => {
   for (const message of getMessagesListResponseMock().messages) {
     expect(MessageSeq.safeParse(message.seq).success).toBe(true);
   }
-  const page = await messagesList('019a8f00-0000-7000-8000-000000000001');
-  expect(page.messages.every((message) => MessageSeq.safeParse(message.seq).success)).toBe(true);
+});
+
+it('stores posted messages, pages them and answers a retry with the same row', async () => {
+  await postWorkspace({ name: 'Message Team', slug: 'msg-team' });
+  await postProject('msg-team', { name: 'Web', key: 'WEB' });
+  const createdChannel = await fetch(
+    'http://api.example.invalid/api/workspaces/msg-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'general' }),
+    },
+  );
+  const channel = (await createdChannel.json()) as { id: string };
+  const clientMsgId = '019a8f00-0000-7000-8000-000000000111';
+  const post = () =>
+    fetch(`http://api.example.invalid/api/channels/${channel.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientMsgId, body: 'hello' }),
+    });
+
+  const created = await post();
+  expect(created.status).toBe(201);
+  const message = (await created.json()) as { id: string; seq: string };
+  expect(MessageSeq.safeParse(message.seq).success).toBe(true);
+  const retry = await post();
+  expect(retry.status).toBe(201);
+  expect(await retry.json()).toMatchObject({ id: message.id, seq: message.seq });
+
+  const page = await messagesList(channel.id, { limit: '50' });
+  expect(page.messages).toHaveLength(1);
+  expect(page.messages[0]).toMatchObject({ id: message.id, body: 'hello' });
+  expect(page.hasMore).toBe(false);
 });
 
 // Workspace operations share an in-memory list, so each test uses its own slug.
@@ -121,7 +156,7 @@ it('keeps an invite usable across a fresh handler set (a new page load)', async 
     expect(await accept.json()).toMatchObject({ outcome: 'joined' });
     const dead = await fetch(`http://api.example.invalid/api/invites/${token}`);
     expect(dead.status).toBe(410);
-    expect(await dead.json()).toMatchObject({ code: 'invite_consumed' });
+    expect(await dead.json()).toMatchObject({ code: 'invite.consumed' });
   } finally {
     server.resetHandlers(...createApiHandlers());
   }
@@ -670,4 +705,46 @@ it('changes a role in one workspace only — a new workspace still gets the seed
     role: string;
   }[];
   expect(members.find((member) => member.userId === MARIA_ID)).toMatchObject({ role: 'ADMIN' });
+});
+
+it('accepts the mock email code once per letter', async () => {
+  const base = 'http://api.example.invalid/api/auth/email-link';
+  const post = (path: string, body: unknown) =>
+    fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const proof = { email: 'ada@example.com', code: MOCK_EMAIL_LINK_CODE };
+
+  expect((await post('', { email: 'ada@example.com' })).status).toBe(202);
+  expect((await post('/verify', proof)).status).toBe(200);
+  expect((await post('/verify', proof)).status).toBe(400);
+  expect((await post('', { email: 'Ada@example.com' })).status).toBe(202);
+  expect((await post('/verify', proof)).status).toBe(200);
+});
+
+it('returns the mock return address of the address whose code is verified', async () => {
+  const base = 'http://api.example.invalid/api/auth/email-link';
+  const post = async (path: string, body: unknown) =>
+    (
+      await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    ).json() as Promise<unknown>;
+
+  await post('', { email: 'a@example.com', next: '/invite/A' });
+  await post('', { email: 'b@example.com', next: '/invite/B' });
+  expect(await post('/verify', { email: 'A@example.com', code: MOCK_EMAIL_LINK_CODE })).toEqual({
+    accessToken: 'msw-access-token',
+    next: '/invite/A',
+  });
+
+  // A new letter without `next` forgets the old one.
+  await post('', { email: 'b@example.com' });
+  expect(await post('/verify', { email: 'b@example.com', code: MOCK_EMAIL_LINK_CODE })).toEqual({
+    accessToken: 'msw-access-token',
+  });
 });

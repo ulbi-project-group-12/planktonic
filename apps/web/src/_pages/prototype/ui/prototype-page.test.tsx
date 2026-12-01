@@ -1,9 +1,10 @@
 import { ClientMsgId, type CreateMessageBody, type MessageResponse } from '@app/contracts';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { uuidv7 } from '@/shared/lib';
+import { renderWithIntl } from '@/shared/lib/testing';
 import { PROTOTYPE_CHANNEL_ID } from '../model/feed';
 import { PrototypePage } from './prototype-page';
 
@@ -145,11 +146,12 @@ const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
   return Promise.resolve(json({ message: 'not found' }, 404));
 });
 
-function renderPage() {
-  return render(
+function renderPage(locale: 'en' | 'ru' = 'en') {
+  return renderWithIntl(
     <StrictMode>
       <PrototypePage />
     </StrictMode>,
+    { locale },
   );
 }
 
@@ -197,9 +199,9 @@ afterEach(() => {
 });
 
 /** Renders, waits for the instance and lets the server accept the socket. */
-async function renderConnected() {
-  const view = renderPage();
-  await screen.findByText('Instance: api-test-1');
+async function renderConnected(locale: 'en' | 'ru' = 'en') {
+  const view = renderPage(locale);
+  await screen.findByText(locale === 'ru' ? 'Экземпляр: api-test-1' : 'Instance: api-test-1');
   serverConnects();
   await waitFor(() => {
     expect(historyGets().length).toBeGreaterThan(0);
@@ -228,7 +230,7 @@ describe('PrototypePage', () => {
     const lastHealth = calls.lastIndexOf('GET /api/health');
     expect(lastHealth).toBeGreaterThanOrEqual(0);
     expect(lastHealth).toBeLessThan(calls.indexOf('connect'));
-    expect(screen.getByText('Connection: syncing')).toBeInTheDocument();
+    expect(screen.getByText('Connection: catching up…')).toBeInTheDocument();
   });
 
   it('loads the history on connect and renders it in seq order', async () => {
@@ -396,7 +398,7 @@ describe('PrototypePage', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => {
       expect(region).toHaveTextContent(
-        'Message not sent: the server rejected the message (400). Retrying will not help.',
+        "Message not sent: the server rejected the message (400). Retrying won't help.",
       );
     });
     expect(region).not.toHaveFocus();
@@ -474,10 +476,31 @@ describe('PrototypePage', () => {
     expect(
       await messageList().findByText('Not sent: the server rejected the message (400)'),
     ).toBeInTheDocument();
-    expect(messageList().getByText('Retrying will not help.')).toBeInTheDocument();
+    expect(messageList().getByText("Retrying won't help.")).toBeInTheDocument();
     expect(messageList().queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     expect(messageList().queryByText('Bad Request')).not.toBeInTheDocument();
     expect(posted).toHaveLength(1);
+  });
+
+  it('says it all in Russian: the refusal, its status and the live announcement', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    postResponder = () => Promise.resolve(json({ message: 'Bad Request' }, 400));
+    await renderConnected('ru');
+    expect(screen.getByRole('heading', { name: 'Прототип realtime' })).toBeInTheDocument();
+    expect(screen.getByText('Соединение: догоняем…')).toBeInTheDocument();
+    const region = screen.getByRole('status', { name: 'Статус отправки' });
+
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Сообщение'), 'привет');
+    await user.click(screen.getByRole('button', { name: 'Отправить' }));
+    const list = within(screen.getByRole('list', { name: 'Сообщения' }));
+    expect(
+      await list.findByText('Не отправлено: сервер отклонил сообщение (400)'),
+    ).toBeInTheDocument();
+    expect(list.getByText('Повтор не поможет.')).toBeInTheDocument();
+    expect(region).toHaveTextContent(
+      'Сообщение не отправлено: сервер отклонил сообщение (400). Повтор не поможет.',
+    );
   });
 
   it('keeps Retry when the server is unavailable', async () => {
@@ -492,7 +515,7 @@ describe('PrototypePage', () => {
       await messageList().findByText('Not sent: the server is unavailable right now (503)'),
     ).toBeInTheDocument();
     expect(messageList().getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(messageList().queryByText('Retrying will not help.')).not.toBeInTheDocument();
+    expect(messageList().queryByText("Retrying won't help.")).not.toBeInTheDocument();
     expect(posted).toHaveLength(1);
   });
 
@@ -644,7 +667,7 @@ describe('PrototypePage', () => {
     history = [msg(1, 'first')];
     await renderConnected();
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Could not load the messages.');
+    expect(alert).toHaveTextContent("Couldn't load the messages.");
 
     act(() => {
       fake.fire('message:new', { message: msg(2, 'live') });
@@ -669,7 +692,7 @@ describe('PrototypePage', () => {
       expect(historyGets()).toHaveLength(2);
     });
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Could not load the messages.');
+    expect(alert).toHaveTextContent("Couldn't load the messages.");
     expect(rows()).toEqual([]);
 
     await user.click(within(alert).getByRole('button', { name: 'Retry' }));

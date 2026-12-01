@@ -41,7 +41,7 @@ export const NameRefused: Story = {
         {
           statusCode: 400,
           message: 'Validation failed',
-          issues: [{ path: 'name', message: 'Это имя уже занято' }],
+          issues: [{ path: 'name', message: 'This name is already taken' }],
         },
         { status: 400 },
       ),
@@ -55,3 +55,6 @@ export const SaveFailed: Story = {
     http.patch('*/api/users/me', () => HttpResponse.json({ statusCode: 500 }, { status: 500 })),
   ),
 };
+
+/** The form in Russian, whatever the toolbar says. */
+export const ProfileRussian: Story = { globals: { locale: 'ru' }, loaders: Profile.loaders };

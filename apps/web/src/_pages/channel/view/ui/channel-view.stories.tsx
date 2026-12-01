@@ -49,15 +49,52 @@ const workspaceDetailsHandler = http.get('*/api/workspaces/alpha-team', () =>
 );
 
 const channelUrl = `*/api/workspaces/alpha-team/channels/${CHANNEL_ID}`;
+const ADA_ID = '019a8f00-0000-7000-8000-000000000004';
+const MARIA_ID = '019a8f00-0000-7000-8000-000000000201';
+
+const messagesHandler = http.get(`*/api/channels/${CHANNEL_ID}/messages`, () =>
+  HttpResponse.json({
+    messages: [
+      {
+        id: '019a8f00-0000-7000-8000-000000000301',
+        seq: '1',
+        channelId: CHANNEL_ID,
+        authorId: MARIA_ID,
+        clientMsgId: '019a8f00-0000-7000-8000-000000000311',
+        body: 'Привет! Обсуждаем здесь запуск?',
+        createdAt: '2026-11-30T10:00:00.000Z',
+      },
+      {
+        id: '019a8f00-0000-7000-8000-000000000302',
+        seq: '2',
+        channelId: CHANNEL_ID,
+        authorId: ADA_ID,
+        clientMsgId: '019a8f00-0000-7000-8000-000000000312',
+        body: 'Да, сюда складываем вопросы и решения.',
+        createdAt: '2026-11-30T10:02:00.000Z',
+      },
+    ],
+    hasMore: false,
+  }),
+);
+
+const membersHandler = http.get('*/api/workspaces/alpha-team/members', () =>
+  HttpResponse.json([
+    { userId: ADA_ID, name: 'Ada', role: 'OWNER' },
+    { userId: MARIA_ID, name: 'Мария Соколова', role: 'ADMIN' },
+  ]),
+);
 
 export const Default: Story = {
   loaders: withApiMocks(
     workspaceDetailsHandler,
+    membersHandler,
+    messagesHandler,
     http.get(channelUrl, () =>
       HttpResponse.json({
         id: CHANNEL_ID,
-        name: 'общий',
-        description: 'Общие обсуждения команды: новости, вопросы, объявления.',
+        name: 'general',
+        description: 'Team discussions: news, questions and announcements.',
         type: 'PUBLIC',
         archivedAt: null,
         canManageChannel: true,
@@ -100,15 +137,26 @@ export const ServerError: Story = {
 export const Archived: Story = {
   loaders: withApiMocks(
     workspaceDetailsHandler,
+    membersHandler,
+    messagesHandler,
     http.get(channelUrl, () =>
       HttpResponse.json({
         id: CHANNEL_ID,
-        name: 'общий',
-        description: 'Архивный канал.',
+        name: 'general',
+        description: 'Archived channel.',
         type: 'PUBLIC',
         archivedAt: '2026-11-30T12:00:00.000Z',
         canManageChannel: false,
       }),
     ),
   ),
+};
+
+/** The channel in Russian, whatever the toolbar says. */
+export const DefaultRussian: Story = { globals: { locale: 'ru' }, loaders: Default.loaders };
+
+/** The "not found or no access" state in Russian. */
+export const NotFoundOrNoAccessRussian: Story = {
+  globals: { locale: 'ru' },
+  loaders: NotFoundOrNoAccess.loaders,
 };

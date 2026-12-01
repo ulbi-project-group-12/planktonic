@@ -28,7 +28,7 @@ function signInAs(accessToken: string) {
 
 async function renderSignedIn() {
   signInAs('test-access-token');
-  renderWithApi(<ConfirmEmailCard />);
+  renderWithApi(<ConfirmEmailCard />, { locale: 'ru' });
   // The resend UI appears once the profile answers with the address.
   await screen.findByText('ada@example.com');
 }
@@ -174,7 +174,7 @@ describe('ConfirmEmailCard', () => {
         return HttpResponse.json({ id: 'u', name: 'Ada', email: 'ada@example.com' });
       }),
     );
-    renderWithApi(<ConfirmEmailCard />);
+    renderWithApi(<ConfirmEmailCard />, { locale: 'ru' });
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Войти' }));
@@ -193,7 +193,7 @@ describe('ConfirmEmailCard', () => {
       ),
     );
     signInAs('expired-access-token');
-    renderWithApi(<ConfirmEmailCard />);
+    renderWithApi(<ConfirmEmailCard />, { locale: 'ru' });
 
     expect(await screen.findByRole('button', { name: 'Войти' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Отправить ещё раз' })).not.toBeInTheDocument();
@@ -206,10 +206,40 @@ describe('ConfirmEmailCard', () => {
       ),
     );
     signInAs('test-access-token');
-    renderWithApi(<ConfirmEmailCard />);
+    renderWithApi(<ConfirmEmailCard />, { locale: 'ru' });
 
     const banner = await screen.findByRole('alert');
     expect(banner).toHaveTextContent('Не удалось загрузить профиль');
     expect(screen.getByRole('button', { name: 'Повторить' })).toBeVisible();
+  });
+});
+
+describe('ConfirmEmailCard in English', () => {
+  afterEach(() => {
+    sessionStore.setState({ accessToken: undefined, signedOut: false });
+    setAccessTokenProvider(undefined);
+  });
+
+  it('shows the address, the resend button and the spam hint in English', async () => {
+    signInAs('test-access-token');
+    renderWithApi(<ConfirmEmailCard />, { locale: 'en' });
+
+    expect(await screen.findByText('ada@example.com')).toBeVisible();
+    expect(screen.getByText('Confirm your email')).toBeVisible();
+    expect(screen.getByText(/We sent an email to/)).toBeVisible();
+    expect(screen.getByText('No email? Check your spam folder.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeVisible();
+
+    server.use(
+      http.post('*/api/auth/verify-email/resend', () => HttpResponse.json({ resendAfterSec: 30 })),
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Resend email' }));
+    expect(await screen.findByText('You can resend in 30 s')).toBeVisible();
+  });
+
+  it('asks a guest to sign in, in English', () => {
+    renderWithApi(<ConfirmEmailCard />, { locale: 'en' });
+    expect(screen.getByText('Sign in to resend the email')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
   });
 });

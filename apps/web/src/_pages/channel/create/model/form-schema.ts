@@ -1,1 +1,5 @@
-export { channelFormSchema, type ChannelFormValues } from '@/entities/channel/model/form-schema';
+export {
+  channelFormSchema,
+  type ChannelFormValues,
+  type ChannelValidationKey,
+} from '@/entities/channel/model/form-schema';

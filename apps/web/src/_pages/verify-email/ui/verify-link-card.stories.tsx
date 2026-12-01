@@ -71,3 +71,6 @@ export const Expired: Story = {
 export const Failed: Story = {
   loaders: withApiMocks(http.post('*/api/auth/verify-email', () => HttpResponse.error())),
 };
+
+/** The dead-link outcome in Russian, whatever the toolbar says. */
+export const ExpiredRussian: Story = { ...Expired, globals: { locale: 'ru' } };

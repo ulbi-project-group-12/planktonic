@@ -1,6 +1,8 @@
 'use client';
 
 import {
+  type EmailLinkVerifyRequest,
+  EmailLinkVerifyResponseSchema,
   type LoginRequest,
   LoginResponseSchema,
   LogoutResponseSchema,
@@ -8,7 +10,7 @@ import {
 } from '@app/contracts';
 import { PRODUCT_SLUG } from '@app/config/product';
 import { createStore } from 'zustand/vanilla';
-import { authLogin, getAuthLogoutUrl } from './generated/api';
+import { authLogin, authVerifyEmailLink, getAuthLogoutUrl } from './generated/api';
 import {
   ApiError,
   apiFetch,
@@ -208,6 +210,37 @@ export function ensureSessionHandlers(): void {
 }
 
 export async function signIn(credentials: LoginRequest): Promise<void> {
+  await startSession(() => authLogin(credentials));
+}
+
+/**
+ * Signs in with the token of an emailed link or with the address and the letter's code. Resolves
+ * with the return address the api kept with the link (`/invite/…`), unchecked: callers pass it
+ * through `routes.afterLogin`.
+ */
+export async function signInWithEmailLink(proof: EmailLinkVerifyRequest): Promise<EmailLinkSignIn> {
+  const result = await startSession(() => authVerifyEmailLink(proof));
+  if (!result.accepted) return { accepted: false };
+  const parsed = EmailLinkVerifyResponseSchema.safeParse(result.body);
+  return parsed.success && parsed.data.next
+    ? { accepted: true, next: parsed.data.next }
+    : { accepted: true };
+}
+
+/**
+ * `accepted: false`: the api answered, but a sign-out in another tab (or a newer sign-in) won
+ * the race, so this tab keeps no session and the caller must not carry on as if signed in.
+ */
+export type EmailLinkSignIn = { accepted: true; next?: string } | { accepted: false };
+
+type SessionStart = { accepted: true; body: unknown } | { accepted: false };
+
+/**
+ * Every sign-in method ends here: `request` answers with an access token (and sets the refresh
+ * cookie), and the session store takes it over unless a sign-out or another sign-in won the race.
+ */
+async function startSession(request: () => Promise<unknown>): Promise<SessionStart> {
+  let result: SessionStart = { accepted: false };
   const signedOutFlag = getSignedOutFlag();
   const generation = bumpSessionGeneration();
   await withSessionLock(async () => {
@@ -217,7 +250,8 @@ export async function signIn(credentials: LoginRequest): Promise<void> {
       return;
     }
     try {
-      const { accessToken } = LoginResponseSchema.parse(await authLogin(credentials));
+      const body = await request();
+      const { accessToken } = LoginResponseSchema.parse(body);
       if (getSessionGeneration() !== generation) return;
       if (hasNewerSignedOutFlag(signedOutFlag)) {
         sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });
@@ -227,6 +261,7 @@ export async function signIn(credentials: LoginRequest): Promise<void> {
       clearSignedOutFlagIfMatch(signedOutFlag);
       bumpSessionGeneration();
       sessionStore.setState({ accessToken, signedOut: false, restoreStatus: 'done' });
+      result = { accepted: true, body };
     } catch (error) {
       if (hasNewerSignedOutFlag(signedOutFlag)) {
         sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });
@@ -241,6 +276,7 @@ export async function signIn(credentials: LoginRequest): Promise<void> {
       throw error;
     }
   });
+  return result;
 }
 
 /**

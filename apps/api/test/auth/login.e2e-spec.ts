@@ -13,6 +13,7 @@ import type { LoginAttemptsStore } from '../../src/modules/auth/login/login-atte
 import { LoginRepository } from '../../src/modules/auth/login/login.repository.js';
 import { RegisterRepository } from '../../src/modules/auth/register/register.repository.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
+import { EmailLinkRepository } from '../../src/modules/auth/email-link/email-link.repository.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const refreshSecret = 'test-only-refresh-token-signing-secret';
@@ -45,6 +46,8 @@ beforeAll(async () => {
     .useValue({ findActiveByEmail })
     .overrideProvider(SessionRepository)
     .useValue({ create: createSession })
+    .overrideProvider(EmailLinkRepository)
+    .useValue({})
     .overrideProvider(RegisterRepository)
     .useValue({})
     .overrideProvider(AuthRepository)
@@ -84,6 +87,7 @@ describe('POST /api/auth/login', () => {
     expect(response.headers.get('retry-after')).toBe('2');
     expect(await response.json()).toEqual({
       statusCode: 429,
+      code: 'auth.too_many_login_attempts',
       message: 'Too many login attempts',
       retryAfterSeconds: 2,
     });

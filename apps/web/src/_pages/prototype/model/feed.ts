@@ -7,11 +7,36 @@ export const PROTOTYPE_CHANNEL_ID = '00000000-0000-7000-8000-000000000001';
 // so the api's tests run the same code. Re-exported for this slice's callers.
 export { mergeMessages };
 
-/** Why a send did not go through, as shown on its row. */
+/**
+ * Why a send did not go through: a key of `chat.prototype.failure`, so the page says it in the
+ * interface language. Server text never reaches the user.
+ */
+export type SendFailureReason =
+  | 'unknown'
+  | 'network'
+  | 'timeout'
+  | 'unavailable'
+  | 'notFound'
+  | 'keyReused'
+  | 'tooLarge'
+  | 'rejected'
+  | 'invalidResponse';
+
+/** Why a send did not go through, as shown on its row; `status` is the HTTP status when known. */
 export interface SendFailure {
   readonly retryable: boolean;
-  readonly reason: string;
+  readonly reason: SendFailureReason;
+  readonly status?: number;
 }
+
+/**
+ * What the "Send status" live region says about this client's own sends. The page turns it into
+ * a sentence in the interface language (`chat.prototype.announce`).
+ */
+export type SendAnnouncement =
+  | { readonly kind: 'sent' }
+  | { readonly kind: 'sending' }
+  | { readonly kind: 'failed'; readonly failure: SendFailure };
 
 /**
  * A message this client sent that the server has not confirmed yet. Client state only: it has no
@@ -149,34 +174,29 @@ export function feedRows(state: FeedState): readonly FeedRow[] {
   ];
 }
 
-/** What the failed row says, read out by the "Send status" live region. */
-function failureText(failure: SendFailure): string {
-  const hint = failure.retryable ? 'Press Retry to try again.' : 'Retrying will not help.';
-  return `Message not sent: ${failure.reason}. ${hint}`;
-}
-
 /**
- * What changed for this client's own sends between two feed states, as one sentence for a screen
- * reader, or `null` when nothing did. It is derived from the feed itself, so it always matches the
+ * What changed for this client's own sends between two feed states, as one announcement for a
+ * screen reader, or `null` when nothing did. It is derived from the feed itself, so it always matches the
  * rows: a failure the reducer ignored (the message was already delivered) is never announced, and a
  * failed row that `message:new` or history confirms later is announced as sent. When one step
  * changes several rows, the last change wins.
  */
-export function sendAnnouncement(prev: FeedState, next: FeedState): string | null {
+export function sendAnnouncement(prev: FeedState, next: FeedState): SendAnnouncement | null {
   if (prev.unsent === next.unsent) return null;
-  let said: string | null = null;
+  let said: SendAnnouncement | null = null;
   const before = new Map(prev.unsent.map((row) => [keyOf(row.clientMsgId), row]));
   const after = new Set(next.unsent.map((row) => keyOf(row.clientMsgId)));
   for (const row of prev.unsent) {
     const key = keyOf(row.clientMsgId);
     if (!after.has(key) && next.sent.some((message) => keyOf(message.clientMsgId) === key)) {
-      said = 'Message sent.';
+      said = { kind: 'sent' };
     }
   }
   for (const row of next.unsent) {
     const old = before.get(keyOf(row.clientMsgId));
     if (old?.status === row.status && (row.status !== 'failed' || old === row)) continue;
-    said = row.status === 'pending' ? 'Sending message…' : failureText(row.failure);
+    said =
+      row.status === 'pending' ? { kind: 'sending' } : { kind: 'failed', failure: row.failure };
   }
   return said;
 }
@@ -189,13 +209,13 @@ export function sendAnnouncement(prev: FeedState, next: FeedState): string | nul
  */
 export interface AnnouncedFeed {
   readonly feed: FeedState;
-  readonly announcement: string;
+  readonly announcement: SendAnnouncement | null;
   readonly announcementId: number;
 }
 
 export const initialAnnouncedFeed: AnnouncedFeed = {
   feed: initialFeedState,
-  announcement: '',
+  announcement: null,
   announcementId: 0,
 };
 

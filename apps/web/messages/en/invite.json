@@ -1,0 +1,20 @@
+{
+  "alreadyMember": "You’re already a member of this workspace",
+  "openWorkspace": "Open workspace",
+  "opening": "Opening the workspace…",
+  "askForNew": "Ask for a new invitation.",
+  "loading": "Loading the invitation",
+  "loadFailed": "Couldn’t load the invitation",
+  "tryAgain": "Try again",
+  "title": "You’re invited to a workspace",
+  "yourRole": "Your role: {role}",
+  "roles": {
+    "OWNER": "Owner",
+    "ADMIN": "Admin",
+    "MEMBER": "Member"
+  },
+  "acceptFailed": "Couldn’t accept the invitation",
+  "acceptFailedHint": "Try again or ask for a new link.",
+  "join": "Join",
+  "joining": "Joining…"
+}

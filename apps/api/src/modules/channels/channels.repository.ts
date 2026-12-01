@@ -237,7 +237,7 @@ export class ChannelsRepository {
    * transaction. The project membership is re-read under a row lock: the creator may have been
    * removed since the service checked `channel.create`, and a row written after their removal
    * would leave them a channel they can still administrate. The user row is share-locked too, so
-   * a deactivation (П-2) waits for this transaction instead of slipping in before the insert.
+   * a deactivation (ADR-0002, rule P-2) waits for this transaction instead of slipping in before the insert.
    *
    * Returns `undefined` when the membership is gone (the caller answers 404), `null` when the
    * name is taken (a 409 field error), the channel row otherwise.

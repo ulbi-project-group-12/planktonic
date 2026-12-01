@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { HttpErrorResponse } from './errors.js';
+import { HttpErrorResponse, ValidationIssue } from './errors.js';
 import { WorkspaceSlugParamsSchema } from './workspace.js';
 
 /** Channel address in URLs: its uuid (the name can change, the id cannot). */
@@ -26,17 +26,20 @@ export const ChannelNameSchema = z
   .trim()
   .min(1)
   .max(CHANNEL_NAME_MAX_LENGTH)
-  .refine((name) => !name.includes(NUL), 'Name must not contain a null character');
+  .refine((name) => !name.includes(NUL), {
+    error: 'Name must not contain a null character',
+    params: { code: 'validation.null_character' },
+  });
 
 /** Shared channel description rules: trimmed, limited length, no NUL (UL-178, UL-180). */
 export const ChannelDescriptionSchema = z
   .string()
   .trim()
   .max(CHANNEL_DESCRIPTION_MAX_LENGTH)
-  .refine(
-    (description) => !description.includes(NUL),
-    'Description must not contain a null character',
-  );
+  .refine((description) => !description.includes(NUL), {
+    error: 'Description must not contain a null character',
+    params: { code: 'validation.null_character' },
+  });
 
 /**
  * Body of `POST` a channel. UL-178 opens only public channels of a project, so the type is not
@@ -96,7 +99,8 @@ export type ChannelIdParams = z.infer<typeof ChannelIdParamsSchema>;
 
 export const ChannelNameConflictResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(409),
-  issues: z.array(z.object({ path: z.literal('name'), message: z.string() })).min(1),
+  code: z.literal('channel.name_taken'),
+  issues: z.array(ValidationIssue.extend({ path: z.literal('name') })).min(1),
 });
 
 export type ChannelNameConflictResponse = z.infer<typeof ChannelNameConflictResponseSchema>;

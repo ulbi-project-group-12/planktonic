@@ -38,6 +38,16 @@ import type {
   AuthRegister400,
   AuthRegister409,
   AuthRegisterBody,
+  AuthRequestEmailLink202,
+  AuthRequestEmailLink400,
+  AuthRequestEmailLink429,
+  AuthRequestEmailLink503,
+  AuthRequestEmailLinkBody,
+  AuthVerifyEmailLink200,
+  AuthVerifyEmailLink400,
+  AuthVerifyEmailLink429,
+  AuthVerifyEmailLink503,
+  AuthVerifyEmailLinkBody,
   ChannelCreate201,
   ChannelCreate400,
   ChannelCreate401,
@@ -603,6 +613,232 @@ export const useAuthLogout = <TError = ErrorType<AuthLogout503>, TContext = unkn
   queryClient?: QueryClient,
 ): UseMutationResult<Awaited<ReturnType<typeof authLogout>>, TError, void, TContext> => {
   return useMutation(getAuthLogoutMutationOptions(options), queryClient);
+};
+
+export const getAuthRequestEmailLinkUrl = () => {
+  return `/api/auth/email-link`;
+};
+
+/**
+ * Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
+ * @summary Email a sign-in link and code
+ */
+export const authRequestEmailLink = async (
+  authRequestEmailLinkBody: AuthRequestEmailLinkBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthRequestEmailLink202> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthRequestEmailLink202>(getAuthRequestEmailLinkUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authRequestEmailLinkBody),
+  });
+};
+
+export const getAuthRequestEmailLinkMutationKey = () => ['authRequestEmailLink'] as const;
+
+export const getAuthRequestEmailLinkMutationOptions = <
+  TError = ErrorType<AuthRequestEmailLink400 | AuthRequestEmailLink429 | AuthRequestEmailLink503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authRequestEmailLink>>,
+    TError,
+    AuthRequestEmailLinkMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authRequestEmailLink>>,
+  TError,
+  AuthRequestEmailLinkMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthRequestEmailLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authRequestEmailLink>>,
+    AuthRequestEmailLinkMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authRequestEmailLink(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthRequestEmailLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authRequestEmailLink>>
+>;
+export type AuthRequestEmailLinkMutationBody = AuthRequestEmailLinkBody;
+export type AuthRequestEmailLinkMutationError = ErrorType<
+  AuthRequestEmailLink400 | AuthRequestEmailLink429 | AuthRequestEmailLink503
+>;
+export type AuthRequestEmailLinkMutationVariables = { data: AuthRequestEmailLinkBody };
+
+/**
+ * Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
+ * @summary Email a sign-in link and code
+ */
+export const useAuthRequestEmailLink = <
+  TError = ErrorType<AuthRequestEmailLink400 | AuthRequestEmailLink429 | AuthRequestEmailLink503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authRequestEmailLink>>,
+      TError,
+      AuthRequestEmailLinkMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authRequestEmailLink>>,
+  TError,
+  AuthRequestEmailLinkMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthRequestEmailLinkMutationOptions(options), queryClient);
+};
+
+export const getAuthVerifyEmailLinkUrl = () => {
+  return `/api/auth/email-link/verify`;
+};
+
+/**
+ * Spends the link: a session starts as with a password (access token + refresh cookie).
+ * @summary Sign in with the link token or the emailed code
+ */
+export const authVerifyEmailLink = async (
+  authVerifyEmailLinkBody: AuthVerifyEmailLinkBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthVerifyEmailLink200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthVerifyEmailLink200>(getAuthVerifyEmailLinkUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authVerifyEmailLinkBody),
+  });
+};
+
+export const getAuthVerifyEmailLinkMutationKey = () => ['authVerifyEmailLink'] as const;
+
+export const getAuthVerifyEmailLinkMutationOptions = <
+  TError = ErrorType<AuthVerifyEmailLink400 | AuthVerifyEmailLink429 | AuthVerifyEmailLink503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authVerifyEmailLink>>,
+    TError,
+    AuthVerifyEmailLinkMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authVerifyEmailLink>>,
+  TError,
+  AuthVerifyEmailLinkMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthVerifyEmailLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authVerifyEmailLink>>,
+    AuthVerifyEmailLinkMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authVerifyEmailLink(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthVerifyEmailLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authVerifyEmailLink>>
+>;
+export type AuthVerifyEmailLinkMutationBody = AuthVerifyEmailLinkBody;
+export type AuthVerifyEmailLinkMutationError = ErrorType<
+  AuthVerifyEmailLink400 | AuthVerifyEmailLink429 | AuthVerifyEmailLink503
+>;
+export type AuthVerifyEmailLinkMutationVariables = { data: AuthVerifyEmailLinkBody };
+
+/**
+ * Spends the link: a session starts as with a password (access token + refresh cookie).
+ * @summary Sign in with the link token or the emailed code
+ */
+export const useAuthVerifyEmailLink = <
+  TError = ErrorType<AuthVerifyEmailLink400 | AuthVerifyEmailLink429 | AuthVerifyEmailLink503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authVerifyEmailLink>>,
+      TError,
+      AuthVerifyEmailLinkMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authVerifyEmailLink>>,
+  TError,
+  AuthVerifyEmailLinkMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthVerifyEmailLinkMutationOptions(options), queryClient);
 };
 
 export const getHealthLiveUrl = () => {

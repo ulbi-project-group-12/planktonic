@@ -1,0 +1,62 @@
+{
+  "roles": {
+    "OWNER": "Owner",
+    "ADMIN": "Admin",
+    "MEMBER": "Member"
+  },
+  "page": {
+    "title": "Members",
+    "subtitle": "Roles, invitations and access to the workspace"
+  },
+  "roster": {
+    "heading": "Members",
+    "loading": "Loading members",
+    "noAccess": "No access to members",
+    "noAccessHint": "The member list is available to workspace members. Check that you belong to this workspace.",
+    "loadFailed": "Couldn’t load members",
+    "changeFailed": "Couldn’t change the role",
+    "caption": "Workspace members",
+    "empty": "No members yet",
+    "columnMember": "Member",
+    "columnRole": "Role",
+    "roleButton": "Role: {role}, {name}",
+    "currentRole": ", current role",
+    "ownerSeparately": "Owner — transferred separately",
+    "changed": "Someone has just changed this member’s role. The list has been refreshed.",
+    "left": "This person is no longer a member of the workspace. The list has been refreshed.",
+    "forbidden": "You don’t have the right to make this change, or the member’s role is already different. The list has been refreshed."
+  },
+  "invite": {
+    "button": "Invite",
+    "dialogTitle": "Invite to the workspace",
+    "role": "Member role",
+    "roleHint": "The role the person will have when they join the workspace",
+    "linkFailed": "Couldn’t create the link.",
+    "tryAgain": "Try again",
+    "copyFailed": "Couldn’t copy — select the link and copy it by hand.",
+    "link": "Invite link",
+    "linkHint": "The link works only once",
+    "creating": "Creating the link…",
+    "notCreated": "No link yet",
+    "copy": "Copy",
+    "copied": "Copied"
+  },
+  "activeInvites": {
+    "title": "Active invitations",
+    "hint": "Single-use links that can still be used to join the workspace. A link can’t be shown again after it is created: the server stores only its hash.",
+    "loading": "Loading invitations",
+    "loadFailed": "Couldn’t load invitations",
+    "revokeFailed": "Couldn’t revoke the invitation",
+    "columnRole": "Role",
+    "columnCreatedBy": "Created by",
+    "columnExpiresAt": "Valid until",
+    "revoke": "Revoke",
+    "revokeLabel": "Revoke the invitation for the {role} role",
+    "empty": "No active invitations",
+    "confirmTitle": "Revoke the invitation?",
+    "confirmBody": "The link for the “{role}” role will stop working. People who have already accepted it stay in the workspace."
+  },
+  "project": {
+    "title": "Project members for {product} are coming soon"
+  }
+}

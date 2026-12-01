@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { MessagesList400Code } from './messagesList400Code';
 import type { MessagesList400IssuesItem } from './messagesList400IssuesItem';
 import type { MessagesList400StatusCode } from './messagesList400StatusCode';
 
 export type MessagesList400 = {
   statusCode: MessagesList400StatusCode;
+  code: MessagesList400Code;
   message: string;
   issues: MessagesList400IssuesItem[];
 };

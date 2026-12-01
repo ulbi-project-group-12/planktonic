@@ -9,6 +9,7 @@ import { faker } from '@faker-js/faker';
 import { HttpResponse, http } from 'msw';
 import type { HttpResponseResolver, PathParams, RequestHandlerOptions } from 'msw';
 
+import { ErrorCode } from './models';
 import type {
   AuthLogin200,
   AuthLogin400,
@@ -27,6 +28,16 @@ import type {
   AuthRegister400,
   AuthRegister409,
   AuthRegisterBody,
+  AuthRequestEmailLink202,
+  AuthRequestEmailLink400,
+  AuthRequestEmailLink429,
+  AuthRequestEmailLink503,
+  AuthRequestEmailLinkBody,
+  AuthVerifyEmailLink200,
+  AuthVerifyEmailLink400,
+  AuthVerifyEmailLink429,
+  AuthVerifyEmailLink503,
+  AuthVerifyEmailLinkBody,
   ChannelCreate201,
   ChannelCreate400,
   ChannelCreate401,
@@ -162,10 +173,23 @@ export const getAuthRegisterResponseMock400 = (
   overrideResponse: Partial<Extract<AuthRegister400, object>> = {},
 ): AuthRegister400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -176,10 +200,23 @@ export const getAuthRegisterResponseMock409 = (
   overrideResponse: Partial<Extract<AuthRegister409, object>> = {},
 ): AuthRegister409 => ({
   statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['auth.email_taken'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.helpers.arrayElement(['email'] as const),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -204,10 +241,23 @@ export const getAuthLoginResponseMock400 = (
   overrideResponse: Partial<Extract<AuthLogin400, object>> = {},
 ): AuthLogin400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -227,6 +277,7 @@ export const getAuthLoginResponseMock429 = (
   overrideResponse: Partial<Extract<AuthLogin429, object>> = {},
 ): AuthLogin429 => ({
   statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_login_attempts'] as const),
   message: faker.helpers.arrayElement(['Too many login attempts'] as const),
   retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
@@ -313,6 +364,170 @@ export const getAuthLogoutResponseMock503 = (
   overrideResponse: Partial<Extract<AuthLogout503, object>> = {},
 ): AuthLogout503 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthRequestEmailLinkResponseMock = (
+  overrideResponse: Partial<Extract<AuthRequestEmailLink202, object>> = {},
+): AuthRequestEmailLink202 => ({
+  expiresInMinutes: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthRequestEmailLinkResponseMock202 = (
+  overrideResponse: Partial<Extract<AuthRequestEmailLink202, object>> = {},
+): AuthRequestEmailLink202 => ({
+  expiresInMinutes: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthRequestEmailLinkResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthRequestEmailLink400, object>> = {},
+): AuthRequestEmailLink400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthRequestEmailLinkResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthRequestEmailLink429, object>> = {},
+): AuthRequestEmailLink429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement([
+    'auth.too_many_email_link_requests',
+    'auth.too_many_email_link_attempts',
+  ] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthRequestEmailLinkResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthRequestEmailLink503, object>> = {},
+): AuthRequestEmailLink503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthVerifyEmailLinkResponseMock = (
+  overrideResponse: Partial<Extract<AuthVerifyEmailLink200, object>> = {},
+): AuthVerifyEmailLink200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthVerifyEmailLinkResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthVerifyEmailLink200, object>> = {},
+): AuthVerifyEmailLink200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthVerifyEmailLinkResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthVerifyEmailLink400, object>> = {},
+): AuthVerifyEmailLink400 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthVerifyEmailLinkResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthVerifyEmailLink429, object>> = {},
+): AuthVerifyEmailLink429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement([
+    'auth.too_many_email_link_requests',
+    'auth.too_many_email_link_attempts',
+  ] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthVerifyEmailLinkResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthVerifyEmailLink503, object>> = {},
+): AuthVerifyEmailLink503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -508,10 +723,23 @@ export const getMessagesCreateResponseMock400 = (
   overrideResponse: Partial<Extract<MessagesCreate400, object>> = {},
 ): MessagesCreate400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -522,6 +750,18 @@ export const getMessagesCreateResponseMock403 = (
   overrideResponse: Partial<Extract<MessagesCreate403, object>> = {},
 ): MessagesCreate403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -531,6 +771,18 @@ export const getMessagesCreateResponseMock404 = (
   overrideResponse: Partial<Extract<MessagesCreate404, object>> = {},
 ): MessagesCreate404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -540,6 +792,18 @@ export const getMessagesCreateResponseMock409 = (
   overrideResponse: Partial<Extract<MessagesCreate409, object>> = {},
 ): MessagesCreate409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -585,10 +849,23 @@ export const getMessagesListResponseMock400 = (
   overrideResponse: Partial<Extract<MessagesList400, object>> = {},
 ): MessagesList400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -599,6 +876,18 @@ export const getMessagesListResponseMock404 = (
   overrideResponse: Partial<Extract<MessagesList404, object>> = {},
 ): MessagesList404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -636,10 +925,23 @@ export const getChannelCreateResponseMock400 = (
   overrideResponse: Partial<Extract<ChannelCreate400, object>> = {},
 ): ChannelCreate400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -650,6 +952,7 @@ export const getChannelCreateResponseMock401 = (
   overrideResponse: Partial<Extract<ChannelCreate401, object>> = {},
 ): ChannelCreate401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -658,6 +961,18 @@ export const getChannelCreateResponseMock403 = (
   overrideResponse: Partial<Extract<ChannelCreate403, object>> = {},
 ): ChannelCreate403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -667,6 +982,18 @@ export const getChannelCreateResponseMock404 = (
   overrideResponse: Partial<Extract<ChannelCreate404, object>> = {},
 ): ChannelCreate404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -676,11 +1003,35 @@ export const getChannelCreateResponseMock409 = (
   overrideResponse: Partial<Extract<ChannelCreate409, object>> = {},
 ): ChannelCreate409 => ({
   statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['channel.name_taken'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.helpers.arrayElement(['name'] as const),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -715,10 +1066,23 @@ export const getChannelListResponseMock400 = (
   overrideResponse: Partial<Extract<ChannelList400, object>> = {},
 ): ChannelList400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -729,6 +1093,7 @@ export const getChannelListResponseMock401 = (
   overrideResponse: Partial<Extract<ChannelList401, object>> = {},
 ): ChannelList401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -737,6 +1102,18 @@ export const getChannelListResponseMock404 = (
   overrideResponse: Partial<Extract<ChannelList404, object>> = {},
 ): ChannelList404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -776,10 +1153,23 @@ export const getChannelGetByIdResponseMock400 = (
   overrideResponse: Partial<Extract<ChannelGetById400, object>> = {},
 ): ChannelGetById400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -790,6 +1180,7 @@ export const getChannelGetByIdResponseMock401 = (
   overrideResponse: Partial<Extract<ChannelGetById401, object>> = {},
 ): ChannelGetById401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -798,6 +1189,18 @@ export const getChannelGetByIdResponseMock404 = (
   overrideResponse: Partial<Extract<ChannelGetById404, object>> = {},
 ): ChannelGetById404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -835,10 +1238,23 @@ export const getChannelUpdateResponseMock400 = (
   overrideResponse: Partial<Extract<ChannelUpdate400, object>> = {},
 ): ChannelUpdate400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -857,6 +1273,18 @@ export const getChannelUpdateResponseMock403 = (
   overrideResponse: Partial<Extract<ChannelUpdate403, object>> = {},
 ): ChannelUpdate403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -866,6 +1294,18 @@ export const getChannelUpdateResponseMock404 = (
   overrideResponse: Partial<Extract<ChannelUpdate404, object>> = {},
 ): ChannelUpdate404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -875,11 +1315,35 @@ export const getChannelUpdateResponseMock409 = (
   overrideResponse: Partial<Extract<ChannelUpdate409, object>> = {},
 ): ChannelUpdate409 => ({
   statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['channel.name_taken'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.helpers.arrayElement(['name'] as const),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -910,10 +1374,23 @@ export const getUsersUpdateMeResponseMock400 = (
   overrideResponse: Partial<Extract<UsersUpdateMe400, object>> = {},
 ): UsersUpdateMe400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -924,6 +1401,7 @@ export const getUsersUpdateMeResponseMock401 = (
   overrideResponse: Partial<Extract<UsersUpdateMe401, object>> = {},
 ): UsersUpdateMe401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -946,6 +1424,7 @@ export const getWorkspaceListResponseMock401 = (
   overrideResponse: Partial<Extract<WorkspaceList401, object>> = {},
 ): WorkspaceList401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -972,10 +1451,23 @@ export const getWorkspaceCreateResponseMock400 = (
   overrideResponse: Partial<Extract<WorkspaceCreate400, object>> = {},
 ): WorkspaceCreate400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -986,6 +1478,7 @@ export const getWorkspaceCreateResponseMock401 = (
   overrideResponse: Partial<Extract<WorkspaceCreate401, object>> = {},
 ): WorkspaceCreate401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -994,6 +1487,18 @@ export const getWorkspaceCreateResponseMock403 = (
   overrideResponse: Partial<Extract<WorkspaceCreate403, object>> = {},
 ): WorkspaceCreate403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1003,11 +1508,35 @@ export const getWorkspaceCreateResponseMock409 = (
   overrideResponse: Partial<Extract<WorkspaceCreate409, object>> = {},
 ): WorkspaceCreate409 => ({
   statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['workspace.slug_taken'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.helpers.arrayElement(['slug'] as const),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1040,10 +1569,23 @@ export const getWorkspaceGetBySlugResponseMock400 = (
   overrideResponse: Partial<Extract<WorkspaceGetBySlug400, object>> = {},
 ): WorkspaceGetBySlug400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1054,6 +1596,7 @@ export const getWorkspaceGetBySlugResponseMock401 = (
   overrideResponse: Partial<Extract<WorkspaceGetBySlug401, object>> = {},
 ): WorkspaceGetBySlug401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1062,6 +1605,18 @@ export const getWorkspaceGetBySlugResponseMock404 = (
   overrideResponse: Partial<Extract<WorkspaceGetBySlug404, object>> = {},
 ): WorkspaceGetBySlug404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1085,10 +1640,23 @@ export const getWorkspaceListMembersResponseMock400 = (
   overrideResponse: Partial<Extract<WorkspaceListMembers400, object>> = {},
 ): WorkspaceListMembers400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1099,6 +1667,7 @@ export const getWorkspaceListMembersResponseMock401 = (
   overrideResponse: Partial<Extract<WorkspaceListMembers401, object>> = {},
 ): WorkspaceListMembers401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1107,6 +1676,18 @@ export const getWorkspaceListMembersResponseMock404 = (
   overrideResponse: Partial<Extract<WorkspaceListMembers404, object>> = {},
 ): WorkspaceListMembers404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1116,10 +1697,23 @@ export const getWorkspaceRemoveMemberResponseMock400 = (
   overrideResponse: Partial<Extract<WorkspaceRemoveMember400, object>> = {},
 ): WorkspaceRemoveMember400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1130,6 +1724,7 @@ export const getWorkspaceRemoveMemberResponseMock401 = (
   overrideResponse: Partial<Extract<WorkspaceRemoveMember401, object>> = {},
 ): WorkspaceRemoveMember401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1138,6 +1733,18 @@ export const getWorkspaceRemoveMemberResponseMock403 = (
   overrideResponse: Partial<Extract<WorkspaceRemoveMember403, object>> = {},
 ): WorkspaceRemoveMember403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1147,6 +1754,18 @@ export const getWorkspaceRemoveMemberResponseMock404 = (
   overrideResponse: Partial<Extract<WorkspaceRemoveMember404, object>> = {},
 ): WorkspaceRemoveMember404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1156,6 +1775,18 @@ export const getWorkspaceRemoveMemberResponseMock409 = (
   overrideResponse: Partial<Extract<WorkspaceRemoveMember409, object>> = {},
 ): WorkspaceRemoveMember409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1183,10 +1814,23 @@ export const getWorkspaceChangeMemberRoleResponseMock400 = (
   overrideResponse: Partial<Extract<WorkspaceChangeMemberRole400, object>> = {},
 ): WorkspaceChangeMemberRole400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1197,6 +1841,7 @@ export const getWorkspaceChangeMemberRoleResponseMock401 = (
   overrideResponse: Partial<Extract<WorkspaceChangeMemberRole401, object>> = {},
 ): WorkspaceChangeMemberRole401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1205,6 +1850,18 @@ export const getWorkspaceChangeMemberRoleResponseMock403 = (
   overrideResponse: Partial<Extract<WorkspaceChangeMemberRole403, object>> = {},
 ): WorkspaceChangeMemberRole403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1214,6 +1871,18 @@ export const getWorkspaceChangeMemberRoleResponseMock404 = (
   overrideResponse: Partial<Extract<WorkspaceChangeMemberRole404, object>> = {},
 ): WorkspaceChangeMemberRole404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1223,6 +1892,18 @@ export const getWorkspaceChangeMemberRoleResponseMock409 = (
   overrideResponse: Partial<Extract<WorkspaceChangeMemberRole409, object>> = {},
 ): WorkspaceChangeMemberRole409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1250,10 +1931,23 @@ export const getProjectListResponseMock400 = (
   overrideResponse: Partial<Extract<ProjectList400, object>> = {},
 ): ProjectList400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1264,6 +1958,7 @@ export const getProjectListResponseMock401 = (
   overrideResponse: Partial<Extract<ProjectList401, object>> = {},
 ): ProjectList401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1272,6 +1967,18 @@ export const getProjectListResponseMock404 = (
   overrideResponse: Partial<Extract<ProjectList404, object>> = {},
 ): ProjectList404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1303,10 +2010,23 @@ export const getProjectCreateResponseMock400 = (
   overrideResponse: Partial<Extract<ProjectCreate400, object>> = {},
 ): ProjectCreate400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1317,6 +2037,7 @@ export const getProjectCreateResponseMock401 = (
   overrideResponse: Partial<Extract<ProjectCreate401, object>> = {},
 ): ProjectCreate401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1325,6 +2046,18 @@ export const getProjectCreateResponseMock403 = (
   overrideResponse: Partial<Extract<ProjectCreate403, object>> = {},
 ): ProjectCreate403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1334,6 +2067,18 @@ export const getProjectCreateResponseMock404 = (
   overrideResponse: Partial<Extract<ProjectCreate404, object>> = {},
 ): ProjectCreate404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1343,11 +2088,35 @@ export const getProjectCreateResponseMock409 = (
   overrideResponse: Partial<Extract<ProjectCreate409, object>> = {},
 ): ProjectCreate409 => ({
   statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['project.key_taken'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.helpers.arrayElement(['key'] as const),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1382,10 +2151,23 @@ export const getProjectGetByKeyResponseMock400 = (
   overrideResponse: Partial<Extract<ProjectGetByKey400, object>> = {},
 ): ProjectGetByKey400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1396,6 +2178,7 @@ export const getProjectGetByKeyResponseMock401 = (
   overrideResponse: Partial<Extract<ProjectGetByKey401, object>> = {},
 ): ProjectGetByKey401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1404,6 +2187,18 @@ export const getProjectGetByKeyResponseMock404 = (
   overrideResponse: Partial<Extract<ProjectGetByKey404, object>> = {},
 ): ProjectGetByKey404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1435,10 +2230,23 @@ export const getProjectUpdateResponseMock400 = (
   overrideResponse: Partial<Extract<ProjectUpdate400, object>> = {},
 ): ProjectUpdate400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1449,6 +2257,7 @@ export const getProjectUpdateResponseMock401 = (
   overrideResponse: Partial<Extract<ProjectUpdate401, object>> = {},
 ): ProjectUpdate401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1457,6 +2266,18 @@ export const getProjectUpdateResponseMock403 = (
   overrideResponse: Partial<Extract<ProjectUpdate403, object>> = {},
 ): ProjectUpdate403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1466,6 +2287,18 @@ export const getProjectUpdateResponseMock404 = (
   overrideResponse: Partial<Extract<ProjectUpdate404, object>> = {},
 ): ProjectUpdate404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1499,10 +2332,23 @@ export const getInviteListResponseMock400 = (
   overrideResponse: Partial<Extract<InviteList400, object>> = {},
 ): InviteList400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1513,6 +2359,7 @@ export const getInviteListResponseMock401 = (
   overrideResponse: Partial<Extract<InviteList401, object>> = {},
 ): InviteList401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1521,6 +2368,18 @@ export const getInviteListResponseMock403 = (
   overrideResponse: Partial<Extract<InviteList403, object>> = {},
 ): InviteList403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1530,6 +2389,18 @@ export const getInviteListResponseMock404 = (
   overrideResponse: Partial<Extract<InviteList404, object>> = {},
 ): InviteList404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1555,10 +2426,23 @@ export const getInviteCreateResponseMock400 = (
   overrideResponse: Partial<Extract<InviteCreate400, object>> = {},
 ): InviteCreate400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1569,6 +2453,7 @@ export const getInviteCreateResponseMock401 = (
   overrideResponse: Partial<Extract<InviteCreate401, object>> = {},
 ): InviteCreate401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1577,6 +2462,18 @@ export const getInviteCreateResponseMock403 = (
   overrideResponse: Partial<Extract<InviteCreate403, object>> = {},
 ): InviteCreate403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1586,6 +2483,18 @@ export const getInviteCreateResponseMock404 = (
   overrideResponse: Partial<Extract<InviteCreate404, object>> = {},
 ): InviteCreate404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1613,6 +2522,7 @@ export const getInviteGetResponseMock401 = (
   overrideResponse: Partial<Extract<InviteGet401, object>> = {},
 ): InviteGet401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1621,9 +2531,20 @@ export const getInviteGetResponseMock404 = (
   overrideResponse: Partial<Extract<InviteGet404, object>> = {},
 ): InviteGet404 => ({
   statusCode: faker.helpers.arrayElement([404] as const),
+  code: faker.helpers.arrayElement(['invite.not_found'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  code: faker.helpers.arrayElement(['invite_not_found'] as const),
   ...overrideResponse,
 });
 
@@ -1631,13 +2552,24 @@ export const getInviteGetResponseMock410 = (
   overrideResponse: Partial<Extract<InviteGet410, object>> = {},
 ): InviteGet410 => ({
   statusCode: faker.helpers.arrayElement([410] as const),
+  code: faker.helpers.arrayElement([
+    'invite.expired',
+    'invite.consumed',
+    'invite.revoked',
+  ] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  code: faker.helpers.arrayElement([
-    'invite_expired',
-    'invite_consumed',
-    'invite_revoked',
-  ] as const),
   ...overrideResponse,
 });
 
@@ -1645,10 +2577,23 @@ export const getInviteRevokeResponseMock400 = (
   overrideResponse: Partial<Extract<InviteRevoke400, object>> = {},
 ): InviteRevoke400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
@@ -1659,6 +2604,7 @@ export const getInviteRevokeResponseMock401 = (
   overrideResponse: Partial<Extract<InviteRevoke401, object>> = {},
 ): InviteRevoke401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1667,6 +2613,18 @@ export const getInviteRevokeResponseMock403 = (
   overrideResponse: Partial<Extract<InviteRevoke403, object>> = {},
 ): InviteRevoke403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1676,6 +2634,18 @@ export const getInviteRevokeResponseMock404 = (
   overrideResponse: Partial<Extract<InviteRevoke404, object>> = {},
 ): InviteRevoke404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1701,6 +2671,7 @@ export const getInviteAcceptResponseMock401 = (
   overrideResponse: Partial<Extract<InviteAccept401, object>> = {},
 ): InviteAccept401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
@@ -1709,6 +2680,18 @@ export const getInviteAcceptResponseMock403 = (
   overrideResponse: Partial<Extract<InviteAccept403, object>> = {},
 ): InviteAccept403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -1718,9 +2701,20 @@ export const getInviteAcceptResponseMock404 = (
   overrideResponse: Partial<Extract<InviteAccept404, object>> = {},
 ): InviteAccept404 => ({
   statusCode: faker.helpers.arrayElement([404] as const),
+  code: faker.helpers.arrayElement(['invite.not_found'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  code: faker.helpers.arrayElement(['invite_not_found'] as const),
   ...overrideResponse,
 });
 
@@ -1728,13 +2722,24 @@ export const getInviteAcceptResponseMock410 = (
   overrideResponse: Partial<Extract<InviteAccept410, object>> = {},
 ): InviteAccept410 => ({
   statusCode: faker.helpers.arrayElement([410] as const),
+  code: faker.helpers.arrayElement([
+    'invite.expired',
+    'invite.consumed',
+    'invite.revoked',
+  ] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  code: faker.helpers.arrayElement([
-    'invite_expired',
-    'invite_consumed',
-    'invite_revoked',
-  ] as const),
   ...overrideResponse,
 });
 
@@ -2188,6 +3193,246 @@ export const getAuthLogoutMockHandler503 = (
             ? await overrideResponse(info)
             : overrideResponse
           : getAuthLogoutResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestEmailLinkMockHandler = (
+  overrideResponse?:
+    | AuthRequestEmailLink202
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0],
+      ) => Promise<AuthRequestEmailLink202> | AuthRequestEmailLink202),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestEmailLinkBody>(
+    '*/api/auth/email-link',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestEmailLinkResponseMock(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestEmailLinkMockHandler202 = (
+  overrideResponse?:
+    | AuthRequestEmailLink202
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0],
+      ) => Promise<AuthRequestEmailLink202> | AuthRequestEmailLink202),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestEmailLinkBody>(
+    '*/api/auth/email-link',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestEmailLinkResponseMock202(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestEmailLinkMockHandler400 = (
+  overrideResponse?:
+    | AuthRequestEmailLink400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0],
+      ) => Promise<AuthRequestEmailLink400> | AuthRequestEmailLink400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestEmailLinkBody>(
+    '*/api/auth/email-link',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestEmailLinkResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestEmailLinkMockHandler429 = (
+  overrideResponse?:
+    | AuthRequestEmailLink429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0],
+      ) => Promise<AuthRequestEmailLink429> | AuthRequestEmailLink429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestEmailLinkBody>(
+    '*/api/auth/email-link',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestEmailLinkResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestEmailLinkMockHandler503 = (
+  overrideResponse?:
+    | AuthRequestEmailLink503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0],
+      ) => Promise<AuthRequestEmailLink503> | AuthRequestEmailLink503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestEmailLinkBody>(
+    '*/api/auth/email-link',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestEmailLinkResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthVerifyEmailLinkMockHandler = (
+  overrideResponse?:
+    | AuthVerifyEmailLink200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
+      ) => Promise<AuthVerifyEmailLink200> | AuthVerifyEmailLink200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthVerifyEmailLinkBody>(
+    '*/api/auth/email-link/verify',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthVerifyEmailLinkResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthVerifyEmailLinkMockHandler200 = (
+  overrideResponse?:
+    | AuthVerifyEmailLink200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
+      ) => Promise<AuthVerifyEmailLink200> | AuthVerifyEmailLink200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthVerifyEmailLinkBody>(
+    '*/api/auth/email-link/verify',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthVerifyEmailLinkResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthVerifyEmailLinkMockHandler400 = (
+  overrideResponse?:
+    | AuthVerifyEmailLink400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
+      ) => Promise<AuthVerifyEmailLink400> | AuthVerifyEmailLink400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthVerifyEmailLinkBody>(
+    '*/api/auth/email-link/verify',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthVerifyEmailLinkResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthVerifyEmailLinkMockHandler429 = (
+  overrideResponse?:
+    | AuthVerifyEmailLink429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
+      ) => Promise<AuthVerifyEmailLink429> | AuthVerifyEmailLink429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthVerifyEmailLinkBody>(
+    '*/api/auth/email-link/verify',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthVerifyEmailLinkResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthVerifyEmailLinkMockHandler503 = (
+  overrideResponse?:
+    | AuthVerifyEmailLink503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
+      ) => Promise<AuthVerifyEmailLink503> | AuthVerifyEmailLink503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthVerifyEmailLinkBody>(
+    '*/api/auth/email-link/verify',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthVerifyEmailLinkResponseMock503(),
         { status: 503 },
       );
     },
@@ -5366,6 +6611,8 @@ export const getApiMock = () => [
   getAuthMeMockHandler(),
   getAuthRefreshMockHandler(),
   getAuthLogoutMockHandler(),
+  getAuthRequestEmailLinkMockHandler(),
+  getAuthVerifyEmailLinkMockHandler(),
   getHealthLiveMockHandler(),
   getHealthReadyMockHandler(),
   getMessagesCreateMockHandler(),

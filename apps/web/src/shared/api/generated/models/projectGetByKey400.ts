@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ProjectGetByKey400Code } from './projectGetByKey400Code';
 import type { ProjectGetByKey400IssuesItem } from './projectGetByKey400IssuesItem';
 import type { ProjectGetByKey400StatusCode } from './projectGetByKey400StatusCode';
 
 export type ProjectGetByKey400 = {
   statusCode: ProjectGetByKey400StatusCode;
+  code: ProjectGetByKey400Code;
   message: string;
   issues: ProjectGetByKey400IssuesItem[];
 };

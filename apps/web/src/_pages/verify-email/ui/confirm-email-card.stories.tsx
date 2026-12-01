@@ -54,3 +54,9 @@ export const ResendLimited: Story = {
 
 /** Without a session there is no address to resend to: the card offers to sign in. */
 export const Guest: Story = { loaders: withApiMocks(undefined) };
+
+/** The same screen in Russian, whatever the toolbar says. */
+export const ConfirmEmailRussian: Story = {
+  globals: { locale: 'ru' },
+  loaders: ConfirmEmail.loaders,
+};

@@ -51,6 +51,13 @@ describe('routes', () => {
     );
   });
 
+  it('carries the return address to the email-link screen, and the landing has no query', () => {
+    expect(routes.emailLinkSignIn()).toBe('/login/email');
+    expect(routes.emailLinkSignIn('/workspaces/a')).toBe('/login/email?next=%2Fworkspaces%2Fa');
+    expect(routes.emailLinkSignIn('//evil.example')).toBe('/login/email');
+    expect(routes.emailLinkLanding()).toBe('/login/link');
+  });
+
   it('returns to an in-app address after login', () => {
     expect(routes.afterLogin('/workspaces/my-team?tab=1')).toBe('/workspaces/my-team?tab=1');
   });

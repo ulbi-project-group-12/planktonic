@@ -63,14 +63,14 @@ export type ListInvitesResponse = z.infer<typeof ListInvitesResponseSchema>;
 
 export const InviteNotFoundResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(404),
-  code: z.literal('invite_not_found'),
+  code: z.literal('invite.not_found'),
 });
 
 export type InviteNotFoundResponse = z.infer<typeof InviteNotFoundResponseSchema>;
 
 export const InviteGoneResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(410),
-  code: z.enum(['invite_expired', 'invite_consumed', 'invite_revoked']),
+  code: z.enum(['invite.expired', 'invite.consumed', 'invite.revoked']),
 });
 
 export type InviteGoneResponse = z.infer<typeof InviteGoneResponseSchema>;

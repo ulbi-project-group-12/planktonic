@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { WorkspaceRemoveMember400Code } from './workspaceRemoveMember400Code';
 import type { WorkspaceRemoveMember400IssuesItem } from './workspaceRemoveMember400IssuesItem';
 import type { WorkspaceRemoveMember400StatusCode } from './workspaceRemoveMember400StatusCode';
 
 export type WorkspaceRemoveMember400 = {
   statusCode: WorkspaceRemoveMember400StatusCode;
+  code: WorkspaceRemoveMember400Code;
   message: string;
   issues: WorkspaceRemoveMember400IssuesItem[];
 };

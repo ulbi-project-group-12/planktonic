@@ -1,12 +1,19 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type UseFormGetValues, type UseFormSetError } from 'react-hook-form';
-import { useCreateChannel } from '@/entities/channel';
+import { useCreateChannel, useChannelFieldError } from '@/entities/channel';
 import { useProject } from '@/entities/project';
-import { getApiIssues, hasApiStatus, isApiError } from '@/shared/api';
+import {
+  getApiIssues,
+  hasApiStatus,
+  isApiError,
+  type ApiIssue,
+  useApiErrorText,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Textarea, Typography } from '@/shared/ui';
 import { channelFormSchema, type ChannelFormValues } from '../model/form-schema';
@@ -24,6 +31,9 @@ interface CreateChannelFormProps {
  */
 export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFormProps) {
   const router = useRouter();
+  const t = useTranslations('channel');
+  const tCommon = useTranslations('common');
+  const errorText = useApiErrorText();
   const project = useProject(workspaceSlug, projectKey);
   const createChannel = useCreateChannel(workspaceSlug, projectKey);
   const [submitError, setSubmitError] = useState<string>();
@@ -39,7 +49,7 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
     defaultValues: { name: '', description: '' },
   });
 
-  // «Отмена» during a create request: the channel may still be created, but the user has
+  // Cancel during a create request: the channel may still be created, but the user has
   // already left — the late answer must not navigate to the new channel's page.
   const attemptRef = useRef(0);
   const leaveAttempt = () => {
@@ -85,23 +95,23 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
           if (getValues('name').trim() === values.name) {
             setError(
               'name',
-              { message: 'Это название уже занято — придумайте другое' },
+              { type: 'server', message: errorText(error, 'channel.name_taken') },
               { shouldFocus: true },
             );
           }
           return;
         }
         if (hasApiStatus(error, 403)) {
-          setForbidden('Создавать каналы могут только участники проекта.');
+          setForbidden(errorText(error, 'channel.create_forbidden'));
           return;
         }
         if (isApiError(error)) {
-          if (mapIssuesToFields(error, values, getValues, setError)) return;
+          if (mapIssuesToFields(error, values, getValues, setError, errorText)) return;
           // The api answered, so the connection is fine: do not send the user to check it.
-          setSubmitError('Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.');
+          setSubmitError(errorText({ code: 'server.internal' }));
           return;
         }
-        setSubmitError('Проверьте подключение к сети и попробуйте ещё раз.');
+        setSubmitError(tCommon('errors.network'));
       } finally {
         inFlightRef.current = false;
       }
@@ -113,37 +123,43 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
     },
   );
 
+  const fieldError = useChannelFieldError();
+
   return (
     <>
       <div className="flex flex-col gap-2">
         <Typography as="h1" size="h3">
-          Новый канал
+          {t('create.title')}
         </Typography>
         <Typography size="caption" color="text-secondary">
-          В проекте {project.data?.name ?? projectKey}
+          {t('create.inProject', { project: project.data?.name ?? projectKey })}
         </Typography>
       </div>
 
       {mayNotCreate ? (
         <Alert
           palette="danger"
-          title="Нет права создавать канал"
-          description="Создавать каналы могут только участники проекта."
+          title={t('create.forbidden')}
+          description={errorText({ code: 'channel.create_forbidden' })}
         />
       ) : null}
       {forbidden ? (
-        <Alert palette="danger" title="Нет права создавать канал" description={forbidden} />
+        <Alert palette="danger" title={t('create.forbidden')} description={forbidden} />
       ) : null}
       {submitError ? (
-        <Alert palette="danger" title="Не удалось создать канал" description={submitError} />
+        <Alert palette="danger" title={t('create.failed')} description={submitError} />
       ) : null}
 
       <form onSubmit={onSubmit} noValidate className="flex w-full flex-col gap-5">
-        <Field label="Название" error={errors.name?.message}>
-          <Input placeholder="общий" autoFocus {...register('name')} />
+        <Field label={t('form.name')} error={fieldError(errors.name)}>
+          <Input placeholder={t('create.namePlaceholder')} autoFocus {...register('name')} />
         </Field>
-        <Field label="Описание" error={errors.description?.message}>
-          <Textarea placeholder="О чём этот канал" rows={3} {...register('description')} />
+        <Field label={t('form.description')} error={fieldError(errors.description)}>
+          <Textarea
+            placeholder={t('create.descriptionPlaceholder')}
+            rows={3}
+            {...register('description')}
+          />
         </Field>
         <div className="flex justify-end gap-3 pt-1">
           <Button
@@ -154,10 +170,10 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
               router.push(routes.project(workspaceSlug, projectKey));
             }}
           >
-            Отмена
+            {tCommon('actions.cancel')}
           </Button>
           <Button type="submit" loading={createChannel.isPending} disabled={mayNotCreate}>
-            Создать канал
+            {t('create.submit')}
           </Button>
         </div>
       </form>
@@ -166,7 +182,8 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
 }
 
 /**
- * Maps `{ issues: [{ path, message }] }` from a 400 onto the matching fields.
+ * Maps `{ issues: [{ path, code, message }] }` from a 400 onto the matching fields, as text in
+ * the interface language (`errors.api.*`).
  * An issue is about the value that was sent: when the user has changed the field during the
  * request, it is recognised but not shown. Returns false when the error carries no
  * recognisable field issues — the caller shows the general banner then.
@@ -176,6 +193,7 @@ function mapIssuesToFields(
   sent: ChannelFormValues,
   getValues: UseFormGetValues<ChannelFormValues>,
   setError: UseFormSetError<ChannelFormValues>,
+  errorText: (issue: ApiIssue) => string,
 ): boolean {
   let recognised = false;
   for (const issue of getApiIssues(error)) {
@@ -184,7 +202,7 @@ function mapIssuesToFields(
     // Every sent value is trimmed by the schema, the fields are not.
     const field = issue.path;
     const current = getValues(field)?.trim();
-    if (current === sent[field]) setError(field, { message: issue.message });
+    if (current === sent[field]) setError(field, { type: 'server', message: errorText(issue) });
   }
   return recognised;
 }

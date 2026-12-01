@@ -164,10 +164,10 @@ describe('POST /api/invites/:inviteId/revoke', () => {
 
     const preview = await request(DEFAULT_AUTHOR_ID, 'GET', `/invites/${invite.token}`);
     expect(preview.status).toBe(410);
-    expect(InviteGoneResponseSchema.parse(await preview.json()).code).toBe('invite_revoked');
+    expect(InviteGoneResponseSchema.parse(await preview.json()).code).toBe('invite.revoked');
     const accept = await request(DEFAULT_AUTHOR_ID, 'POST', `/invites/${invite.token}/accept`);
     expect(accept.status).toBe(410);
-    expect(InviteGoneResponseSchema.parse(await accept.json()).code).toBe('invite_revoked');
+    expect(InviteGoneResponseSchema.parse(await accept.json()).code).toBe('invite.revoked');
   });
 
   it('lets an administrator revoke MEMBER invitations but not ADMIN invitations', async () => {
@@ -257,7 +257,7 @@ describe('revocation against acceptance and member removal', () => {
         expect(after.revokedAt).toBeNull();
       } else {
         expect(accept.status).toBe(410);
-        expect(InviteGoneResponseSchema.parse(await accept.json()).code).toBe('invite_revoked');
+        expect(InviteGoneResponseSchema.parse(await accept.json()).code).toBe('invite.revoked');
         expect(membership).toBeNull();
         expect(after.consumedAt).toBeNull();
         expect(after.revokedAt).not.toBeNull();
@@ -285,7 +285,7 @@ describe('revocation against acceptance and member removal', () => {
     ).toBeNull();
     const preview = await request(guest.id, 'GET', `/invites/${invite.token}`);
     expect(preview.status).toBe(410);
-    expect(InviteGoneResponseSchema.parse(await preview.json()).code).toBe('invite_consumed');
+    expect(InviteGoneResponseSchema.parse(await preview.json()).code).toBe('invite.consumed');
   });
 
   it('revokes the unused links of a removed admin, so they cannot come back through one', async () => {
@@ -308,7 +308,7 @@ describe('revocation against acceptance and member removal', () => {
 
     const comeback = await request(admin.id, 'POST', `/invites/${ownLink.token}/accept`);
     expect(comeback.status).toBe(410);
-    expect(InviteGoneResponseSchema.parse(await comeback.json()).code).toBe('invite_revoked');
+    expect(InviteGoneResponseSchema.parse(await comeback.json()).code).toBe('invite.revoked');
     expect(
       await stand.prisma.workspaceMember.findUnique({
         where: { workspaceId_userId: { workspaceId: workspace.id, userId: admin.id } },

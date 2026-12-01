@@ -1,34 +1,37 @@
 'use client';
 
 import type { WorkspaceRole } from '@app/contracts';
-import { hasApiStatus, isApiError, type WorkspaceListMembers200Item } from '@/shared/api';
+import { useTranslations } from 'next-intl';
+import {
+  hasApiStatus,
+  isApiError,
+  useApiErrorText,
+  type WorkspaceListMembers200Item,
+} from '@/shared/api';
 import { Avatar, Chip, Table, type TableColumn } from '@/shared/ui';
 import { useChangeMemberRole } from '../api/change-member-role';
 import { canChangeMemberRole, type AssignableRole } from '../model/permissions';
-import { WORKSPACE_ROLE_LABEL } from '../model/roles';
 import { MemberRoleSelect } from './member-role-select';
 
 type MemberRow = WorkspaceListMembers200Item;
 
 /**
- * What a refused change means to the owner. 403/404/409 say the roster on screen is stale
- * (the row changed, the member left, the viewer is no longer the owner) — the list is
- * refetched on settle, so the message says so instead of inviting a retry that fails again.
+ * What a refused change means to the owner, in the interface language. 403/404/409 say the
+ * roster on screen is stale (the row changed, the member left, the viewer is no longer the
+ * owner) — the list is refetched on settle, so the message says so instead of inviting a retry
+ * that fails again.
  */
-function roleChangeErrorMessage(error: unknown): string {
-  if (hasApiStatus(error, 409)) {
-    return 'Роль этого участника только что изменили. Список обновлён.';
-  }
-  if (hasApiStatus(error, 404)) {
-    return 'Участник больше не состоит в пространстве. Список обновлён.';
-  }
-  // The api also answers 403 when the row already holds the chosen role (changed elsewhere).
-  if (hasApiStatus(error, 403)) {
-    return 'Нет прав на это изменение, или роль участника уже другая. Список обновлён.';
-  }
-  return isApiError(error)
-    ? 'Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'
-    : 'Проверьте подключение к сети и попробуйте ещё раз.';
+function useRoleChangeErrorMessage(): (error: unknown) => string {
+  const t = useTranslations('members.roster');
+  const tCommon = useTranslations('common');
+  const errorText = useApiErrorText();
+  return (error) => {
+    if (hasApiStatus(error, 409)) return t('changed');
+    if (hasApiStatus(error, 404)) return t('left');
+    // The api also answers 403 when the row already holds the chosen role (changed elsewhere).
+    if (hasApiStatus(error, 403)) return t('forbidden');
+    return isApiError(error) ? errorText({ code: 'server.internal' }) : tCommon('errors.network');
+  };
 }
 
 interface MembersTableProps {
@@ -46,6 +49,8 @@ interface MembersTableProps {
  * the row as the server holds it: the list only updates through the refetch after the request.
  */
 export function MembersTable({ members, workspaceSlug, viewerRole, onError }: MembersTableProps) {
+  const t = useTranslations('members');
+  const roleChangeErrorMessage = useRoleChangeErrorMessage();
   const changeRole = useChangeMemberRole(workspaceSlug);
 
   const selectRole = (member: MemberRow, role: AssignableRole) => {
@@ -61,7 +66,7 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
   const columns: TableColumn<MemberRow>[] = [
     {
       id: 'member',
-      header: 'Участник',
+      header: t('roster.columnMember'),
       accessor: (member) => member.name,
       cell: (member) => (
         <div className="flex items-center gap-3">
@@ -72,7 +77,7 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
     },
     {
       id: 'role',
-      header: 'Роль',
+      header: t('roster.columnRole'),
       width: 132,
       align: 'right',
       accessor: (member) => member.role,
@@ -91,10 +96,10 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
         }
         return member.role === 'OWNER' ? (
           <Chip palette="brand" fill="subtle">
-            {WORKSPACE_ROLE_LABEL.OWNER}
+            {t('roles.OWNER')}
           </Chip>
         ) : (
-          <Chip fill="neutral">{WORKSPACE_ROLE_LABEL[member.role]}</Chip>
+          <Chip fill="neutral">{t(`roles.${member.role}`)}</Chip>
         );
       },
     },
@@ -105,9 +110,9 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
       data={members}
       columns={columns}
       rowKey={(member) => member.userId}
-      caption="Участники пространства"
+      caption={t('roster.caption')}
       empty={
-        <div className="px-3 py-8 text-center text-body-s text-fg-muted">Пока нет участников</div>
+        <div className="px-3 py-8 text-center text-body-s text-fg-muted">{t('roster.empty')}</div>
       }
     />
   );

@@ -1,22 +1,28 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
   type ChannelDetailsResponse,
   ChannelDetailsResponseSchema,
   type ChannelNameConflictResponse,
   type ChannelResponse,
   ChannelResponseSchema,
+  type ChannelType,
   type CreateChannelRequest,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
   type UpdateChannelRequest,
+  fieldConflictIssue,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
-import { type ChannelRow, ChannelsRepository } from './channels.repository.js';
+import { ChannelsRepository } from './channels.repository.js';
+import { apiError } from '../../core/errors/api-error.js';
+
+interface ChannelRow {
+  id: string;
+  name: string | null;
+  description: string;
+  type: ChannelType;
+  archivedAt: Date | null;
+}
 
 function toResponse(channel: ChannelRow): ChannelResponse {
   return {
@@ -57,7 +63,7 @@ export class ChannelsService {
         projectId: project.id,
       }))
     ) {
-      throw new NotFoundException('Project not found');
+      throw apiError(404, 'project.not_found');
     }
     return { user, workspace, project };
   }
@@ -82,7 +88,7 @@ export class ChannelsService {
         projectId: project.id,
       }))
     ) {
-      throw new ForbiddenException('Channel creation forbidden');
+      throw apiError(403, 'channel.create_forbidden');
     }
 
     const channel = await this.repository.createPublicChannel(
@@ -91,13 +97,14 @@ export class ChannelsService {
       input,
       userId,
     );
-    if (channel === undefined) throw new NotFoundException('Project not found');
+    if (channel === undefined) throw apiError(404, 'project.not_found');
     if (channel === null) {
       const response: ChannelNameConflictResponse = {
         statusCode: 409,
+        code: 'channel.name_taken',
         message: 'Channel name is already in use',
         error: 'Conflict',
-        issues: [{ path: 'name', message: 'This name is already taken' }],
+        issues: [fieldConflictIssue('name', 'channel.name_taken')],
       };
       throw new ConflictException(response);
     }
@@ -113,7 +120,7 @@ export class ChannelsService {
     const workspace = await this.repository.findWorkspaceBySlug(slug);
     // An id minted under another workspace answers 404 under this slug.
     if (workspace?.id !== channel.workspaceId) {
-      throw new NotFoundException('Channel not found');
+      throw apiError(404, 'channel.not_found');
     }
     const canManageChannel = await this.access.can({ id: userId }, 'channel.manage', { channel });
     return ChannelDetailsResponseSchema.parse({
@@ -132,10 +139,10 @@ export class ChannelsService {
     const channel = await this.access.assertCanRead(user, channelId);
     const workspace = await this.repository.findWorkspaceBySlug(slug);
     if (workspace?.id !== channel.workspaceId) {
-      throw new NotFoundException('Channel not found');
+      throw apiError(404, 'channel.not_found');
     }
     if (!(await this.access.can(user, 'channel.manage', { channel }))) {
-      throw new ForbiddenException('Channel update forbidden');
+      throw apiError(403, 'channel.update_forbidden');
     }
 
     const updated = await this.repository.updateChannel(
@@ -153,17 +160,18 @@ export class ChannelsService {
         ),
     );
     if (updated === undefined) {
-      throw new NotFoundException('Channel not found');
+      throw apiError(404, 'channel.not_found');
     }
     if (updated === 'forbidden') {
-      throw new ForbiddenException('Channel update forbidden');
+      throw apiError(403, 'channel.update_forbidden');
     }
     if (updated === null) {
       const response: ChannelNameConflictResponse = {
         statusCode: 409,
+        code: 'channel.name_taken',
         message: 'Channel name is already in use',
         error: 'Conflict',
-        issues: [{ path: 'name', message: 'This name is already taken' }],
+        issues: [fieldConflictIssue('name', 'channel.name_taken')],
       };
       throw new ConflictException(response);
     }

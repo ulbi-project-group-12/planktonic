@@ -4,11 +4,15 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ErrorParams } from './errorParams';
+import type { ProjectCreate409Code } from './projectCreate409Code';
 import type { ProjectCreate409IssuesItem } from './projectCreate409IssuesItem';
 import type { ProjectCreate409StatusCode } from './projectCreate409StatusCode';
 
 export type ProjectCreate409 = {
   statusCode: ProjectCreate409StatusCode;
+  code: ProjectCreate409Code;
+  params?: ErrorParams;
   message: string;
   error: string;
   /** @minItems 1 */

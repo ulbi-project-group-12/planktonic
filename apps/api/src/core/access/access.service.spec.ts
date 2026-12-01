@@ -229,7 +229,7 @@ describe('AccessService', () => {
     },
   );
 
-  const channel = { id: 'channel', workspaceId, projectId: 'project', archivedAt: null } as const;
+  const channel = { id: 'channel', workspaceId, projectId: 'project' } as const;
 
   it.each([
     ['PUBLIC', MEMBER, 'MEMBER', null, true],
@@ -253,6 +253,7 @@ describe('AccessService', () => {
         ...row,
         name: 'c',
         description: '',
+        archivedAt: null,
       });
       repository.findWorkspaceRole.mockResolvedValue(role);
       repository.findProjectRole.mockResolvedValue(projectRole);
@@ -274,6 +275,42 @@ describe('AccessService', () => {
       const loose = { ...channel, type, projectId: null };
       await expect(service.can(user, 'channel.read', { channel: loose })).resolves.toBe(false);
     }
+  });
+
+  it('channel.message.send is channel.read plus an unarchived channel', async () => {
+    repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+    repository.findProjectRole.mockResolvedValue('MEMBER');
+    const row = { ...channel, type: 'PUBLIC' as const, archivedAt: null };
+
+    await expect(service.can(user, 'channel.message.send', { channel: row })).resolves.toBe(true);
+    await expect(
+      service.can(user, 'channel.message.send', {
+        channel: { ...row, archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+      }),
+    ).resolves.toBe(false);
+    // A row without archive facts is unknown, not implicitly sendable.
+    await expect(
+      service.can(user, 'channel.message.send', { channel: { ...channel, type: 'PUBLIC' } }),
+    ).resolves.toBe(false);
+  });
+
+  it('decides message sending from locked facts alone', () => {
+    const facts = {
+      channel: { ...channel, type: 'PUBLIC' as const, archivedAt: null },
+      workspaceRole: MEMBER,
+      projectRole: 'MEMBER' as const,
+      channelRole: null,
+    };
+
+    expect(service.canSendMessageFacts(facts)).toBe(true);
+    expect(
+      service.canSendMessageFacts({
+        ...facts,
+        channel: { ...facts.channel, archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+      }),
+    ).toBe(false);
+    expect(service.canSendMessageFacts({ ...facts, projectRole: null })).toBe(false);
+    expect(repository.findWorkspaceRole).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -305,6 +342,7 @@ describe('AccessService', () => {
       type: 'PUBLIC' as const,
       name: 'c',
       description: '',
+      archivedAt: null,
     };
     repository.findChannel.mockResolvedValue(row);
     repository.findWorkspaceRole.mockResolvedValue(MEMBER);
@@ -342,7 +380,7 @@ describe('AccessService', () => {
   it.each(manageMatrix)(
     'channel.manage on %s: ws %s, project %s, channel %s → %s',
     async (type, role, projectRole, channelRole, allowed) => {
-      const row = { ...channel, type };
+      const row = { ...channel, type, archivedAt: null };
       repository.findChannel.mockResolvedValue({ ...row, name: 'c', description: '' });
       repository.findWorkspaceRole.mockResolvedValue(role);
       repository.findProjectRole.mockResolvedValue(projectRole);
@@ -356,7 +394,7 @@ describe('AccessService', () => {
   );
 
   it('forbids managing a channel without an active workspace membership', async () => {
-    const row = { ...channel, type: 'PUBLIC' as const };
+    const row = { ...channel, type: 'PUBLIC' as const, archivedAt: null };
     repository.findChannel.mockResolvedValue({ ...row, name: 'c', description: '' });
     repository.findWorkspaceRole.mockResolvedValue(null);
     repository.findProjectRole.mockResolvedValue('ADMIN');

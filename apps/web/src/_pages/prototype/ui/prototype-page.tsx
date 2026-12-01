@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { useStore } from 'zustand';
 import { MESSAGE_BODY_MAX_LENGTH, MESSAGE_NEW_EVENT, MessageNewEvent } from '@app/contracts';
@@ -12,15 +13,38 @@ import {
   fetchMessages,
   sendMessage,
 } from '../api/prototype-api';
-import { feedRows, PROTOTYPE_CHANNEL_ID } from '../model/feed';
+import {
+  feedRows,
+  PROTOTYPE_CHANNEL_ID,
+  type SendAnnouncement,
+  type SendFailure,
+} from '../model/feed';
 import { createFeedStore, createFeedSync, type FeedSync } from '../model/feed-sync';
 import { ConnectionIndicator } from './connection-indicator';
 
 type Instance = { kind: 'loading' } | { kind: 'ready'; id: string } | { kind: 'unavailable' };
 
-function instanceText(instance: Instance): string {
-  if (instance.kind === 'ready') return `Instance: ${instance.id}`;
-  return `Instance: ${instance.kind}`;
+type PrototypeT = ReturnType<typeof useTranslations<'chat.prototype'>>;
+
+function instanceText(t: PrototypeT, instance: Instance): string {
+  if (instance.kind === 'ready') return t('instance', { id: instance.id });
+  return instance.kind === 'loading' ? t('instanceLoading') : t('instanceUnavailable');
+}
+
+/** Why a row failed, with the HTTP status in parentheses when it is shown. */
+function failureText(t: PrototypeT, failure: SendFailure): string {
+  const reason = t(`failure.${failure.reason}`);
+  return failure.status === undefined
+    ? reason
+    : t('failure.withStatus', { reason, status: String(failure.status) });
+}
+
+function announcementText(t: PrototypeT, announcement: SendAnnouncement): string {
+  if (announcement.kind !== 'failed') return t(`announce.${announcement.kind}`);
+  const reason = failureText(t, announcement.failure);
+  return announcement.failure.retryable
+    ? t('announce.failedRetryable', { reason })
+    : t('announce.failedFinal', { reason });
 }
 
 /**
@@ -29,6 +53,9 @@ function instanceText(instance: Instance): string {
  * the feed catches up on what it missed (UL-130).
  */
 export function PrototypePage() {
+  const t = useTranslations('chat.prototype');
+  const tComposer = useTranslations('chat.composer');
+  const tCommon = useTranslations('common.actions');
   // The feed lives in a store outside React so the catch-up reads it as it is now (see
   // `createFeedStore`). `announcement` is derived from the feed by the reducer, so the "Send
   // status" live region always matches the rows, whatever order the 201, `message:new` and a
@@ -163,14 +190,14 @@ export function PrototypePage() {
 
   return (
     <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-4 p-8">
-      <h1 className="text-body-xl font-bold tracking-tight">Realtime prototype</h1>
+      <h1 className="text-body-xl font-bold tracking-tight">{t('title')}</h1>
       <div className="flex flex-col gap-1 text-body-s text-fg-secondary">
-        <p>{instanceText(instance)}</p>
+        <p>{instanceText(t, instance)}</p>
         <ConnectionIndicator />
       </div>
       {historyFailed ? (
         <div role="alert" className="flex items-center gap-2 text-body-s text-danger">
-          <span>Could not load the messages.</span>
+          <span>{t('historyFailed')}</span>
           <Button
             type="button"
             variant="secondary"
@@ -180,15 +207,17 @@ export function PrototypePage() {
               if (sync) void syncWith(() => sync.run());
             }}
           >
-            Retry
+            {tCommon('retry')}
           </Button>
         </div>
       ) : null}
-      <p role="status" aria-label="Send status" className="sr-only">
+      <p role="status" aria-label={t('sendStatus')} className="sr-only">
         {/* A new node per announcement, so a repeated sentence is read out again. */}
-        {announcement ? <span key={announcementId}>{announcement}</span> : null}
+        {announcement ? (
+          <span key={announcementId}>{announcementText(t, announcement)}</span>
+        ) : null}
       </p>
-      <ol aria-label="Messages" className="flex flex-col gap-1 text-body-s">
+      <ol aria-label={t('messages')} className="flex flex-col gap-1 text-body-s">
         {feedRows(feed).map((row) => {
           if (row.status === 'sent') {
             return <li key={row.key}>{`#${row.message.seq} ${row.message.body}`}</li>;
@@ -197,14 +226,16 @@ export function PrototypePage() {
             return (
               <li key={row.key} className="flex flex-wrap items-center gap-2">
                 <span>{row.body}</span>
-                <span className="text-fg-secondary">Sending…</span>
+                <span className="text-fg-secondary">{t('sending')}</span>
               </li>
             );
           }
           return (
             <li key={row.key} className="flex flex-wrap items-center gap-2">
               <span>{row.body}</span>
-              <span className="text-danger">{`Not sent: ${row.failure.reason}`}</span>
+              <span className="text-danger">
+                {t('notSent', { reason: failureText(t, row.failure) })}
+              </span>
               {row.failure.retryable ? (
                 <Button
                   type="button"
@@ -214,18 +245,18 @@ export function PrototypePage() {
                     void deliver(row.clientMsgId, row.body);
                   }}
                 >
-                  Retry
+                  {tCommon('retry')}
                 </Button>
               ) : (
-                <span className="text-fg-secondary">Retrying will not help.</span>
+                <span className="text-fg-secondary">{t('retryWontHelp')}</span>
               )}
             </li>
           );
         })}
       </ol>
-      <form aria-label="Send a message" className="flex items-end gap-2" onSubmit={onSubmit}>
+      <form aria-label={tComposer('form')} className="flex items-end gap-2" onSubmit={onSubmit}>
         <Input
-          label="Message"
+          label={tComposer('label')}
           value={draft}
           maxLength={MESSAGE_BODY_MAX_LENGTH}
           autoComplete="off"
@@ -234,7 +265,7 @@ export function PrototypePage() {
           }}
         />
         <Button type="submit" disabled={sendDisabled}>
-          Send
+          {tComposer('send')}
         </Button>
       </form>
     </main>

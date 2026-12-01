@@ -128,7 +128,19 @@ export {
   MessageNewEvent,
   type ServerToClientEvents,
 } from './realtime.js';
-export { HttpErrorResponse, ValidationErrorResponse } from './errors.js';
+export {
+  ERROR_CODES,
+  ERROR_MESSAGES,
+  ErrorCode,
+  ErrorParams,
+  errorMessage,
+  fieldConflictIssue,
+  HttpErrorResponse,
+  isErrorCode,
+  ValidationErrorResponse,
+  ValidationIssue,
+} from './errors.js';
+export { toValidationIssue, zodIssueCode, type ZodIssueWithInput } from './validation-issue.js';
 export { HealthResponse } from './health.js';
 export {
   type LoginRequest,
@@ -137,6 +149,24 @@ export {
   LoginResponseSchema,
   LoginRateLimitResponseSchema,
 } from './auth/login.js';
+export {
+  EMAIL_LINK_CODE_PATTERN,
+  EMAIL_LINK_NEXT_PATTERN,
+  EMAIL_LINK_TOKEN_PATTERN,
+  EMAIL_LINK_TTL_MINUTES,
+  EmailLinkCodeVerifySchema,
+  type EmailLinkRateLimitResponse,
+  EmailLinkRateLimitResponseSchema,
+  type EmailLinkRequest,
+  type EmailLinkRequestResponse,
+  EmailLinkRequestResponseSchema,
+  EmailLinkRequestSchema,
+  EmailLinkTokenVerifySchema,
+  type EmailLinkVerifyRequest,
+  EmailLinkVerifyRequestSchema,
+  type EmailLinkVerifyResponse,
+  EmailLinkVerifyResponseSchema,
+} from './auth/email-link.js';
 export {
   type RefreshResponse,
   RefreshResponseSchema,
