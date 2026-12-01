@@ -31,23 +31,29 @@ function queryKey(channelId = CHANNEL) {
 }
 
 function fakeSocket() {
-  const listeners = new Set<(payload: unknown) => void>();
+  const listeners = new Map<string, Set<(payload?: unknown) => void>>();
   const socket = {
-    on: vi.fn((event: string, listener: (payload: unknown) => void) => {
-      expect(event).toBe(MESSAGE_NEW_EVENT);
-      listeners.add(listener);
+    on: vi.fn((event: string, listener: (payload?: unknown) => void) => {
+      const set = listeners.get(event) ?? new Set();
+      set.add(listener);
+      listeners.set(event, set);
       return socket;
     }),
-    off: vi.fn((event: string, listener: (payload: unknown) => void) => {
-      listeners.delete(listener);
+    off: vi.fn((event: string, listener: (payload?: unknown) => void) => {
+      listeners.get(event)?.delete(listener);
       return socket;
     }),
   } as unknown as Pick<AppSocket, 'on' | 'off'>;
+  const emit = (event: string, payload?: unknown) => {
+    for (const listener of [...(listeners.get(event) ?? [])]) listener(payload);
+  };
   return {
     socket,
     fire(payload: unknown) {
-      for (const listener of [...listeners]) listener(payload);
+      emit(MESSAGE_NEW_EVENT, payload);
     },
+    emit,
+    listenerCount: () => [...listeners.values()].reduce((sum, set) => sum + set.size, 0),
   };
 }
 
@@ -107,10 +113,10 @@ describe('applyMessageNewEvent', () => {
 });
 
 describe('subscribeToChannelMessages', () => {
-  it('subscribes once, handles the event, and removes only its own listener', () => {
+  it('subscribes once, handles the event, and removes only its own listeners', () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), { messages: [], hasMore: false });
-    const { socket, fire } = fakeSocket();
+    const { socket, fire, listenerCount } = fakeSocket();
 
     const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket);
     fire({ message: msg(1) });
@@ -119,7 +125,25 @@ describe('subscribeToChannelMessages', () => {
 
     const page = queryClient.getQueryData<{ messages: MessageResponse[] }>(queryKey());
     expect(page?.messages.map((message) => message.seq)).toEqual(['1']);
-    expect(socket.on).toHaveBeenCalledOnce();
-    expect(socket.off).toHaveBeenCalledOnce();
+    expect(socket.on).toHaveBeenCalledWith(MESSAGE_NEW_EVENT, expect.any(Function));
+    expect(listenerCount()).toBe(0);
+  });
+
+  it('refetches the page on a reconnect, not on the first connect', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), { messages: [msg(1)], hasMore: false });
+    const { socket, emit } = fakeSocket();
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket);
+
+    emit('connect');
+    await Promise.resolve();
+    expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(false);
+
+    emit('disconnect');
+    emit('connect');
+    await waitFor(() => {
+      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
+    });
+    unsubscribe();
   });
 });

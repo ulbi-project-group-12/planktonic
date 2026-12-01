@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
   type AcceptInviteOutcome,
   AcceptInviteOutcomeSchema,
@@ -33,6 +33,7 @@ import {
   type WorkspaceSlugConflictResponse,
   fieldConflictIssue,
 } from '@app/contracts';
+import { RealtimeRooms } from '../../core/realtime/realtime-rooms.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
@@ -46,9 +47,12 @@ function hashInviteToken(token: string): string {
 
 @Injectable()
 export class WorkspaceService {
+  private readonly logger = new Logger(WorkspaceService.name);
+
   constructor(
     private readonly repository: WorkspaceRepository,
     private readonly access: AccessService,
+    private readonly realtimeRooms: RealtimeRooms,
   ) {}
 
   async listForUser(userId: string): Promise<ListWorkspacesResponse> {
@@ -133,6 +137,31 @@ export class WorkspaceService {
       throw apiError(409, 'workspace.member_changed', {
         message: 'Workspace membership changed concurrently',
       });
+    }
+    await this.leaveUnreadableChannelRooms(workspaceId, targetUserId.toLowerCase());
+  }
+
+  /**
+   * After a committed removal, takes the user's open sockets out of every channel room of the
+   * workspace they may not read any more (by the handshake's ACL rule), on every replica. Never
+   * fails the request: a missed leave heals on the next reconnect.
+   */
+  private async leaveUnreadableChannelRooms(workspaceId: string, userId: string): Promise<void> {
+    try {
+      const [channelIds, readable] = await Promise.all([
+        this.repository.listChannelIds(workspaceId),
+        this.access.listAllReadableChannelIds({ id: userId }),
+      ]);
+      const stillReadable = new Set(readable);
+      this.realtimeRooms.leaveUserFromChannels(
+        userId,
+        channelIds.filter((id) => !stillReadable.has(id)),
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to update the socket rooms of user:${userId} in workspace:${workspaceId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
     }
   }
 

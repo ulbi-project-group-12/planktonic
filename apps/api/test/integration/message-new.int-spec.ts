@@ -71,6 +71,99 @@ async function expectEvents(listener: Listener, expected: MessageResponse[]): Pr
   expect(listener.events.events).toEqual(expected.map((message) => ({ message })));
 }
 
+/**
+ * A fresh workspace owned by the seeded author with one project WEB: `member` is in the project,
+ * `workspaceOnly` only in the workspace.
+ */
+async function teamWithProject() {
+  const unique = randomUUID().slice(0, 8);
+  const member = await stand.prisma.user.create({
+    data: { name: 'member', email: `member-${unique}@users.invalid`, passwordHash: '!' },
+    select: { id: true },
+  });
+  const workspaceOnly = await stand.prisma.user.create({
+    data: { name: 'workspace-only', email: `ws-${unique}@users.invalid`, passwordHash: '!' },
+    select: { id: true },
+  });
+  const workspace = await stand.prisma.workspace.create({
+    data: {
+      name: `team-${unique}`,
+      slug: `team-${unique}`,
+      members: {
+        create: [
+          { userId: DEFAULT_AUTHOR_ID, role: WsRole.OWNER },
+          { userId: member.id, role: WsRole.MEMBER },
+          { userId: workspaceOnly.id, role: WsRole.MEMBER },
+        ],
+      },
+    },
+    select: { id: true, slug: true },
+  });
+  const project = await stand.prisma.project.create({
+    data: {
+      workspaceId: workspace.id,
+      key: 'WEB',
+      name: 'Website',
+      members: {
+        create: [
+          { userId: DEFAULT_AUTHOR_ID, role: ProjectRole.MEMBER },
+          { userId: member.id, role: ProjectRole.MEMBER },
+        ],
+      },
+    },
+    select: { key: true },
+  });
+  return { workspace, project, member, workspaceOnly };
+}
+
+/** An authenticated JSON request to `/api{path}` on instance 1. */
+async function request(
+  userId: string,
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<Response> {
+  return fetch(`${await apps[0]!.getUrl()}/api${path}`, {
+    method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
+    headers: {
+      'content-type': 'application/json',
+      authorization: await authorization(apps[0]!, userId),
+    },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+}
+
+async function createChannelOverHttp(
+  slug: string,
+  key: string,
+  body: { name: string; type?: 'PUBLIC' | 'PRIVATE' },
+) {
+  const created = await request(DEFAULT_AUTHOR_ID, `/workspaces/${slug}/projects/${key}/channels`, {
+    body,
+  });
+  expect(created.status).toBe(201);
+  return ChannelResponseSchema.parse(await created.json());
+}
+
+function inRoom(app: INestApplication, client: Socket, channelId: string): boolean {
+  const { server } = app.get(RealtimeGateway);
+  return server.sockets.adapter.rooms.get(channelRoom(channelId))?.has(client.id ?? '') ?? false;
+}
+
+/**
+ * Proves the listener got nothing: a control message sent to a room the listener is in arrives,
+ * and the recorder holds only it. Events travel through one adapter stream in order.
+ */
+async function expectNothingBefore(
+  events: EventRecorder<MessageNewEvent>,
+  controlChannelId: string,
+): Promise<void> {
+  const control = MessageResponse.parse(
+    await (await postMessage(apps[0]!, controlChannelId, 'control')).json(),
+  );
+  await events.waitForCount(1);
+  expect(events.events).toEqual([{ message: control }]);
+}
+
 describe('message:new after commit, across instances', () => {
   // The UL-132 acceptance test: user A on instance 1 sends, user B on instance 2 receives.
   it('A on instance 1 sends, B on instance 2 receives message:new', async () => {
@@ -217,43 +310,7 @@ describe('message:new after commit, across instances', () => {
   });
 
   it('joins sockets that were already open when their channel is created', async () => {
-    const unique = randomUUID().slice(0, 8);
-    const member = await stand.prisma.user.create({
-      data: { name: 'member', email: `member-${unique}@users.invalid`, passwordHash: '!' },
-      select: { id: true },
-    });
-    const workspaceOnly = await stand.prisma.user.create({
-      data: { name: 'workspace-only', email: `ws-${unique}@users.invalid`, passwordHash: '!' },
-      select: { id: true },
-    });
-    const workspace = await stand.prisma.workspace.create({
-      data: {
-        name: `team-${unique}`,
-        slug: `team-${unique}`,
-        members: {
-          create: [
-            { userId: DEFAULT_AUTHOR_ID, role: WsRole.OWNER },
-            { userId: member.id, role: WsRole.MEMBER },
-            { userId: workspaceOnly.id, role: WsRole.MEMBER },
-          ],
-        },
-      },
-      select: { id: true, slug: true },
-    });
-    const project = await stand.prisma.project.create({
-      data: {
-        workspaceId: workspace.id,
-        key: 'WEB',
-        name: 'Website',
-        members: {
-          create: [
-            { userId: DEFAULT_AUTHOR_ID, role: ProjectRole.MEMBER },
-            { userId: member.id, role: ProjectRole.MEMBER },
-          ],
-        },
-      },
-      select: { key: true },
-    });
+    const { workspace, project, member, workspaceOnly } = await teamWithProject();
 
     // Every socket connects before the channel exists, so none has its room from the handshake.
     const author = await stand.connect(apps[0]!, 'author', { as: DEFAULT_AUTHOR_ID });
@@ -262,19 +319,7 @@ describe('message:new after commit, across instances', () => {
       as: workspaceOnly.id,
     });
 
-    const created = await fetch(
-      `${await apps[0]!.getUrl()}/api/workspaces/${workspace.slug}/projects/${project.key}/channels`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: await authorization(apps[0]!),
-        },
-        body: JSON.stringify({ name: 'General' }),
-      },
-    );
-    expect(created.status).toBe(201);
-    const channel = ChannelResponseSchema.parse(await created.json());
+    const channel = await createChannelOverHttp(workspace.slug, project.key, { name: 'General' });
 
     const echoed = waitForEvent(author, MESSAGE_NEW_EVENT, { parse: MessageNewEvent.parse });
     const received = waitForEvent(memberSocket, MESSAGE_NEW_EVENT, {
@@ -300,5 +345,91 @@ describe('message:new after commit, across instances', () => {
         server.sockets.adapter.rooms.get(channelRoom(channel.id))?.has(outsideProject.id!),
       ).toBeFalsy();
     }
+  });
+  it('joins an open socket when its user accepts a private channel invite', async () => {
+    const { workspace, project, member } = await teamWithProject();
+    const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
+    const channel = await createChannelOverHttp(workspace.slug, project.key, {
+      name: 'Secret',
+      type: 'PRIVATE',
+    });
+    // Only the creator reads a new private channel.
+    expect(inRoom(apps[1]!, memberSocket, channel.id)).toBe(false);
+
+    const byId = `/workspaces/${workspace.slug}/channels/${channel.id}`;
+    const invited = await request(DEFAULT_AUTHOR_ID, `${byId}/invites`, {
+      body: { recipientId: member.id },
+    });
+    expect(invited.status).toBe(201);
+    const { id: inviteId } = (await invited.json()) as { id: string };
+    expect(
+      (await request(member.id, `${byId}/invites/${inviteId}/accept`, { body: {} })).status,
+    ).toBe(200);
+
+    await vi.waitFor(() => {
+      expect(inRoom(apps[1]!, memberSocket, channel.id)).toBe(true);
+    });
+    const received = waitForEvent(memberSocket, MESSAGE_NEW_EVENT, {
+      parse: MessageNewEvent.parse,
+    });
+    const message = MessageResponse.parse(
+      await (await postMessage(apps[0]!, channel.id, 'welcome')).json(),
+    );
+    expect(await received).toEqual({ message });
+  });
+
+  it('takes an open socket out of a private channel room when its user is removed', async () => {
+    const { workspace, project, member } = await teamWithProject();
+    const channel = await createChannelOverHttp(workspace.slug, project.key, {
+      name: 'Secret',
+      type: 'PRIVATE',
+    });
+    const general = await createChannelOverHttp(workspace.slug, project.key, { name: 'General' });
+    await stand.prisma.channelMember.create({
+      data: { channelId: channel.id, userId: member.id, role: 'MEMBER' },
+    });
+    const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
+    expectInRoom(apps[1]!, memberSocket, channel.id);
+
+    const removed = await request(
+      DEFAULT_AUTHOR_ID,
+      `/workspaces/${workspace.slug}/channels/${channel.id}/members/${member.id}`,
+      { method: 'DELETE' },
+    );
+    expect(removed.status).toBe(204);
+    await vi.waitFor(() => {
+      expect(inRoom(apps[1]!, memberSocket, channel.id)).toBe(false);
+    });
+    // Still in the public channel of the project.
+    expectInRoom(apps[1]!, memberSocket, general.id);
+
+    const events = recordEvents(memberSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+    expect((await postMessage(apps[0]!, channel.id, 'after removal')).status).toBe(201);
+    await expectNothingBefore(events, general.id);
+  });
+
+  it('takes an open socket out of every channel room when its user leaves the workspace', async () => {
+    const { workspace, project, member } = await teamWithProject();
+    const general = await createChannelOverHttp(workspace.slug, project.key, { name: 'General' });
+    const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
+    expectInRoom(apps[1]!, memberSocket, general.id);
+    // On the same instance as the member: once it has the message, the member would have it too.
+    const authorSocket = await stand.connect(apps[1]!, 'author');
+
+    const removed = await request(
+      DEFAULT_AUTHOR_ID,
+      `/workspaces/${workspace.slug}/members/${member.id}`,
+      { method: 'DELETE' },
+    );
+    expect(removed.status).toBe(204);
+    await vi.waitFor(() => {
+      expect(inRoom(apps[1]!, memberSocket, general.id)).toBe(false);
+    });
+
+    const events = recordEvents(memberSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+    const authorEvents = recordEvents(authorSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+    expect((await postMessage(apps[0]!, general.id, 'after removal')).status).toBe(201);
+    await authorEvents.waitForCount(1);
+    expect(events.events).toEqual([]);
   });
 });

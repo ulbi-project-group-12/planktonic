@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
   type ChannelInviteResponse,
   type ChannelMembersResponse,
@@ -41,6 +41,8 @@ function toResponse(channel: ChannelRow): ChannelResponse {
 
 @Injectable()
 export class ChannelsService {
+  private readonly logger = new Logger(ChannelsService.name);
+
   constructor(
     private readonly repository: ChannelsRepository,
     private readonly access: AccessService,
@@ -102,8 +104,7 @@ export class ChannelsService {
     }
     // The insert is committed here. Sockets that connected before this channel existed join its
     // room without reconnecting; sockets that connect later get it in the handshake.
-    const readerIds = await this.access.listReadableUserIds(channel.id);
-    this.realtimeRooms.joinUsersToChannel(readerIds, channel.id);
+    await this.syncChannelRoom(channel.id, { join: 'all' });
     return ChannelResponseSchema.parse(toResponse(channel));
   }
 
@@ -147,6 +148,7 @@ export class ChannelsService {
     const channel = await this.repository.acceptInvite(slug, channelId, inviteId, userId);
     if (channel === 'not_found') throw apiError(404, 'invite.not_found');
     if (channel === 'expired') throw apiError(410, 'invite.expired');
+    await this.syncChannelRoom(channelId, { join: [userId.toLowerCase()] });
     return ChannelResponseSchema.parse(toResponse(channel));
   }
 
@@ -175,6 +177,36 @@ export class ChannelsService {
     if (result === 'channel_not_found') throw apiError(404, 'channel.not_found');
     if (result === 'forbidden') throw apiError(403, 'channel.member_remove_forbidden');
     if (result === 'member_not_found') throw apiError(404, 'channel.member_not_found');
+    await this.syncChannelRoom(channelId, { leave: targetId.toLowerCase() });
+  }
+
+  /**
+   * After a committed change, moves already open sockets in or out of the channel room by the
+   * same ACL rule as the handshake: `join` users who may read the channel now (`'all'` for every
+   * reader), `leave` a user who may not any more. Never fails the request: a missed change heals on
+   * the next reconnect, which reads the rooms from the database again.
+   */
+  private async syncChannelRoom(
+    channelId: string,
+    change: { join: readonly string[] | 'all' } | { leave: string },
+  ): Promise<void> {
+    try {
+      const readers = await this.access.listReadableUserIds(channelId);
+      if ('leave' in change) {
+        if (!readers.includes(change.leave)) {
+          this.realtimeRooms.leaveUserFromChannels(change.leave, [channelId]);
+        }
+        return;
+      }
+      const join =
+        change.join === 'all' ? readers : change.join.filter((id) => readers.includes(id));
+      this.realtimeRooms.joinUsersToChannel(join, channelId);
+    } catch (error) {
+      this.logger.error(
+        `Failed to update the socket rooms of channel:${channelId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
   }
 
   async getChannel(

@@ -3,6 +3,7 @@ import { CreateWorkspaceRequestSchema, WorkspaceSlugConflictResponseSchema } fro
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { WorkspaceRepository } from './workspace.repository.js';
+import type { RealtimeRooms } from '../../core/realtime/realtime-rooms.js';
 import { WorkspaceService } from './workspace.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 
@@ -22,6 +23,11 @@ function setup() {
   const findInviteById = vi.fn<WorkspaceRepository['findInviteById']>();
   const revokeInvite = vi.fn<WorkspaceRepository['revokeInvite']>();
   const canRemoveWorkspaceMember = vi.fn<AccessService['canRemoveWorkspaceMember']>();
+  const listChannelIds = vi.fn<WorkspaceRepository['listChannelIds']>().mockResolvedValue([]);
+  const listAllReadableChannelIds = vi
+    .fn<AccessService['listAllReadableChannelIds']>()
+    .mockResolvedValue([]);
+  const leaveUserFromChannels = vi.fn<RealtimeRooms['leaveUserFromChannels']>();
   const service = new WorkspaceService(
     {
       createWithOwner,
@@ -33,8 +39,15 @@ function setup() {
       listActiveInvites,
       findInviteById,
       revokeInvite,
+      listChannelIds,
     } as unknown as WorkspaceRepository,
-    { can, getWorkspaceRole, canRemoveWorkspaceMember } as unknown as AccessService,
+    {
+      can,
+      getWorkspaceRole,
+      canRemoveWorkspaceMember,
+      listAllReadableChannelIds,
+    } as unknown as AccessService,
+    { leaveUserFromChannels } as unknown as RealtimeRooms,
   );
   return {
     service,
@@ -50,6 +63,9 @@ function setup() {
     canRemoveWorkspaceMember,
     can,
     getWorkspaceRole,
+    listChannelIds,
+    listAllReadableChannelIds,
+    leaveUserFromChannels,
   };
 }
 
@@ -208,6 +224,36 @@ describe('WorkspaceService.removeMember', () => {
     canRemoveWorkspaceMember.mockReturnValue(false);
     expect(recheck('ADMIN')).toBe(false);
     expect(canRemoveWorkspaceMember).toHaveBeenCalledExactlyOnceWith('ADMIN', 'ADMIN');
+  });
+
+  it('takes the removed member out of the rooms of the channels they can no longer read', async () => {
+    const setupResult = setup();
+    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    removeMember.mockResolvedValue('removed');
+    setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-dm']);
+    setupResult.listAllReadableChannelIds.mockResolvedValue(['channel-dm', 'other-workspace']);
+
+    await service.removeMember(input.slug, userId, targetId);
+
+    expect(setupResult.listChannelIds).toHaveBeenCalledExactlyOnceWith(workspace.id);
+    expect(setupResult.leaveUserFromChannels).toHaveBeenCalledExactlyOnceWith(targetId, [
+      'channel-a',
+    ]);
+  });
+
+  it('does not touch rooms when the removal did not happen', async () => {
+    const setupResult = setup();
+    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    removeMember.mockResolvedValue('conflict');
+
+    await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow();
+    expect(setupResult.leaveUserFromChannels).not.toHaveBeenCalled();
   });
 
   it.each([workspace, null])(

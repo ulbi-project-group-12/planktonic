@@ -157,12 +157,20 @@ the sender's `instanceId` to it (202 with the same payload). While it is off the
 404 and sockets join no room. The compose profile `realtime` turns it on; a deployment leaves it
 unset.
 
-A channel can appear after its readers connected. After `ChannelsService.createChannel` commits,
-it asks `AccessService.listReadableUserIds` for the inverse of the same ACL rule and calls
-`RealtimeRooms.joinUsersToChannel`; the realtime implementation targets the `user:{id}` rooms
-with `socketsJoin(channel:{id})`, so the cluster adapter applies the join on every replica
-without a reconnect. A failure is logged but does not fail channel creation: the next reconnect
-reads the room membership from the database again.
+Access can change after a socket connected. After the change commits, the service asks
+`AccessService` for the readers by the same ACL rule as the handshake and calls `RealtimeRooms`;
+the realtime implementation targets the `user:{id}` rooms with `socketsJoin`/`socketsLeave`, so the
+cluster adapter applies it on every replica without a reconnect:
+
+- `ChannelsService.createChannel` joins every reader of the new channel;
+- `ChannelsService.acceptInvite` joins the recipient to the private channel;
+- `ChannelsService.removeMember` takes the removed user out of the channel room;
+- `WorkspaceService.removeMember` takes the removed user out of every room of that workspace's
+  channels they can no longer read.
+
+A failure is logged but does not fail the request: the next reconnect reads the room membership
+from the database again. Not covered yet: project membership changes (no endpoint yet), session
+revocation and user deactivation (the socket keeps its rooms until it reconnects).
 
 On shutdown `RedisConnectionLifecycle` closes the publishing client within 5 seconds and destroys
 it after that. It also tracks the adapter's read and sub duplicates and destroys any still open

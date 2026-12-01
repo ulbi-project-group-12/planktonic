@@ -72,23 +72,39 @@ export class RealtimeService extends RealtimePublisher implements RealtimeRooms 
 
   /**
    * Puts every open socket of these users into the channel's room, on every replica. Used when a
-   * channel appears after their handshake; a socket that connects later joins the room there.
+   * channel appears or a user gains access after their handshake; a socket that connects later
+   * joins the room there.
    */
   joinUsersToChannel(userIds: readonly string[], channelId: string): void {
+    if (userIds.length === 0) return;
+    this.changeRooms(`join users to channel:${channelId}`, (server) => {
+      server.in(userIds.map(userRoom)).socketsJoin(channelRoom(channelId));
+    });
+  }
+
+  /**
+   * Takes every open socket of the user out of these channels' rooms, on every replica, so a user
+   * who lost access stops receiving the channels' events without a reconnect.
+   */
+  leaveUserFromChannels(userId: string, channelIds: readonly string[]): void {
+    if (channelIds.length === 0) return;
+    this.changeRooms(
+      `remove user:${userId} from ${String(channelIds.length)} channel room(s)`,
+      (server) => {
+        server.in(userRoom(userId)).socketsLeave(channelIds.map(channelRoom));
+      },
+    );
+  }
+
+  private changeRooms(what: string, change: (server: Server) => void): void {
     if (!this.server) {
-      this.logger.warn(
-        `Dropped a join to channel:${channelId}: the Socket.IO server is not bound yet`,
-      );
+      this.logger.warn(`Could not ${what}: the Socket.IO server is not bound yet`);
       return;
     }
-    if (userIds.length === 0) return;
     try {
-      this.server.in(userIds.map(userRoom)).socketsJoin(channelRoom(channelId));
+      change(this.server);
     } catch (error) {
-      this.logger.error(
-        `Failed to join users to channel:${channelId}`,
-        error instanceof Error ? error.stack : String(error),
-      );
+      this.logger.error(`Failed to ${what}`, error instanceof Error ? error.stack : String(error));
     }
   }
 
