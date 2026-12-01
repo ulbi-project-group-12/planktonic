@@ -76,7 +76,7 @@ describe('messages against Postgres', () => {
     expect(list.status).toBe(200);
     const { messages } = GetMessagesResponse.parse(await list.json());
     expect(messages.map((m) => m.seq)).toEqual(seqs.map(String));
-    expect(new Set(messages.map((m) => m.id)).size).toEqual(new Set(created.map((m) => m.id)).size);
+    expect(new Set(messages.map((m) => m.id))).toEqual(new Set(created.map((m) => m.id)));
   });
 
   it('POST and GET to a missing channel return 404 and use no number', async () => {

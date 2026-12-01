@@ -157,20 +157,21 @@ export class AccessService {
       const channel =
         scope.channel ??
         (scope.channelId === undefined ? null : await this.repository.findChannel(scope.channelId));
-      if (!channel || !(await this.canReadChannel(user, channel))) return false;
-      const [workspaceRole, projectRole, channelRole] = await Promise.all([
-        this.getWorkspaceRole(user, channel.workspaceId),
-        channel.projectId === null
-          ? Promise.resolve(null)
-          : this.repository.findProjectRole(user.id, channel.workspaceId, channel.projectId),
-        this.repository.findChannelRole(user.id, channel.id),
-      ]);
+      // Active channels expose archivedAt; snapshots without the field are treated as archived/unknown.
+      if (channel?.archivedAt !== null) return false;
+      const { workspaceRole, projectRole, channelRole } = await this.readChannelAccessFacts(
+        user,
+        channel,
+      );
+      if (!this.canReadChannelFacts({ channel, workspaceRole, projectRole, channelRole })) {
+        return false;
+      }
       return this.canManageChannel(
         workspaceRole,
         projectRole,
         channelRole,
         channel.type,
-        channel.archivedAt ?? null,
+        channel.archivedAt,
       );
     }
 
@@ -282,21 +283,31 @@ export class AccessService {
   }
 
   /**
+   * Reads the membership facts a channel visibility or management decision needs. Kept as one
+   * method so `channel.manage` reuses the same roles instead of querying them twice.
+   */
+  private async readChannelAccessFacts(
+    user: { id: string },
+    channel: ChannelAccess,
+  ): Promise<Omit<ChannelAccessFacts, 'channel'>> {
+    const workspaceRole = await this.getWorkspaceRole(user, channel.workspaceId);
+    const projectRole =
+      channel.projectId === null
+        ? null
+        : await this.repository.findProjectRole(user.id, channel.workspaceId, channel.projectId);
+    const channelRole = await this.repository.findChannelRole(user.id, channel.id);
+    return { workspaceRole, projectRole, channelRole };
+  }
+
+  /**
    * The one place where channel visibility is decided (UL-178): a `PUBLIC` channel to members of
    * its project, a `PRIVATE` one to channel members who are also project members, a `DM` or
    * `GROUP` to its channel members — every variant requires an active workspace membership
    * (ADR-0002 §4). A `channel_members` row alone grants nothing on a `PUBLIC` channel.
    */
   private async canReadChannel(user: { id: string }, channel: ChannelAccess): Promise<boolean> {
-    const workspaceRole = await this.getWorkspaceRole(user, channel.workspaceId);
-    if (workspaceRole === null) return false;
-    const projectRole =
-      channel.projectId === null
-        ? null
-        : await this.repository.findProjectRole(user.id, channel.workspaceId, channel.projectId);
-    const channelRole =
-      channel.type === 'PUBLIC' ? null : await this.repository.findChannelRole(user.id, channel.id);
-    return this.canReadChannelFacts({ channel, workspaceRole, projectRole, channelRole });
+    const facts = await this.readChannelAccessFacts(user, channel);
+    return this.canReadChannelFacts({ channel, ...facts });
   }
 
   /** An active workspace member who also belongs to the project. */

@@ -56,9 +56,13 @@ export function ChannelSettingsDialog({
 
   // Reset the form to the latest server values whenever the dialog is opened.
   const wasOpenRef = useRef(false);
+  const dialogSessionRef = useRef(0);
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       reset(initialValues);
+    }
+    if (isOpen) {
+      dialogSessionRef.current += 1;
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, initialValues, reset]);
@@ -66,8 +70,12 @@ export function ChannelSettingsDialog({
   const onSubmit = handleSubmit(
     async (values) => {
       if (update.isPending) return;
+      const requestSession = dialogSessionRef.current;
       try {
         await update.mutateAsync({ slug: workspaceSlug, channelId, data: values });
+        // If the dialog was closed and reopened while the request was in flight, leave the new
+        // session alone: do not overwrite its form or close it.
+        if (requestSession !== dialogSessionRef.current) return;
         // Update the form's default values to the values we just saved, so a later close/open
         // cycle never reverts to stale props captured by an old closure.
         reset(values);
@@ -160,7 +168,7 @@ export function ChannelSettingsDialog({
               title={t('forbidden.title')}
               description={t('forbidden.hint')}
             />
-          ) : update.isError ? (
+          ) : update.isError && !errors.name ? (
             <Alert palette="danger" title={t('failed.title')} description={t('failed.hint')} />
           ) : null}
 

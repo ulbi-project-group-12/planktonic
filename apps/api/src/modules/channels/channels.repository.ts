@@ -200,19 +200,9 @@ export class ChannelsRepository {
       });
     } catch (error) {
       if (isNameUniqueViolation(error)) {
-        // Two concurrent renames may race for the same name; turn the raw SQL unique violation
-        // into the same 409 response the pre-check would have produced.
-        if (input.name !== undefined) {
-          const [existing] = await this.prisma.$queryRaw<{ id: string }[]>`
-            SELECT id FROM channels
-            WHERE workspace_id = ${workspaceId}::uuid
-              AND type IN ('PUBLIC', 'PRIVATE')
-              AND lower(name) = lower(${input.name})
-              AND id != ${channelId}::uuid
-            LIMIT 1
-          `;
-          if (existing) return null;
-        }
+        // Two concurrent renames may race for the same name; the pre-check already verified the
+        // name was free, so the unique-index violation can only mean the same collision.
+        return null;
       }
       throw error;
     }

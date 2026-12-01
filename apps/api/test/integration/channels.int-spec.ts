@@ -8,7 +8,7 @@ import {
   ValidationErrorResponse,
 } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { ChannelRole, ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
+import { ChannelRole, Prisma, ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { ChannelsRepository } from '../../src/modules/channels/channels.repository.js';
 import { authorization } from './support/http.js';
@@ -385,21 +385,52 @@ describe('PATCH /api/workspaces/:slug/channels/:channelId', () => {
     const first = await createChannel(member.id, { name: 'First' });
     const second = await createChannel(member.id, { name: 'Second' });
 
-    // Two different admins with different membership rows race for the same name, so the second
-    // transaction hits the raw unique index rather than waiting on the membership locks.
-    const [one, two] = await Promise.all([
-      api(member.id, byId(first.id), { method: 'PATCH', body: { name: 'Collision' } }),
-      api(projectAdminUser.id, byId(second.id), { method: 'PATCH', body: { name: 'Collision' } }),
-    ]);
-
-    expect([one.status, two.status].sort()).toEqual([200, 409]);
-    const rows = await stand.prisma.channel.findMany({
-      where: { id: { in: [first.id, second.id] } },
+    const app = stand.apps[0]!;
+    const prismaService = app.get(PrismaService);
+    const originalQueryRaw = prismaService.$queryRaw.bind(prismaService);
+    let preCheckCount = 0;
+    let releaseBarrier = () => {};
+    const barrier = new Promise<void>((resolve) => {
+      releaseBarrier = resolve;
     });
-    const collisionRows = rows.filter((r) => r.name === 'Collision');
-    expect(collisionRows).toHaveLength(1);
-    const loser = rows.find((r) => r.id !== collisionRows[0]?.id);
-    expect(loser?.name).not.toBe('Collision');
+    const queryRawSpy = vi
+      .spyOn(prismaService, '$queryRaw')
+      .mockImplementation((...args: Parameters<typeof prismaService.$queryRaw>) => {
+        const [query] = args;
+        const sql = Array.isArray(query)
+          ? query.join('')
+          : (query as { toString(): string }).toString();
+        if (sql.includes('SELECT id FROM channels') && sql.includes('lower(name) = lower')) {
+          preCheckCount += 1;
+          if (preCheckCount === 2) releaseBarrier();
+          return barrier.then(() => originalQueryRaw(...args)) as Prisma.PrismaPromise<unknown>;
+        }
+        return originalQueryRaw(...args);
+      });
+
+    try {
+      // Both requests run the name pre-check, see it is free, and only then race to write.
+      const [one, two] = await Promise.all([
+        api(member.id, byId(first.id), { method: 'PATCH', body: { name: 'Collision' } }),
+        api(projectAdminUser.id, byId(second.id), { method: 'PATCH', body: { name: 'Collision' } }),
+      ]);
+
+      expect([one.status, two.status].sort()).toEqual([200, 409]);
+      const loser = one.status === 409 ? one : two;
+      expect(ChannelNameConflictResponseSchema.parse(await loser.json()).issues[0]?.path).toBe(
+        'name',
+      );
+
+      const rows = await stand.prisma.channel.findMany({
+        where: { id: { in: [first.id, second.id] } },
+      });
+      const collisionRows = rows.filter((r) => r.name === 'Collision');
+      expect(collisionRows).toHaveLength(1);
+      const loserRow = rows.find((r) => r.id !== collisionRows[0]?.id);
+      expect(loserRow?.name).not.toBe('Collision');
+    } finally {
+      queryRawSpy.mockRestore();
+    }
   });
 
   it('rejects a patch when workspace membership is lost between the check and the write', async () => {
@@ -552,7 +583,12 @@ describe('/api/channels/:id/messages', () => {
     const first = await post('before archive');
     expect(first.status).toBe(201);
 
-    await api(member.id, byId(channel.id), { method: 'PATCH', body: { archived: true } });
+    const archived = await api(member.id, byId(channel.id), {
+      method: 'PATCH',
+      body: { archived: true },
+    });
+    expect(archived.status).toBe(200);
+    expect(ChannelResponseSchema.parse(await archived.json()).archivedAt).not.toBeNull();
 
     const blocked = await post('after archive');
     expect(blocked.status).toBe(403);
@@ -581,9 +617,9 @@ describe('/api/channels/:id/messages', () => {
       options?: unknown,
     ) => Promise<unknown>;
     let entered = false;
-    let release = () => {};
+    let releaseGate = () => {};
     const gate = new Promise<void>((resolve) => {
-      release = resolve;
+      releaseGate = resolve;
     });
     const transactionSpy = vi
       .spyOn(prismaService, '$transaction')
@@ -596,6 +632,7 @@ describe('/api/channels/:id/messages', () => {
       });
 
     const postUrl = `${await app.getUrl()}/api/channels/${channel.id}/messages`;
+    let postSettled = false;
     const postPromise = fetch(postUrl, {
       method: 'POST',
       headers: {
@@ -603,29 +640,36 @@ describe('/api/channels/:id/messages', () => {
         'content-type': 'application/json',
       },
       body: JSON.stringify({ clientMsgId: randomUUIDv7(), body: 'racing' }),
+    }).finally(() => {
+      postSettled = true;
     });
 
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    while (!entered) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+    try {
+      const start = Date.now();
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      while (!entered && !postSettled && Date.now() - start < 5000) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      }
+
+      const archived = await api(member.id, byId(channel.id), {
+        method: 'PATCH',
+        body: { archived: true },
+      });
+      expect(archived.status).toBe(200);
+
+      releaseGate();
+      const postResponse = await postPromise;
+      expect(postResponse.status).toBe(403);
+
+      const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+      expect(stored.lastSeq).toBe(0n);
+      expect(await stand.prisma.message.count({ where: { channelId: channel.id } })).toBe(0);
+      expect(publish).not.toHaveBeenCalled();
+    } finally {
+      releaseGate();
+      await postPromise.catch(() => {});
+      publish.mockRestore();
+      transactionSpy.mockRestore();
     }
-
-    const archived = await api(member.id, byId(channel.id), {
-      method: 'PATCH',
-      body: { archived: true },
-    });
-    expect(archived.status).toBe(200);
-
-    release();
-    const postResponse = await postPromise;
-    expect(postResponse.status).toBe(403);
-
-    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
-    expect(stored.lastSeq).toBe(0n);
-    expect(await stand.prisma.message.count({ where: { channelId: channel.id } })).toBe(0);
-    expect(publish).not.toHaveBeenCalled();
-
-    publish.mockRestore();
-    transactionSpy.mockRestore();
   });
 });

@@ -674,7 +674,8 @@ interface MockChannel {
   name: string;
   description: string;
   type: 'PUBLIC';
-  archivedAt: string | null;
+  /** Legacy persisted rows may lack this field; normalize to `null` after loading. */
+  archivedAt?: string | null;
 }
 
 /**
@@ -1074,7 +1075,12 @@ export function createApiHandlers() {
   const user = { ...currentUser };
   const workspaces = loadMap<MockWorkspace>(WORKSPACES_KEY);
   const projects = loadMap<MockProject>(PROJECTS_KEY);
-  const channels = loadMap<MockChannel>(CHANNELS_KEY);
+  const channels = new Map(
+    [...loadMap<MockChannel>(CHANNELS_KEY)].map(([id, channel]) => [
+      id,
+      channel.archivedAt === undefined ? { ...channel, archivedAt: null } : channel,
+    ]),
+  );
   return [
     getAuthLoginMockHandler({ accessToken: 'msw-access-token' }),
     http.post('*/api/auth/refresh', () =>
