@@ -3,26 +3,62 @@ import {
   type INestApplication,
   StandardSchemaValidationPipe,
 } from '@nestjs/common';
+import {
+  toValidationIssue,
+  type ValidationErrorResponse,
+  type ZodIssueWithInput,
+} from '@app/contracts';
+import { ApiExceptionFilter } from './core/errors/api-exception.filter.js';
 
 export const API_PREFIX = 'api';
 
-type ValidationIssue = Parameters<
-  NonNullable<ConstructorParameters<typeof StandardSchemaValidationPipe>[0]>['exceptionFactory'] &
-    object
->[0][number];
+type StandardSchema = Parameters<StandardSchemaValidationPipe['validate']>[1];
 
-/** 400 body: `{ message, issues: [{ path, message }] }`, `path` being dot-joined (`body`, `a.0.b`). */
-function validationException(issues: readonly ValidationIssue[]): BadRequestException {
-  return new BadRequestException({
+interface ZodLike {
+  safeParseAsync(
+    value: unknown,
+    params: { reportInput: boolean },
+  ): Promise<
+    { success: true; data: unknown } | { success: false; error: { issues: ZodIssueWithInput[] } }
+  >;
+}
+
+function isZodSchema(schema: unknown): schema is ZodLike {
+  return typeof (schema as Partial<ZodLike> | null)?.safeParseAsync === 'function';
+}
+
+/**
+ * The global validation pipe. zod schemas are parsed with `reportInput` so a missing field can be
+ * told apart from a wrong one (`validation.required` vs `validation.invalid_type`); the input
+ * never leaves the process — `toValidationIssue` drops it.
+ */
+class ContractValidationPipe extends StandardSchemaValidationPipe {
+  override validate<T = unknown>(
+    value: unknown,
+    schema: StandardSchema,
+    options?: Record<string, unknown>,
+  ) {
+    if (!isZodSchema(schema)) return super.validate<T>(value, schema, options);
+    return schema
+      .safeParseAsync(value, { reportInput: true })
+      .then((result) =>
+        result.success ? { value: result.data as T } : { issues: result.error.issues },
+      );
+  }
+}
+
+/**
+ * 400 body: `{ code: 'validation.failed', message, issues: [{ path, code, params?, message }] }`,
+ * `path` being dot-joined (`body`, `a.0.b`). Issue codes come from the contracts (UL-452).
+ */
+function validationException(issues: readonly unknown[]): BadRequestException {
+  const response: ValidationErrorResponse = {
     statusCode: 400,
+    code: 'validation.failed',
     message: 'Validation failed',
-    issues: issues.map((issue) => ({
-      path: (issue.path ?? [])
-        .map((segment) => String(typeof segment === 'object' ? segment.key : segment))
-        .join('.'),
-      message: issue.message,
-    })),
-  });
+    issues: issues.map((issue) => toValidationIssue(issue as ZodIssueWithInput)),
+  };
+  return new BadRequestException(response);
 }
 
 /** App-wide HTTP setup, shared by main.ts and the e2e tests so both serve the same routes. */
@@ -37,7 +73,9 @@ export function configureApp(app: INestApplication, behindTraefik = false): INes
   app.setGlobalPrefix(API_PREFIX);
   // Validates every `@Body({ schema })` / `@Param(..., { schema })` against its zod schema (zod 4
   // implements Standard Schema); parameters without a schema pass through untouched.
-  app.useGlobalPipes(new StandardSchemaValidationPipe({ exceptionFactory: validationException }));
+  app.useGlobalPipes(new ContractValidationPipe({ exceptionFactory: validationException }));
+  // Every error body carries a `code` the web translates (UL-452).
+  app.useGlobalFilters(new ApiExceptionFilter(app.getHttpAdapter()));
   app.enableShutdownHooks();
   return app;
 }

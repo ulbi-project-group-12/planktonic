@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
+import { AccessTokenVerifier } from '../access-token.verifier.js';
 import { AuthRepository } from '../auth.repository.js';
 import type { AuthRequest } from '../auth.request.js';
 import { Public } from '../decorators/public.decorator.js';
@@ -12,7 +13,13 @@ import { AuthGuard } from './auth.guard.js';
 const secret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000004';
 const sessionId = '019a8f00-0000-7000-8000-000000000005';
-const profile = { id: userId, name: 'Ada', email: 'ada@example.com', tz: 'Europe/Berlin' };
+const profile = {
+  id: userId,
+  name: 'Ada',
+  email: 'ada@example.com',
+  tz: 'Europe/Berlin',
+  locale: null,
+};
 const session = {
   id: sessionId,
   userId,
@@ -32,6 +39,7 @@ async function setup() {
   const moduleRef = await Test.createTestingModule({
     providers: [
       AuthGuard,
+      AccessTokenVerifier,
       { provide: JwtService, useValue: jwt },
       { provide: ConfigService, useValue: { get: () => secret } },
       { provide: AuthRepository, useValue: { findActiveById } },

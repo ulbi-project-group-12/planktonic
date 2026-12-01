@@ -1,9 +1,13 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import type {
-  RegisterConflictResponse,
-  RegisterRequest,
-  RegisterResponse,
-  ValidationErrorResponse,
+import {
+  DEFAULT_LOCALE,
+  errorMessage,
+  fieldConflictIssue,
+  type Locale,
+  type RegisterConflictResponse,
+  type RegisterRequest,
+  type RegisterResponse,
+  type ValidationErrorResponse,
 } from '@app/contracts';
 import { argon2id, hash } from 'argon2';
 import { PasswordBreachService } from './password-breach.service.js';
@@ -16,29 +20,32 @@ export class RegisterService {
     private readonly passwordBreach: PasswordBreachService,
   ) {}
 
-  async register({ name, email, password }: RegisterRequest): Promise<RegisterResponse> {
+  /**
+   * `locale` is the language the person registered in (the request's, UL-451); it becomes the
+   * account's saved language.
+   */
+  async register(
+    { name, email, password }: RegisterRequest,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<RegisterResponse> {
     if (await this.passwordBreach.isBlocked(password)) {
       const response: ValidationErrorResponse = {
         statusCode: 400,
+        code: 'validation.failed',
         message: 'Validation failed',
-        issues: [
-          {
-            path: 'password',
-            message: 'Этот пароль слишком распространён или встречался в утечках. Выберите другой.',
-          },
-        ],
+        issues: [fieldConflictIssue('password', 'auth.password_compromised')],
       };
       throw new BadRequestException(response);
     }
 
     const passwordHash = await hash(password, { type: argon2id });
-    const user = await this.repository.create(name, email, passwordHash);
+    const user = await this.repository.create(name, email, passwordHash, locale);
     if (user === null) {
-      const message = 'Email is already in use';
       const response: RegisterConflictResponse = {
         statusCode: 409,
-        message,
-        issues: [{ path: 'email', message }],
+        code: 'auth.email_taken',
+        message: errorMessage('auth.email_taken'),
+        issues: [fieldConflictIssue('email', 'auth.email_taken')],
       };
       throw new ConflictException(response);
     }

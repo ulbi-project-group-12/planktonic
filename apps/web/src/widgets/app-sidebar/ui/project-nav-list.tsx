@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { FolderKanban, Plus } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { useProjects } from '@/entities/project';
 import { useWorkspace } from '@/entities/workspace';
 import { hasApiStatus } from '@/shared/api';
@@ -10,6 +11,7 @@ import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { Button, Skeleton, Tooltip } from '@/shared/ui';
 import { NavItem } from './nav-item';
+import { ProjectChannels } from './project-channels';
 
 const sectionCaptionClass = cn(
   'flex items-center justify-between px-3 pb-1 pt-2',
@@ -21,12 +23,15 @@ interface ProjectNavListProps {
 }
 
 /**
- * The «ПРОЕКТЫ» section of the app sidebar (mockup screen.shell): a caption header, one nav
+ * The «PROJECTS» section of the app sidebar (mockup screen.shell): a caption header, one nav
  * item per project of the current workspace, and a quiet "+" in the header when the api says
  * the caller may create one — `canCreateProject` comes from the workspace details, the
- * ADR-0002 matrix stays on the backend. Channel nesting under each project is UL-178's job.
+ * ADR-0002 matrix stays on the backend. Each project's channels nest under it (UL-178),
+ * with a "+" for creating a channel when `canCreateChannel` says the caller may.
  */
 export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
+  const t = useTranslations('layout.projects');
+  const tCommon = useTranslations('common.actions');
   const pathname = usePathname();
   const projects = useProjects(workspaceSlug);
   const workspace = useWorkspace(workspaceSlug);
@@ -38,10 +43,10 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
   // does not change under the reader's eyes.
   const emptyCaption =
     workspace.data?.canCreateProject === false
-      ? 'Вас пока не добавили ни в один проект'
+      ? t('notAdded')
       : workspace.isPending
         ? undefined
-        : 'Пока нет проектов';
+        : t('empty');
 
   // No such workspace, or it is closed to the caller: the page itself shows the 404. The same
   // stub as without a workspace — "could not load, retry" would offer a retry that cannot work.
@@ -49,24 +54,24 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
     return (
       <NavItem disabled>
         <FolderKanban className="size-4" />
-        Проекты
+        {t('title')}
       </NavItem>
     );
   }
 
   return (
-    <section aria-label="Проекты пространства" className="flex flex-col gap-1">
+    <section aria-label={t('section')} className="flex flex-col gap-1">
       <div className={sectionCaptionClass}>
-        <h2 className="text-inherit">Проекты</h2>
+        <h2 className="text-inherit">{t('title')}</h2>
         {canCreate ? (
-          <Tooltip content="Создать проект" side="right">
+          <Tooltip content={t('create')} side="right">
             <Link
               href={routes.projectCreate(workspaceSlug)}
-              aria-label="Создать проект"
+              aria-label={t('create')}
               className={cn(
                 'flex size-6 items-center justify-center rounded-button text-fg-muted outline-none',
                 'hover:bg-sunken hover:text-fg-primary',
-                'focus-visible:ring-3 focus-visible:ring-brand-primary/40',
+                'focus-visible:ring-3 focus-visible:ring-brand-ring',
               )}
             >
               <Plus className="size-4" />
@@ -76,14 +81,14 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
       </div>
 
       {projects.isPending ? (
-        <div className="flex flex-col gap-1 px-1" role="status" aria-label="Загружаем проекты">
+        <div className="flex flex-col gap-1 px-1" role="status" aria-label={t('loading')}>
           <Skeleton className="h-9 rounded-button" />
           <Skeleton className="h-9 rounded-button" />
         </div>
       ) : projects.isError ? (
         <div className="px-3 py-1">
           <p role="alert" className="text-caption text-fg-muted">
-            Не удалось загрузить проекты.
+            {t('loadFailed')}
           </p>
           <Button
             type="button"
@@ -92,20 +97,42 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
             className="mt-1"
             onClick={() => void projects.refetch()}
           >
-            Повторить
+            {tCommon('retry')}
           </Button>
         </div>
       ) : (
-        <nav aria-label="Проекты" className="flex flex-col gap-1">
+        <nav aria-label={t('nav')} className="flex flex-col gap-1">
           {items.map((project) => {
             const href = routes.project(workspaceSlug, project.key);
             return (
-              <NavItem key={project.id} href={href} active={pathname === href}>
-                {/* A name can be 80 characters without a space: one line, the rest in the title. */}
-                <span className="truncate" title={project.name}>
-                  {project.name}
-                </span>
-              </NavItem>
+              <div key={project.id} className="flex flex-col gap-1">
+                <div className="flex items-center gap-1">
+                  <div className="min-w-0 flex-1">
+                    <NavItem href={href} active={pathname === href}>
+                      {/* A name can be 80 characters without a space: one line, the rest in the title. */}
+                      <span className="truncate" title={project.name}>
+                        {project.name}
+                      </span>
+                    </NavItem>
+                  </div>
+                  {project.canCreateChannel ? (
+                    <Tooltip content={t('createChannel')} side="right">
+                      <Link
+                        href={routes.channelCreate(workspaceSlug, project.key)}
+                        aria-label={t('createChannelIn', { project: project.name })}
+                        className={cn(
+                          'flex size-6 shrink-0 items-center justify-center rounded-button text-fg-muted outline-none',
+                          'hover:bg-sunken hover:text-fg-primary',
+                          'focus-visible:ring-3 focus-visible:ring-brand-ring',
+                        )}
+                      >
+                        <Plus className="size-4" />
+                      </Link>
+                    </Tooltip>
+                  ) : null}
+                </div>
+                <ProjectChannels workspaceSlug={workspaceSlug} projectKey={project.key} />
+              </div>
             );
           })}
           {items.length === 0 && emptyCaption ? (

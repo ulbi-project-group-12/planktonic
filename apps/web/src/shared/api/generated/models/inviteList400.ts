@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { InviteList400Code } from './inviteList400Code';
 import type { InviteList400IssuesItem } from './inviteList400IssuesItem';
 import type { InviteList400StatusCode } from './inviteList400StatusCode';
 
 export type InviteList400 = {
   statusCode: InviteList400StatusCode;
+  code: InviteList400Code;
   message: string;
   issues: InviteList400IssuesItem[];
 };

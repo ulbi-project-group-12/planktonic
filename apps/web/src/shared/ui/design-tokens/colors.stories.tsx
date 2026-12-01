@@ -101,71 +101,113 @@ interface Section {
 
 const sections: Section[] = [
   {
-    title: 'Brand — акцент',
+    title: 'Brand — accent',
     groups: [
       {
-        label: 'BRAND — КНОПКИ, ССЫЛКИ, АКТИВНЫЙ КАНАЛ',
+        label: 'BRAND — BUTTONS, LINKS, ACTIVE CHANNEL',
         items: [
           {
             cssVar: '--brand-primary',
             name: 'brand/primary',
-            description: 'кнопки, ссылки, активный канал',
+            description: 'buttons, links, active channel',
           },
-          { cssVar: '--brand-hover', name: 'brand/hover', description: 'hover по акценту' },
-          { cssVar: '--brand-active', name: 'brand/active', description: 'нажатое состояние' },
+          { cssVar: '--brand-hover', name: 'brand/hover', description: 'hover on the accent' },
+          { cssVar: '--brand-active', name: 'brand/active', description: 'pressed state' },
           {
             cssVar: '--brand-subtle',
             name: 'brand/subtle',
-            description: 'фон выделенного пункта, бейджи',
+            description: 'selected item background, badges',
           },
         ],
       },
     ],
   },
   {
-    title: 'Neutral — фоны, текст, бордеры',
+    title: 'Focus rings',
     groups: [
       {
-        label: 'ФОНЫ И ПОВЕРХНОСТИ',
+        label: 'OPAQUE, CONTRAST ≥ 3:1 AGAINST THE BACKGROUND (WCAG 1.4.11)',
         items: [
-          { cssVar: '--bg-app', name: 'bg/app', description: 'фон приложения' },
-          { cssVar: '--bg-surface', name: 'bg/surface', description: 'сайдбары, панели, карточки' },
+          {
+            cssVar: '--brand-ring',
+            name: 'brand/ring',
+            description: 'atom focus ring; solid buttons have paired -fill-ring variants',
+          },
+          {
+            cssVar: '--success-ring',
+            name: 'success/ring',
+            description: 'focus of success fields and buttons',
+          },
+          {
+            cssVar: '--warning-ring',
+            name: 'warning/ring',
+            description: 'focus of warning buttons',
+          },
+          {
+            cssVar: '--danger-ring',
+            name: 'danger/ring',
+            description: 'focus of error fields and buttons',
+          },
+          { cssVar: '--info-ring', name: 'info/ring', description: 'focus of info buttons' },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Neutral — backgrounds, text, borders',
+    groups: [
+      {
+        label: 'BACKGROUNDS AND SURFACES',
+        items: [
+          { cssVar: '--bg-app', name: 'bg/app', description: 'app background' },
+          { cssVar: '--bg-surface', name: 'bg/surface', description: 'sidebars, panels, cards' },
           {
             cssVar: '--bg-sunken',
             name: 'bg/sunken',
-            description: 'ввод, вложенные области, hover-строки',
+            description: 'input, nested areas, hover rows',
           },
-          { cssVar: '--bg-overlay', name: 'bg/overlay', description: 'подложка модалок' },
+          { cssVar: '--bg-overlay', name: 'bg/overlay', description: 'modal backdrop' },
+          {
+            cssVar: '--bg-autofill',
+            name: 'bg/autofill',
+            description: 'field fill when the browser autofills (full field width)',
+          },
           {
             cssVar: '--border-default',
             name: 'border/default',
-            description: 'разделители, обводки полей',
+            description: 'dividers, cards',
           },
           {
             cssVar: '--border-strong',
             name: 'border/strong',
-            description: 'активные поля, DnD-зоны',
+            description: 'accent dividers, DnD zones',
+          },
+          {
+            cssVar: '--border-input',
+            name: 'border/input',
+            description:
+              'field borders (Input, Select, Checkbox) — contrast ≥ 3:1 against the background (WCAG 1.4.11)',
           },
         ],
       },
       {
-        label: 'ТЕКСТ',
+        label: 'TEXT',
         items: [
-          { cssVar: '--text-primary', name: 'text/primary', description: 'основной текст' },
+          { cssVar: '--text-primary', name: 'text/primary', description: 'primary text' },
           {
             cssVar: '--text-secondary',
             name: 'text/secondary',
-            description: 'метаданные, вторичный текст',
+            description: 'metadata, secondary text',
           },
           {
             cssVar: '--text-muted',
             name: 'text/muted',
-            description: 'время, плейсхолдеры, офлайн',
+            description: 'time, placeholders, offline',
           },
           {
             cssVar: '--on-brand',
             name: 'text/on-accent',
-            description: 'текст на акцентном фоне',
+            description: 'text on an accent background',
           },
         ],
       },
@@ -174,10 +216,10 @@ const sections: Section[] = [
 ];
 
 const semanticStatuses: { name: string; usage: string; cssPrefix: string }[] = [
-  { name: 'success', usage: '«Готово», delivered, online', cssPrefix: '--success' },
-  { name: 'warning', usage: 'горит срок, «На проверке»', cssPrefix: '--warning' },
-  { name: 'danger', usage: 'ошибки, удаление, блокировка', cssPrefix: '--danger' },
-  { name: 'info', usage: 'упоминания, уведомления', cssPrefix: '--info' },
+  { name: 'success', usage: '"Done", delivered, online', cssPrefix: '--success' },
+  { name: 'warning', usage: 'deadline close, "In review"', cssPrefix: '--warning' },
+  { name: 'danger', usage: 'errors, deletion, blocking', cssPrefix: '--danger' },
+  { name: 'info', usage: 'mentions, notifications', cssPrefix: '--info' },
 ];
 
 const semanticStates: { label: string; suffix: string }[] = [
@@ -227,7 +269,7 @@ function ThemePalette({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-8 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
 
         <div className="flex flex-col gap-10">
@@ -244,7 +286,7 @@ function ThemePalette({ theme }: { theme: 'light' | 'dark' }) {
 
           <section>
             <h3 className="mb-4 text-body-l font-bold text-fg-primary">
-              Semantic — цвет и его состояния
+              Semantic — a color and its states
             </h3>
             <div className="flex flex-col gap-8 rounded-xl border border-line bg-app p-6">
               <div className="text-micro font-medium tracking-wider text-fg-muted uppercase">

@@ -5,7 +5,7 @@ import {
   GetMessagesResponse,
   MessageResponse,
 } from '@app/contracts';
-import type { SendFailure } from '../model/feed';
+import type { SendFailure, SendFailureReason } from '../model/feed';
 
 // Relative URLs only: the page, /api and /socket.io share one origin through Traefik, so fetch's
 // default same-origin credentials carry the io_srv sticky cookie and no CORS is involved.
@@ -161,46 +161,44 @@ export async function sendMessage(
 }
 
 /**
- * The text and Retry flag a failed row shows. The reason comes from a fixed table, never from the
- * response body or `error.message`: server text is not shown to the user. Unknown errors may be
- * retried, since the server is idempotent on (author, clientMsgId).
+ * The reason and Retry flag a failed row shows. The reason is a fixed key, never the response
+ * body or `error.message`: server text is not shown to the user. Unknown errors may be retried,
+ * since the server is idempotent on (author, clientMsgId).
  */
 export function classifySendError(error: unknown): SendFailure {
-  if (!(error instanceof SendMessageError)) {
-    return { retryable: true, reason: 'something went wrong' };
-  }
-  return { retryable: error.retryable, reason: sendErrorReason(error) };
+  if (!(error instanceof SendMessageError)) return { retryable: true, reason: 'unknown' };
+  const reason = sendErrorReason(error);
+  // The status is shown only where it says something: an unavailable server or a refusal.
+  const showStatus = error.kind === 'server' || error.kind === 'rejected';
+  return showStatus && error.status !== undefined
+    ? { retryable: error.retryable, reason, status: error.status }
+    : { retryable: error.retryable, reason };
 }
 
-/** `text`, plus the HTTP status in parentheses when it is known. */
-function withStatus(text: string, status: number | undefined): string {
-  return status === undefined ? text : `${text} (${String(status)})`;
-}
-
-function rejectedText(status: number | undefined): string {
+function rejectedReason(status: number | undefined): SendFailureReason {
   switch (status) {
     case 404:
-      return 'the channel was not found';
+      return 'notFound';
     case 409:
-      return 'this message key was already used in another channel';
+      return 'keyReused';
     case 413:
-      return 'the message is too large';
+      return 'tooLarge';
     default:
-      return 'the server rejected the message';
+      return 'rejected';
   }
 }
 
-function sendErrorReason({ kind, status }: SendMessageError): string {
+function sendErrorReason({ kind, status }: SendMessageError): SendFailureReason {
   switch (kind) {
     case 'network':
-      return 'no connection to the server';
+      return 'network';
     case 'timeout':
-      return 'the server did not answer in time';
+      return 'timeout';
     case 'server':
-      return withStatus('the server is unavailable right now', status);
+      return 'unavailable';
     case 'rejected':
-      return withStatus(rejectedText(status), status);
+      return rejectedReason(status);
     case 'invalid-response':
-      return 'the server sent an unexpected response';
+      return 'invalidResponse';
   }
 }

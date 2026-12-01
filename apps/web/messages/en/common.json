@@ -1,0 +1,19 @@
+{
+  "localeSwitcher": {
+    "label": "Language",
+    "saveFailed": "Couldn’t save the language. Try again."
+  },
+  "actions": {
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "save": "Save"
+  },
+  "errors": {
+    "network": "Check your internet connection and try again.",
+    "connection": "Check your connection and try again."
+  },
+  "apiMocks": {
+    "starting": "Starting API mocks…",
+    "failed": "Could not start API mocks."
+  }
+}

@@ -45,7 +45,9 @@ describe('RegisterService.register', () => {
       issues: [
         {
           path: 'password',
-          message: 'Этот пароль слишком распространён или встречался в утечках. Выберите другой.',
+          code: 'auth.password_compromised',
+          message:
+            'This password is too common or has appeared in a data breach. Choose another one.',
         },
       ],
     });
@@ -59,9 +61,10 @@ describe('RegisterService.register', () => {
       Promise.resolve({ ...user, password: request.password, passwordHash }),
     );
 
-    await expect(service.register(request)).resolves.toEqual(user);
+    await expect(service.register(request, 'ru')).resolves.toEqual(user);
     expect(create).toHaveBeenCalledTimes(1);
-    const [name, email, passwordHash] = create.mock.calls[0]!;
+    const [name, email, passwordHash, locale] = create.mock.calls[0]!;
+    expect(locale).toBe('ru');
     expect(name).toBe(request.name);
     expect(email).toBe(request.email);
     expect(passwordHash).toMatch(/^\$argon2id\$/);
@@ -77,7 +80,7 @@ describe('RegisterService.register', () => {
     const error = (await registration.catch((failure: unknown) => failure)) as ConflictException;
     expect(error.getStatus()).toBe(409);
     expect(RegisterConflictResponseSchema.parse(error.getResponse()).issues).toEqual([
-      { path: 'email', message: 'Email is already in use' },
+      { path: 'email', code: 'auth.email_taken', message: 'Email is already in use' },
     ]);
   });
 

@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateProjectRequest, CreateWorkspaceRequest, InviteRole } from '@app/contracts';
+import type {
+  CreateProjectRequest,
+  CreateWorkspaceRequest,
+  InviteRole,
+  UpdateProjectRequest,
+} from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
 
@@ -57,6 +62,19 @@ export class WorkspaceRepository {
     canRemove: (actorRole: WsRole | null) => boolean,
   ): Promise<'removed' | 'forbidden' | 'conflict'> {
     return this.prisma.$transaction(async (tx) => {
+      // The PRIVATE channels the removed user administrates, locked before the memberships: every
+      // channel transaction (invite, accept, update, send) locks the channel row first, so taking
+      // them in the same order cannot deadlock with those. Read again below, once the membership
+      // is locked, for a channel created in between.
+      const lockAdminChannels = () => tx.$queryRaw<{ id: string; archived_at: Date | null }[]>`
+        SELECT c.id, c.archived_at FROM channels c
+        JOIN channel_members cm ON cm.channel_id = c.id
+        WHERE c.workspace_id = ${workspaceId}::uuid AND c.type = 'PRIVATE'
+          AND cm.user_id = ${userId}::uuid AND cm.role = 'ADMIN'
+        ORDER BY c.id
+        FOR UPDATE OF c
+      `;
+      await lockAdminChannels();
       const memberships = await tx.$queryRaw<{ user_id: string; role: WsRole }[]>`
         SELECT wm.user_id, wm.role FROM workspace_members wm
         JOIN users u ON u.id = wm.user_id
@@ -80,7 +98,21 @@ export class WorkspaceRepository {
       });
       if (membership.count === 0) return 'conflict';
 
+      // createChannel share-locks the creator's workspace membership, so with it locked here no
+      // new channel of theirs can appear any more; one committed after the first read (its
+      // creator waited on nothing then) is caught now. Re-locking the early ones is a no-op.
+      const adminChannels = await lockAdminChannels();
+
       await tx.projectMember.deleteMany({ where: { userId, project: { workspaceId } } });
+      await tx.channelMember.deleteMany({
+        where: { userId, channel: { workspaceId, type: 'PRIVATE' } },
+      });
+      for (const channel of adminChannels) {
+        await this.handOverPrivateChannel(tx, workspaceId, channel);
+      }
+      await tx.channelInvite.deleteMany({
+        where: { channel: { workspaceId }, OR: [{ recipientId: userId }, { createdById: userId }] },
+      });
       // Links the removed member created stop working with them: otherwise a removed admin
       // comes straight back through their own unused invite.
       await tx.invite.updateMany({
@@ -89,6 +121,45 @@ export class WorkspaceRepository {
       });
       return 'removed';
     });
+  }
+
+  /**
+   * ADR-0002 §6: a PRIVATE channel (active or archived) that has just lost its last admin with a
+   * parent membership gives `ADMIN` to the active member who joined first — an active account
+   * with workspace and project membership, by `channel_members.created_at`, then `user_id`. With
+   * no such member an active channel is archived (its pending invitations go with it, §5) and an
+   * archived one stays without an admin: nobody is left to read it. Runs after the removed
+   * user's own rows are gone, inside the removal transaction, with the channel row locked.
+   */
+  private async handOverPrivateChannel(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    channel: { id: string; archived_at: Date | null },
+  ) {
+    const remaining = await tx.$queryRaw<{ user_id: string; role: string }[]>`
+      SELECT cm.user_id, cm.role FROM channel_members cm
+      JOIN channels c ON c.id = cm.channel_id
+      JOIN users u ON u.id = cm.user_id AND u.deactivated_at IS NULL
+      JOIN workspace_members wm ON wm.user_id = cm.user_id AND wm.workspace_id = ${workspaceId}::uuid
+      JOIN project_members pm ON pm.user_id = cm.user_id AND pm.project_id = c.project_id
+      WHERE cm.channel_id = ${channel.id}::uuid
+      ORDER BY cm.created_at, cm.user_id
+      FOR UPDATE OF cm
+    `;
+    if (remaining.some(({ role }) => role === 'ADMIN')) return;
+    const [successor] = remaining;
+    if (successor) {
+      await tx.channelMember.update({
+        where: { channelId_userId: { channelId: channel.id, userId: successor.user_id } },
+        data: { role: 'ADMIN' },
+      });
+      return;
+    }
+    if (channel.archived_at === null) {
+      // The database clock, like the archive of UL-180.
+      await tx.$executeRaw`UPDATE channels SET archived_at = now() WHERE id = ${channel.id}::uuid`;
+      await tx.channelInvite.deleteMany({ where: { channelId: channel.id } });
+    }
   }
 
   async changeMemberRole(
@@ -148,23 +219,66 @@ export class WorkspaceRepository {
 
   /**
    * Projects by name the way a Russian reader expects a list: case-insensitive, in the ICU
-   * Russian collation (Cyrillic, then Latin, "ё" next to "е") whatever locale the database
+   * Russian collation (Cyrillic, then Latin, "yo" sorted next to "ye") whatever locale the database
    * was created with; the key, unique in a workspace, breaks ties. Prisma's `orderBy` can
    * express neither the case folding nor the collation, hence the raw query.
+   * `can_create_channel` marks the rows the user belongs to (the `channel.create` rule); in a
+   * `memberOnly` list it is true for every row.
    */
-  listProjects(workspaceId: string, memberId?: string) {
-    const visibleToMember = memberId
+  listProjects(workspaceId: string, userId: string, memberOnly: boolean) {
+    const visibleToMember = memberOnly
       ? Prisma.sql`AND EXISTS (
           SELECT 1 FROM project_members
           WHERE project_members.project_id = projects.id
-            AND project_members.user_id = ${memberId}::uuid
+            AND project_members.user_id = ${userId}::uuid
         )`
       : Prisma.empty;
-    return this.prisma.$queryRaw<{ id: string; name: string; key: string; description: string }[]>`
-      SELECT id, name, key, description FROM projects
+    return this.prisma.$queryRaw<
+      { id: string; name: string; key: string; description: string; can_create_channel: boolean }[]
+    >`
+      SELECT id, name, key, description,
+        EXISTS (
+          SELECT 1 FROM project_members
+          WHERE project_members.project_id = projects.id
+            AND project_members.user_id = ${userId}::uuid
+        ) AS can_create_channel
+      FROM projects
       WHERE workspace_id = ${workspaceId}::uuid ${visibleToMember}
       ORDER BY lower(name COLLATE "ru-x-icu"), key
     `;
+  }
+
+  updateProject(
+    workspaceId: string,
+    id: string,
+    userId: string,
+    { name, description }: UpdateProjectRequest,
+    canUpdate: (workspaceRole: WsRole, projectRole: ProjectRole | null) => boolean,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      // Match the lock order of workspace member removal.
+      const [workspaceMember] = await tx.$queryRaw<{ role: WsRole }[]>`
+        SELECT role FROM workspace_members
+        WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
+        FOR UPDATE
+      `;
+      if (!workspaceMember) return undefined;
+      const [projectMember] = await tx.$queryRaw<{ role: ProjectRole }[]>`
+        SELECT role FROM project_members
+        WHERE project_id = ${id}::uuid AND user_id = ${userId}::uuid
+        FOR UPDATE
+      `;
+      const projectRole = projectMember?.role ?? null;
+      if (!canUpdate(workspaceMember.role, projectRole)) {
+        return projectRole ? ('forbidden' as const) : undefined;
+      }
+      const [project] = await tx.project.updateManyAndReturn({
+        where: { id, workspaceId },
+        data: { name, description },
+        select: projectSelect,
+      });
+      return project;
+    });
   }
 
   findProjectByKey(workspaceId: string, key: string) {

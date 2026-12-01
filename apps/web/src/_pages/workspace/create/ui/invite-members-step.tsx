@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Button } from '@/shared/ui';
 import { InviteLinkPanel } from '@/widgets/invite-member';
 
@@ -16,19 +17,16 @@ interface InviteMembersStepProps {
  * The creator is always the OWNER, so the role select offers MEMBER and ADMIN (ADR-0002).
  */
 export function InviteMembersStep({ workspaceSlug, onBack, onOpen }: InviteMembersStepProps) {
+  const t = useTranslations('workspace.create');
   return (
     <div className="flex w-full flex-col gap-5">
-      <InviteLinkPanel
-        workspaceSlug={workspaceSlug}
-        inviterRole="OWNER"
-        linkHint="Ссылку можно использовать только один раз. Можно пропустить — пригласить людей получится и позже."
-      />
+      <InviteLinkPanel workspaceSlug={workspaceSlug} inviterRole="OWNER" linkHint={t('linkHint')} />
       <div className="flex justify-between gap-3 pt-1">
         <Button type="button" variant="secondary" onClick={onBack}>
-          Назад
+          {t('back')}
         </Button>
         <Button type="button" onClick={onOpen}>
-          Открыть пространство
+          {t('open')}
         </Button>
       </div>
     </div>

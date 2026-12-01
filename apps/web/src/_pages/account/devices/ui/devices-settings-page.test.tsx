@@ -1,11 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
+import { createFormatter } from 'next-intl';
 import { describe, expect, it } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import type { AuthSession } from '../api/sessions';
-import { formatSignedInAt } from '../model/session-time';
+import { browserTimeZone, formatSignedInAt } from '../model/session-time';
 import { DevicesSettingsPage } from './devices-settings-page';
 
 const current: AuthSession = {
@@ -62,7 +63,7 @@ function rowOf(text: string) {
 describe('DevicesSettingsPage', () => {
   it('lists the sessions and marks only the current device', async () => {
     mockSessions([current, phone, desktop]);
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     expect(await screen.findByText('Chrome 130 · Windows 11')).toBeVisible();
     expect(screen.getByText('Safari 18 · iOS 18')).toBeVisible();
@@ -78,7 +79,7 @@ describe('DevicesSettingsPage', () => {
 
   it('shows relative activity and falls back to a date after a day', async () => {
     mockSessions([current, phone, desktop]);
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     expect(await screen.findByText('1 минуту назад')).toBeVisible();
     expect(screen.getByText('3 часа назад')).toBeVisible();
@@ -86,7 +87,14 @@ describe('DevicesSettingsPage', () => {
     // the fixture, so the test does not depend on the month it runs in.
     const desktopRow = rowOf('Firefox 132 · Ubuntu 24.04');
     expect(
-      within(desktopRow).getByText(formatSignedInAt(desktop.lastActiveAt, new Date())),
+      within(desktopRow).getByText(
+        formatSignedInAt(
+          createFormatter({ locale: 'ru', timeZone: browserTimeZone() }),
+          desktop.lastActiveAt,
+          new Date(),
+          browserTimeZone(),
+        ),
+      ),
     ).toBeVisible();
     expect(desktopRow).not.toHaveTextContent('назад');
   });
@@ -94,7 +102,7 @@ describe('DevicesSettingsPage', () => {
   it('asks for confirmation before ending a session and removes the row', async () => {
     mockSessions([current, phone, desktop]);
     const user = userEvent.setup();
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     await screen.findByText('Safari 18 · iOS 18');
     await user.click(
@@ -117,7 +125,7 @@ describe('DevicesSettingsPage', () => {
   it('keeps the session when the confirmation is cancelled', async () => {
     mockSessions([current, phone]);
     const user = userEvent.setup();
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     await screen.findByText('Safari 18 · iOS 18');
     await user.click(
@@ -133,7 +141,7 @@ describe('DevicesSettingsPage', () => {
   it('ends every session but the current one', async () => {
     mockSessions([current, phone, desktop]);
     const user = userEvent.setup();
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     await user.click(await screen.findByRole('button', { name: 'Завершить все, кроме текущего' }));
 
@@ -154,7 +162,7 @@ describe('DevicesSettingsPage', () => {
 
   it('hides "end all" when the current session is the only one', async () => {
     mockSessions([current]);
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     expect(await screen.findByText('Chrome 130 · Windows 11')).toBeVisible();
     expect(
@@ -173,7 +181,7 @@ describe('DevicesSettingsPage', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить устройства');
 
@@ -189,7 +197,7 @@ describe('DevicesSettingsPage', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     await screen.findByText('Safari 18 · iOS 18');
     await user.click(
@@ -213,7 +221,7 @@ describe('DevicesSettingsPage', () => {
       ),
     );
     const user = userEvent.setup();
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     const endPhone = async () => {
       const button = within(rowOf('Safari 18 · iOS 18')).getByRole('button', {
@@ -250,7 +258,7 @@ describe('DevicesSettingsPage', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     await screen.findByText('Safari 18 · iOS 18');
     await user.click(
@@ -276,7 +284,7 @@ describe('DevicesSettingsPage', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     await screen.findByText('Safari 18 · iOS 18');
     await user.click(
@@ -306,7 +314,7 @@ describe('DevicesSettingsPage', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     await screen.findByText('Safari 18 · iOS 18');
     await user.click(
@@ -344,8 +352,32 @@ describe('DevicesSettingsPage', () => {
 
   it('names a device whose browser and system are unknown', async () => {
     mockSessions([current, { ...phone, browser: null, os: null }]);
-    renderWithApi(<DevicesSettingsPage />);
+    renderWithApi(<DevicesSettingsPage />, { locale: 'ru' });
 
     expect(await screen.findByText('Неизвестное устройство')).toBeVisible();
+  });
+});
+
+describe('DevicesSettingsPage in English', () => {
+  it('shows the table, relative times and the confirmation in English', async () => {
+    mockSessions([current, phone, { ...desktop, browser: null, os: null }]);
+    const user = userEvent.setup();
+    renderWithApi(<DevicesSettingsPage />, { locale: 'en' });
+
+    expect(await screen.findByText('1 minute ago')).toBeVisible();
+    expect(screen.getByText('3 hours ago')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Devices' })).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: /Device/ })).toBeVisible();
+    expect(screen.getByText('This device')).toBeVisible();
+    expect(screen.getByText('Unknown device')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'End session: Safari 18 · iOS 18' }));
+    expect(await screen.findByText('End this session?')).toBeVisible();
+    expect(
+      screen.getByText(
+        '“Safari 18 · iOS 18” will be signed out. You can sign in on it again at any time.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
   });
 });

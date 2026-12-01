@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
@@ -23,9 +24,87 @@ export class AccessRepository {
 
   async findProjectRole(userId: string, workspaceId: string, projectId: string) {
     const membership = await this.prisma.projectMember.findUnique({
-      where: { projectId_userId: { projectId, userId }, project: { workspaceId } },
+      where: {
+        projectId_userId: { projectId, userId },
+        project: { workspaceId },
+        user: { deactivatedAt: null },
+      },
       select: { role: true },
     });
     return membership?.role ?? null;
+  }
+
+  /** The channel row every access decision and 404 is made on, plus the fields responses need. */
+  async findChannel(channelId: string) {
+    return this.prisma.channel.findUnique({
+      where: { id: channelId },
+      select: {
+        id: true,
+        type: true,
+        workspaceId: true,
+        projectId: true,
+        name: true,
+        description: true,
+        archivedAt: true,
+      },
+    });
+  }
+
+  async findChannelRole(userId: string, channelId: string) {
+    const membership = await this.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId, userId }, user: { deactivatedAt: null } },
+      select: { role: true },
+    });
+    return membership?.role ?? null;
+  }
+
+  /**
+   * The reading rule of ADR-0002 §4 as SQL: a `PUBLIC` channel to members of its project, a
+   * `PRIVATE` one to channel members who are also project members, a `DM` or `GROUP` to its
+   * channel members. Both lists below filter by it, so a list and a socket room cannot disagree.
+   */
+  private readableBy(userId: string) {
+    return Prisma.sql`(
+      (c.type = 'PUBLIC' AND EXISTS (
+        SELECT 1 FROM project_members pm
+        WHERE pm.project_id = c.project_id AND pm.user_id = ${userId}::uuid
+      ))
+      OR (c.type = 'PRIVATE' AND EXISTS (
+        SELECT 1 FROM channel_members cm
+        WHERE cm.channel_id = c.id AND cm.user_id = ${userId}::uuid
+      ) AND EXISTS (
+        SELECT 1 FROM project_members pm
+        WHERE pm.project_id = c.project_id AND pm.user_id = ${userId}::uuid
+      ))
+      OR (c.type IN ('DM', 'GROUP') AND EXISTS (
+        SELECT 1 FROM channel_members cm
+        WHERE cm.channel_id = c.id AND cm.user_id = ${userId}::uuid
+      ))
+    )`;
+  }
+
+  /** Readable channels of one workspace. The workspace membership is checked by the caller. */
+  async listReadableChannelIds(userId: string, workspaceId: string, projectId?: string) {
+    const inProject = projectId ? Prisma.sql`AND c.project_id = ${projectId}::uuid` : Prisma.empty;
+    return this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT c.id FROM channels c
+      WHERE c.workspace_id = ${workspaceId}::uuid ${inProject}
+        AND ${this.readableBy(userId)}
+    `;
+  }
+
+  /**
+   * Readable channels across every workspace the user belongs to. The workspace membership and
+   * the account being active are part of the query: a channel of a workspace the user has left
+   * is not listed even if their project or channel rows are still there.
+   */
+  async listAllReadableChannelIds(userId: string) {
+    return this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT c.id FROM channels c
+      JOIN workspace_members wm
+        ON wm.workspace_id = c.workspace_id AND wm.user_id = ${userId}::uuid
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      WHERE ${this.readableBy(userId)}
+    `;
   }
 }

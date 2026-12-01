@@ -93,20 +93,21 @@ function SpacingsScale() {
   return (
     <div className="flex flex-col gap-6 p-8 font-sans">
       <div>
-        <h2 className="mb-1 text-body-s font-bold text-fg-primary">Отступы</h2>
+        <h2 className="mb-1 text-body-s font-bold text-fg-primary">Spacing</h2>
         <p className="max-w-3xl text-caption text-fg-secondary">
-          Токены лежат в <code>tokens/spacings.css</code> и работают как обычные утилиты Tailwind:{' '}
-          <code>p-sp-s</code>, <code>gap-sp-m</code>, <code>m-sp-1xl</code>, <code>w-sp-7xl</code> и
-          так далее. Шкала адаптивная: до <code>desktop-s</code> (1024 px) применяется мобильное
-          значение, от 1024 px — десктопное. Токены с суффиксом <code>-fix</code> держат одно
-          значение на обоих брейкпоинтах. <code>auto</code> не токен — отступы-auto даёт Tailwind
-          нативно (<code>ml-auto</code> и т.п.). Сужайте окно — значения пересчитываются.
+          Tokens live in <code>tokens/spacings.css</code> and work like regular Tailwind utilities:{' '}
+          <code>p-sp-s</code>, <code>gap-sp-m</code>, <code>m-sp-1xl</code>, <code>w-sp-7xl</code>{' '}
+          and so on. The scale is responsive: below <code>desktop-s</code> (1024 px) the mobile
+          value applies, from 1024 px the desktop one. Tokens with the <code>-fix</code> suffix keep
+          one value at both breakpoints. <code>auto</code> is not a token — auto margins come from
+          Tailwind natively (<code>ml-auto</code>, etc.). Narrow the window — the values are
+          recalculated.
         </p>
       </div>
 
       <div className="rounded-xl border border-line bg-surface p-6">
         <div className="mb-4 text-micro font-medium tracking-wider text-fg-muted uppercase">
-          Шкала — живая ширина полосы равна значению токена
+          Scale — the live bar width equals the token value
         </div>
         <div className="flex flex-col gap-3">
           {spacingTokens.map((token) => (

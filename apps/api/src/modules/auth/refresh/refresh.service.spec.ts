@@ -130,8 +130,10 @@ describe('RefreshService.refresh', () => {
         name: 'Eve',
         email: 'eve@example.com',
         tz: 'Europe/Moscow',
+        locale: null,
         passwordHash: '!',
         deactivatedAt: null,
+        emailVerifiedAt: null,
       },
     });
     const token = makeRefreshToken(jwt);
@@ -155,8 +157,10 @@ describe('RefreshService.refresh', () => {
         name: 'Ada',
         email: 'ada@example.com',
         tz: 'Europe/Moscow',
+        locale: null,
         passwordHash: '!',
         deactivatedAt: new Date(),
+        emailVerifiedAt: null,
       },
     });
     findActiveById.mockResolvedValue(null);
@@ -181,8 +185,10 @@ describe('RefreshService.refresh', () => {
         name: 'Ada',
         email: 'ada@example.com',
         tz: 'Europe/Moscow',
+        locale: null,
         passwordHash: '!',
         deactivatedAt: null,
+        emailVerifiedAt: null,
       },
     });
     findActiveById.mockResolvedValue({
@@ -190,6 +196,7 @@ describe('RefreshService.refresh', () => {
       name: 'Ada',
       email: 'ada@example.com',
       tz: 'Europe/Moscow',
+      locale: null,
     });
     const token = makeRefreshToken(jwt);
     await expect(service.refresh(token)).rejects.toBeInstanceOf(UnauthorizedException);
@@ -216,8 +223,10 @@ describe('RefreshService.refresh', () => {
         name: 'Ada',
         email: 'ada@example.com',
         tz: 'Europe/Moscow',
+        locale: null,
         passwordHash: '!',
         deactivatedAt: null,
+        emailVerifiedAt: null,
       },
     });
     findActiveById.mockResolvedValue({
@@ -225,6 +234,7 @@ describe('RefreshService.refresh', () => {
       name: 'Ada',
       email: 'ada@example.com',
       tz: 'Europe/Moscow',
+      locale: null,
     });
     rotateRefreshToken.mockResolvedValue(true);
 
@@ -261,8 +271,10 @@ describe('RefreshService.refresh', () => {
         name: 'Ada',
         email: 'ada@example.com',
         tz: 'Europe/Moscow',
+        locale: null,
         passwordHash: '!',
         deactivatedAt: null,
+        emailVerifiedAt: null,
       },
     });
     findActiveById.mockResolvedValue({
@@ -270,6 +282,7 @@ describe('RefreshService.refresh', () => {
       name: 'Ada',
       email: 'ada@example.com',
       tz: 'Europe/Moscow',
+      locale: null,
     });
     rotateRefreshToken.mockResolvedValue(false);
 

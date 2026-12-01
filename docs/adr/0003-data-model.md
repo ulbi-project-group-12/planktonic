@@ -135,6 +135,7 @@ erDiagram
         uuid channel_id PK, FK
         uuid user_id PK, FK
         bigint last_read_seq
+        timestamptz created_at "вступление: преемник последнего админа PRIVATE (ADR-0002 §6)"
     }
     Message {
         uuid id PK
@@ -172,6 +173,7 @@ erDiagram
 | Пользователи и вход       | `User`, `Session`, `EmailVerification`, `OAuthAccount`, `RecoveryCode` (+ поля TOTP у `User`) | `UNIQUE (lower(email))`, `telegramChatId` UNIQUE; `Session` INDEX `(userId, revokedAt)`; `OAuthAccount` PK `(provider, providerUserId)`                                          | 3 · UL-139, UL-141, UL-158, UL-160, UL-161     |
 | Пространства и проекты    | `Workspace`, `WorkspaceMember`, `Invite`, `Project`, `ProjectMember`                          | `slug` UNIQUE; составные PK участников; `Invite.tokenHash` UNIQUE; `Project` UNIQUE `(workspaceId, key)`                                                                         | 3 · UL-143, UL-146, UL-148–150                 |
 | Каналы и сообщения        | `Channel`, `ChannelMember`, `Message`                                                         | `dmKey` UNIQUE (включает `workspaceId`, ADR-0002); `UNIQUE (authorId, clientMsgId)`; частичный `UNIQUE (channelId, seq)`; INDEX `(channelId, seq DESC)`, `(parentId, threadSeq)` | 2 · UL-125/126 (урезанные), 5 · UL-178, UL-183 |
+| Приглашения в каналы      | `ChannelInvite`                                                                               | `UNIQUE (channelId, recipientId)`. Адресное приглашение имеет срок действия и хранится отдельно от членства (`ChannelMember`).                                                   | 5 · UL-179                                     |
 | Вокруг сообщений          | `Mention`, `ThreadSubscription`, `Reaction`, `Pin`, `SavedMessage`, `ScheduledMessage`        | составные PK; `Mention` INDEX `(userId, channelId, seq)`                                                                                                                         | 6 · UL-49, UL-51–53, UL-201                    |
 | Файлы                     | `File`, `Attachment`                                                                          | `storageKey` UNIQUE; `CHECK` ровно один владелец                                                                                                                                 | 7 · UL-56                                      |
 | Надёжные побочные эффекты | `Outbox`                                                                                      | частичный индекс `processed_at IS NULL`                                                                                                                                          | 7 · UL-55                                      |

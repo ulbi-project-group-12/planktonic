@@ -64,22 +64,28 @@ describe('ProjectOverview', () => {
           name: 'Веб приложение',
           key: KEY,
           description: '',
+          canEditProject: false,
         });
       }),
     );
 
-    renderWithApi(overview());
+    renderWithApi(overview(), { locale: 'ru' });
     expect(screen.getByRole('status', { name: 'Загружаем проект' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Веб приложение' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Редактировать' })).not.toBeInTheDocument();
   });
 
   it('renders the name, workspace subtitle, key and description', async () => {
     ensureSessionHandlers();
     await seedProject(KEY);
 
-    renderWithApi(overview());
+    renderWithApi(overview(), { locale: 'ru' });
 
     expect(await screen.findByRole('heading', { name: 'Веб приложение' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Редактировать' })).toHaveAttribute(
+      'href',
+      `/workspaces/${SLUG}/projects/${KEY}/edit`,
+    );
     expect(await screen.findByText(`В пространстве Alpha Team · Ключ ${KEY}`)).toBeInTheDocument();
     expect(screen.getByText('Веб-клиент мессенджера')).toBeInTheDocument();
   });
@@ -88,7 +94,7 @@ describe('ProjectOverview', () => {
     ensureSessionHandlers();
     await seedProject('NOD', '');
 
-    renderWithApi(overview('NOD'));
+    renderWithApi(overview('NOD'), { locale: 'ru' });
 
     expect(await screen.findByText('Описания нет')).toBeInTheDocument();
   });
@@ -96,7 +102,7 @@ describe('ProjectOverview', () => {
   it('offers a way back to the workspace on 404', async () => {
     ensureSessionHandlers();
 
-    renderWithApi(overview('GONE'));
+    renderWithApi(overview('GONE'), { locale: 'ru' });
 
     expect(await screen.findByRole('heading', { name: 'Проект не найден' })).toBeInTheDocument();
     const back = screen.getByRole('link', { name: 'К пространству' });
@@ -115,7 +121,7 @@ describe('ProjectOverview', () => {
       ),
     );
 
-    renderWithApi(overview());
+    renderWithApi(overview(), { locale: 'ru' });
 
     expect(
       await screen.findByRole('heading', { name: 'Не удалось загрузить проект' }),
@@ -157,5 +163,35 @@ describe('ProjectOverviewPage', () => {
     });
     expect(notFoundMock).not.toHaveBeenCalled();
     expect(element.type).toBe(ProjectOverview);
+  });
+});
+
+describe('ProjectOverview — in English', () => {
+  beforeEach(async () => {
+    sessionStore.setState({ accessToken: undefined });
+    await seedWorkspace();
+  });
+
+  it('renders the workspace and key line, the edit link and an empty description', async () => {
+    ensureSessionHandlers();
+    await seedProject('ENG', '');
+
+    renderWithApi(overview('ENG'));
+
+    expect(await screen.findByRole('heading', { name: 'Веб приложение' })).toBeInTheDocument();
+    expect(await screen.findByText('In workspace Alpha Team · Key ENG')).toBeInTheDocument();
+    expect(screen.getByText('No description')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Edit' })).toBeInTheDocument();
+  });
+
+  it('offers a way back on 404', async () => {
+    ensureSessionHandlers();
+    renderWithApi(overview('GONE'));
+
+    expect(await screen.findByRole('heading', { name: 'Project not found' })).toBeInTheDocument();
+    expect(
+      screen.getByText('The project was deleted or the key in the address is wrong.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to workspace' })).toBeInTheDocument();
   });
 });

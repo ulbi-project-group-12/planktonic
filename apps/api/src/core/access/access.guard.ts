@@ -1,15 +1,14 @@
 import {
-  BadRequestException,
   type CanActivate,
   type ExecutionContext,
   Injectable,
-  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { z } from 'zod';
 import { AccessMetadata, type RouteAccess } from './access.metadata.js';
 import { AccessService } from './access.service.js';
+import { apiError } from '../errors/api-error.js';
 
 interface AccessRequest {
   user?: { id: string };
@@ -39,13 +38,14 @@ export class AccessGuard implements CanActivate {
     if (rule.kind === 'permission') return this.access.can(user, rule.permission);
 
     const workspaceId = workspaceIdSchema.safeParse(params?.[rule.param ?? 'workspaceId']);
-    if (!workspaceId.success) throw new BadRequestException('Invalid workspace ID');
+    if (!workspaceId.success)
+      throw apiError(400, 'request.invalid', { message: 'Invalid workspace ID' });
 
     const allowed = await this.access.can(user, rule.permission, { workspaceId: workspaceId.data });
     if (allowed) return true;
 
     if (!(await this.access.getWorkspaceRole(user, workspaceId.data))) {
-      throw new NotFoundException('Workspace not found');
+      throw apiError(404, 'workspace.not_found');
     }
     return false;
   }

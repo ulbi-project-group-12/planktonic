@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import type { WsRole } from '../../generated/prisma/enums.js';
+import type {
+  ChannelRole,
+  ChannelType,
+  ProjectRole,
+  WsRole,
+} from '../../generated/prisma/enums.js';
 import { AccessRepository } from './access.repository.js';
+import { apiError } from '../errors/api-error.js';
 
 const OWNER = 'OWNER' satisfies WsRole;
 const ADMIN = 'ADMIN' satisfies WsRole;
@@ -23,11 +29,44 @@ const workspaceRoles = {
 type WorkspacePermission = keyof typeof workspaceRoles;
 
 export type Permission =
-  WorkspacePermission | 'workspace.create' | 'workspace.invite.accept' | 'project.read';
+  | WorkspacePermission
+  | 'workspace.create'
+  | 'workspace.invite.accept'
+  | 'project.read'
+  | 'project.update'
+  | 'channel.read'
+  | 'channel.message.send'
+  | 'channel.create'
+  | 'channel.manage';
+
+/** What `channel.read` and `assertCanRead` decide on: the channel row's access-relevant fields. */
+export interface ChannelAccess {
+  id: string;
+  type: ChannelType;
+  workspaceId: string;
+  projectId: string | null;
+  /** Optional because plain read access ignores it; send and manage access treat a missing value as unknown. */
+  archivedAt?: Date | null;
+}
+
+/** Channel ACL inputs after their membership rows have been read under transaction row locks. */
+export interface ChannelAccessFacts {
+  channel: ChannelAccess;
+  workspaceRole: WsRole | null;
+  projectRole: ProjectRole | null;
+  channelRole: ChannelRole | null;
+}
+
+export type MessageSendFacts = Omit<ChannelAccessFacts, 'channel'> & {
+  channel: ChannelAccess & { archivedAt: Date | null };
+};
 
 export interface AccessScope {
   workspaceId?: string;
   projectId?: string;
+  channelId?: string;
+  /** An already-loaded channel: `can` skips its own fetch when the caller has the row. */
+  channel?: ChannelAccess;
   targetRole?: WsRole;
   newRole?: WsRole;
   targetUserId?: string;
@@ -62,15 +101,16 @@ export class AccessService {
   }
 
   async can(user: { id: string }, permission: string, scope: AccessScope = {}): Promise<boolean> {
-    if (permission === 'project.read') {
+    if (permission === 'project.read' || permission === 'project.update') {
       const { workspaceId, projectId } = scope;
       if (!workspaceId || !projectId) return false;
-      const visibility = await this.projectReadScope(user, workspaceId);
-      return (
-        visibility === 'all' ||
-        (visibility === 'member' &&
-          (await this.repository.findProjectRole(user.id, workspaceId, projectId)) !== null)
-      );
+      const role = await this.getWorkspaceRole(user, workspaceId);
+      if (!role) return false;
+      if (role === OWNER || role === ADMIN) return true;
+      const projectRole = await this.repository.findProjectRole(user.id, workspaceId, projectId);
+      return permission === 'project.update'
+        ? this.canUpdateProject(role, projectRole)
+        : projectRole !== null;
     }
 
     if (permission === 'workspace.create') {
@@ -84,6 +124,54 @@ export class AccessService {
         (invitation.email === null ||
           invitation.email.toLowerCase() === verifiedEmail?.toLowerCase()) &&
         (await this.repository.isActiveUser(user.id))
+      );
+    }
+
+    if (permission === 'channel.read') {
+      const channel =
+        scope.channel ??
+        (scope.channelId === undefined ? null : await this.repository.findChannel(scope.channelId));
+      return channel !== null && (await this.canReadChannel(user, channel));
+    }
+
+    if (permission === 'channel.message.send') {
+      const channel =
+        scope.channel ??
+        (scope.channelId === undefined ? null : await this.repository.findChannel(scope.channelId));
+      return (
+        channel !== null &&
+        channel.archivedAt === null &&
+        (await this.canReadChannel(user, channel))
+      );
+    }
+
+    if (permission === 'channel.create') {
+      const { workspaceId, projectId } = scope;
+      // Only a public or private channel of a project can be created through the API (UL-178);
+      // its creator must belong to the project (ADR-0002 §5).
+      if (!workspaceId || !projectId) return false;
+      return this.isProjectMember(user, workspaceId, projectId);
+    }
+
+    if (permission === 'channel.manage') {
+      const channel =
+        scope.channel ??
+        (scope.channelId === undefined ? null : await this.repository.findChannel(scope.channelId));
+      // Active channels expose archivedAt; snapshots without the field are treated as archived/unknown.
+      if (channel?.archivedAt !== null) return false;
+      const { workspaceRole, projectRole, channelRole } = await this.readChannelAccessFacts(
+        user,
+        channel,
+      );
+      if (!this.canReadChannelFacts({ channel, workspaceRole, projectRole, channelRole })) {
+        return false;
+      }
+      return this.canManageChannel(
+        workspaceRole,
+        projectRole,
+        channelRole,
+        channel.type,
+        channel.archivedAt,
       );
     }
 
@@ -116,6 +204,40 @@ export class AccessService {
     }
   }
 
+  /** The `project.update` row of ADR-0002 §3 for roles already read under a row lock. */
+  canUpdateProject(workspaceRole: WsRole, projectRole: ProjectRole | null): boolean {
+    return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole === ADMIN;
+  }
+
+  /**
+   * The channel management row of ADR-0002 §5 for roles already read under transaction row locks.
+   * `DM` and `GROUP` are never manageable through the API; archived channels are read-only.
+   * Active workspace membership is mandatory.
+   */
+  canManageChannel(
+    workspaceRole: WsRole | null,
+    projectRole: ProjectRole | null,
+    channelRole: ChannelRole | null,
+    channelType: ChannelType,
+    archivedAt: Date | null,
+  ): boolean {
+    if (archivedAt !== null) return false;
+    if (channelType === 'DM' || channelType === 'GROUP') return false;
+    // Active workspace membership is mandatory for every channel management path (ADR-0002 §1).
+    if (workspaceRole === null) return false;
+    if (
+      workspaceRole === OWNER ||
+      workspaceRole === ADMIN ||
+      projectRole === ADMIN ||
+      channelRole === ADMIN
+    ) {
+      // `PUBLIC` needs project membership; `PRIVATE` also needs direct channel membership.
+      if (projectRole === null) return false;
+      return channelType === 'PUBLIC' || channelRole !== null;
+    }
+    return false;
+  }
+
   /** The `project.create` row of the matrix for a role already read under a row lock. */
   canCreateProject(role: WsRole | null): boolean {
     return role !== null && workspaceRoles['project.create'].some((allowed) => allowed === role);
@@ -136,5 +258,114 @@ export class AccessService {
       workspaceRoles['workspace.member.remove'].some((role) => role === actorRole) &&
       (targetRole === MEMBER || (actorRole === OWNER && targetRole === ADMIN))
     );
+  }
+
+  /** The `channel.read` row of ADR-0002 §4 for facts already read under transaction row locks. */
+  canReadChannelFacts({
+    channel,
+    workspaceRole,
+    projectRole,
+    channelRole,
+  }: ChannelAccessFacts): boolean {
+    if (workspaceRole === null) return false;
+    if (channel.type === 'PUBLIC') {
+      return channel.projectId !== null && projectRole !== null;
+    }
+    if (channel.type === 'PRIVATE') {
+      return channel.projectId !== null && projectRole !== null && channelRole !== null;
+    }
+    return channelRole !== null;
+  }
+
+  /** Sending is reading plus one extra fact: the channel must not be archived. */
+  canSendMessageFacts(facts: MessageSendFacts): boolean {
+    return facts.channel.archivedAt === null && this.canReadChannelFacts(facts);
+  }
+
+  /**
+   * Reads the membership facts a channel visibility or management decision needs. Kept as one
+   * method so `channel.manage` reuses the same roles instead of querying them twice.
+   */
+  private async readChannelAccessFacts(
+    user: { id: string },
+    channel: ChannelAccess,
+  ): Promise<Omit<ChannelAccessFacts, 'channel'>> {
+    const workspaceRole = await this.getWorkspaceRole(user, channel.workspaceId);
+    const projectRole =
+      channel.projectId === null
+        ? null
+        : await this.repository.findProjectRole(user.id, channel.workspaceId, channel.projectId);
+    const channelRole = await this.repository.findChannelRole(user.id, channel.id);
+    return { workspaceRole, projectRole, channelRole };
+  }
+
+  /**
+   * The one place where channel visibility is decided (UL-178): a `PUBLIC` channel to members of
+   * its project, a `PRIVATE` one to channel members who are also project members, a `DM` or
+   * `GROUP` to its channel members — every variant requires an active workspace membership
+   * (ADR-0002 §4). A `channel_members` row alone grants nothing on a `PUBLIC` channel.
+   */
+  private async canReadChannel(user: { id: string }, channel: ChannelAccess): Promise<boolean> {
+    const facts = await this.readChannelAccessFacts(user, channel);
+    return this.canReadChannelFacts({ channel, ...facts });
+  }
+
+  /** An active workspace member who also belongs to the project. */
+  private async isProjectMember(
+    user: { id: string },
+    workspaceId: string,
+    projectId: string,
+  ): Promise<boolean> {
+    return (
+      (await this.getWorkspaceRole(user, workspaceId)) !== null &&
+      (await this.repository.findProjectRole(user.id, workspaceId, projectId)) !== null
+    );
+  }
+
+  /**
+   * The channel the user may read, or 404 — a channel the caller cannot see is "not found"
+   * (ADR-0002 §0: no existence leak).
+   */
+  async assertCanRead(user: { id: string }, channelId: string) {
+    const channel = await this.repository.findChannel(channelId);
+    if (!channel || !(await this.canReadChannel(user, channel))) {
+      throw apiError(404, 'channel.not_found');
+    }
+    return channel;
+  }
+
+  /**
+   * The channel the user may write to. Reuses `assertCanRead`, then forbids archived channels
+   * with 403 — they stay readable, but messages and settings are frozen (ADR-0002 §5).
+   */
+  async assertCanWrite(user: { id: string }, channelId: string) {
+    const channel = await this.assertCanRead(user, channelId);
+    if (channel.archivedAt !== null) {
+      throw apiError(403, 'message.send_forbidden');
+    }
+    return channel as ChannelAccess & { archivedAt: Date | null };
+  }
+
+  /**
+   * Ids of every channel `user` may read in the workspace — the filter for lists (ADR-0002 §4).
+   * Empty for anyone outside the workspace.
+   */
+  async listReadableChannelIds(
+    user: { id: string },
+    workspaceId: string,
+    projectId?: string,
+  ): Promise<string[]> {
+    if ((await this.getWorkspaceRole(user, workspaceId)) === null) return [];
+    const rows = await this.repository.listReadableChannelIds(user.id, workspaceId, projectId);
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * Ids of every channel `user` may read, in all their workspaces — the `channel:{id}` rooms of
+   * their sockets (ADR-0002 §4, UL-184). Empty for a deactivated account.
+   */
+  async listAllReadableChannelIds(user: { id: string }): Promise<string[]> {
+    const rows = await this.repository.listAllReadableChannelIds(user.id);
+    return rows.map(({ id }) => id);
   }
 }

@@ -8,6 +8,7 @@
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { GetMessagesResponse, MessageResponse } from '@app/contracts';
+import { AccessService } from '../../src/core/access/access.service.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { MessagesRepository } from '../../src/modules/messages/messages.repository.js';
 import { createChannel, getMessages, postMessage } from './support/http.js';
@@ -84,6 +85,90 @@ describe('messages against Postgres', () => {
     expect((await post(missing, 'hello')).status).toBe(404);
     expect((await getMessages(stand.apps[0]!, missing)).status).toBe(404);
   });
+
+  it('POST to an archived channel is 403 and spends no seq, while GET still reads history', async () => {
+    const channelId = await newChannel();
+    await stand.prisma.channel.update({
+      where: { id: channelId },
+      data: { archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+    });
+
+    const denied = await post(channelId, 'hello');
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'message.send_forbidden' });
+    expect((await getMessages(stand.apps[0]!, channelId)).status).toBe(200);
+    expect(await lastSeq(channelId)).toBe(0n);
+  });
+
+  it('a retry of a message stored before archiving still gets it back; a new key is 403', async () => {
+    const channelId = await newChannel();
+    const key = randomUUIDv7();
+    const first = await post(channelId, 'before the archive', key);
+    expect(first.status).toBe(201);
+    const stored = MessageResponse.parse(await first.json());
+    await stand.prisma.channel.update({
+      where: { id: channelId },
+      data: { archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+    });
+
+    const retry = await post(channelId, 'before the archive', key);
+    expect(retry.status).toBe(201);
+    expect(MessageResponse.parse(await retry.json())).toEqual(stored);
+    expect((await post(channelId, 'after the archive')).status).toBe(403);
+    expect(await lastSeq(channelId)).toBe(1n);
+  });
+
+  it('POST and GET after losing workspace membership are 404 without an existence leak', async () => {
+    const channelId = await newChannel();
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    await stand.prisma.workspaceMember.deleteMany({
+      where: { workspaceId: channel.workspaceId, userId: DEFAULT_AUTHOR_ID },
+    });
+
+    expect((await post(channelId, 'hello')).status).toBe(404);
+    expect((await getMessages(stand.apps[0]!, channelId)).status).toBe(404);
+    expect(await lastSeq(channelId)).toBe(0n);
+  });
+
+  // The facts the insert transaction re-reads under row locks, with the real ADR-0002 rule: what
+  // decides a send that raced a membership change after the service-level check passed.
+  it('the in-transaction re-check reads project, channel and user facts from the rows', async () => {
+    const channelId = await newChannel();
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    const access = stand.apps[0]!.get(AccessService);
+    const send = (body: string) =>
+      repository().create(channelId, DEFAULT_AUTHOR_ID, randomUUIDv7(), body, (facts) =>
+        access.canSendMessageFacts(facts),
+      );
+    const membership = {
+      projectId_userId: { projectId: channel.projectId!, userId: DEFAULT_AUTHOR_ID },
+    };
+
+    expect(await send('member')).toMatchObject({ created: true });
+
+    await stand.prisma.projectMember.delete({ where: membership });
+    expect(await send('left the project')).toBe('forbidden');
+
+    await stand.prisma.projectMember.create({
+      data: { projectId: channel.projectId!, userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' },
+    });
+    await stand.prisma.channel.update({ where: { id: channelId }, data: { type: 'PRIVATE' } });
+    expect(await send('private, not a channel member')).toBe('forbidden');
+
+    await stand.prisma.channelMember.create({
+      data: { channelId, userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' },
+    });
+    expect(await send('private member')).toMatchObject({ created: true });
+
+    await stand.prisma.user.update({
+      where: { id: DEFAULT_AUTHOR_ID },
+      data: { deactivatedAt: new Date('2026-12-01T00:00:00.000Z') },
+    });
+    expect(await send('deactivated')).toBe('forbidden');
+
+    // Every refusal rolled back before the seq UPDATE: only the two sends spent a number.
+    expect(await lastSeq(channelId)).toBe(2n);
+  });
 });
 
 describe('idempotent send (UL-126)', () => {
@@ -143,12 +228,14 @@ describe('idempotent send (UL-126)', () => {
 
     const results = await Promise.all(
       Array.from({ length: PARALLEL_RETRIES }, () =>
-        repository().create(channelId, DEFAULT_AUTHOR_ID, key, 'racing'),
+        repository().create(channelId, DEFAULT_AUTHOR_ID, key, 'racing', () => true),
       ),
     );
 
-    expect(results.filter((r) => r?.created === true)).toHaveLength(1);
-    expect(new Set(results.map((r) => r?.row.id)).size).toBe(1);
+    const inserted = results.flatMap((r) => (r !== null && r !== 'forbidden' ? [r] : []));
+    expect(inserted).toHaveLength(PARALLEL_RETRIES);
+    expect(inserted.filter((r) => r.created)).toHaveLength(1);
+    expect(new Set(inserted.map((r) => r.row.id)).size).toBe(1);
     expect(await lastSeq(channelId)).toBe(1n);
   });
 
@@ -164,13 +251,27 @@ describe('idempotent send (UL-126)', () => {
         passwordHash: '!',
       },
     });
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    await stand.prisma.workspaceMember.create({
+      data: { userId: OTHER_AUTHOR_ID, workspaceId: channel.workspaceId, role: 'MEMBER' },
+    });
+    await stand.prisma.projectMember.create({
+      data: {
+        userId: OTHER_AUTHOR_ID,
+        projectId: channel.projectId!,
+        role: 'MEMBER',
+      },
+    });
 
-    const mine = await repository().create(channelId, DEFAULT_AUTHOR_ID, key, 'mine');
-    const theirs = await repository().create(channelId, OTHER_AUTHOR_ID, key, 'theirs');
+    const mine = await repository().create(channelId, DEFAULT_AUTHOR_ID, key, 'mine', () => true);
+    const theirs = await repository().create(channelId, OTHER_AUTHOR_ID, key, 'theirs', () => true);
+    if (mine === null || mine === 'forbidden' || theirs === null || theirs === 'forbidden') {
+      throw new Error('both direct sends should succeed');
+    }
 
-    expect([mine?.created, theirs?.created]).toEqual([true, true]);
-    expect(theirs?.row.id).not.toBe(mine?.row.id);
-    expect([mine?.row.seq, theirs?.row.seq]).toEqual([1n, 2n]);
+    expect([mine.created, theirs.created]).toEqual([true, true]);
+    expect(theirs.row.id).not.toBe(mine.row.id);
+    expect([mine.row.seq, theirs.row.seq]).toEqual([1n, 2n]);
     expect(await rowsWithKey(key)).toHaveLength(2);
   });
 

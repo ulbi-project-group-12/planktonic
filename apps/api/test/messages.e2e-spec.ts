@@ -1,14 +1,24 @@
 // The global StandardSchemaValidationPipe (app.setup.ts) validates the POST body and the GET query
 // against the zod schemas from @app/contracts. The service is stubbed: no database is involved.
-import type { INestApplication } from '@nestjs/common';
+// The guard stands in for AuthGuard: it plants `req.user`, the only thing the controller needs.
+import type { ExecutionContext, INestApplication } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { configureApp } from '../src/app.setup.js';
+import type { AuthRequest } from '../src/modules/auth/auth.request.js';
 import { MessagesController } from '../src/modules/messages/messages.controller.js';
 import { MessagesService } from '../src/modules/messages/messages.service.js';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const KEY = '019a8f00-0000-7000-8000-000000000004';
+const USER = {
+  id: '00000000-0000-7000-8000-000000000005',
+  name: 'e2e',
+  email: 'e2e@x.io',
+  tz: 'UTC',
+  locale: null,
+};
 const create = vi.fn().mockResolvedValue({ message: { id: 'created' }, created: true });
 const list = vi.fn().mockResolvedValue({ messages: [], hasMore: false });
 
@@ -18,7 +28,18 @@ let baseUrl: string;
 beforeAll(async () => {
   const moduleRef = await Test.createTestingModule({
     controllers: [MessagesController],
-    providers: [{ provide: MessagesService, useValue: { create, list } }],
+    providers: [
+      { provide: MessagesService, useValue: { create, list } },
+      {
+        provide: APP_GUARD,
+        useValue: {
+          canActivate: (context: ExecutionContext) => {
+            context.switchToHttp().getRequest<AuthRequest>().user = USER;
+            return true;
+          },
+        },
+      },
+    ],
   }).compile();
   app = configureApp(moduleRef.createNestApplication({ logger: false }));
   await app.listen(0, '127.0.0.1');
@@ -45,7 +66,7 @@ describe('POST /api/channels/:channelId/messages validation', () => {
     });
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ id: 'created' });
-    expect(create).toHaveBeenCalledWith(CHANNEL, expect.any(String), KEY, 'hello');
+    expect(create).toHaveBeenCalledWith(CHANNEL, USER.id, KEY, 'hello');
   });
 
   it.each([
@@ -92,7 +113,7 @@ describe('POST /api/channels/:channelId/messages validation', () => {
       body: 'hi',
     });
     expect(response.status).toBe(201);
-    expect(create).toHaveBeenCalledWith(upper, expect.any(String), KEY, 'hi');
+    expect(create).toHaveBeenCalledWith(upper, USER.id, KEY, 'hi');
   });
 });
 
@@ -106,14 +127,14 @@ describe('GET /api/channels/:channelId/messages query validation', () => {
     const response = await get('');
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ messages: [], hasMore: false });
-    expect(list).toHaveBeenCalledWith(CHANNEL, { limit: 100 });
+    expect(list).toHaveBeenCalledWith(CHANNEL, USER.id, { limit: 100 });
   });
 
   it('parses afterSeq as a string and limit as a number', async () => {
     list.mockClear();
     const response = await get('?afterSeq=41&limit=20');
     expect(response.status).toBe(200);
-    expect(list).toHaveBeenCalledWith(CHANNEL, { afterSeq: '41', limit: 20 });
+    expect(list).toHaveBeenCalledWith(CHANNEL, USER.id, { afterSeq: '41', limit: 20 });
   });
 
   it('returns 400 for a non-uuid channel id', async () => {

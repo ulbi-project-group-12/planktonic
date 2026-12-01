@@ -1,0 +1,201 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { HttpResponse, delay, http } from 'msw';
+import type { RequestHandler } from 'msw';
+import { startApiMocks } from '@/shared/api-mocks';
+import { ChannelView } from './channel-view';
+
+const CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
+
+const meta = {
+  title: 'pages/ChannelView',
+  component: ChannelView,
+  args: { workspaceSlug: 'alpha-team', channelId: CHANNEL_ID },
+  parameters: {
+    layout: 'fullscreen',
+    nextjs: {
+      appDirectory: true,
+      navigation: {
+        pathname: `/workspaces/alpha-team/channels/${CHANNEL_ID}`,
+        segments: [
+          ['workspaceSlug', 'alpha-team'],
+          ['channelId', CHANNEL_ID],
+        ],
+      },
+    },
+  },
+} satisfies Meta<typeof ChannelView>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const withApiMocks = (...handlers: RequestHandler[]): NonNullable<Story['loaders']> => [
+  async () => {
+    await startApiMocks({
+      workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+      handlers,
+    });
+    return {};
+  },
+];
+
+const workspaceDetailsHandler = http.get('*/api/workspaces/alpha-team', () =>
+  HttpResponse.json({
+    id: 'ws-alpha',
+    name: 'Alpha Team',
+    slug: 'alpha-team',
+    role: 'OWNER',
+    canCreateProject: true,
+  }),
+);
+
+const channelUrl = `*/api/workspaces/alpha-team/channels/${CHANNEL_ID}`;
+const ADA_ID = '019a8f00-0000-7000-8000-000000000004';
+const MARIA_ID = '019a8f00-0000-7000-8000-000000000201';
+
+const messagesHandler = http.get(`*/api/channels/${CHANNEL_ID}/messages`, () =>
+  HttpResponse.json({
+    messages: [
+      {
+        id: '019a8f00-0000-7000-8000-000000000301',
+        seq: '1',
+        channelId: CHANNEL_ID,
+        authorId: MARIA_ID,
+        clientMsgId: '019a8f00-0000-7000-8000-000000000311',
+        body: 'Привет! Обсуждаем здесь запуск?',
+        createdAt: '2026-11-30T10:00:00.000Z',
+      },
+      {
+        id: '019a8f00-0000-7000-8000-000000000302',
+        seq: '2',
+        channelId: CHANNEL_ID,
+        authorId: ADA_ID,
+        clientMsgId: '019a8f00-0000-7000-8000-000000000312',
+        body: 'Да, сюда складываем вопросы и решения.',
+        createdAt: '2026-11-30T10:02:00.000Z',
+      },
+    ],
+    hasMore: false,
+  }),
+);
+
+const membersHandler = http.get('*/api/workspaces/alpha-team/members', () =>
+  HttpResponse.json([
+    { userId: ADA_ID, name: 'Ada', role: 'OWNER' },
+    { userId: MARIA_ID, name: 'Мария Соколова', role: 'ADMIN' },
+  ]),
+);
+
+export const Default: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    membersHandler,
+    messagesHandler,
+    http.get(channelUrl, () =>
+      HttpResponse.json({
+        id: CHANNEL_ID,
+        name: 'general',
+        description: 'Team discussions: news, questions and announcements.',
+        type: 'PUBLIC',
+        archivedAt: null,
+        canManageChannel: true,
+      }),
+    ),
+  ),
+};
+
+export const PrivateChannel: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    membersHandler,
+    messagesHandler,
+    http.get(channelUrl, () =>
+      HttpResponse.json({
+        id: CHANNEL_ID,
+        name: 'релизы',
+        description: 'Подготовка релизов команды.',
+        type: 'PRIVATE',
+        archivedAt: null,
+        canManageChannel: true,
+      }),
+    ),
+    http.post(`${channelUrl}/invites`, async ({ request }) => {
+      const { recipientId } = (await request.json()) as { recipientId: string };
+      return HttpResponse.json(
+        {
+          id: '019a8f00-0000-7000-8000-000000000401',
+          recipientId,
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+        { status: 201 },
+      );
+    }),
+    http.get(`${channelUrl}/members`, () =>
+      HttpResponse.json({
+        canInvite: true,
+        inviteCandidates: [{ userId: '019a8f00-0000-7000-8000-000000000202', name: 'Борис' }],
+        members: [
+          { userId: ADA_ID, name: 'Ada', role: 'ADMIN', canRemove: false },
+          { userId: MARIA_ID, name: 'Мария Соколова', role: 'MEMBER', canRemove: true },
+        ],
+      }),
+    ),
+  ),
+};
+
+export const Loading: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    http.get(channelUrl, async () => {
+      await delay('infinite');
+      return HttpResponse.json({});
+    }),
+  ),
+};
+
+export const NotFoundOrNoAccess: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    http.get(channelUrl, () =>
+      HttpResponse.json(
+        { statusCode: 404, message: 'Channel not found', error: 'Not Found' },
+        { status: 404 },
+      ),
+    ),
+  ),
+};
+
+export const ServerError: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    http.get(channelUrl, () =>
+      HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+    ),
+  ),
+};
+
+export const Archived: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    membersHandler,
+    messagesHandler,
+    http.get(channelUrl, () =>
+      HttpResponse.json({
+        id: CHANNEL_ID,
+        name: 'general',
+        description: 'Archived channel.',
+        type: 'PUBLIC',
+        archivedAt: '2026-11-30T12:00:00.000Z',
+        canManageChannel: false,
+      }),
+    ),
+  ),
+};
+
+/** The channel in Russian, whatever the toolbar says. */
+export const DefaultRussian: Story = { globals: { locale: 'ru' }, loaders: Default.loaders };
+
+/** The "not found or no access" state in Russian. */
+export const NotFoundOrNoAccessRussian: Story = {
+  globals: { locale: 'ru' },
+  loaders: NotFoundOrNoAccess.loaders,
+};

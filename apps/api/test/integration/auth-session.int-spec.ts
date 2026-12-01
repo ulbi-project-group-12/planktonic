@@ -22,7 +22,7 @@ afterAll(() => {
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], realtime: false });
 const jwt = new JwtService();
 const password = 'example-passphrase';
-const unauthorized = { statusCode: 401, message: 'Unauthorized' };
+const unauthorized = { statusCode: 401, code: 'auth.unauthorized', message: 'Unauthorized' };
 
 interface SignedIn {
   userId: string;

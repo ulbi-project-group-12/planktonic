@@ -18,13 +18,13 @@ interface FilterChip {
 }
 
 const filterFieldOptions = [
-  { value: 'status', label: 'Статус' },
-  { value: 'assignee', label: 'Исполнитель' },
+  { value: 'status', label: 'Status' },
+  { value: 'assignee', label: 'Assignee' },
 ];
 
-const filterConditionOptions = [{ value: 'is', label: 'равно' }];
+const filterConditionOptions = [{ value: 'is', label: 'is' }];
 
-const statusValues: TaskStatus[] = ['Нужно сделать', 'В работе', 'На проверке', 'Готово'];
+const statusValues: TaskStatus[] = ['To do', 'In progress', 'In review', 'Done'];
 
 /** Filter builder — demo-only: filtering logic lives outside the Table atom. */
 function FilterBuilder({
@@ -42,11 +42,11 @@ function FilterBuilder({
     <Dropdown open={open} onOpenChange={setOpen}>
       <DropdownTrigger>
         <Button variant="subtle" size="s">
-          + Фильтр
+          + Filter
         </Button>
       </DropdownTrigger>
       <DropdownContent portalContainer={portalContainer} align="start" className="w-72 p-3">
-        <div className="mb-3 text-body-s font-bold text-fg-primary">Новый фильтр</div>
+        <div className="mb-3 text-body-s font-bold text-fg-primary">New filter</div>
         <div className="flex flex-col gap-2">
           <Select
             options={filterFieldOptions}
@@ -102,7 +102,7 @@ function FilterBuilder({
                 setOpen(false);
               }}
             >
-              Отмена
+              Cancel
             </Button>
             <Button
               size="s"
@@ -114,7 +114,7 @@ function FilterBuilder({
                 setOpen(false);
               }}
             >
-              Применить
+              Apply
             </Button>
           </div>
         </div>
@@ -129,13 +129,13 @@ function EmptyState({ onReset }: { onReset?: () => void }) {
       <div className="flex size-10 items-center justify-center rounded-xl bg-sunken text-fg-muted">
         <SearchIcon />
       </div>
-      <div className="text-body-s font-bold text-fg-primary">Ничего не найдено</div>
+      <div className="text-body-s font-bold text-fg-primary">Nothing found</div>
       <div className="text-caption text-fg-muted">
-        Попробуйте изменить фильтры или сбросить поиск
+        Try changing the filters or resetting the search
       </div>
       {onReset ? (
         <Button variant="subtle" size="s" className="mt-1" onClick={onReset}>
-          Сбросить фильтры
+          Reset filters
         </Button>
       ) : null}
     </div>
@@ -163,8 +163,8 @@ function TaskTableDemo({
   const [selectedIds, setSelectedIds] = useState<(string | number)[]>([]);
   const [sort, setSort] = useState<TableSort | null>({ columnId: 'updated', direction: 'desc' });
   const [filters, setFilters] = useState<FilterChip[]>([
-    { id: 1, field: 'status', value: 'В работе' },
-    { id: 2, field: 'assignee', value: 'Мария С.' },
+    { id: 1, field: 'status', value: 'In progress' },
+    { id: 2, field: 'assignee', value: 'Maria S.' },
   ]);
   const [page, setPage] = useState(1);
   const filterIdRef = useRef(3);
@@ -202,7 +202,7 @@ function TaskTableDemo({
               removeFilter(filter.id);
             }}
           >
-            {filter.field === 'status' ? 'Статус' : 'Исполнитель'}: {filter.value}
+            {filter.field === 'status' ? 'Status' : 'Assignee'}: {filter.value}
           </Chip>
         ))}
         <FilterBuilder
@@ -217,7 +217,7 @@ function TaskTableDemo({
         data={filtered}
         columns={buildColumns()}
         rowKey={(task) => task.id}
-        caption="Задачи проекта"
+        caption="Project tasks"
         selectable
         selectedIds={selectedIds}
         onSelectedIdsChange={setSelectedIds}
@@ -237,18 +237,18 @@ function TaskTableDemo({
       <div className="flex items-center justify-between text-caption text-fg-muted">
         <span>
           {selectedIds.length > 0
-            ? `Выбрано: ${String(selectedIds.length)} из ${String(TASKS.length)}`
+            ? `Selected: ${String(selectedIds.length)} of ${String(TASKS.length)}`
             : filters.length > 0
-              ? `Найдено: ${String(filtered.length)} из ${String(TASKS.length)}`
-              : `${String(TASKS.length)} задач`}
+              ? `Found: ${String(filtered.length)} of ${String(TASKS.length)}`
+              : `${String(TASKS.length)} tasks`}
         </span>
         <span className="flex items-center gap-3">
-          Строк на странице: 20
+          Rows per page: 20
           <Pagination
             page={page}
             totalPages={4}
             onPageChange={setPage}
-            aria-label={`Страницы задач, ${instance}`}
+            aria-label={`Task pages, ${instance}`}
           />
         </span>
       </div>
@@ -267,24 +267,24 @@ function TableSpec({
     <div className="flex flex-col gap-10">
       <div>
         <h4 className="mb-3 text-body-s font-bold text-fg-primary">
-          Table · id, чекбоксы, сортировка, действия и настройки колонок
+          Table · id, checkboxes, sorting, actions and column settings
         </h4>
         <TaskTableDemo portalContainer={portalContainer} instance={instance} />
       </div>
       <div>
         <h4 className="mb-3 text-body-s font-bold text-fg-primary">
-          Table · с id, без чекбоксов и без действий
+          Table · with id, no checkboxes and no actions
         </h4>
         <Table<Task>
           data={TASKS}
           columns={buildColumns()}
           rowKey={(task) => task.id}
-          caption="Задачи без выбора и действий"
+          caption="Tasks without selection and actions"
         />
       </div>
       <div>
         <h4 className="mb-3 text-body-s font-bold text-fg-primary">
-          Table · без id, только информация
+          Table · no id, information only
         </h4>
         <Table<Task>
           data={TASKS}
@@ -292,35 +292,35 @@ function TableSpec({
             ['title', 'status', 'assignee', 'updated'].includes(column.id),
           )}
           rowKey={(task) => task.id}
-          caption="Информационная таблица"
+          caption="Information table"
         />
       </div>
       <div>
-        <h4 className="mb-3 text-body-s font-bold text-fg-primary">Table · пустое состояние</h4>
+        <h4 className="mb-3 text-body-s font-bold text-fg-primary">Table · empty state</h4>
         <Table<Task>
           data={[]}
           columns={buildColumns()}
           rowKey={(task) => task.id}
-          caption="Пустая таблица"
+          caption="Empty table"
           empty={<EmptyState />}
         />
       </div>
       <div>
-        <h4 className="mb-3 text-body-s font-bold text-fg-primary">Table · загрузка</h4>
+        <h4 className="mb-3 text-body-s font-bold text-fg-primary">Table · loading</h4>
         <Table<Task>
           data={TASKS}
           columns={buildColumns()}
           rowKey={(task) => task.id}
-          caption="Загрузка таблицы"
+          caption="Table loading"
           selectable
           loading
         />
-        <p className="mt-2 text-caption text-fg-muted">Загрузка…</p>
+        <p className="mt-2 text-caption text-fg-muted">Loading…</p>
       </div>
       <div>
-        <h4 className="mb-3 text-body-s font-bold text-fg-primary">TableRow · вне таблицы</h4>
+        <h4 className="mb-3 text-body-s font-bold text-fg-primary">TableRow · outside a table</h4>
         <p className="mb-2 text-caption text-fg-muted">
-          Строка на общей сетке: та же разметка в карточке, без атома Table
+          A row on the shared grid: the same markup in a card, without the Table atom
         </p>
         <div className="overflow-x-auto rounded-xl border border-line bg-surface">
           <TableRow
@@ -332,11 +332,11 @@ function TableSpec({
               PL-42
             </div>
             <div className="flex min-w-0 items-center px-3 text-body-s text-fg-primary">
-              <span className="truncate">Двойной вызов useEffect в канбане</span>
+              <span className="truncate">Double useEffect call in the kanban</span>
             </div>
             <div className="flex items-center px-3">
               <Chip palette="info" fill="subtle">
-                В работе
+                In progress
               </Chip>
             </div>
           </TableRow>
@@ -358,16 +358,16 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div ref={containerRef} className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — таблица</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — table</h3>
         <TableSpec
           portalContainer={portalContainer}
-          instance={theme === 'light' ? 'светлая тема' : 'тёмная тема'}
+          instance={theme === 'light' ? 'light theme' : 'dark theme'}
         />
         <p className="mt-6 text-[11px] text-fg-muted">
-          Сортировка string/number/date · выбор строк · меню действий · настройки колонок · ресайз
-          колонок · скролл по ширине
+          string/number/date sorting · row selection · actions menu · column settings · column
+          resize · horizontal scroll
         </p>
       </div>
     </div>
@@ -425,7 +425,7 @@ export const Playground: StoryObj = {
               : column,
           )}
           rowKey={(task) => task.id}
-          caption="Задачи проекта"
+          caption="Project tasks"
           selectable={selectable}
           loading={loading}
           actions={withActions ? rowActions : undefined}

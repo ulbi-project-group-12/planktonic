@@ -19,10 +19,14 @@ pnpm db:seed
 
 `generate` writes the Prisma client to `src/generated/prisma` (git-ignored), which the seed
 imports. `@app/contracts` is read from its built `dist/index.js` at runtime. Turbo builds
-contracts and runs `generate` before `dev`, `build` and `test`, but `db:seed` and the commands
-below that call vitest directly do not.
-`pnpm db:seed` (`prisma db seed`, run by `tsx`) upserts one test user and one test channel,
-`00000000-0000-7000-8000-000000000001`.
+contracts and runs `generate` before `dev`, `build` and `test`; `db:seed` runs `generate` itself,
+but the commands below that call vitest directly do not.
+`pnpm db:seed` (`prisma db seed`, run by `tsx`) upserts the development fixtures: two users with
+the documented dev-only passwords, workspace `dev` (`owner@users.invalid` is the owner,
+`member@users.invalid` a member), project `DEV`, both users' project memberships and one test
+channel, `00000000-0000-7000-8000-000000000001`. The credentials are in the root README's
+[Development seed data](../../README.md#development-seed-data). The seed runs only with
+`NODE_ENV` unset, empty, `development` or `test`.
 
 Then `pnpm dev` (web + api) or `pnpm --filter @app/api dev` (api only) runs it in watch mode on
 http://127.0.0.1:3001/api. With the api running, try the messages endpoints:
@@ -133,9 +137,21 @@ The Redis Streams adapter is configured before the HTTP server starts. Socket.IO
 `/socket.io` path, which is not affected by the global `/api` prefix. Connection State Recovery
 remains disabled; missed messages will be retrieved through REST.
 
-Rooms are assigned on the server only: there is no client `join` event. `RealtimeService` is the
-emitter that services and controllers use; the gateway only binds the Socket.IO server and assigns
-rooms. While `REALTIME_DEBUG=true` (always under `NODE_ENV=test`) every socket joins the
+Every socket is authenticated in the handshake (UL-184). The client sends its access token as
+`auth: { token }` (`SocketHandshakeAuth` in `@app/contracts`), and the gateway's `server.use()`
+middleware checks it with `AccessTokenVerifier`, the same check the REST `AuthGuard` runs:
+signature and expiry, a live session, an active account. A refused handshake reaches the client as
+`connect_error` with `data.code`: `auth.unauthorized` (no token, or it is invalid, expired or
+revoked) or `service.unavailable` (the check or the room join failed; not a verdict on the token).
+The token is checked at the handshake only, so a connected socket outlives its 15-minute token;
+dropping the sockets of a revoked session or a removed member is a later ticket.
+
+Rooms are assigned on the server only, in the same middleware and from the database: `user:{id}`
+and one `channel:{id}` per channel the user may read (`AccessService.listAllReadableChannelIds`,
+the rule of ADR-0002 §4; names come from `core/realtime/rooms.ts`). There is no client `join`
+event, and every reconnect reads the membership again. `RealtimeService` is the emitter that
+services and controllers use; the gateway only binds the Socket.IO server, authenticates and
+assigns rooms. While `REALTIME_DEBUG=true` (always under `NODE_ENV=test`) every socket joins the
 diagnostic room `debug`, and `POST /api/debug/realtime/ping` broadcasts `debug:ping` with
 the sender's `instanceId` to it (202 with the same payload). While it is off the endpoint answers
 404 and sockets join no room. The compose profile `realtime` turns it on; a deployment leaves it
@@ -231,6 +247,15 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   URL loses the `token` and `X-Amz-*` query params and the invite token of
   `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret in its
   path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
+- `redact` is the second net for values a manual log call or a future serializer accidentally
+  includes: the authorization, proxy-authorization, cookie, set-cookie, `x-hub-signature-256`
+  and Telegram secret headers of any `headers` object one level down (`req`, `res`, a socket
+  `handshake`), and the keys `token`, `accessToken`, `refreshToken`, `password`,
+  `passwordHash`, `secret`, `apiKey`, `auth`, `authorization`, `cookie`, `body`, `content`,
+  `prompt` and `completion`, directly on the logged object or one level inside it (`err`, `req`). It is no
+  license to log request objects or message rows: fast-redact paths are not recursive and do
+  not look into arrays, so the whitelist above stays the primary defence. A new credential
+  field name goes into `SENSITIVE_LOG_KEYS` in `src/core/logging/request-logging.ts`.
 - Levels are pino's numbers (30 info, 40 warn, 50 error). A 5xx response or a response
   stream error is logged at error, everything else at info (a client that hangs up early too). `API_LOG_LEVEL` sets the threshold: one of
   `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.
@@ -266,7 +291,7 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 | `generate`         | `prisma generate`                                               |
 | `db:migrate`       | `prisma migrate deploy` (committed migrations)                  |
 | `db:migrate:dev`   | `prisma migrate dev` (new migration, interactive)               |
-| `db:seed`          | `prisma db seed` (test user and channel)                        |
+| `db:seed`          | `prisma generate`, then `prisma db seed` (development fixtures) |
 | `typecheck`        | `tsc --noEmit`                                                  |
 | `lint`             | ESLint with the `nest()` preset, `--max-warnings=0`             |
 | `test`             | `vitest run`                                                    |
@@ -332,7 +357,7 @@ const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
 
 it('A on instance 1 sends, B on instance 2 receives message:new', async () => {
   const channelId = await createChannel(stand.prisma);
-  const b = await stand.connect(stand.apps[1]!, 'B');
+  const b = await stand.connect(stand.apps[1]!, 'B'); // signed in as the seeded user
   const received = waitForEvent(b, MESSAGE_NEW_EVENT, { parse: MessageNewEvent.parse });
   await postMessage(stand.apps[0]!, channelId, 'hello');
   expect(await received).toMatchObject({ message: { body: 'hello' } });
@@ -362,6 +387,12 @@ it('A on instance 1 sends, B on instance 2 receives message:new', async () => {
   after which socket.io never reconnects, so it does not test a lost network.
   `waitForDisconnect(client)` resolves with the reason, `waitForReconnect(client)` on the next
   `connect`, and `withTimeout(promise, what)` names any other wait that times out.
+- `stand.connect(app, label)` signs the client in (UL-184): the stand opens a session and sends
+  its access token in the handshake, for the seeded user or for `{ as: userId }`. The rooms are
+  read from the database during the handshake, so arrange channels and memberships before
+  connecting. `stand.refused(app, label, { token })` runs the same handshake and resolves with the
+  `connect_error` (`token: null` sends none); `accessToken(app, userId)` in `support/http.ts`
+  makes a token by hand.
 - `stand.prisma` and `stand.redis` are for arranging and checking data.
 - `waitForEvent(client, event, { timeoutMs, parse, match })` waits for the event itself, never a
   timer, and fails with the event, the client label and its instance:
@@ -394,6 +425,11 @@ The specs:
   exactly those five, `seq` 3..7, once. A message that arrives live and again in the catch-up page
   is one row (it fails with the dedup in `mergeMessages` turned off). A retry with the same
   `clientMsgId` on the other instance returns the same message and sends no second `message:new`.
+- `socket-auth.int-spec.ts` (UL-184), on two instances: a socket without a valid access token is
+  refused (no token, malformed, forged, expired, a refresh token, a revoked or expired session, a
+  deactivated account); an accepted one is in `user:{id}` and exactly its readable `channel:{id}`
+  rooms; an event published on instance 1 reaches only the room's members on both instances; a
+  reconnect reads the membership again.
 - `realtime.int-spec.ts` (UL-124): without the Redis Streams adapter a broadcast stays on its app;
   with it, a broadcast from either app reaches both, `POST /api/debug/realtime/ping` crosses
   instances, a socket outside the room gets nothing, and `app.close()` leaves no Redis connection.

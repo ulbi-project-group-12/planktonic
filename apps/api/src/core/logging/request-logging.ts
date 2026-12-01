@@ -1,7 +1,7 @@
 // Request logging shape (STACK §13 "Logs"): one JSON line per event, a request record that
 // keeps only method, the URL with credential-bearing query params and path segments removed,
-// requestId, userId and instanceId. No bodies, no headers: the redact layer of UL-169 adds a second
-// net, but the first defence is that secrets never reach the serializer input at all.
+// requestId, userId and instanceId. No bodies, no headers: redact is a second net, but the
+// first defence is that secrets never reach the serializer input at all.
 import { randomUUID } from 'node:crypto';
 import type { Level, LevelWithSilent } from 'pino';
 import { stdSerializers } from 'pino-http';
@@ -52,6 +52,57 @@ function isSensitiveParam(rawParam: string): boolean {
 const SECRET_PATH_SEGMENTS: readonly RegExp[] = [/^((?:\/api)?\/invites\/)[^/]+/i];
 
 export const REDACTED = '[redacted]';
+
+// Keys whose values are credentials or private user content (STACK §13). The bare path covers
+// a field directly on the logged object; `*.key` covers the same field one object deeper, which
+// is where `err`, `req`, a socket handshake or an integration result usually carries it.
+// fast-redact has no recursive `**` operator and does not look into arrays, so the whitelist
+// serializers stay the first line of defence. `token` alone misses the camel-case names this
+// codebase really uses (`accessToken`, `refreshToken`, `passwordHash`), so they are listed too;
+// `auth` is a socket handshake's credential object, `authorization`/`cookie` a header object
+// logged without its `headers` parent. Every key costs two paths on every log line (about half
+// a microsecond each), so the list holds the names the code has, not every name it could have.
+const SENSITIVE_LOG_KEYS = [
+  'token',
+  'accessToken',
+  'refreshToken',
+  'password',
+  'passwordHash',
+  'secret',
+  'apiKey',
+  'auth',
+  'authorization',
+  'cookie',
+  'body',
+  'content',
+  'prompt',
+  'completion',
+] as const;
+
+// Credential headers in their lowercase wire form (Node lowercases every incoming name).
+const SENSITIVE_HEADERS = [
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'set-cookie',
+  'x-hub-signature-256',
+  'x-telegram-bot-api-secret-token',
+] as const;
+
+/**
+ * pino's second net for values a future serializer or a manual log call accidentally includes.
+ * `*.headers[...]` covers `req`, `res`, a socket `handshake` or an error that carries headers;
+ * hyphenated names use fast-redact's bracket syntax.
+ */
+export function createLogRedaction() {
+  return {
+    paths: [
+      ...SENSITIVE_HEADERS.map((header) => `*.headers["${header}"]`),
+      ...SENSITIVE_LOG_KEYS.flatMap((key) => [key, `*.${key}`]),
+    ],
+    censor: REDACTED,
+  };
+}
 
 /** The path with every credential-bearing segment replaced by a placeholder. */
 export function redactSecretPathSegments(path: string): string {

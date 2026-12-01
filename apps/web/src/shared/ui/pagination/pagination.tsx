@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, LoaderCircle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib';
 
 const paginationVariants = ['numbers', 'compact'] as const;
@@ -20,7 +21,7 @@ function buildPages(page: number, totalPages: number): (number | 'ellipsis')[] {
 
 const itemClass = cn(
   'inline-flex size-7 cursor-pointer items-center justify-center rounded-lg text-caption font-bold transition-colors',
-  'outline-none focus-visible:ring-3 focus-visible:ring-brand-primary/40 disabled:cursor-not-allowed',
+  'outline-none focus-visible:ring-3 focus-visible:ring-brand-ring disabled:cursor-not-allowed',
 );
 
 interface PaginationProps {
@@ -40,9 +41,11 @@ function Pagination({
   totalPages,
   onPageChange,
   variant = 'numbers',
-  'aria-label': ariaLabel = 'Пагинация',
+  'aria-label': ariaLabelProp,
   className,
 }: PaginationProps) {
+  const t = useTranslations('ui.pagination');
+  const ariaLabel = ariaLabelProp ?? t('label');
   const goPrev = () => {
     if (page > 1) onPageChange(page - 1);
   };
@@ -66,11 +69,11 @@ function Pagination({
             type="button"
             onClick={goPrev}
             disabled={page <= 1}
-            aria-label="Назад"
+            aria-label={t('previous')}
             className={arrowClass(page <= 1)}
           >
             <ChevronLeft className="size-4" />
-            <span className="text-caption font-bold">Назад</span>
+            <span className="text-caption font-bold">{t('previous')}</span>
           </button>
           <span className="text-caption font-bold text-fg-secondary">
             {page} <span className="text-fg-muted">/ {totalPages}</span>
@@ -79,10 +82,10 @@ function Pagination({
             type="button"
             onClick={goNext}
             disabled={page >= totalPages}
-            aria-label="Вперёд"
+            aria-label={t('next')}
             className={arrowClass(page >= totalPages)}
           >
-            <span className="text-caption font-bold">Вперёд</span>
+            <span className="text-caption font-bold">{t('next')}</span>
             <ChevronRight className="size-4" />
           </button>
         </div>
@@ -97,7 +100,7 @@ function Pagination({
           type="button"
           onClick={goPrev}
           disabled={page <= 1}
-          aria-label="Назад"
+          aria-label={t('previous')}
           className={arrowClass(page <= 1)}
         >
           <ChevronLeft className="size-4" />
@@ -118,7 +121,7 @@ function Pagination({
               onClick={() => {
                 onPageChange(item);
               }}
-              aria-label={`Страница ${String(item)}`}
+              aria-label={t('page', { page: item })}
               aria-current={item === page ? 'page' : undefined}
               className={cn(
                 itemClass,
@@ -135,7 +138,7 @@ function Pagination({
           type="button"
           onClick={goNext}
           disabled={page >= totalPages}
-          aria-label="Вперёд"
+          aria-label={t('next')}
           className={arrowClass(page >= totalPages)}
         >
           <ChevronRight className="size-4" />
@@ -155,6 +158,7 @@ interface LoadMoreProps {
 
 /** "Load more" per the mockup: chat history button · spinner and "Loading…" while loading. */
 function LoadMore({ onLoadMore, loading = false, batchSize, className }: LoadMoreProps) {
+  const t = useTranslations('ui.pagination');
   return (
     <div data-slot="load-more" className={cn('flex flex-col items-center gap-2', className)}>
       <button
@@ -164,21 +168,21 @@ function LoadMore({ onLoadMore, loading = false, batchSize, className }: LoadMor
         className={cn(
           'inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-line bg-surface',
           'px-4 text-caption font-bold text-brand-primary dark:text-brand-text transition-colors',
-          'hover:bg-sunken focus-visible:ring-3 focus-visible:ring-brand-primary/40 focus-visible:outline-none',
+          'hover:bg-sunken focus-visible:ring-3 focus-visible:ring-brand-ring focus-visible:outline-none',
           loading && 'pointer-events-none text-fg-muted',
         )}
       >
         {loading ? (
           <>
             <LoaderCircle className="size-4 animate-spin" />
-            Загружаем…
+            {t('loadingMore')}
           </>
         ) : (
-          'Загрузить ещё'
+          t('loadMore')
         )}
       </button>
       {batchSize !== undefined && !loading ? (
-        <span className="text-micro text-fg-muted">подгрузит {batchSize} сообщений</span>
+        <span className="text-micro text-fg-muted">{t('batch', { count: batchSize })}</span>
       ) : null}
     </div>
   );
@@ -192,12 +196,11 @@ interface PaginationStatusProps {
 
 /** Result status per the mockup: "Showing 20 of 134" + thin progress bar. */
 function PaginationStatus({ shown, total, className }: PaginationStatusProps) {
+  const t = useTranslations('ui.pagination');
   const percent = total > 0 ? Math.min(100, Math.round((shown / total) * 100)) : 0;
   return (
     <div data-slot="pagination-status" className={cn('flex flex-col gap-2', className)}>
-      <span className="text-micro text-fg-secondary">
-        Показано {shown} из {total}
-      </span>
+      <span className="text-micro text-fg-secondary">{t('status', { shown, total })}</span>
       <div className="h-1 w-full overflow-hidden rounded-full bg-sunken">
         <div
           className="h-full rounded-full bg-brand-primary transition-all"

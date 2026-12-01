@@ -1,8 +1,14 @@
-import { MessageSeq, RegisterResponseSchema } from '@app/contracts';
-import { expect, it } from 'vitest';
+import {
+  ChannelInviteResponseSchema,
+  ChannelMembersResponseSchema,
+  ChannelResponseSchema,
+  MessageSeq,
+  RegisterResponseSchema,
+} from '@app/contracts';
+import { expect, it, vi } from 'vitest';
 import { getAuthRegisterMockHandler409, getMessagesListResponseMock } from '.';
 import { ApiError, authRegister, messagesList } from '../api';
-import { createApiHandlers } from '.';
+import { createApiHandlers, MOCK_EMAIL_LINK_CODE } from '.';
 import { server } from '../api-mocks-node';
 
 const registration = {
@@ -32,8 +38,11 @@ it('mocks registration through the default handler set without a backend', async
 it('lets one test replace a response with a generated error handler', async () => {
   const body = {
     statusCode: 409 as const,
+    code: 'auth.email_taken' as const,
     message: 'Email is taken',
-    issues: [{ path: 'email' as const, message: 'Email is taken' }],
+    issues: [
+      { path: 'email' as const, code: 'auth.email_taken' as const, message: 'Email is taken' },
+    ],
   };
   server.use(getAuthRegisterMockHandler409(body));
 
@@ -46,12 +55,96 @@ it('restores the default response after a test that overrode it', async () => {
   await expect(authRegister(registration)).resolves.toMatchObject({ name: 'Ada' });
 });
 
-it('generates message sequence numbers the contract accepts', async () => {
+it('generates message sequence numbers the contract accepts', () => {
   for (const message of getMessagesListResponseMock().messages) {
     expect(MessageSeq.safeParse(message.seq).success).toBe(true);
   }
-  const page = await messagesList('019a8f00-0000-7000-8000-000000000001');
-  expect(page.messages.every((message) => MessageSeq.safeParse(message.seq).success)).toBe(true);
+});
+
+it('stores posted messages, pages them and answers a retry with the same row', async () => {
+  await postWorkspace({ name: 'Message Team', slug: 'msg-team' });
+  await postProject('msg-team', { name: 'Web', key: 'WEB' });
+  const createdChannel = await fetch(
+    'http://api.example.invalid/api/workspaces/msg-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'general' }),
+    },
+  );
+  const channel = (await createdChannel.json()) as { id: string };
+  const clientMsgId = '019a8f00-0000-7000-8000-000000000111';
+  const post = () =>
+    fetch(`http://api.example.invalid/api/channels/${channel.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientMsgId, body: 'hello' }),
+    });
+
+  const created = await post();
+  expect(created.status).toBe(201);
+  const message = (await created.json()) as { id: string; seq: string };
+  expect(MessageSeq.safeParse(message.seq).success).toBe(true);
+  const retry = await post();
+  expect(retry.status).toBe(201);
+  expect(await retry.json()).toMatchObject({ id: message.id, seq: message.seq });
+
+  const page = await messagesList(channel.id, { limit: '50' });
+  expect(page.messages).toHaveLength(1);
+  expect(page.messages[0]).toMatchObject({ id: message.id, body: 'hello' });
+  expect(page.hasMore).toBe(false);
+});
+
+it('keeps a private channel roster: invite, accept, remove (UL-179)', async () => {
+  await postWorkspace({ name: 'Private Team', slug: 'private-team' });
+  await postProject('private-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/private-team';
+  const json = (body: unknown) => ({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const created = await fetch(
+    `${base}/projects/WEB/channels`,
+    json({ name: 'secret', type: 'PRIVATE' }),
+  );
+  const channel = ChannelResponseSchema.parse(await created.json());
+  const roster = async () =>
+    ChannelMembersResponseSchema.parse(
+      await (await fetch(`${base}/channels/${channel.id}/members`)).json(),
+    );
+
+  const before = await roster();
+  expect(before.members).toEqual([expect.objectContaining({ role: 'ADMIN', canRemove: false })]);
+  const recipient = before.inviteCandidates[0]!;
+
+  const invited = await fetch(
+    `${base}/channels/${channel.id}/invites`,
+    json({ recipientId: recipient.userId }),
+  );
+  expect(invited.status).toBe(201);
+  const invite = ChannelInviteResponseSchema.parse(await invited.json());
+  const accepted = await fetch(`${base}/channels/${channel.id}/invites/${invite.id}/accept`, {
+    method: 'POST',
+  });
+  expect(accepted.status).toBe(200);
+  expect((await roster()).members).toContainEqual(
+    expect.objectContaining({ userId: recipient.userId, role: 'MEMBER', canRemove: true }),
+  );
+
+  const again = await fetch(
+    `${base}/channels/${channel.id}/invites`,
+    json({ recipientId: recipient.userId }),
+  );
+  expect(again.status).toBe(409);
+  expect(await again.json()).toMatchObject({ code: 'channel.invite_already_member' });
+
+  const remove = () =>
+    fetch(`${base}/channels/${channel.id}/members/${recipient.userId}`, { method: 'DELETE' });
+  expect((await remove()).status).toBe(204);
+  const gone = await remove();
+  expect(gone.status).toBe(404);
+  expect(await gone.json()).toMatchObject({ code: 'channel.member_not_found' });
 });
 
 // Workspace operations share an in-memory list, so each test uses its own slug.
@@ -121,7 +214,43 @@ it('keeps an invite usable across a fresh handler set (a new page load)', async 
     expect(await accept.json()).toMatchObject({ outcome: 'joined' });
     const dead = await fetch(`http://api.example.invalid/api/invites/${token}`);
     expect(dead.status).toBe(410);
-    expect(await dead.json()).toMatchObject({ code: 'invite_consumed' });
+    expect(await dead.json()).toMatchObject({ code: 'invite.consumed' });
+  } finally {
+    server.resetHandlers(...createApiHandlers());
+  }
+});
+
+it('keeps a private channel invitation usable across a fresh handler set (UL-179)', async () => {
+  await postWorkspace({ name: 'Private Link Team', slug: 'private-link-team' });
+  await postProject('private-link-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/private-link-team';
+  const created = await fetch(`${base}/projects/WEB/channels`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'link', type: 'PRIVATE' }),
+  });
+  const channel = ChannelResponseSchema.parse(await created.json());
+  const roster = await fetch(`${base}/channels/${channel.id}/members`);
+  const [recipient] = ChannelMembersResponseSchema.parse(await roster.json()).inviteCandidates;
+  const invited = await fetch(`${base}/channels/${channel.id}/invites`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ recipientId: recipient!.userId }),
+  });
+  const invite = ChannelInviteResponseSchema.parse(await invited.json());
+
+  // The copied link opened in a new tab: a full page load starts mocks from scratch.
+  server.resetHandlers(...createApiHandlers());
+  try {
+    const accept = () =>
+      fetch(`${base}/channels/${channel.id}/invites/${invite.id}/accept`, { method: 'POST' });
+    expect((await accept()).status).toBe(200);
+    const members = await fetch(`${base}/channels/${channel.id}/members`);
+    expect(ChannelMembersResponseSchema.parse(await members.json()).members).toContainEqual(
+      expect.objectContaining({ userId: recipient!.userId, role: 'MEMBER' }),
+    );
+    // Spent: the same link answers 404, like the api.
+    expect((await accept()).status).toBe(404);
   } finally {
     server.resetHandlers(...createApiHandlers());
   }
@@ -141,6 +270,7 @@ it('returns the current user', async () => {
     name: 'Ada',
     email: 'ada@example.com',
     tz: 'Europe/Berlin',
+    locale: null,
   });
 });
 
@@ -288,7 +418,7 @@ it('creates a project, returns it in the list and by key', async () => {
 
   const byKey = await getProject('proj-one', 'WEB');
   expect(byKey.status).toBe(200);
-  expect(await byKey.json()).toEqual(project);
+  expect(await byKey.json()).toEqual(Object.assign({}, project, { canEditProject: true }));
 });
 
 it('lists projects by name like the api: case-insensitive, Cyrillic first, then by key', async () => {
@@ -425,4 +555,291 @@ it('keeps projects usable across a fresh handler set (a new page load)', async (
   } finally {
     server.resetHandlers(...createApiHandlers());
   }
+});
+
+function getChannel(slug: string, channelId: string): Promise<Response> {
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/channels/${channelId}`);
+}
+
+function patchChannel(
+  slug: string,
+  channelId: string,
+  body: unknown,
+  headers?: HeadersInit,
+): Promise<Response> {
+  const mergedHeaders = new Headers(headers);
+  mergedHeaders.set('content-type', 'application/json');
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/channels/${channelId}`, {
+    method: 'PATCH',
+    headers: mergedHeaders,
+    body: JSON.stringify(body),
+  });
+}
+
+it('updates a channel and persists the change across GET requests', async () => {
+  await postWorkspace({ name: 'Patch Team', slug: 'patch-team' });
+  await postProject('patch-team', { name: 'Web', key: 'WEB' });
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/patch-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'General' }),
+    },
+  );
+  const { id } = (await created.json()) as { id: string };
+
+  const patched = await patchChannel('patch-team', id, { name: '  Patched  ', description: 'D' });
+  expect(patched.status).toBe(200);
+  expect(await patched.json()).toMatchObject({ name: 'Patched', description: 'D' });
+
+  const detail = await getChannel('patch-team', id);
+  expect(await detail.json()).toMatchObject({ name: 'Patched', description: 'D' });
+});
+
+it('answers 409 when patching to a name taken in the workspace', async () => {
+  await postWorkspace({ name: 'Conflict Team', slug: 'conflict-team' });
+  await postProject('conflict-team', { name: 'Web', key: 'WEB' });
+  const first = await fetch(
+    'http://api.example.invalid/api/workspaces/conflict-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'First' }),
+    },
+  );
+  const { id } = (await first.json()) as { id: string };
+  await fetch('http://api.example.invalid/api/workspaces/conflict-team/projects/WEB/channels', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Second' }),
+  });
+
+  const conflict = await patchChannel('conflict-team', id, { name: 'second' });
+  expect(conflict.status).toBe(409);
+  expect(await conflict.json()).toMatchObject({ statusCode: 409, issues: [{ path: 'name' }] });
+});
+
+it('archives a channel and forbids further updates', async () => {
+  await postWorkspace({ name: 'Archive Mock Team', slug: 'archive-mock-team' });
+  await postProject('archive-mock-team', { name: 'Web', key: 'WEB' });
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/archive-mock-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'General' }),
+    },
+  );
+  const { id } = (await created.json()) as { id: string };
+
+  const archived = await patchChannel('archive-mock-team', id, { archived: true });
+  expect(archived.status).toBe(200);
+  const archivedBody = (await archived.json()) as { archivedAt: string | null };
+  expect(archivedBody.archivedAt).not.toBeNull();
+
+  const detail = (await getChannel('archive-mock-team', id)).json() as Promise<{
+    archivedAt: string | null;
+    canManageChannel: boolean;
+  }>;
+  expect((await detail).archivedAt).not.toBeNull();
+  expect((await detail).canManageChannel).toBe(false);
+
+  const rePatch = await patchChannel('archive-mock-team', id, { name: 'Renamed' });
+  expect(rePatch.status).toBe(403);
+});
+
+it('opens channels in a project created while localStorage refuses writes', async () => {
+  await postWorkspace({ name: 'Channel Team Storage', slug: 'chan-storage' });
+  // Storage full or blocked: the project lives only in the in-memory map of this handler set.
+  const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Quota exceeded', 'QuotaExceededError');
+  });
+  try {
+    expect((await postProject('chan-storage', { name: 'Web', key: 'WEB' })).status).toBe(201);
+    const channels = 'http://api.example.invalid/api/workspaces/chan-storage/projects/WEB/channels';
+    expect((await fetch(channels)).status).toBe(200);
+    const created = await fetch(channels, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'General' }),
+    });
+    expect(created.status).toBe(201);
+  } finally {
+    setItem.mockRestore();
+  }
+});
+
+const MARIA_ID = '019a8f00-0000-7000-8000-000000000201';
+const DMITRY_ID = '019a8f00-0000-7000-8000-000000000202';
+const ADA_ID = '019a8f00-0000-7000-8000-000000000004';
+
+function getMembers(slug: string, headers?: HeadersInit): Promise<Response> {
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/members`, { headers });
+}
+
+function patchMemberRole(
+  slug: string,
+  userId: string,
+  body: unknown,
+  headers?: HeadersInit,
+): Promise<Response> {
+  const mergedHeaders = new Headers(headers);
+  mergedHeaders.set('content-type', 'application/json');
+  return fetch(`http://api.example.invalid/api/workspaces/${slug}/members/${userId}/role`, {
+    method: 'PATCH',
+    headers: mergedHeaders,
+    body: JSON.stringify(body),
+  });
+}
+
+it('seeds a roster of three with the caller as owner on first read', async () => {
+  await postWorkspace({ name: 'Member Team One', slug: 'mem-one' });
+
+  const response = await getMembers('mem-one');
+  expect(response.status).toBe(200);
+  const members = (await response.json()) as { userId: string; role: string }[];
+  expect(members).toHaveLength(3);
+  expect(members).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ userId: ADA_ID, name: 'Ada', role: 'OWNER' }),
+      expect.objectContaining({ userId: MARIA_ID, role: 'ADMIN' }),
+      expect.objectContaining({ userId: DMITRY_ID, role: 'MEMBER' }),
+    ]),
+  );
+});
+
+it('reports the member session as MEMBER in its own row', async () => {
+  await postWorkspace({ name: 'Member Team Two', slug: 'mem-two' });
+
+  const members = (await (await getMembers('mem-two', MEMBER_HEADERS)).json()) as {
+    userId: string;
+    role: string;
+  }[];
+  expect(members.find((member) => member.userId === ADA_ID)).toMatchObject({ role: 'MEMBER' });
+});
+
+it('lets the owner switch a member between ADMIN and MEMBER', async () => {
+  await postWorkspace({ name: 'Member Team Three', slug: 'mem-three' });
+
+  const demoted = await patchMemberRole('mem-three', MARIA_ID, { role: 'MEMBER' });
+  expect(demoted.status).toBe(200);
+  expect(await demoted.json()).toMatchObject({ userId: MARIA_ID, role: 'MEMBER' });
+
+  const promoted = await patchMemberRole('mem-three', MARIA_ID, { role: 'ADMIN' });
+  expect(promoted.status).toBe(200);
+
+  const members = (await (await getMembers('mem-three')).json()) as {
+    userId: string;
+    role: string;
+  }[];
+  expect(members.find((member) => member.userId === MARIA_ID)).toMatchObject({ role: 'ADMIN' });
+});
+
+it('refuses role changes from a member session, for the owner row and to the same role', async () => {
+  await postWorkspace({ name: 'Member Team Four', slug: 'mem-four' });
+
+  const byMember = await patchMemberRole('mem-four', MARIA_ID, { role: 'MEMBER' }, MEMBER_HEADERS);
+  expect(byMember.status).toBe(403);
+
+  const ownerRow = await patchMemberRole('mem-four', ADA_ID, { role: 'MEMBER' });
+  expect(ownerRow.status).toBe(403);
+
+  const sameRole = await patchMemberRole('mem-four', MARIA_ID, { role: 'ADMIN' });
+  expect(sameRole.status).toBe(403);
+});
+
+it('answers 400 for a role outside the contract (OWNER is not assignable)', async () => {
+  await postWorkspace({ name: 'Member Team Five', slug: 'mem-five' });
+
+  const response = await patchMemberRole('mem-five', DMITRY_ID, { role: 'OWNER' });
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ statusCode: 400 });
+});
+
+it('answers 404 for an unknown member and for an unknown workspace', async () => {
+  await postWorkspace({ name: 'Member Team Six', slug: 'mem-six' });
+
+  const unknownMember = await patchMemberRole('mem-six', '019a8f00-0000-7000-8000-000000000999', {
+    role: 'MEMBER',
+  });
+  expect(unknownMember.status).toBe(404);
+
+  const unknownWorkspace = await patchMemberRole('mem-missing', MARIA_ID, { role: 'MEMBER' });
+  expect(unknownWorkspace.status).toBe(404);
+  expect((await getMembers('mem-missing')).status).toBe(404);
+});
+
+it('keeps role changes readable across a fresh handler set (a new page load)', async () => {
+  await postWorkspace({ name: 'Member Team Seven', slug: 'mem-seven' });
+  await patchMemberRole('mem-seven', DMITRY_ID, { role: 'ADMIN' });
+
+  server.resetHandlers(...createApiHandlers());
+  try {
+    const members = (await (await getMembers('mem-seven')).json()) as {
+      userId: string;
+      role: string;
+    }[];
+    expect(members.find((member) => member.userId === DMITRY_ID)).toMatchObject({
+      role: 'ADMIN',
+    });
+  } finally {
+    server.resetHandlers(...createApiHandlers());
+  }
+});
+
+it('changes a role in one workspace only — a new workspace still gets the seeded roles', async () => {
+  await postWorkspace({ name: 'Member Team Eight', slug: 'mem-eight' });
+  await postWorkspace({ name: 'Member Team Nine', slug: 'mem-nine' });
+  // Seed mem-eight, demote Maria there, and only then read mem-nine for the first time.
+  await getMembers('mem-eight');
+  expect((await patchMemberRole('mem-eight', MARIA_ID, { role: 'MEMBER' })).status).toBe(200);
+
+  const members = (await (await getMembers('mem-nine')).json()) as {
+    userId: string;
+    role: string;
+  }[];
+  expect(members.find((member) => member.userId === MARIA_ID)).toMatchObject({ role: 'ADMIN' });
+});
+
+it('accepts the mock email code once per letter', async () => {
+  const base = 'http://api.example.invalid/api/auth/email-link';
+  const post = (path: string, body: unknown) =>
+    fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const proof = { email: 'ada@example.com', code: MOCK_EMAIL_LINK_CODE };
+
+  expect((await post('', { email: 'ada@example.com' })).status).toBe(202);
+  expect((await post('/verify', proof)).status).toBe(200);
+  expect((await post('/verify', proof)).status).toBe(400);
+  expect((await post('', { email: 'Ada@example.com' })).status).toBe(202);
+  expect((await post('/verify', proof)).status).toBe(200);
+});
+
+it('returns the mock return address of the address whose code is verified', async () => {
+  const base = 'http://api.example.invalid/api/auth/email-link';
+  const post = async (path: string, body: unknown) =>
+    (
+      await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    ).json() as Promise<unknown>;
+
+  await post('', { email: 'a@example.com', next: '/invite/A' });
+  await post('', { email: 'b@example.com', next: '/invite/B' });
+  expect(await post('/verify', { email: 'A@example.com', code: MOCK_EMAIL_LINK_CODE })).toEqual({
+    accessToken: 'msw-access-token',
+    next: '/invite/A',
+  });
+
+  // A new letter without `next` forgets the old one.
+  await post('', { email: 'b@example.com' });
+  expect(await post('/verify', { email: 'b@example.com', code: MOCK_EMAIL_LINK_CODE })).toEqual({
+    accessToken: 'msw-access-token',
+  });
 });

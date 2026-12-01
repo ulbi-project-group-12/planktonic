@@ -1,12 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { routes } from '@/shared/config';
 import { Toaster } from '@/shared/ui/toast';
+import { renderWithIntl } from '@/shared/lib/testing';
 import { LandingCta, LandingLoginButton } from './landing-cta';
+
+const render = (ui: ReactElement) => renderWithIntl(ui, { locale: 'ru' });
 
 const push = vi.fn();
 
@@ -24,6 +28,7 @@ function resetSession() {
   sessionStore.setState({ accessToken: undefined, restoreStatus: 'idle', signedOut: false });
 }
 
+// The Russian copy keeps the UL-153 assertions as they were; English has its own block.
 describe('LandingCta', () => {
   beforeEach(() => {
     push.mockClear();
@@ -108,6 +113,29 @@ describe('LandingCta', () => {
     await waitFor(() => {
       expect(push).toHaveBeenCalledWith(routes.register());
     });
+  });
+});
+
+describe('LandingCta in English (the default)', () => {
+  beforeEach(() => {
+    push.mockClear();
+    resetSession();
+  });
+
+  it('speaks the landing language, including the session error', async () => {
+    server.use(http.post('*/api/auth/refresh', () => HttpResponse.error()));
+    const user = userEvent.setup();
+    renderWithIntl(
+      <>
+        <LandingCta />
+        <Toaster />
+      </>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Sign up' }));
+
+    expect(await screen.findByText('Couldn’t check your session')).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
   });
 });
 

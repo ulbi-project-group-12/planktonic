@@ -24,6 +24,7 @@ export type LoginResponse = z.infer<typeof LoginResponseSchema>;
 
 export const LoginRateLimitResponseSchema = z.object({
   statusCode: z.literal(429),
+  code: z.literal('auth.too_many_login_attempts'),
   message: z.literal('Too many login attempts'),
   retryAfterSeconds: z.int().positive(),
 });

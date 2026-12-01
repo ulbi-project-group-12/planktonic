@@ -2,17 +2,18 @@
 
 import { useState } from 'react';
 import { MonitorSmartphone } from 'lucide-react';
-import { isApiError } from '@/shared/api';
+import { useFormatter, useTranslations } from 'next-intl';
+import { isApiError, useApiErrorText } from '@/shared/api';
 import { Button, Chip, Modal, Table, type TableColumn, Typography } from '@/shared/ui';
 import { useTerminateOtherSessions, useTerminateSession, type AuthSession } from '../api/sessions';
-import { formatLastActiveAt, formatSignedInAt } from '../model/session-time';
+import { browserTimeZone, formatLastActiveAt, formatSignedInAt } from '../model/session-time';
 
 type RevokeTarget = AuthSession | 'others';
 
 /** "Chrome 130 · Windows 11"; the server sends null for what it could not read from User-Agent. */
-function deviceLabel(session: AuthSession): string {
+function deviceLabel(session: AuthSession, unknown: string): string {
   const parts = [session.browser, session.os].filter(Boolean);
-  return parts.length > 0 ? parts.join(' · ') : 'Неизвестное устройство';
+  return parts.length > 0 ? parts.join(' · ') : unknown;
 }
 
 interface SessionsTableProps {
@@ -23,6 +24,13 @@ interface SessionsTableProps {
 }
 
 export function SessionsTable({ sessions, now, onError }: SessionsTableProps) {
+  const t = useTranslations('account.devices.sessions');
+  const tCommon = useTranslations('common');
+  const apiErrorText = useApiErrorText();
+  const format = useFormatter();
+  // Until UL-155 gives the user a zone, dates follow the browser's, as before the i18n move.
+  const timeZone = browserTimeZone();
+  const device = (session: AuthSession) => deviceLabel(session, t('unknownDevice'));
   const terminateSession = useTerminateSession();
   const terminateOthers = useTerminateOtherSessions();
   const [revokeTarget, setRevokeTarget] = useState<RevokeTarget | null>(null);
@@ -44,9 +52,7 @@ export function SessionsTable({ sessions, now, onError }: SessionsTableProps) {
     setRevokeTarget(null);
     request.catch((error: unknown) => {
       onError(
-        isApiError(error)
-          ? 'Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'
-          : 'Проверьте подключение к сети и попробуйте ещё раз.',
+        isApiError(error) ? apiErrorText({ code: 'server.internal' }) : tCommon('errors.network'),
       );
     });
   };
@@ -54,36 +60,36 @@ export function SessionsTable({ sessions, now, onError }: SessionsTableProps) {
   const columns: TableColumn<AuthSession>[] = [
     {
       id: 'device',
-      header: 'Устройство',
+      header: t('columns.device'),
       // The longest text of the row: takes more of the free width than the two dates.
       width: 'minmax(160px, 1.5fr)',
-      accessor: (session) => deviceLabel(session),
+      accessor: (session) => device(session),
       cell: (session) => (
         <span className="flex min-w-0 items-center gap-2">
           <MonitorSmartphone className="size-4 shrink-0 text-fg-muted" aria-hidden />
-          <span className="truncate" title={deviceLabel(session)}>
-            {deviceLabel(session)}
+          <span className="truncate" title={device(session)}>
+            {device(session)}
           </span>
         </span>
       ),
     },
     {
       id: 'signedInAt',
-      header: 'Вход',
+      header: t('columns.signedIn'),
       accessor: (session) => session.signedInAt,
       sortable: true,
       sortType: 'date',
-      cell: (session) => formatSignedInAt(session.signedInAt, now),
+      cell: (session) => formatSignedInAt(format, session.signedInAt, now, timeZone),
     },
     {
       id: 'lastActiveAt',
-      header: 'Активность',
+      header: t('columns.lastActive'),
       accessor: (session) => session.lastActiveAt,
       sortable: true,
       sortType: 'date',
       cell: (session) => (
-        <span title={formatSignedInAt(session.lastActiveAt, now)}>
-          {formatLastActiveAt(session.lastActiveAt, now)}
+        <span title={formatSignedInAt(format, session.lastActiveAt, now, timeZone)}>
+          {formatLastActiveAt(format, session.lastActiveAt, now, timeZone) ?? t('justNow')}
         </span>
       ),
     },
@@ -96,7 +102,7 @@ export function SessionsTable({ sessions, now, onError }: SessionsTableProps) {
         // The mark takes the place of the button: next to the name it left the name three letters.
         session.isCurrent ? (
           <Chip palette="brand" fill="subtle">
-            Это устройство
+            {t('current')}
           </Chip>
         ) : (
           <Button
@@ -105,12 +111,12 @@ export function SessionsTable({ sessions, now, onError }: SessionsTableProps) {
             size="s"
             loading={isRevokingSession(session)}
             disabled={isRevoking}
-            aria-label={`Завершить сессию: ${deviceLabel(session)}`}
+            aria-label={t('revokeLabel', { device: device(session) })}
             onClick={() => {
               setRevokeTarget(session);
             }}
           >
-            Завершить
+            {t('revoke')}
           </Button>
         ),
     },
@@ -120,7 +126,7 @@ export function SessionsTable({ sessions, now, onError }: SessionsTableProps) {
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
         <Typography as="p" size="body-s" color="text-secondary">
-          Где вы сейчас вошли в аккаунт. Текущую сессию можно завершить только кнопкой «Выйти».
+          {t('intro')}
         </Typography>
         {otherCount > 0 ? (
           <Button
@@ -132,7 +138,7 @@ export function SessionsTable({ sessions, now, onError }: SessionsTableProps) {
               setRevokeTarget('others');
             }}
           >
-            Завершить все, кроме текущего
+            {t('revokeOthers')}
           </Button>
         ) : null}
       </div>
@@ -141,10 +147,8 @@ export function SessionsTable({ sessions, now, onError }: SessionsTableProps) {
         data={sessions}
         columns={columns}
         rowKey={(session) => session.id}
-        caption="Активные сессии"
-        empty={
-          <div className="px-3 py-8 text-center text-body-s text-fg-muted">Нет активных сессий</div>
-        }
+        caption={t('caption')}
+        empty={<div className="px-3 py-8 text-center text-body-s text-fg-muted">{t('empty')}</div>}
       />
 
       <Modal
@@ -152,31 +156,25 @@ export function SessionsTable({ sessions, now, onError }: SessionsTableProps) {
         onClose={() => {
           setRevokeTarget(null);
         }}
-        title={revokeTarget === 'others' ? 'Завершить все остальные сессии?' : 'Завершить сессию?'}
+        title={revokeTarget === 'others' ? t('confirm.titleOthers') : t('confirm.titleOne')}
         size="s"
         secondaryAction={{
-          label: 'Отмена',
+          label: tCommon('actions.cancel'),
           onClick: () => {
             setRevokeTarget(null);
           },
         }}
         primaryAction={{
-          label: 'Завершить',
+          label: t('confirm.submit'),
           palette: 'danger',
           onClick: confirmRevoke,
         }}
       >
-        {revokeTarget === 'others' ? (
-          <>
-            Со всех устройств, кроме этого, будет выполнен выход из аккаунта. Войти снова можно в
-            любой момент.
-          </>
-        ) : revokeTarget ? (
-          <>
-            Устройство «{deviceLabel(revokeTarget)}» выйдет из аккаунта. Войти на нём снова можно в
-            любой момент.
-          </>
-        ) : null}
+        {revokeTarget === 'others'
+          ? t('confirm.bodyOthers')
+          : revokeTarget
+            ? t('confirm.bodyOne', { device: device(revokeTarget) })
+            : null}
       </Modal>
     </section>
   );

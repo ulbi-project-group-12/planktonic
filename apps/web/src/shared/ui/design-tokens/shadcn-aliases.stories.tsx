@@ -46,10 +46,10 @@ const aliases: { name: string; token: string; swatch: string }[] = [
   },
   {
     name: 'input',
-    token: 'border.default',
+    token: 'border.input',
     swatch: 'border-2 border-input bg-card text-card-foreground',
   },
-  { name: 'ring', token: 'brand.primary', swatch: 'ring-3 ring-ring bg-card text-card-foreground' },
+  { name: 'ring', token: 'brand.ring', swatch: 'ring-3 ring-ring bg-card text-card-foreground' },
 ];
 
 function ThemeAliases({ theme }: { theme: 'light' | 'dark' }) {
@@ -90,13 +90,13 @@ export const Aliases = {
   render: () => (
     <div className="flex flex-col gap-6 p-8 font-sans">
       <div>
-        <h2 className="mb-1 text-body-s font-bold text-fg-primary">Алиасы shadcn</h2>
+        <h2 className="mb-1 text-body-s font-bold text-fg-primary">shadcn aliases</h2>
         <p className="max-w-3xl text-caption text-fg-secondary">
-          Компоненты из <code>shadcn add</code> используют имена темы shadcn (
+          Components from <code>shadcn add</code> use the shadcn theme names (
           <code>bg-primary</code>, <code>text-muted-foreground</code>, <code>border-input</code>,{' '}
-          <code>ring-ring</code>). Файл <code>tokens/shadcn-aliases.css</code> связывает каждое имя
-          с токеном макета, поэтому такие компоненты сразу получают стиль продукта и тёмную тему.
-          Наши атомы используют имена макета.
+          <code>ring-ring</code>). The <code>tokens/shadcn-aliases.css</code> file maps each name to
+          a design token, so such components immediately get the product style and the dark theme.
+          Our atoms use the design names.
         </p>
       </div>
       <ThemeAliases theme="light" />

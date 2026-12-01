@@ -41,6 +41,8 @@ export const routes = {
   prototype: () => '/prototype',
   /** Outside the shell, but behind the login: only a signed-in user accepts an invite. */
   invite: (token: string) => `/invite/${encodeURIComponent(token)}`,
+  channelInvite: (slug: string, channelId: string, inviteId: string) =>
+    `/channel-invite/${encodeURIComponent(slug)}/${encodeURIComponent(channelId)}/${encodeURIComponent(inviteId)}`,
   /** Without a token: the "confirm your email" screen. With a token: the link page. */
   verifyEmail: (token?: string) => withQuery('/verify-email', { token }),
 
@@ -56,6 +58,10 @@ export const routes = {
     const path = inAppPath(next);
     return path && !path.startsWith('/login') ? path : '/workspaces';
   },
+  /** Passwordless sign-in: the address form, then "check your email" with the code field. */
+  emailLinkSignIn: (next?: string) => withQuery('/login/email', { next: inAppPath(next) }),
+  /** The page the emailed link opens; the token follows in the fragment (`#…`), never here. */
+  emailLinkLanding: () => '/login/link',
   register: (next?: string) => withQuery('/register', { next: inAppPath(next) }),
   forgotPassword: () => '/forgot-password',
   resetPassword: (token?: string) => withQuery('/reset-password', { token }),
@@ -76,6 +82,7 @@ export const routes = {
   // Projects
   projectCreate: (slug: string) => `${ws(slug)}/projects/create`,
   project: (slug: string, key: string) => project(slug, key),
+  projectEdit: (slug: string, key: string) => `${project(slug, key)}/edit`,
   projectMembers: (slug: string, key: string) => `${project(slug, key)}/members`,
 
   // Channels: a channel belongs to the workspace (ADR-0003), so its address has no project key.

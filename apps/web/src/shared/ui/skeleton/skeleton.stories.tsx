@@ -63,16 +63,16 @@ function AiSkeleton() {
 function SkeletonSpec() {
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <Card label="Сообщения">
+      <Card label="Messages">
         <div className="flex flex-col gap-6">
           <MessageSkeleton />
           <MessageSkeleton />
         </div>
       </Card>
-      <Card label="Карточка — задача · канбан">
+      <Card label="Card — task · kanban">
         <TaskCardSkeleton />
       </Card>
-      <Card label="ИИ-генерация">
+      <Card label="AI generation">
         <AiSkeleton />
       </Card>
     </div>
@@ -84,11 +84,11 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — скелетон</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — skeleton</h3>
         <SkeletonSpec />
-        <p className="mt-6 text-[11px] text-fg-muted">bg.sunken · radius 4 · импульс 1.2 s</p>
+        <p className="mt-6 text-[11px] text-fg-muted">bg.sunken · radius 4 · pulse 1.2 s</p>
       </div>
     </div>
   );

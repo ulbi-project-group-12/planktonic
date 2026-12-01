@@ -1,23 +1,27 @@
 'use client';
 
 import { Check, Monitor, Moon, Sun } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { Button, Dropdown, DropdownContent, DropdownItem, DropdownTrigger } from '@/shared/ui';
 import { type Theme, useTheme } from '../model/use-theme';
 
-const themeOptions: { value: Theme; label: string; icon: typeof Sun }[] = [
-  { value: 'light', label: 'Светлая', icon: Sun },
-  { value: 'dark', label: 'Тёмная', icon: Moon },
-  { value: 'system', label: 'Как в системе', icon: Monitor },
-];
+const themeIcons: Record<Theme, typeof Sun> = { light: Sun, dark: Moon, system: Monitor };
 
+/** Light / dark / system, labelled in the request's language (`layout.themeSwitcher`). */
 export function ThemeSwitcher() {
+  const t = useTranslations('layout.themeSwitcher');
   const { theme, setTheme } = useTheme();
+  const themeOptions = (['light', 'dark', 'system'] as const).map((value) => ({
+    value,
+    label: t(value),
+    icon: themeIcons[value],
+  }));
   const CurrentIcon = themeOptions.find((option) => option.value === theme)?.icon ?? Monitor;
 
   return (
     <Dropdown>
       <DropdownTrigger>
-        <Button variant="secondary" size="icon" aria-label="Тема оформления">
+        <Button variant="secondary" size="icon" aria-label={t('trigger')}>
           <CurrentIcon className="size-5" />
         </Button>
       </DropdownTrigger>

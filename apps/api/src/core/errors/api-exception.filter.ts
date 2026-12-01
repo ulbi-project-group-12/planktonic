@@ -1,0 +1,77 @@
+import {
+  type ArgumentsHost,
+  Catch,
+  HttpException,
+  IntrinsicException,
+  Logger,
+} from '@nestjs/common';
+import { BaseExceptionFilter } from '@nestjs/core';
+import { errorMessage } from '@app/contracts';
+import { errorBody, fallbackErrorCode, statusText } from './api-error.js';
+
+/** A non-Nest error that carries its own HTTP status (body-parser's `http-errors`, ...). */
+interface StatusError {
+  statusCode: number;
+  message?: unknown;
+  expose?: boolean;
+}
+
+function isStatusError(error: unknown): error is StatusError {
+  if (typeof error !== 'object' || error === null) return false;
+  const { statusCode } = error as { statusCode?: unknown };
+  return typeof statusCode === 'number' && statusCode >= 400 && statusCode < 600;
+}
+
+/**
+ * Gives every error response a `code` (UL-452): bodies built with `ApiError` already carry one,
+ * anything else (a bare `UnauthorizedException`, a malformed JSON body, an unexpected crash) gets
+ * the fallback code of its status. The rest of Nest's body stays as it was, so clients that read
+ * `statusCode`/`message` keep working. Unknown errors are logged as Nest logs them.
+ */
+@Catch()
+export class ApiExceptionFilter extends BaseExceptionFilter {
+  private static readonly log = new Logger('ExceptionsHandler');
+
+  override catch(exception: unknown, host: ArgumentsHost): void {
+    if (host.getType() !== 'http') {
+      super.catch(exception, host);
+      return;
+    }
+    if (exception instanceof HttpException) {
+      const status = exception.getStatus();
+      const response = exception.getResponse();
+      const body =
+        typeof response === 'object'
+          ? { ...response, code: 'code' in response ? response.code : fallbackErrorCode(status) }
+          : errorBody(status, fallbackErrorCode(status), { message: response });
+      this.reply(host, body, status);
+      return;
+    }
+
+    if (isStatusError(exception)) {
+      const status = exception.statusCode;
+      // `expose: false` marks a message that must not reach the client (http-errors' 5xx).
+      const message =
+        exception.expose !== false && typeof exception.message === 'string' && exception.message
+          ? exception.message
+          : statusText(status);
+      this.reply(host, errorBody(status, fallbackErrorCode(status), { message }), status);
+      return;
+    }
+
+    this.reply(
+      host,
+      { statusCode: 500, code: 'server.internal', message: errorMessage('server.internal') },
+      500,
+    );
+    if (!(exception instanceof IntrinsicException)) ApiExceptionFilter.log.error(exception);
+  }
+
+  private reply(host: ArgumentsHost, body: object, status: number): void {
+    const adapter = this.httpAdapterHost?.httpAdapter ?? this.applicationRef;
+    if (!adapter) throw new Error('ApiExceptionFilter needs the HTTP adapter');
+    const response: unknown = host.getArgByIndex(1);
+    if (adapter.isHeadersSent(response)) adapter.end(response);
+    else adapter.reply(response, body, status);
+  }
+}

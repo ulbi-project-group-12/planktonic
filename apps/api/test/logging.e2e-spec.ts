@@ -13,6 +13,7 @@ vi.hoisted(() => {
 
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
+import { REDACTED } from '../src/core/logging/request-logging.js';
 
 let app: INestApplication;
 let baseUrl: string;
@@ -213,5 +214,90 @@ describe('api JSON request logging', () => {
     const writtenText = lines.map((line) => JSON.stringify(line)).join('\n');
     expect(writtenText).not.toContain('secret-access-token');
     expect(writtenText).not.toContain('secret-refresh');
+  });
+
+  it('never writes secrets or private message text from a request or an error object', async () => {
+    const secrets = {
+      authorization: 'e2e-header-access-token-6be1',
+      cookie: 'e2e-header-refresh-cookie-6be1',
+      hubSignature: 'e2e-hub-signature-6be1',
+      telegramSecret: 'e2e-telegram-secret-6be1',
+      queryToken: 'e2e-query-token-6be1',
+      amzSignature: 'e2e-amz-signature-6be1',
+      requestPassword: 'e2e-request-password-6be1',
+      requestMessageBody: 'e2e-request-message-body-6be1',
+      requestMessageContent: 'e2e-request-message-content-6be1',
+      errorToken: 'e2e-error-token-6be1',
+      errorPassword: 'e2e-error-password-6be1',
+      errorSecret: 'e2e-error-secret-6be1',
+      errorApiKey: 'e2e-error-api-key-6be1',
+      errorMessageBody: 'e2e-error-message-body-6be1',
+      errorMessageContent: 'e2e-error-message-content-6be1',
+      errorPrompt: 'e2e-error-prompt-6be1',
+      errorCompletion: 'e2e-error-completion-6be1',
+    } as const;
+    const writtenBefore = written.length;
+
+    const response = await fetch(
+      `${baseUrl}/api/auth/login?token=${secrets.queryToken}&X-Amz-Signature=${secrets.amzSignature}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${secrets.authorization}`,
+          cookie: `refresh_token=${secrets.cookie}`,
+          'x-hub-signature-256': secrets.hubSignature,
+          'x-telegram-bot-api-secret-token': secrets.telegramSecret,
+        },
+        // No email: validation answers before the login service can touch the unavailable database.
+        body: JSON.stringify({
+          password: secrets.requestPassword,
+          body: secrets.requestMessageBody,
+          content: secrets.requestMessageContent,
+        }),
+      },
+    );
+    expect(response.status).toBe(400);
+    const requestId = response.headers.get('x-request-id');
+    expect(requestId).toBeTruthy();
+
+    const error = Object.assign(new Error('redaction probe failed'), {
+      token: secrets.errorToken,
+      password: secrets.errorPassword,
+      secret: secrets.errorSecret,
+      apiKey: secrets.errorApiKey,
+      body: secrets.errorMessageBody,
+      content: secrets.errorMessageContent,
+      prompt: secrets.errorPrompt,
+      completion: secrets.errorCompletion,
+    });
+    app.get(PinoAppLogger).error(error, 'LoggingRedactionSpec');
+
+    const output = written.slice(writtenBefore).join('');
+    for (const secret of Object.values(secrets)) {
+      expect(output).not.toContain(secret);
+    }
+
+    const requestLines = requestLogLines().filter(
+      (line) => (line.req as Record<string, unknown>).requestId === requestId,
+    );
+    expect(requestLines.length).toBeGreaterThan(0);
+    expect(requestLines[0]).toMatchObject({
+      req: { method: 'POST', url: '/api/auth/login' },
+    });
+
+    const errorLine = logLines().find((line) => line.context === 'LoggingRedactionSpec');
+    expect(errorLine).toMatchObject({
+      err: {
+        token: REDACTED,
+        password: REDACTED,
+        secret: REDACTED,
+        apiKey: REDACTED,
+        body: REDACTED,
+        content: REDACTED,
+        prompt: REDACTED,
+        completion: REDACTED,
+      },
+    });
   });
 });

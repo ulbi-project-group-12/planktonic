@@ -8,10 +8,12 @@ export {
 export {
   Avatar,
   avatarColors,
+  avatarShapes,
   avatarSizes,
   AvatarGroup,
   presenceList,
   type AvatarProps,
+  type AvatarShape,
   type AvatarSize,
   type AvatarUser,
   type Presence,

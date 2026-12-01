@@ -2,8 +2,10 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useStore } from 'zustand';
+import { ProfileLocaleSync } from '@/features/locale-switch';
 import { restoreSession, sessionStore, useAuthMe } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Spinner } from '@/shared/ui';
@@ -16,6 +18,8 @@ import { Alert, Spinner } from '@/shared/ui';
  * loses the in-memory token, so the gate restores the session with a silent refresh (UL-217).
  */
 export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
+  const t = useTranslations('layout.sessionGate');
+  const tCommon = useTranslations('common');
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
@@ -53,9 +57,9 @@ export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
       <main className="mx-auto flex min-h-svh max-w-2xl flex-col justify-center p-8">
         <Alert
           palette="danger"
-          title="Не удалось восстановить сессию"
-          description="Проверьте подключение к сети и попробуйте ещё раз."
-          action={{ label: 'Повторить', onClick: () => void restoreSession() }}
+          title={t('restoreFailed')}
+          description={tCommon('errors.network')}
+          action={{ label: tCommon('actions.retry'), onClick: () => void restoreSession() }}
         />
       </main>
     );
@@ -74,13 +78,18 @@ export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
       <main className="mx-auto flex min-h-svh max-w-2xl flex-col justify-center p-8">
         <Alert
           palette="danger"
-          title="Не удалось загрузить профиль"
-          description="Проверьте подключение к сети и попробуйте ещё раз."
-          action={{ label: 'Повторить', onClick: () => void me.refetch() }}
+          title={t('profileFailed')}
+          description={tCommon('errors.network')}
+          action={{ label: tCommon('actions.retry'), onClick: () => void me.refetch() }}
         />
       </main>
     );
   }
 
-  return children;
+  return (
+    <>
+      <ProfileLocaleSync locale={me.data.locale} />
+      {children}
+    </>
+  );
 }

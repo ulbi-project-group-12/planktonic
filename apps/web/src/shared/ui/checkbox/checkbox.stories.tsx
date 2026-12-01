@@ -16,23 +16,23 @@ function Card({ label, children }: { label: string; children: ReactNode }) {
 function CheckboxSpec() {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Состояния">
+      <Card label="States">
         <div className="grid grid-cols-2 gap-x-8 gap-y-4 md:grid-cols-4">
-          <Checkbox label="По умолчанию" />
-          <Checkbox defaultChecked label="Отмечен" />
-          <Checkbox disabled label="Отключён" />
-          <Checkbox defaultChecked disabled label="Отмечен · отключён" />
+          <Checkbox label="Default" />
+          <Checkbox defaultChecked label="Checked" />
+          <Checkbox disabled label="Disabled" />
+          <Checkbox defaultChecked disabled label="Checked · disabled" />
         </div>
       </Card>
-      <Card label="Без подписи — с aria-label">
+      <Card label="No label — with aria-label">
         <div className="flex items-center gap-8">
-          <Checkbox aria-label="Принимаю условия" />
-          <Checkbox defaultChecked aria-label="Принимаю условия" />
+          <Checkbox aria-label="I accept the terms" />
+          <Checkbox defaultChecked aria-label="I accept the terms" />
         </div>
       </Card>
       <p className="text-[11px] text-fg-muted">
-        Бокс 20 × 20 · radius/s 4 · отметка — Check 14 на brand · фокус — кольцо brand/40 · отключён
-        — opacity 45%
+        Box 20 × 20 · radius/s 4 · mark — Check 14 on brand · focus — brand/ring ring · disabled —
+        opacity 45%
       </p>
     </div>
   );
@@ -43,9 +43,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — чекбоксы</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — checkboxes</h3>
         <CheckboxSpec />
       </div>
     </div>
@@ -75,7 +75,7 @@ export const States: Story = {
 export const Playground: Story = {
   args: {
     defaultChecked: false,
-    label: 'Принимаю условия',
+    label: 'I accept the terms',
     disabled: false,
   },
   argTypes: {

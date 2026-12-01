@@ -1,5 +1,100 @@
 import { z } from 'zod';
+import type { ErrorCode } from './errors.js';
 import { MessageResponse } from './message.js';
+
+/**
+ * The realtime contract: how a client opens the socket, what the server sends over it and which
+ * connection states a client shows (ADR-0001, UL-184). Api and web both import from here, so they
+ * cannot drift.
+ *
+ * ## Opening the socket
+ *
+ * One Socket.IO connection per tab, on the page's own origin at {@link SOCKET_PATH}, opened only
+ * while somebody is signed in. The client puts its access token into the handshake
+ * ({@link SocketHandshakeAuth}) through socket.io's callback form, so every (re)connect sends the
+ * token the tab holds at that moment:
+ *
+ * ```ts
+ * io({ path: SOCKET_PATH, autoConnect: false, auth: (cb) => cb({ token: currentAccessToken() }) });
+ * ```
+ *
+ * The server checks the token before the connection completes, exactly as it checks a REST
+ * request: signature and expiry, a live session, an active account. Then it puts the socket into
+ * its rooms itself — `user:{id}` and one `channel:{id}` per channel the user may read. A client
+ * that sees `connect` is signed in and already subscribed; a client never names a room.
+ *
+ * A refused handshake reaches the client as `connect_error` whose `data` is
+ * {@link SocketConnectErrorData}:
+ *
+ * | `data.code`           | Meaning                                         | What the client does                            |
+ * | --------------------- | ----------------------------------------------- | ----------------------------------------------- |
+ * | `auth.unauthorized`   | no token, or it is invalid, expired or revoked  | refresh the access token once, then reconnect   |
+ * | `service.unavailable` | the server could not check or join right now    | retry later with backoff                        |
+ *
+ * Socket.IO does not retry a refused handshake by itself, so the retry is the client's job.
+ *
+ * The token is checked at the handshake only: a socket that is already connected outlives its
+ * 15-minute access token, and a refreshed token is used from the next (re)connect on.
+ *
+ * ## Events
+ *
+ * Server → client: {@link ServerToClientEvents}. Client → server: none
+ * ({@link ClientToServerEvents}); every write goes over REST.
+ */
+
+/** The Socket.IO endpoint, on the same origin as the page and `/api`. */
+export const SOCKET_PATH = '/socket.io';
+
+/**
+ * What the client sends in the Socket.IO handshake (`socket.auth`): the same access token it
+ * sends as `Authorization: Bearer` over REST.
+ */
+export const SocketHandshakeAuth = z.object({
+  token: z.string().min(1),
+});
+
+export type SocketHandshakeAuth = z.infer<typeof SocketHandshakeAuth>;
+
+/** Why the server refused a handshake. Both codes are ordinary {@link ErrorCode}s. */
+export const SOCKET_CONNECT_ERROR_CODES = [
+  'auth.unauthorized',
+  'service.unavailable',
+] as const satisfies readonly ErrorCode[];
+
+export type SocketConnectErrorCode = (typeof SOCKET_CONNECT_ERROR_CODES)[number];
+
+/** The `data` of the `connect_error` a client gets when the server refuses its handshake. */
+export const SocketConnectErrorData = z.object({
+  code: z.enum(SOCKET_CONNECT_ERROR_CODES),
+});
+
+export type SocketConnectErrorData = z.infer<typeof SocketConnectErrorData>;
+
+/**
+ * The connection states a client shows (STACK §3.3). Transport state only, never server data.
+ *
+ * | State          | Meaning                                                                    |
+ * | -------------- | -------------------------------------------------------------------------- |
+ * | `connecting`   | the first connection of this sign-in is being opened                       |
+ * | `connected`    | the socket is up and the data on screen is current                         |
+ * | `syncing`      | the socket is up, a catch-up is still loading what was missed (ADR-0001 §5) |
+ * | `reconnecting` | the connection was lost a moment ago and is being re-opened                |
+ * | `offline`      | there is no connection: signed out, or an attempt has just failed          |
+ *
+ * The usual path is `connecting → connected`, and after a network loss
+ * `connected → reconnecting → connected`, or `reconnecting → offline` once an attempt fails. In
+ * `offline` the client keeps retrying in the background; the state stays `offline` until the
+ * socket is back, so the indicator does not flicker between attempts.
+ */
+export const CONNECTION_STATES = [
+  'connecting',
+  'connected',
+  'syncing',
+  'reconnecting',
+  'offline',
+] as const;
+
+export type ConnectionState = (typeof CONNECTION_STATES)[number];
 
 /** Socket event names the server emits (STACK §3.4). One place, so api and web never drift. */
 export const MESSAGE_NEW_EVENT = 'message:new';

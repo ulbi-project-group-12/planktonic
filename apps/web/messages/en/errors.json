@@ -1,0 +1,120 @@
+{
+  "globalError": {
+    "title": "Something went wrong",
+    "description": "{product} couldn’t load the page.",
+    "digest": "Error code: {digest}",
+    "retry": "Try again"
+  },
+  "errorPage": {
+    "title": "Something went wrong",
+    "description": "{product} couldn’t load this page.",
+    "digest": "Error code: {digest}",
+    "retry": "Try again"
+  },
+  "notFound": {
+    "metaTitle": "Page not found",
+    "description": "This page doesn’t exist in {product}",
+    "home": "Go to the home page"
+  },
+  "api": {
+    "request": {
+      "invalid": "The request is invalid.",
+      "conflict": "The data has changed. Refresh the page and try again.",
+      "too_many": "Too many requests. Try again a little later.",
+      "too_large": "The request is too large.",
+      "failed": "The request failed. Try again a little later."
+    },
+    "resource": {
+      "not_found": "Not found.",
+      "gone": "This is no longer available."
+    },
+    "access": {
+      "forbidden": "You do not have permission to do this."
+    },
+    "server": {
+      "internal": "The server answered with an error. Try again a little later."
+    },
+    "service": {
+      "unavailable": "The service is temporarily unavailable. Try again a little later."
+    },
+    "validation": {
+      "failed": "Check the highlighted fields.",
+      "required": "Required field.",
+      "invalid_type": "Expected a value of type {expected}.",
+      "too_short": "Must be at least {minimum, plural, one {# character} other {# characters}}.",
+      "too_long": "Must be at most {maximum, plural, one {# character} other {# characters}}.",
+      "too_small": "Must be at least {minimum}.",
+      "too_big": "Must be at most {maximum}.",
+      "too_few_items": "Add at least {minimum, plural, one {# item} other {# items}}.",
+      "too_many_items": "At most {maximum, plural, one {# item} other {# items}}.",
+      "invalid_email": "Enter a valid email.",
+      "invalid_format": "Invalid format.",
+      "invalid_value": "Choose one of the allowed values.",
+      "unrecognized_keys": "Unknown fields: {keys}.",
+      "null_character": "Must not contain a null character.",
+      "empty_update": "Change at least one field.",
+      "invalid": "Invalid value."
+    },
+    "auth": {
+      "unauthorized": "Sign in to continue.",
+      "invalid_credentials": "Wrong email or password",
+      "too_many_login_attempts": "Too many sign-in attempts. Try again a little later.",
+      "email_taken": "This email is already registered: sign in or use another one.",
+      "password_too_short": "Password must be at least {minimum, plural, one {# character} other {# characters}}.",
+      "password_compromised": "This password is too common or has appeared in a data breach. Choose another one.",
+      "passwords_mismatch": "Passwords do not match.",
+      "email_link_invalid": "This link or code is wrong, used or expired. Request a new email.",
+      "too_many_email_link_requests": "Too many emails requested. Try again later.",
+      "too_many_email_link_attempts": "Too many sign-in attempts. Try again later.",
+      "email_link_unavailable": "Signing in by email isn’t available right now. Use your password."
+    },
+    "user": {
+      "time_zone_invalid": "Choose a time zone from the list."
+    },
+    "workspace": {
+      "not_found": "Workspace not found.",
+      "slug_invalid": "Use lowercase Latin letters, digits and hyphens.",
+      "slug_reserved": "This address is reserved. Choose another one.",
+      "slug_taken": "This address is already taken. Choose another one.",
+      "member_not_found": "This person is no longer a member of the workspace.",
+      "member_remove_forbidden": "You cannot remove this member.",
+      "role_change_forbidden": "You cannot change this member’s role.",
+      "member_changed": "The member has just been changed by someone else. Refresh and try again."
+    },
+    "project": {
+      "not_found": "Project not found.",
+      "key_invalid": "Key: 2–10 Latin capital letters and digits, starting with a letter.",
+      "key_taken": "This key is already taken. Choose another one.",
+      "create_forbidden": "Only workspace owners and admins can create projects.",
+      "update_forbidden": "You cannot edit this project."
+    },
+    "ticket": {
+      "key_invalid": "Expected a ticket key like UL-12."
+    },
+    "channel": {
+      "not_found": "Channel not found.",
+      "name_taken": "This name is already taken. Choose another one.",
+      "create_forbidden": "Only project members can create channels.",
+      "invite_forbidden": "Only a channel admin can invite people to an active private channel.",
+      "invite_recipient_not_found": "This person is no longer an active member of the project.",
+      "invite_already_member": "This person already belongs to the channel.",
+      "member_not_found": "This person is no longer a channel member.",
+      "member_remove_forbidden": "Only a channel admin can remove another member.",
+      "update_forbidden": "You cannot manage this channel."
+    },
+    "message": {
+      "client_msg_id_reused": "The message could not be sent. Try again.",
+      "send_forbidden": "You cannot send messages to this channel."
+    },
+    "invite": {
+      "not_found": "Invitation not found",
+      "expired": "The link has expired",
+      "consumed": "The link has already been used",
+      "revoked": "The invitation has been revoked",
+      "create_forbidden": "You cannot invite people to this workspace.",
+      "list_forbidden": "You cannot see the invitations of this workspace.",
+      "revoke_forbidden": "You cannot revoke this invitation.",
+      "accept_forbidden": "You cannot accept this invitation."
+    }
+  }
+}

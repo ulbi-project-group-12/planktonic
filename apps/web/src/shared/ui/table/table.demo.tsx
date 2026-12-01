@@ -5,8 +5,8 @@ import { Avatar } from '@/shared/ui/avatar';
 import { Chip } from '@/shared/ui/chip';
 import type { TableAction, TableColumn } from './table';
 
-export type TaskStatus = 'В работе' | 'На проверке' | 'Нужно сделать' | 'Готово';
-export type TaskPriority = 'Высокий' | 'Средний' | 'Низкий';
+export type TaskStatus = 'In progress' | 'In review' | 'To do' | 'Done';
+export type TaskPriority = 'High' | 'Medium' | 'Low';
 
 export interface Task {
   id: string;
@@ -14,7 +14,7 @@ export interface Task {
   status: TaskStatus;
   priority: TaskPriority;
   assignee: string;
-  /** ISO date — the sort value; the cell shows "14 ноя". */
+  /** ISO date — the sort value; the cell shows "Nov 14". */
   due: string | null;
   updated: string;
 }
@@ -22,138 +22,138 @@ export interface Task {
 export const TASKS: Task[] = [
   {
     id: 'PL-42',
-    title: 'Двойной вызов useEffect в канбане',
-    status: 'В работе',
-    priority: 'Высокий',
-    assignee: 'Мария С.',
+    title: 'Double useEffect call in the kanban',
+    status: 'In progress',
+    priority: 'High',
+    assignee: 'Maria S.',
     due: '2026-11-14',
-    updated: '2 ч назад',
+    updated: '2 h ago',
   },
   {
     id: 'PL-38',
-    title: 'Webhook GitHub: проверка подписи',
-    status: 'На проверке',
-    priority: 'Высокий',
-    assignee: 'Дмитрий Л.',
+    title: 'GitHub webhook: signature check',
+    status: 'In review',
+    priority: 'High',
+    assignee: 'Daniel L.',
     due: '2026-11-13',
-    updated: '5 ч назад',
+    updated: '5 h ago',
   },
   {
     id: 'PL-45',
-    title: 'Экран пустого канбана',
-    status: 'Нужно сделать',
-    priority: 'Средний',
-    assignee: 'Александр К.',
+    title: 'Empty kanban screen',
+    status: 'To do',
+    priority: 'Medium',
+    assignee: 'Alex K.',
     due: '2026-11-17',
-    updated: 'вчера',
+    updated: 'yesterday',
   },
   {
     id: 'PL-31',
-    title: 'Индикатор набора в ветке',
-    status: 'В работе',
-    priority: 'Низкий',
-    assignee: 'Александр К.',
+    title: 'Typing indicator in a thread',
+    status: 'In progress',
+    priority: 'Low',
+    assignee: 'Alex K.',
     due: '2026-11-15',
-    updated: 'вчера',
+    updated: 'yesterday',
   },
   {
     id: 'PL-27',
-    title: 'Настройка правил GitHub → статусы',
-    status: 'Готово',
-    priority: 'Средний',
-    assignee: 'Мария С.',
+    title: 'Setting up GitHub → status rules',
+    status: 'Done',
+    priority: 'Medium',
+    assignee: 'Maria S.',
     due: '2026-11-10',
-    updated: '2 дня назад',
+    updated: '2 days ago',
   },
   {
     id: 'PL-58',
-    title: 'Skeleton для ленты сообщений',
-    status: 'В работе',
-    priority: 'Средний',
-    assignee: 'Александр К.',
+    title: 'Skeleton for the message feed',
+    status: 'In progress',
+    priority: 'Medium',
+    assignee: 'Alex K.',
     due: '2026-11-18',
-    updated: '3 дня назад',
+    updated: '3 days ago',
   },
   {
     id: 'PL-52',
-    title: 'Правила авто-статусов для GitHub',
-    status: 'Нужно сделать',
-    priority: 'Низкий',
-    assignee: 'Дмитрий Л.',
+    title: 'Auto-status rules for GitHub',
+    status: 'To do',
+    priority: 'Low',
+    assignee: 'Daniel L.',
     due: null,
-    updated: '3 дня назад',
+    updated: '3 days ago',
   },
   {
     id: 'PL-18',
-    title: 'Диагностика доставки уведомлений',
-    status: 'Готово',
-    priority: 'Низкий',
-    assignee: 'Александр К.',
+    title: 'Notification delivery diagnostics',
+    status: 'Done',
+    priority: 'Low',
+    assignee: 'Alex K.',
     due: '2026-11-07',
-    updated: 'неделю назад',
+    updated: 'a week ago',
   },
   {
     id: 'PL-61',
-    title: 'Перенос чата на WebSocket',
-    status: 'В работе',
-    priority: 'Высокий',
-    assignee: 'Дмитрий Л.',
+    title: 'Move the chat to WebSocket',
+    status: 'In progress',
+    priority: 'High',
+    assignee: 'Daniel L.',
     due: '2026-11-20',
-    updated: '3 ч назад',
+    updated: '3 h ago',
   },
   {
     id: 'PL-60',
-    title: 'Тултип у аватара в шапке',
-    status: 'Нужно сделать',
-    priority: 'Низкий',
-    assignee: 'Мария С.',
+    title: 'Tooltip on the header avatar',
+    status: 'To do',
+    priority: 'Low',
+    assignee: 'Maria S.',
     due: '2026-11-24',
-    updated: '4 ч назад',
+    updated: '4 h ago',
   },
   {
     id: 'PL-59',
-    title: 'Оффлайн-индикатор в списке каналов',
-    status: 'На проверке',
-    priority: 'Средний',
-    assignee: 'Александр К.',
+    title: 'Offline indicator in the channel list',
+    status: 'In review',
+    priority: 'Medium',
+    assignee: 'Alex K.',
     due: '2026-11-19',
-    updated: '6 ч назад',
+    updated: '6 h ago',
   },
   {
     id: 'PL-56',
-    title: 'Пагинация в поиске по сообщениям',
-    status: 'В работе',
-    priority: 'Средний',
-    assignee: 'Мария С.',
+    title: 'Pagination in message search',
+    status: 'In progress',
+    priority: 'Medium',
+    assignee: 'Maria S.',
     due: '2026-11-21',
-    updated: 'вчера',
+    updated: 'yesterday',
   },
   {
     id: 'PL-55',
-    title: 'Экспорт истории канала в Markdown',
-    status: 'Нужно сделать',
-    priority: 'Низкий',
-    assignee: 'Дмитрий Л.',
+    title: 'Export channel history to Markdown',
+    status: 'To do',
+    priority: 'Low',
+    assignee: 'Daniel L.',
     due: null,
-    updated: '2 дня назад',
+    updated: '2 days ago',
   },
   {
     id: 'PL-53',
-    title: 'Подсветка упоминаний в ленте',
-    status: 'На проверке',
-    priority: 'Средний',
-    assignee: 'Мария С.',
+    title: 'Mention highlighting in the feed',
+    status: 'In review',
+    priority: 'Medium',
+    assignee: 'Maria S.',
     due: '2026-11-18',
-    updated: '2 дня назад',
+    updated: '2 days ago',
   },
   {
     id: 'PL-49',
-    title: 'Дедупликация событий реакций',
-    status: 'Готово',
-    priority: 'Высокий',
-    assignee: 'Александр К.',
+    title: 'Reaction event deduplication',
+    status: 'Done',
+    priority: 'High',
+    assignee: 'Alex K.',
     due: '2026-11-12',
-    updated: '4 дня назад',
+    updated: '4 days ago',
   },
 ];
 
@@ -161,21 +161,21 @@ const statusChip: Record<
   TaskStatus,
   { palette?: 'info' | 'warning' | 'success'; neutral?: boolean }
 > = {
-  'В работе': { palette: 'info' },
-  'На проверке': { palette: 'warning' },
-  'Нужно сделать': { neutral: true },
-  Готово: { palette: 'success' },
+  'In progress': { palette: 'info' },
+  'In review': { palette: 'warning' },
+  'To do': { neutral: true },
+  Done: { palette: 'success' },
 };
 
 const priorityClass: Record<TaskPriority, string> = {
-  Высокий: 'text-danger',
-  Средний: 'text-warning-hover dark:text-warning',
-  Низкий: 'text-fg-secondary',
+  High: 'text-danger',
+  Medium: 'text-warning-hover dark:text-warning',
+  Low: 'text-fg-secondary',
 };
 
 function formatDue(task: Task): string {
   if (!task.due) return '—';
-  return new Date(task.due).toLocaleDateString('ru-RU', {
+  return new Date(task.due).toLocaleDateString('en-US', {
     day: 'numeric',
     month: 'short',
     timeZone: 'UTC',
@@ -192,10 +192,10 @@ export function buildColumns(): TableColumn<Task>[] {
       sortType: 'number',
       width: 90,
     },
-    { id: 'title', header: 'Задача', accessor: (task) => task.title, sortable: true },
+    { id: 'title', header: 'Task', accessor: (task) => task.title, sortable: true },
     {
       id: 'status',
-      header: 'Статус',
+      header: 'Status',
       cell: (task) => {
         const chip = statusChip[task.status];
         return chip.neutral ? (
@@ -209,12 +209,12 @@ export function buildColumns(): TableColumn<Task>[] {
     },
     {
       id: 'priority',
-      header: 'Приоритет',
+      header: 'Priority',
       cell: (task) => <span className={priorityClass[task.priority]}>{task.priority}</span>,
     },
     {
       id: 'assignee',
-      header: 'Исполнитель',
+      header: 'Assignee',
       cell: (task) => (
         <span className="flex items-center gap-2">
           <Avatar name={task.assignee} size="s" />
@@ -224,7 +224,7 @@ export function buildColumns(): TableColumn<Task>[] {
     },
     {
       id: 'due',
-      header: 'Срок',
+      header: 'Due date',
       accessor: (task) => task.due,
       cell: (task) => formatDue(task),
       sortable: true,
@@ -233,7 +233,7 @@ export function buildColumns(): TableColumn<Task>[] {
     },
     {
       id: 'updated',
-      header: 'Обновлено',
+      header: 'Updated',
       accessor: (task) => task.updated,
       sortable: true,
       width: 140,
@@ -242,7 +242,7 @@ export function buildColumns(): TableColumn<Task>[] {
 }
 
 export const rowActions: TableAction<Task>[] = [
-  { label: 'Редактировать', icon: Pencil, onSelect: () => undefined },
-  { label: 'Копировать ссылку', icon: Copy, onSelect: () => undefined },
-  { label: 'Удалить', icon: Trash2, danger: true, onSelect: () => undefined },
+  { label: 'Edit', icon: Pencil, onSelect: () => undefined },
+  { label: 'Copy link', icon: Copy, onSelect: () => undefined },
+  { label: 'Delete', icon: Trash2, danger: true, onSelect: () => undefined },
 ];

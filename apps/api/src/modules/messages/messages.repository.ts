@@ -1,5 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../../generated/prisma/client.js';
+import {
+  type ChannelRole,
+  type ChannelType,
+  Prisma,
+  type ProjectRole,
+  type WsRole,
+} from '../../generated/prisma/client.js';
+import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 
 export interface MessageRow {
@@ -21,6 +28,8 @@ export interface CreateMessageRowResult {
   created: boolean;
 }
 
+export type CreateMessageRepositoryResult = CreateMessageRowResult | 'forbidden' | null;
+
 /** Prisma's error code for a unique-constraint violation. */
 const UNIQUE_VIOLATION = 'P2002';
 
@@ -28,15 +37,34 @@ function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === UNIQUE_VIOLATION;
 }
 
+interface LockedChannelRow {
+  id: string;
+  type: ChannelType;
+  workspace_id: string;
+  project_id: string | null;
+  archived_at: Date | null;
+}
+
+interface LockedUserRow {
+  deactivated_at: Date | null;
+}
+interface WorkspaceRoleRow {
+  role: WsRole;
+}
+interface ProjectRoleRow {
+  role: ProjectRole;
+}
+interface ChannelRoleRow {
+  role: ChannelRole;
+}
+
+type CreateTxResult =
+  { status: 'missing' } | { status: 'forbidden' } | { status: 'created'; row: MessageRow };
+
 /** The only place that talks to the database for messages (STACK §3.1). */
 @Injectable()
 export class MessagesRepository {
   constructor(private readonly prisma: PrismaService) {}
-
-  async channelExists(channelId: string): Promise<boolean> {
-    const count = await this.prisma.channel.count({ where: { id: channelId } });
-    return count > 0;
-  }
 
   /**
    * Newest `take` messages of the channel, oldest first. The caller asks for one more row than it
@@ -45,6 +73,19 @@ export class MessagesRepository {
   async findLatest(channelId: string, take: number): Promise<MessageRow[]> {
     const rows = await this.prisma.message.findMany({
       where: { channelId },
+      orderBy: { seq: 'desc' },
+      take,
+    });
+    return rows.reverse();
+  }
+
+  /**
+   * The newest `take` messages with `seq < beforeSeq`, oldest first. Reading them in descending
+   * order keeps the page contiguous even when newer rows exist; reversing restores display order.
+   */
+  async findBefore(channelId: string, beforeSeq: bigint, take: number): Promise<MessageRow[]> {
+    const rows = await this.prisma.message.findMany({
+      where: { channelId, seq: { lt: beforeSeq } },
       orderBy: { seq: 'desc' },
       take,
     });
@@ -77,31 +118,48 @@ export class MessagesRepository {
    * spends no transaction, so a retry storm does not queue behind real sends. It is not the guard;
    * two concurrent requests both miss it, and the index decides between them.
    *
-   * Returns null when the channel does not exist.
+   * The access facts are read again inside the transaction under row locks before `canSend` is
+   * evaluated, so removing the author from the workspace, project, or channel cannot slip between
+   * the controller-time check and the insert. Returns null when the channel does not exist and
+   * `'forbidden'` when the locked facts deny the send.
    */
   async create(
     channelId: string,
     authorId: string,
     clientMsgId: string,
     body: string,
-  ): Promise<CreateMessageRowResult | null> {
+    canSend: (facts: MessageSendFacts) => boolean,
+  ): Promise<CreateMessageRepositoryResult> {
     const earlier = await this.findByKey(authorId, clientMsgId);
     if (earlier !== null) {
       return { row: earlier, created: false };
     }
     try {
-      const row = await this.prisma.$transaction(async (tx) => {
+      const outcome = await this.prisma.$transaction(async (tx): Promise<CreateTxResult> => {
+        const facts = await this.readSendFacts(tx, channelId, authorId);
+        if (facts === null) {
+          return { status: 'missing' };
+        }
+        if (!canSend(facts)) {
+          return { status: 'forbidden' };
+        }
         const rows = await tx.$queryRaw<{ last_seq: bigint }[]>`
           UPDATE channels SET last_seq = last_seq + 1
-          WHERE id = ${channelId}::uuid
+          WHERE id = ${channelId}::uuid AND archived_at IS NULL
           RETURNING last_seq`;
         const seq = rows[0]?.last_seq;
         if (seq === undefined) {
-          return null;
+          return { status: 'missing' };
         }
-        return tx.message.create({ data: { channelId, authorId, clientMsgId, body, seq } });
+        const row = await tx.message.create({
+          // Until Markdown rendering exists, the stored plain text is the message body itself.
+          data: { channelId, authorId, clientMsgId, body, bodyText: body, seq },
+        });
+        return { status: 'created', row };
       });
-      return row === null ? null : { row, created: true };
+      if (outcome.status === 'missing') return null;
+      if (outcome.status === 'forbidden') return 'forbidden';
+      return { row: outcome.row, created: true };
     } catch (error) {
       if (!isUniqueViolation(error)) {
         throw error;
@@ -115,7 +173,91 @@ export class MessagesRepository {
     }
   }
 
-  private findByKey(authorId: string, clientMsgId: string): Promise<MessageRow | null> {
+  /**
+   * Reads every access fact needed for a send while holding rows stable. The channel is locked
+   * first because the sequence UPDATE would lock it anyway; taking that lock before the membership
+   * locks means concurrent sends serialize at one point instead of interleaving their lock order.
+   */
+  private async readSendFacts(
+    tx: Prisma.TransactionClient,
+    channelId: string,
+    authorId: string,
+  ): Promise<MessageSendFacts | null> {
+    const channels = await tx.$queryRaw<LockedChannelRow[]>`
+      SELECT id, type, workspace_id, project_id, archived_at
+      FROM channels
+      WHERE id = ${channelId}::uuid
+      FOR UPDATE`;
+    const channel = channels[0];
+    if (channel === undefined) return null;
+
+    const users = await tx.$queryRaw<LockedUserRow[]>`
+      SELECT deactivated_at
+      FROM users
+      WHERE id = ${authorId}::uuid
+      FOR SHARE`;
+    const user = users[0];
+    if (user?.deactivated_at !== null) {
+      return {
+        channel: {
+          id: channel.id,
+          type: channel.type,
+          workspaceId: channel.workspace_id,
+          projectId: channel.project_id,
+          archivedAt: channel.archived_at,
+        },
+        workspaceRole: null,
+        projectRole: null,
+        channelRole: null,
+      };
+    }
+
+    const workspaceRows = await tx.$queryRaw<WorkspaceRoleRow[]>`
+      SELECT role
+      FROM workspace_members
+      WHERE user_id = ${authorId}::uuid AND workspace_id = ${channel.workspace_id}::uuid
+      FOR SHARE`;
+    const workspaceRole = workspaceRows[0]?.role ?? null;
+
+    let projectRole: ProjectRole | null = null;
+    if (workspaceRole !== null && channel.project_id !== null) {
+      const projectRows = await tx.$queryRaw<ProjectRoleRow[]>`
+        SELECT pm.role
+        FROM project_members pm
+        JOIN projects p ON p.id = pm.project_id
+        WHERE pm.user_id = ${authorId}::uuid
+          AND pm.project_id = ${channel.project_id}::uuid
+          AND p.workspace_id = ${channel.workspace_id}::uuid
+        FOR SHARE OF pm`;
+      projectRole = projectRows[0]?.role ?? null;
+    }
+
+    let channelRole: ChannelRole | null = null;
+    if (workspaceRole !== null && channel.type !== 'PUBLIC') {
+      const channelRows = await tx.$queryRaw<ChannelRoleRow[]>`
+        SELECT role
+        FROM channel_members
+        WHERE user_id = ${authorId}::uuid AND channel_id = ${channel.id}::uuid
+        FOR SHARE`;
+      channelRole = channelRows[0]?.role ?? null;
+    }
+
+    return {
+      channel: {
+        id: channel.id,
+        type: channel.type,
+        workspaceId: channel.workspace_id,
+        projectId: channel.project_id,
+        archivedAt: channel.archived_at,
+      },
+      workspaceRole,
+      projectRole,
+      channelRole,
+    };
+  }
+
+  /** The author's message stored under this idempotency key, in any channel, or null. */
+  findByKey(authorId: string, clientMsgId: string): Promise<MessageRow | null> {
     return this.prisma.message.findUnique({
       where: { authorId_clientMsgId: { authorId, clientMsgId } },
     });

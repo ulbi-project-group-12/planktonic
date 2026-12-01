@@ -1,0 +1,65 @@
+{
+  "feed": {
+    "label": "Channel messages",
+    "loading": "Loading messages",
+    "loadFailed": "Couldn't load messages.",
+    "emptyTitle": "No messages in this channel yet",
+    "emptyHint": "Write the first message below.",
+    "unknownAuthor": "Member"
+  },
+  "composer": {
+    "form": "Send a message",
+    "label": "Message",
+    "placeholder": "Write a message",
+    "archived": "This channel is archived. Sending messages is disabled.",
+    "send": "Send",
+    "failed": "Couldn't send the message. Try again."
+  },
+  "connection": {
+    "status": "Connection: {state}",
+    "states": {
+      "connecting": "connecting…",
+      "connected": "connected",
+      "syncing": "catching up…",
+      "reconnecting": "reconnecting…",
+      "offline": "offline"
+    }
+  },
+  "prototype": {
+    "title": "Realtime prototype",
+    "instance": "Instance: {id}",
+    "instanceLoading": "Instance: loading…",
+    "instanceUnavailable": "Instance: unavailable",
+    "historyFailed": "Couldn't load the messages.",
+    "sendStatus": "Send status",
+    "messages": "Messages",
+    "sending": "Sending…",
+    "notSent": "Not sent: {reason}",
+    "retryWontHelp": "Retrying won't help.",
+    "announce": {
+      "sent": "Message sent.",
+      "sending": "Sending message…",
+      "failedRetryable": "Message not sent: {reason}. Press Retry to try again.",
+      "failedFinal": "Message not sent: {reason}. Retrying won't help."
+    },
+    "failure": {
+      "withStatus": "{reason} ({status})",
+      "unknown": "something went wrong",
+      "network": "no connection to the server",
+      "timeout": "the server didn't answer in time",
+      "unavailable": "the server is unavailable right now",
+      "notFound": "the channel was not found",
+      "keyReused": "this message key was already used in another channel",
+      "tooLarge": "the message is too large",
+      "rejected": "the server rejected the message",
+      "invalidResponse": "the server sent an unexpected response"
+    }
+  },
+  "apiDemo": {
+    "title": "API health",
+    "loading": "Loading API status…",
+    "failed": "Couldn't load API status.",
+    "status": "Status",
+    "instance": "Instance"
+  }
+}

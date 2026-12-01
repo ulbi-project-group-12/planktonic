@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { InviteRevoke400Code } from './inviteRevoke400Code';
 import type { InviteRevoke400IssuesItem } from './inviteRevoke400IssuesItem';
 import type { InviteRevoke400StatusCode } from './inviteRevoke400StatusCode';
 
 export type InviteRevoke400 = {
   statusCode: InviteRevoke400StatusCode;
+  code: InviteRevoke400Code;
   message: string;
   issues: InviteRevoke400IssuesItem[];
 };

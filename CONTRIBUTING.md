@@ -75,7 +75,7 @@ run every check the required CI jobs run:
 pnpm check:all
 ```
 
-It runs, in order: `pnpm format:check`, `pnpm check:pins`, `pnpm lint:root`,
+It runs, in order: `pnpm format:check`, `pnpm check:pins`, `pnpm check:cyrillic`, `pnpm lint:root`,
 `pnpm turbo run lint typecheck test build`, `pnpm check:name`, `pnpm test:root`,
 `pnpm --filter @app/web lint:fsd` and `pnpm --filter @app/web build-storybook`.
 
@@ -107,3 +107,12 @@ only their own `.planning/phases/<N>-…` directory, on their phase branch.
 ## Language
 
 Code, identifiers, commits and docs in English. Team chat in Russian.
+
+## Interface text (i18n)
+
+The web app is bilingual: English (default) and Russian, complete. New interface text goes only
+through message keys, never as a literal in markup, and always in both languages in the same PR:
+`apps/web/messages/en/<namespace>.json` and `apps/web/messages/ru/<namespace>.json`. Write the
+English for English readers, not as a word-for-word translation. Logs, exceptions and server
+messages stay English only; the API returns error codes and the web translates them. Namespaces,
+the language rule and examples: [docs/i18n.md](docs/i18n.md).

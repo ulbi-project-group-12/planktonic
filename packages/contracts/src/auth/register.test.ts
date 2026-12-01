@@ -113,8 +113,16 @@ describe('registration error responses', () => {
   it('shares the HTTP 400 field issue format', () => {
     const response = {
       statusCode: 400,
+      code: 'validation.failed',
       message: 'Validation failed',
-      issues: [{ path: 'password', message: 'Password is too short' }],
+      issues: [
+        {
+          path: 'password',
+          code: 'auth.password_too_short',
+          params: { minimum: 15 },
+          message: 'Password is too short',
+        },
+      ],
     };
 
     expect(ValidationErrorResponse.parse(response)).toEqual(response);
@@ -123,8 +131,9 @@ describe('registration error responses', () => {
   it('requires HTTP 409 and an issue on email for an existing account', () => {
     const response = {
       statusCode: 409,
+      code: 'auth.email_taken',
       message: 'Email is already in use',
-      issues: [{ path: 'email', message: 'Email is already in use' }],
+      issues: [{ path: 'email', code: 'auth.email_taken', message: 'Email is already in use' }],
     };
 
     expect(RegisterConflictResponseSchema.parse(response)).toEqual(response);
@@ -142,6 +151,7 @@ describe('registration error responses', () => {
   it.each([undefined, []])('rejects a conflict with missing or empty issues (%j)', (issues) => {
     const result = RegisterConflictResponseSchema.safeParse({
       statusCode: 409,
+      code: 'auth.email_taken',
       message: 'Email is already in use',
       issues,
     });

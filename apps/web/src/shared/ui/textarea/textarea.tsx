@@ -63,14 +63,14 @@ function Textarea({
         aria-invalid={status === 'error' || undefined}
         aria-describedby={describedByIds || undefined}
         className={cn(
-          'min-h-24 w-full resize-y rounded-button border border-line bg-surface px-3 py-2.5 text-body-s leading-5 text-fg-primary outline-none transition-colors',
+          'min-h-24 w-full resize-y rounded-button border border-line-input bg-surface px-3 py-2.5 text-body-s leading-5 text-fg-primary outline-none transition-colors',
           'placeholder:text-fg-muted disabled:cursor-not-allowed disabled:bg-sunken disabled:text-fg-muted',
           // Focus keeps the status color: error/success keep their ring, otherwise brand.
           status === 'error'
-            ? 'border-danger focus-visible:border-danger focus-visible:ring-3 focus-visible:ring-danger/40'
+            ? 'border-danger focus-visible:border-danger focus-visible:ring-3 focus-visible:ring-danger-ring'
             : status === 'success'
-              ? 'border-success focus-visible:border-success focus-visible:ring-3 focus-visible:ring-success/40'
-              : 'focus-visible:border-brand-primary focus-visible:ring-3 focus-visible:ring-brand-primary/40',
+              ? 'border-success focus-visible:border-success focus-visible:ring-3 focus-visible:ring-success-ring'
+              : 'focus-visible:border-brand-primary focus-visible:ring-3 focus-visible:ring-brand-ring',
           className,
         )}
         {...props}

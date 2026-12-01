@@ -1,26 +1,172 @@
 import { z } from 'zod';
 
 /**
+ * Every error code the api sends, with its English fallback text (UL-452). The api speaks English
+ * only; a client shows the error in its own language by looking the code up in its `errors`
+ * dictionary and falls back to `message` for a code it does not know yet. `{name}` placeholders
+ * are filled from the error's `params`.
+ *
+ * A code is a stable contract: rename one only together with every client dictionary. Add new
+ * codes here, never inline at a throw site.
+ */
+export const ERROR_MESSAGES = {
+  // Generic codes, one per HTTP status: the api falls back to these when a throw site names none.
+  'request.invalid': 'Bad request',
+  'request.conflict': 'Conflict',
+  'request.too_many': 'Too many requests',
+  'request.too_large': 'Payload too large',
+  'request.failed': 'Request failed',
+  'resource.not_found': 'Not found',
+  'resource.gone': 'Gone',
+  'access.forbidden': 'Forbidden',
+  'server.internal': 'Internal server error',
+  'service.unavailable': 'Service unavailable',
+
+  // A request that failed its contract: the top-level code of every validation 400.
+  'validation.failed': 'Validation failed',
+  // Codes of single validation issues (`issues[].code`), mapped from zod issues.
+  'validation.required': 'Required',
+  'validation.invalid_type': 'Expected {expected}',
+  'validation.too_short': 'Must be at least {minimum} characters',
+  'validation.too_long': 'Must be at most {maximum} characters',
+  'validation.too_small': 'Must be at least {minimum}',
+  'validation.too_big': 'Must be at most {maximum}',
+  'validation.too_few_items': 'Must have at least {minimum} items',
+  'validation.too_many_items': 'Must have at most {maximum} items',
+  'validation.invalid_email': 'Invalid email address',
+  'validation.invalid_format': 'Invalid format',
+  'validation.invalid_value': 'Invalid value',
+  'validation.unrecognized_keys': 'Unrecognized keys: {keys}',
+  'validation.null_character': 'Must not contain a null character',
+  'validation.empty_update': 'At least one field must be provided',
+  'validation.invalid': 'Invalid input',
+
+  'auth.unauthorized': 'Unauthorized',
+  'auth.invalid_credentials': 'Invalid email or password',
+  'auth.too_many_login_attempts': 'Too many login attempts',
+  'auth.email_taken': 'Email is already in use',
+  'auth.password_too_short': 'Password must be at least {minimum} characters long',
+  'auth.password_compromised':
+    'This password is too common or has appeared in a data breach. Choose another one.',
+  'auth.passwords_mismatch': 'Passwords must match',
+  'auth.email_link_invalid': 'This sign-in link or code is invalid or has expired',
+  'auth.too_many_email_link_requests': 'Too many sign-in letters requested',
+  'auth.too_many_email_link_attempts': 'Too many sign-in attempts',
+  'auth.email_link_unavailable': 'Sign-in by email is unavailable',
+
+  'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
+
+  'workspace.not_found': 'Workspace not found',
+  'workspace.slug_invalid': 'Expected a workspace slug like my-team',
+  'workspace.slug_reserved': 'This slug is reserved',
+  'workspace.slug_taken': 'This slug is already taken',
+  'workspace.member_not_found': 'Workspace member not found',
+  'workspace.member_remove_forbidden': 'Member removal forbidden',
+  'workspace.role_change_forbidden': 'Role change forbidden',
+  'workspace.member_changed': 'Workspace member changed concurrently',
+
+  'project.not_found': 'Project not found',
+  'project.key_invalid': 'Expected a project key like WEB',
+  'project.key_taken': 'This key is already taken',
+  'project.create_forbidden': 'Project creation forbidden',
+  'project.update_forbidden': 'Project update forbidden',
+
+  'ticket.key_invalid': 'Expected a ticket key like UL-12',
+
+  'channel.not_found': 'Channel not found',
+  'channel.name_taken': 'This name is already taken',
+  'channel.create_forbidden': 'Channel creation forbidden',
+  'channel.invite_forbidden': 'Channel invitation forbidden',
+  'channel.invite_recipient_not_found': 'Active project member not found',
+  'channel.invite_already_member': 'User already belongs to the channel',
+  'channel.member_not_found': 'Channel member not found',
+  'channel.member_remove_forbidden': 'Removing this channel member is forbidden',
+  'channel.update_forbidden': 'Channel update forbidden',
+
+  'message.client_msg_id_reused': 'clientMsgId was already used in another channel',
+  'message.send_forbidden': 'Message sending forbidden',
+
+  'invite.not_found': 'Invite not found',
+  'invite.expired': 'Invite has expired',
+  'invite.consumed': 'Invite has already been used',
+  'invite.revoked': 'Invite has been revoked',
+  'invite.create_forbidden': 'Invitation creation forbidden',
+  'invite.list_forbidden': 'Invitation list forbidden',
+  'invite.revoke_forbidden': 'Invitation revocation forbidden',
+  'invite.accept_forbidden': 'Invitation acceptance forbidden',
+} as const satisfies Record<string, string>;
+
+export type ErrorCode = keyof typeof ERROR_MESSAGES;
+
+export const ERROR_CODES = Object.keys(ERROR_MESSAGES) as [ErrorCode, ...ErrorCode[]];
+
+export const ErrorCode = z.enum(ERROR_CODES).meta({
+  id: 'ErrorCode',
+  description:
+    'Stable machine code of an error. Clients translate it; `message` is the English fallback.',
+});
+
+/** Values a client substitutes into the translated text (`{minimum}`, `{keys}`, ...). */
+export const ErrorParams = z.record(z.string(), z.union([z.string(), z.number()])).meta({
+  id: 'ErrorParams',
+  description: 'Values for the placeholders of the translated text, e.g. `{ "minimum": 8 }`.',
+});
+
+export type ErrorParams = z.infer<typeof ErrorParams>;
+
+/** The English text of `code` with its `{placeholders}` filled from `params`. */
+export function errorMessage(code: ErrorCode, params?: ErrorParams): string {
+  const template: string = ERROR_MESSAGES[code];
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (placeholder, name: string) =>
+    Object.hasOwn(params, name) ? String(params[name]) : placeholder,
+  );
+}
+
+/** Whether a string is a known error code (e.g. one carried in a zod refine's `params.code`). */
+export function isErrorCode(value: unknown): value is ErrorCode {
+  return typeof value === 'string' && Object.hasOwn(ERROR_MESSAGES, value);
+}
+
+/** One failed check of a request: `path` names the field, `code` says what is wrong with it. */
+export const ValidationIssue = z.object({
+  path: z.string(),
+  code: ErrorCode,
+  params: ErrorParams.optional(),
+  message: z.string(),
+});
+
+export type ValidationIssue = z.infer<typeof ValidationIssue>;
+
+/**
  * `400` from the api's global validation pipe (`apps/api/src/app.setup.ts`) when a body, query or
  * param fails its contract: one issue per failed check, `path` dot-joined (`body`, `a.0.b`, `''` for
  * the value itself). Forms map `issues` onto their fields.
  */
 export const ValidationErrorResponse = z.object({
   statusCode: z.literal(400),
+  code: z.literal('validation.failed'),
   message: z.string(),
-  issues: z.array(z.object({ path: z.string(), message: z.string() })),
+  issues: z.array(ValidationIssue),
 });
 
 export type ValidationErrorResponse = z.infer<typeof ValidationErrorResponse>;
 
 /**
- * Any other error the api raises with a Nest `HttpException` (`404` channel not found, `409` key
- * reused in another channel, ...): Nest's default body.
+ * Any other error the api raises (`404` channel not found, `409` key reused in another channel,
+ * ...): Nest's default body plus `code` and, when the text has placeholders, `params`.
  */
 export const HttpErrorResponse = z.object({
   statusCode: z.number().int(),
+  code: ErrorCode,
+  params: ErrorParams.optional(),
   message: z.string(),
   error: z.string(),
 });
 
 export type HttpErrorResponse = z.infer<typeof HttpErrorResponse>;
+
+/** A field conflict (`409`): the error plus the issue on the field that clashes. */
+export function fieldConflictIssue<const Path extends string>(path: Path, code: ErrorCode) {
+  return { path, code, message: errorMessage(code) };
+}

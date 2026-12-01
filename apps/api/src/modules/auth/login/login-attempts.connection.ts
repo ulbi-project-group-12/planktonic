@@ -1,13 +1,9 @@
-import {
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-  type OnApplicationShutdown,
-} from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createClient, type RedisClientType } from 'redis';
 import type { Env } from '../../../core/config/env.js';
 import { LoginAttemptsStore } from './login-attempts.store.js';
+import { apiError } from '../../../core/errors/api-error.js';
 
 const REDIS_OPERATION_TIMEOUT_MS = 2_000;
 
@@ -36,7 +32,7 @@ export class LoginAttemptsConnection implements OnApplicationShutdown {
       });
       return await Promise.race([deadline, this.runOnClient(client, operation)]);
     } catch {
-      throw new ServiceUnavailableException('Login is unavailable');
+      throw apiError(503, 'service.unavailable', { message: 'Login is unavailable' });
     } finally {
       clearTimeout(timeout);
     }

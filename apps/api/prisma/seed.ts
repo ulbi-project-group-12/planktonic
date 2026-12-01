@@ -1,82 +1,83 @@
-import { argon2id, hash } from 'argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient, ProjectRole, WsRole } from '../src/generated/prisma/client.js';
+import { argon2id, hash } from 'argon2';
+import { ChannelRole, ChannelType, ProjectRole, WsRole } from '../src/generated/prisma/client.js';
+import { PrismaClient } from '../src/generated/prisma/client.js';
 
-// Fixed ids keep the seed idempotent: Channel.name is not unique.
+// Fixed ids keep the seed idempotent: Channel.name is not unique. The workspace and project ids
+// predate the member user, so databases seeded before UL-156 are updated in place.
 const TEST_CHANNEL_ID = '00000000-0000-7000-8000-000000000001';
-const TEST_USER_ID = '00000000-0000-7000-8000-000000000002';
-const OWNER_USER_ID = '00000000-0000-7000-8000-000000000010';
-const MEMBER_USER_ID = '00000000-0000-7000-8000-000000000011';
-const WORKSPACE_ID = '00000000-0000-7000-8000-000000000020';
-const PROJECT_ID = '00000000-0000-7000-8000-000000000030';
+const OWNER_USER_ID = '00000000-0000-7000-8000-000000000002';
+const WORKSPACE_ID = '00000000-0000-7000-8000-000000000003';
+const PROJECT_ID = '00000000-0000-7000-8000-000000000004';
+const MEMBER_USER_ID = '00000000-0000-7000-8000-000000000005';
 
-const OWNER_PASSWORD = 'e2e-owner-dev-passphrase';
-const MEMBER_PASSWORD = 'e2e-member-dev-passphrase';
+interface SeedUser {
+  id: string;
+  name: string;
+  email: string;
+  password: string;
+}
 
-function assertDevDatabase(connectionString: string): void {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('The dev seed must not run with NODE_ENV=production');
-  }
-  const { hostname } = new URL(connectionString);
-  const loopback = hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
-  if (!loopback && process.env.ALLOW_NONLOCAL_DEV_SEED !== 'true') {
-    throw new Error(
-      'The dev seed only runs against a loopback database. Set ALLOW_NONLOCAL_DEV_SEED=true for a deliberate non-local dev database.',
-    );
-  }
+const ownerUser: SeedUser = {
+  id: OWNER_USER_ID,
+  name: 'Dev Owner',
+  email: 'owner@users.invalid',
+  password: 'owner-dev-password',
+};
+
+const memberUser: SeedUser = {
+  id: MEMBER_USER_ID,
+  name: 'Dev Member',
+  email: 'member@users.invalid',
+  password: 'member-dev-password',
+};
+
+async function upsertUser(prisma: PrismaClient, user: SeedUser) {
+  const passwordHash = await hash(user.password, { type: argon2id });
+  return prisma.user.upsert({
+    where: { id: user.id },
+    update: {
+      name: user.name,
+      email: user.email,
+      passwordHash,
+      deactivatedAt: null,
+    },
+    create: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      passwordHash,
+    },
+  });
 }
 
 async function main(): Promise<void> {
+  // The api's rule (src/core/config/env.ts): unset or empty NODE_ENV means development. Anything
+  // else than development or test, a typo included, is refused before connecting.
+  const nodeEnv = process.env.NODE_ENV ?? '';
+  if (!['', 'development', 'test'].includes(nodeEnv)) {
+    throw new Error(
+      `The development seed must not run in production (NODE_ENV=${nodeEnv}); ` +
+        'it runs only with NODE_ENV unset, development or test',
+    );
+  }
   const connectionString = process.env.DATABASE_URL;
   if (connectionString === undefined) {
     throw new Error('DATABASE_URL is not set');
   }
-  assertDevDatabase(connectionString);
-
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
   try {
-    const user = await prisma.user.upsert({
-      where: { id: TEST_USER_ID },
-      update: {},
-      create: {
-        id: TEST_USER_ID,
-        name: 'test-user',
-        email: 'test-user@users.invalid',
-        passwordHash: '!',
-      },
-    });
-    console.log(`Seeded user ${user.name} (${user.id})`);
-
-    const [ownerPasswordHash, memberPasswordHash] = await Promise.all([
-      hash(OWNER_PASSWORD, { type: argon2id }),
-      hash(MEMBER_PASSWORD, { type: argon2id }),
-    ]);
-    const owner = await prisma.user.upsert({
-      where: { id: OWNER_USER_ID },
-      update: { passwordHash: ownerPasswordHash },
-      create: {
-        id: OWNER_USER_ID,
-        name: 'E2E Owner',
-        email: 'e2e-owner@users.invalid',
-        passwordHash: ownerPasswordHash,
-      },
-    });
-    const member = await prisma.user.upsert({
-      where: { id: MEMBER_USER_ID },
-      update: { passwordHash: memberPasswordHash },
-      create: {
-        id: MEMBER_USER_ID,
-        name: 'E2E Member',
-        email: 'e2e-member@users.invalid',
-        passwordHash: memberPasswordHash,
-      },
-    });
+    const owner = await upsertUser(prisma, ownerUser);
+    const member = await upsertUser(prisma, memberUser);
+    console.log(`Seeded users ${owner.email} and ${member.email}`);
 
     const workspace = await prisma.workspace.upsert({
       where: { id: WORKSPACE_ID },
-      update: { name: 'E2E Workspace', slug: 'e2e-workspace' },
-      create: { id: WORKSPACE_ID, name: 'E2E Workspace', slug: 'e2e-workspace' },
+      update: { name: 'Development', slug: 'dev' },
+      create: { id: WORKSPACE_ID, name: 'Development', slug: 'dev' },
     });
+    console.log(`Seeded workspace ${workspace.slug} (${workspace.id})`);
+
     await prisma.workspaceMember.upsert({
       where: { workspaceId_userId: { workspaceId: workspace.id, userId: owner.id } },
       update: { role: WsRole.OWNER },
@@ -90,15 +91,22 @@ async function main(): Promise<void> {
 
     const project = await prisma.project.upsert({
       where: { id: PROJECT_ID },
-      update: { workspaceId: workspace.id, key: 'E2E', name: 'E2E Project' },
+      update: {
+        workspaceId: workspace.id,
+        key: 'DEV',
+        name: 'Development',
+        description: 'Seed project for local development and e2e tests',
+      },
       create: {
         id: PROJECT_ID,
         workspaceId: workspace.id,
-        key: 'E2E',
-        name: 'E2E Project',
-        description: 'Project for local development and browser tests',
+        key: 'DEV',
+        name: 'Development',
+        description: 'Seed project for local development and e2e tests',
       },
     });
+    console.log(`Seeded project ${project.key} (${project.id})`);
+
     await prisma.projectMember.upsert({
       where: { projectId_userId: { projectId: project.id, userId: owner.id } },
       update: { role: ProjectRole.ADMIN },
@@ -113,11 +121,18 @@ async function main(): Promise<void> {
     const channel = await prisma.channel.upsert({
       where: { id: TEST_CHANNEL_ID },
       update: {},
-      create: { id: TEST_CHANNEL_ID, name: 'general', description: 'Test channel' },
+      create: {
+        id: TEST_CHANNEL_ID,
+        workspaceId: workspace.id,
+        projectId: project.id,
+        type: ChannelType.PUBLIC,
+        name: 'general',
+        description: 'Test channel',
+        createdById: owner.id,
+        members: { create: { userId: owner.id, role: ChannelRole.ADMIN } },
+      },
     });
-    console.log(
-      `Seeded users ${owner.email}, ${member.email}; workspace ${workspace.slug}; project ${project.key}; channel ${channel.name}`,
-    );
+    console.log(`Seeded channel ${channel.name ?? 'unnamed'} (${channel.id})`);
   } finally {
     await prisma.$disconnect();
   }

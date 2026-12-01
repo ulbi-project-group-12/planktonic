@@ -4,11 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { WorkspaceCreate400Code } from './workspaceCreate400Code';
 import type { WorkspaceCreate400IssuesItem } from './workspaceCreate400IssuesItem';
 import type { WorkspaceCreate400StatusCode } from './workspaceCreate400StatusCode';
 
 export type WorkspaceCreate400 = {
   statusCode: WorkspaceCreate400StatusCode;
+  code: WorkspaceCreate400Code;
   message: string;
   issues: WorkspaceCreate400IssuesItem[];
 };

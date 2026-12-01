@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { Env } from '../../../core/config/env.js';
 import { AuthRepository } from '../auth.repository.js';
 import { SessionRepository } from '../session/session.repository.js';
+import { apiError } from '../../../core/errors/api-error.js';
 
 const REFRESH_TTL_DAYS = 7;
 
@@ -27,7 +28,7 @@ export class RefreshService {
     const accessSecret = this.config.get('JWT_ACCESS_SECRET', { infer: true });
     const refreshSecret = this.config.get('JWT_REFRESH_SECRET', { infer: true });
     if (!accessSecret || !refreshSecret) {
-      throw new ServiceUnavailableException('Refresh is unavailable');
+      throw apiError(503, 'service.unavailable', { message: 'Refresh is unavailable' });
     }
 
     if (!refreshToken) {

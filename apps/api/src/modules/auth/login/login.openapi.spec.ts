@@ -6,6 +6,7 @@ import { AuthModule } from '../auth.module.js';
 import { AuthRepository } from '../auth.repository.js';
 import { RegisterRepository } from '../register/register.repository.js';
 import { SessionRepository } from '../session/session.repository.js';
+import { EmailLinkRepository } from '../email-link/email-link.repository.js';
 import { LoginRepository } from './login.repository.js';
 
 it('documents the login request and responses', async () => {
@@ -17,6 +18,8 @@ it('documents the login request and responses', async () => {
     .overrideProvider(AuthRepository)
     .useValue({})
     .overrideProvider(SessionRepository)
+    .useValue({})
+    .overrideProvider(EmailLinkRepository)
     .useValue({})
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });
@@ -53,7 +56,9 @@ it('documents the login request and responses', async () => {
         },
         400: {
           content: {
-            'application/json': { schema: { required: ['statusCode', 'message', 'issues'] } },
+            'application/json': {
+              schema: { required: ['statusCode', 'code', 'message', 'issues'] },
+            },
           },
         },
         401: {
@@ -64,7 +69,7 @@ it('documents the login request and responses', async () => {
         429: {
           content: {
             'application/json': {
-              schema: { required: ['statusCode', 'message', 'retryAfterSeconds'] },
+              schema: { required: ['statusCode', 'code', 'message', 'retryAfterSeconds'] },
             },
           },
         },

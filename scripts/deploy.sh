@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# Deploy one image tag to the app stack this checkout belongs to (UL-164).
+#
+#   scripts/deploy.sh <image-tag> [--no-pull]     # run in /opt/app/<env> on the server
+#
+# The release workflows check the commit out first and call this script over SSH
+# (.github/workflows/deploy.yml). It can also be run by hand. A GHCR token may be passed on
+# stdin; it is used for one `docker login` in a throw-away config and never stored.
+#
+# Steps, each a gate for the next:
+#   1. write the tag into .env (APP_VERSION) and pull the web and api images;
+#   2. make sure Postgres, Redis, S3 and the stack's Traefik run (no-op when they do);
+#   3. run the one-shot `migrate` service from the new api image. If it fails, nothing else
+#      changes: the old replicas keep serving the old code;
+#   4. replace the api replicas, then web, one generation at a time: start new containers next
+#      to the old ones, wait until every new one is healthy, then stop the old ones. Traefik
+#      only routes to healthy containers, so the site stays up. If a new container does not
+#      become healthy, it is removed and the old ones keep running;
+#   5. check /api/health through the edge, then on every api replica directly.
+# If a step before the replicas are replaced fails, the previous APP_VERSION goes back into .env,
+# so a later plain `up -d` does not start the failed tag. Once the new replicas serve, .env keeps
+# the new tag; a failed check after that says so, and rolling back is a deploy of the previous tag.
+#
+# Deploys of one stack are serialised by a lock file next to the checkout (/opt/app/.<stack>.deploy.lock).
+#
+# Exit codes: 0 deployed, 1 a step failed (see the message), 2 bad usage.
+set -euo pipefail
+
+usage() { echo "usage: scripts/deploy.sh <image-tag> [--no-pull]" >&2; exit 2; }
+[[ $# -ge 1 && -n "$1" && "$1" != -* ]] || usage
+tag=$1
+pull=true
+[[ "${2:-}" == --no-pull ]] && pull=false
+[[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "deploy: bad image tag: $tag" >&2; exit 2; }
+
+cd "$(dirname "$0")/.."
+
+# One deploy per stack at a time, manual runs included. The workflow takes this lock around its
+# `git checkout` too and sets DEPLOY_LOCKED=1, so the checkout and the deploy are one unit.
+lock="../.$(basename "$PWD").deploy.lock"
+if [[ -z "${DEPLOY_LOCKED:-}" ]]; then
+  exec env DEPLOY_LOCKED=1 flock -w 900 "$lock" "$0" "$@"
+fi
+[[ -f .env ]] || { echo "deploy: no .env in $PWD" >&2; exit 2; }
+
+HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
+F=(-f compose.prod.yml -f compose.prod.server.yml)
+dc() { docker compose "${F[@]}" "$@"; }
+log() { printf '%s deploy: %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+env_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
+
+project=$(env_value COMPOSE_PROJECT_NAME)
+[[ -n "$project" ]] || { echo "deploy: set COMPOSE_PROJECT_NAME in .env" >&2; exit 2; }
+docker network inspect edge >/dev/null 2>&1 ||
+  { echo "deploy: the edge network is missing; start compose.edge.yml first" >&2; exit 1; }
+
+log "${project}: tag ${tag}, commit $(git rev-parse --short HEAD 2>/dev/null || echo '?')"
+
+# 1. Tag and images
+previous=$(env_value APP_VERSION)
+set_version() {
+  if grep -q '^APP_VERSION=' .env; then
+    sed -i "s/^APP_VERSION=.*/APP_VERSION=$1/" .env
+  else
+    echo "APP_VERSION=$1" >>.env
+  fi
+}
+restore() { [[ -n "$previous" ]] && set_version "$previous" && log "APP_VERSION back to ${previous}"; }
+trap 'status=$?; ((status == 0)) || restore' EXIT
+set_version "$tag"
+
+if $pull; then
+  token=""
+  [[ -t 0 ]] || token=$(cat)
+  if [[ -n "$token" ]]; then
+    DOCKER_CONFIG=$(mktemp -d)
+    export DOCKER_CONFIG
+    trap 'status=$?; rm -rf "$DOCKER_CONFIG"; ((status == 0)) || restore' EXIT
+    printf '%s' "$token" | docker login ghcr.io -u deploy --password-stdin >/dev/null
+    unset token
+  fi
+  log "pulling web and api"
+  dc pull --quiet web api
+fi
+
+# 2. Infrastructure (no-op when it already runs)
+dc up -d --no-deps --no-recreate --wait postgres redis seaweedfs traefik >/dev/null
+dc up -d --no-deps s3-init >/dev/null
+
+# 3. Migration gate
+log "migrating"
+if ! dc run --rm --no-deps migrate; then
+  echo "deploy: migration failed; the running replicas were not touched" >&2
+  exit 1
+fi
+
+# 4. Rolling replacement
+health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1" 2>/dev/null || echo gone; }
+
+roll() { # $1 = service, $2 = replicas wanted
+  local svc=$1 want=$2 old new id waited state pending
+  mapfile -t old < <(dc ps -a -q "$svc")
+  log "${svc}: starting ${want} new next to ${#old[@]} old"
+  drop_new() { # remove every container of this service that is not in the old generation
+    mapfile -t new < <(comm -13 <(printf '%s\n' "${old[@]}" | sort) <(dc ps -a -q "$svc" | sort))
+    ((${#new[@]} == 0)) || docker rm -f "${new[@]}" >/dev/null 2>&1 || true
+  }
+  if ! dc up -d --no-deps --no-recreate --scale "${svc}=$((want + ${#old[@]}))" "$svc" >/dev/null; then
+    echo "deploy: starting new ${svc} containers failed; removing them, the old ones stay" >&2
+    drop_new
+    return 1
+  fi
+  # -a: a new container that already exited must count, not vanish from the list.
+  mapfile -t new < <(comm -13 <(printf '%s\n' "${old[@]}" | sort) <(dc ps -a -q "$svc" | sort))
+  if ((${#new[@]} != want)); then
+    echo "deploy: expected ${want} new ${svc} containers, found ${#new[@]}; rolling back" >&2
+    drop_new
+    return 1
+  fi
+  # Wait until every new container is healthy at the same time; any one that turns unhealthy
+  # or stops, at any point, rolls the generation back.
+  waited=0
+  while :; do
+    pending=0
+    for id in "${new[@]}"; do
+      state=$(health "$id")
+      case "$state" in
+        healthy) ;;
+        starting | created | running) pending=1 ;;
+        *)
+          echo "deploy: ${svc} container ${id:0:12} is ${state} after ${waited}s; rolling back" >&2
+          docker logs --tail 30 "$id" >&2 2>&1 || true
+          drop_new
+          return 1
+          ;;
+      esac
+    done
+    ((pending)) || break
+    if ((waited >= HEALTH_TIMEOUT)); then
+      echo "deploy: new ${svc} containers not healthy after ${waited}s; rolling back" >&2
+      drop_new
+      return 1
+    fi
+    sleep 3
+    waited=$((waited + 3))
+  done
+  if ((${#old[@]})); then
+    log "${svc}: ${#new[@]} new healthy, stopping ${#old[@]} old"
+    docker stop -t 30 "${old[@]}" >/dev/null
+    docker rm "${old[@]}" >/dev/null
+  fi
+}
+
+replicas=$(env_value API_REPLICAS)
+roll api "${replicas:-2}"
+roll web 1
+
+# The new replicas now serve and the old ones are gone, so .env must keep the new tag: putting the
+# old one back would only make .env disagree with what runs. A failed check below is reported, and
+# the way back is a deploy of the previous tag.
+previous_tag=$previous
+previous=
+failed_check() {
+  echo "deploy: $1" >&2
+  echo "deploy: ${tag} is running but failed the check; to roll back, deploy ${previous_tag:-the previous tag}" >&2
+  exit 1
+}
+
+# 5. Check through the edge
+host=$(env_value APP_HOST)
+code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 \
+  --resolve "${host}:443:127.0.0.1" "https://${host}/api/health" || true)
+[[ "$code" == 200 ]] || failed_check "https://${host}/api/health answered ${code}"
+
+# 5b. Check /api/health directly on every api replica
+mapfile -t api_containers < <(dc ps -q api)
+expected_api=${replicas:-2}
+if ((${#api_containers[@]} != expected_api)); then
+  failed_check "expected ${expected_api} running api replicas, found ${#api_containers[@]}"
+fi
+
+for id in "${api_containers[@]}"; do
+  if ! docker exec "$id" node -e "
+      setTimeout(() => process.exit(1), 5000).unref();
+      require('node:http').get('http://127.0.0.1:3001/api/health', (r) => {
+        process.exit(r.statusCode === 200 ? 0 : 1);
+      }).on('error', () => process.exit(1));
+  "; then
+    failed_check "/api/health smoke check failed on api replica ${id:0:12}"
+  fi
+  log "api replica ${id:0:12} /api/health OK"
+done
+
+log "${project}: ${tag} is live on ${host}"

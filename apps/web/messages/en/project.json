@@ -1,0 +1,43 @@
+{
+  "form": {
+    "name": "Name",
+    "key": "Key",
+    "description": "Description",
+    "validation": {
+      "nameRequired": "Enter a project name",
+      "nameTooLong": "Name must be {max} characters or fewer",
+      "keyInvalid": "Capital Latin letters and digits, 2–10 characters, starting with a letter",
+      "descriptionTooLong": "Description must be {max} characters or fewer"
+    }
+  },
+  "create": {
+    "title": "New project",
+    "inWorkspace": "In workspace {workspace}",
+    "tip": "A project brings together channels, tasks, the kanban board and GitHub. The key (for example, PL) is used in task numbers: PL-42.",
+    "forbidden": "You can’t create projects",
+    "failed": "Couldn’t create the project",
+    "namePlaceholder": "{product} App",
+    "keyPlaceholder": "PL",
+    "descriptionPlaceholder": "What this project is about",
+    "submit": "Create project"
+  },
+  "edit": {
+    "checkingAccess": "Checking access to the project",
+    "notFound": "Project not found",
+    "loadFailed": "Couldn’t load the project",
+    "backToProject": "Back to project",
+    "forbidden": "You can’t edit this project",
+    "title": "Edit project",
+    "saveFailed": "Couldn’t save the project"
+  },
+  "overview": {
+    "loading": "Loading the project",
+    "notFound": "Project not found",
+    "loadFailed": "Couldn’t load the project",
+    "notFoundHint": "The project was deleted or the key in the address is wrong.",
+    "backToWorkspace": "Back to workspace",
+    "meta": "In workspace {workspace} · Key {key}",
+    "noDescription": "No description",
+    "edit": "Edit"
+  }
+}

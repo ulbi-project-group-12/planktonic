@@ -1,7 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { MailModule } from '../../core/mail/mail.module.js';
+import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
+import { EmailLinkController } from './email-link/email-link.controller.js';
+import { EmailLinkRepository } from './email-link/email-link.repository.js';
+import { EmailLinkService } from './email-link/email-link.service.js';
+import { AccessTokenVerifier } from './access-token.verifier.js';
 import { AuthRepository } from './auth.repository.js';
 import { AuthGuard } from './guards/auth.guard.js';
 import { LoginAttemptsConnection } from './login/login-attempts.connection.js';
@@ -13,6 +19,7 @@ import { LogoutService } from './logout/logout.service.js';
 import { MeController } from './me/me.controller.js';
 import { RefreshController } from './refresh/refresh.controller.js';
 import { RefreshService } from './refresh/refresh.service.js';
+import { SessionIssuer } from './session/session-issuer.js';
 import { SessionRepository } from './session/session.repository.js';
 import { PasswordBreachService } from './register/password-breach.service.js';
 import { RegisterController } from './register/register.controller.js';
@@ -20,13 +27,14 @@ import { RegisterRepository } from './register/register.repository.js';
 import { RegisterService } from './register/register.service.js';
 
 @Module({
-  imports: [ConfigModule, JwtModule.register({})],
+  imports: [ConfigModule, JwtModule.register({}), MailModule, RateLimitModule],
   controllers: [
     RegisterController,
     LoginController,
     MeController,
     RefreshController,
     LogoutController,
+    EmailLinkController,
   ],
   providers: [
     RegisterService,
@@ -36,10 +44,16 @@ import { RegisterService } from './register/register.service.js';
     LoginAttemptsConnection,
     LoginRepository,
     AuthRepository,
+    AccessTokenVerifier,
     RefreshService,
     LogoutService,
     SessionRepository,
+    SessionIssuer,
+    EmailLinkService,
+    EmailLinkRepository,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
+  // The socket handshake checks the same access token as the REST guard (UL-184).
+  exports: [AccessTokenVerifier],
 })
 export class AuthModule {}

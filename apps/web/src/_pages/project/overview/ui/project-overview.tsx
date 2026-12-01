@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { useProject } from '@/entities/project';
 import { useWorkspace } from '@/entities/workspace';
-import { hasApiStatus } from '@/shared/api';
+import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
+import { buttonClassName } from '@/shared/ui/button';
 
 interface ProjectOverviewProps {
   workspaceSlug: string;
@@ -17,16 +19,19 @@ const columnClass =
 
 /**
  * Project page (UL-219): name, key and description inside the workspace shell — the
- * «Участники»/«Создать канал» actions stay with their own tickets. A 404 gets a way
+ * "Members"/"Create channel" actions stay with their own tickets. A 404 gets a way
  * back to the workspace; other failures offer a retry.
  */
 export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewProps) {
+  const t = useTranslations('project.overview');
+  const tCommon = useTranslations('common');
+  const errorText = useApiErrorText();
   const project = useProject(workspaceSlug, projectKey);
   const workspace = useWorkspace(workspaceSlug);
 
   if (project.isPending) {
     return (
-      <main className={columnClass} role="status" aria-label="Загружаем проект">
+      <main className={columnClass} role="status" aria-label={t('loading')}>
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-5 w-48" />
         <Skeleton className="h-20 w-full" />
@@ -39,19 +44,17 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
     return (
       <main className={columnClass}>
         <Typography as="h1" size="h3">
-          {notFound ? 'Проект не найден' : 'Не удалось загрузить проект'}
+          {notFound ? t('notFound') : t('loadFailed')}
         </Typography>
         <Typography color="text-secondary">
-          {notFound
-            ? 'Проект был удалён или ключ в адресе неверный.'
-            : 'Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'}
+          {notFound ? t('notFoundHint') : errorText({ code: 'server.internal' })}
         </Typography>
         {notFound ? (
           <Link
             href={routes.workspace(workspaceSlug)}
             className="w-fit text-brand-text hover:underline"
           >
-            К пространству
+            {t('backToWorkspace')}
           </Link>
         ) : (
           <Button
@@ -61,7 +64,7 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
             loading={project.isFetching}
             onClick={() => void project.refetch()}
           >
-            Повторить
+            {tCommon('actions.retry')}
           </Button>
         )}
       </main>
@@ -76,7 +79,7 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
           {project.data.name}
         </Typography>
         <Typography size="caption" color="text-secondary">
-          В пространстве {workspace.data?.name ?? workspaceSlug} · Ключ {project.data.key}
+          {t('meta', { workspace: workspace.data?.name ?? workspaceSlug, key: project.data.key })}
         </Typography>
       </div>
       <Typography
@@ -84,8 +87,16 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
         color={project.data.description ? undefined : 'text-secondary'}
         className="wrap-anywhere whitespace-pre-wrap"
       >
-        {project.data.description || 'Описания нет'}
+        {project.data.description || t('noDescription')}
       </Typography>
+      {project.data.canEditProject && (
+        <Link
+          href={routes.projectEdit(workspaceSlug, projectKey)}
+          className={buttonClassName({ variant: 'secondary', className: 'w-fit' })}
+        >
+          {t('edit')}
+        </Link>
+      )}
     </main>
   );
 }

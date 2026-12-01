@@ -5,22 +5,22 @@ import {
 } from '@app/contracts';
 import { z } from 'zod';
 
+/** A key of `workspace.create.validation`: the schema carries keys, the form translates them. */
+export type WorkspaceValidationKey =
+  'nameRequired' | 'nameTooLong' | 'slugInvalid' | 'slugReserved';
+
 /** Form values of the create-workspace step: name length and slug rules come from the shared contract. */
 export const workspaceFormSchema = z.object({
   name: z
     .string()
     .trim()
-    .min(1, { error: 'Введите название пространства' })
-    .max(WORKSPACE_NAME_MAX_LENGTH, {
-      error: `Название — не длиннее ${String(WORKSPACE_NAME_MAX_LENGTH)} символов`,
-    }),
+    .min(1, { error: 'nameRequired' satisfies WorkspaceValidationKey })
+    .max(WORKSPACE_NAME_MAX_LENGTH, { error: 'nameTooLong' satisfies WorkspaceValidationKey }),
   slug: z
     .string()
-    .regex(WORKSPACE_SLUG_PATTERN, {
-      error: 'Только латиница, цифры и дефис, без дефиса в начале и в конце',
-    })
+    .regex(WORKSPACE_SLUG_PATTERN, { error: 'slugInvalid' satisfies WorkspaceValidationKey })
     .refine((slug) => !(RESERVED_WORKSPACE_SLUGS as readonly string[]).includes(slug), {
-      error: 'Этот адрес зарезервирован',
+      error: 'slugReserved' satisfies WorkspaceValidationKey,
     }),
 });
 

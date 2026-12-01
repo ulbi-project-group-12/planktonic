@@ -37,12 +37,15 @@ pnpm install --frozen-lockfile
 cp .env.example .env
 pnpm services:up
 pnpm db:migrate
+pnpm db:seed
 pnpm dev
 ```
 
 - `pnpm services:up` starts Postgres, Redis and SeaweedFS (S3) in the background. It returns once
   all three are healthy and the one-shot `s3-init` job has created the dev bucket.
 - `pnpm db:migrate` applies the committed database migrations.
+- `pnpm db:seed` upserts the development fixtures: two users, workspace `dev`, project `DEV` and
+  the test channel.
 - `pnpm dev` starts the web app and the api together and keeps running.
 
 Then open:
@@ -58,6 +61,18 @@ The two api replicas behind Traefik are opt-in (compose profile `realtime`); see
 [API replicas and Traefik](#api-replicas-and-traefik-ul-123).
 
 The install also enables the husky pre-commit hook.
+
+## Development seed data
+
+`pnpm db:seed` creates the development fixtures on a clean database and is safe to re-run: it
+updates the same rows instead of creating duplicates. The seed runs only with `NODE_ENV` unset,
+empty, `development` or `test`, so `production` (or a typo) is refused; every password below is
+development-only.
+
+| Email                  | Password              | Workspace `dev` role | Project `DEV` role |
+| ---------------------- | --------------------- | -------------------- | ------------------ |
+| `owner@users.invalid`  | `owner-dev-password`  | `OWNER`              | `ADMIN`            |
+| `member@users.invalid` | `member-dev-password` | `MEMBER`             | `MEMBER`           |
 
 ## Local services
 
@@ -276,31 +291,32 @@ a nonempty `instanceId`, and readiness must return 503 without leaking connectio
 
 ## Scripts
 
-| Script                                     | What it does                                                           |
-| ------------------------------------------ | ---------------------------------------------------------------------- |
-| `pnpm dev`                                 | Web (:3000) and api (:3001) in watch mode through Turbo (never cached) |
-| `pnpm services:up`                         | Start the dev services and wait until the bucket exists                |
-| `pnpm services:down`                       | Stop the dev services, keep the data                                   |
-| `pnpm services:reset`                      | Stop the dev services and delete their volumes                         |
-| `pnpm db:migrate`                          | Apply the committed migrations (`prisma migrate deploy`)               |
-| `pnpm e2e`                                 | Prepare the e2e stand and run browser tests                            |
-| `pnpm db:migrate:dev`                      | Create and apply a new migration after a schema change (interactive)   |
-| `pnpm openapi:export`                      | Write `apps/api/dist/openapi.json` (see `docs/api-openapi.md`)         |
-| `pnpm gen:api`                             | Export OpenAPI and regenerate the web REST client, hooks and mocks     |
-| `pnpm build`                               | `turbo run build` in every package                                     |
-| `pnpm lint`                                | `turbo run lint` (ESLint, shared config)                               |
-| `pnpm typecheck`                           | `turbo run typecheck` (`tsc --noEmit`)                                 |
-| `pnpm test`                                | `turbo run test` (Vitest, ESLint preset tests)                         |
-| `pnpm format` / `pnpm format:check`        | Prettier write / check over the whole repo                             |
-| `pnpm check:pins`                          | Fails on any `^`/`~` range or a dependency outside the catalog         |
-| `pnpm check:name`                          | Product-name guard (see [Product name](#product-name))                 |
-| `pnpm lint:root`                           | ESLint for the root config and `scripts/`                              |
-| `pnpm test:root`                           | Tests for the name and pin guards (`node --test`)                      |
-| `pnpm turbo run lint typecheck test build` | The full pipeline, the same tasks CI runs                              |
-| `pnpm check:all`                           | Every check the required CI jobs run; use it before pushing            |
-| `pnpm --filter @app/web lint:fsd`          | Steiger: FSD layers and slice boundaries in `apps/web`                 |
-| `pnpm --filter @app/web storybook`         | Storybook for the UI kit on http://localhost:6006                      |
-| `pnpm --filter @app/web build-storybook`   | Static Storybook build into `apps/web/storybook-static/`               |
+| Script                                     | What it does                                                                                                     |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                 | Web (:3000) and api (:3001) in watch mode through Turbo (never cached)                                           |
+| `pnpm services:up`                         | Start the dev services and wait until the bucket exists                                                          |
+| `pnpm services:down`                       | Stop the dev services, keep the data                                                                             |
+| `pnpm services:reset`                      | Stop the dev services and delete their volumes                                                                   |
+| `pnpm db:migrate`                          | Apply the committed migrations (`prisma migrate deploy`)                                                         |
+| `pnpm e2e`                                 | Prepare the e2e stand and run browser tests                                                                      |
+| `pnpm db:migrate:dev`                      | Create and apply a new migration after a schema change (interactive)                                             |
+| `pnpm openapi:export`                      | Write `apps/api/dist/openapi.json` (see `docs/api-openapi.md`)                                                   |
+| `pnpm gen:api`                             | Export OpenAPI and regenerate the web REST client, hooks and mocks                                               |
+| `pnpm build`                               | `turbo run build` in every package                                                                               |
+| `pnpm lint`                                | `turbo run lint` (ESLint, shared config)                                                                         |
+| `pnpm typecheck`                           | `turbo run typecheck` (`tsc --noEmit`)                                                                           |
+| `pnpm test`                                | `turbo run test` (Vitest, ESLint preset tests)                                                                   |
+| `pnpm format` / `pnpm format:check`        | Prettier write / check over the whole repo                                                                       |
+| `pnpm check:pins`                          | Fails on any `^`/`~` range or a dependency outside the catalog                                                   |
+| `pnpm check:name`                          | Product-name guard (see [Product name](#product-name))                                                           |
+| `pnpm check:cyrillic`                      | Tracked `apps/`, `packages/` files: Cyrillic only in `messages/ru`, tests, fixtures, migrations (`docs/i18n.md`) |
+| `pnpm lint:root`                           | ESLint for the root config and `scripts/`                                                                        |
+| `pnpm test:root`                           | Tests for the name, pin and Cyrillic guards (`node --test`)                                                      |
+| `pnpm turbo run lint typecheck test build` | The full pipeline, the same tasks CI runs                                                                        |
+| `pnpm check:all`                           | Every check the required CI jobs run; use it before pushing                                                      |
+| `pnpm --filter @app/web lint:fsd`          | Steiger: FSD layers and slice boundaries in `apps/web`                                                           |
+| `pnpm --filter @app/web storybook`         | Storybook for the UI kit on http://localhost:6006                                                                |
+| `pnpm --filter @app/web build-storybook`   | Static Storybook build into `apps/web/storybook-static/`                                                         |
 
 ## Checks
 
@@ -439,8 +455,27 @@ older line would move it backwards, so deploys always name an explicit version (
   `release.yml`, so publish in the UI or with `gh release create` and your own token.
 - **Hotfix:** fix it in a PR to `main`, cherry-pick the commit to `release/x.y` through a PR, then
   publish `vx.y.1`.
-- **Rollback:** redeploy the previous tag. Deploy is a stub until Phase 4 (server), so rollback
-  arrives with it in Phase 4.
+- **Rollback:** redeploy the previous known-good tag (the server layout is in
+  [docs/server-setup.md](docs/server-setup.md#deploys)).
+  1. **Through GitHub Actions (the usual way):** open **Actions → release**, pick the run of the
+     previous stable tag (e.g. `v0.1.0`) and click **Re-run all jobs**. `scripts/deploy.sh` pulls
+     the old images, skips migrations that are already applied, replaces the `api` and `web`
+     replicas one generation at a time and checks `/api/health` on every api replica.
+  2. **By hand over SSH (when GitHub is down):**
+
+     ```sh
+     ssh deploy@<server-ip>
+     cd /opt/app/prod
+     git fetch --tags origin
+     DEPLOY_LOCKED=1 flock -w 900 ../.prod.deploy.lock sh -c 'set -e; git checkout -q --detach <previous-tag>; scripts/deploy.sh <previous-tag>'
+     ```
+
+  3. **The database (expand/contract):** `scripts/deploy.sh` runs the migrations as a gate before it
+     touches the running replicas: if a migration fails, the deploy stops, `.env` keeps the old
+     `APP_VERSION` and the old version keeps serving. Rolling the code back does not roll a
+     migration back, so schema changes follow **expand/contract**: add nullable or defaulted
+     columns and new tables in one release, drop or rename the old ones only in a later release,
+     so the previous tag still works on the new schema.
 - **Never push images to GHCR from a laptop.** The first push must come from `release.yml`, or the
   package is not linked to the repository and the workflow loses push access.
 - **Release branches are kept.** `release/x.y` is where hotfixes land, and once the rulesets are

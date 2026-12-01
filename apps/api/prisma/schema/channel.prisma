@@ -1,13 +1,79 @@
-// Таблица каналов
+// Channels table
+enum ChannelType {
+  PUBLIC
+  PRIVATE
+  DM
+  GROUP
+
+  @@map("channel_type")
+}
+
+enum ChannelRole {
+  ADMIN
+  MEMBER
+
+  @@map("channel_role")
+}
+
 model Channel {
-  id          String   @id @default(uuid(7)) @db.Uuid
-  name        String
-  description String?
+  id          String      @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  workspaceId String      @map("workspace_id") @db.Uuid
+  /// NULL for DM and GROUP: they live in the workspace, outside any project.
+  projectId   String?     @map("project_id") @db.Uuid
+  type        ChannelType
+  /// NULL for DM and GROUP: they have no name. PUBLIC/PRIVATE names are unique in the workspace,
+  /// case-insensitively: the partial index channels_workspace_named_name_key in the migration (ADR-0003).
+  name        String?
+  description String      @default("")
   /// Last `seq` handed out in this channel; 0 before the first message (UL-125, UL-212).
-  lastSeq     BigInt   @default(0) @map("last_seq")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeq     BigInt      @default(0) @map("last_seq")
+  /// workspace_id + sorted member ids of a DM: one row per pair of people (ADR-0003).
+  dmKey       String?     @unique @map("dm_key")
+  createdById String      @map("created_by_id") @db.Uuid
+  archivedAt  DateTime?   @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  messages Message[]
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project?        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  members   ChannelMember[]
+  messages  Message[]
+  invites   ChannelInvite[]
 
+  @@index([workspaceId])
+  @@index([projectId])
   @@map("channels")
+}
+
+model ChannelMember {
+  channelId String      @map("channel_id") @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  role      ChannelRole
+  /// Join time: ADR-0002 §6 hands the last admin's role to the member who joined first.
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([channelId, userId])
+  @@index([userId])
+  @@map("channel_members")
+}
+
+model ChannelInvite {
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  channelId   String   @map("channel_id") @db.Uuid
+  recipientId String   @map("recipient_id") @db.Uuid
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  recipient User    @relation("ChannelInviteRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  createdBy User    @relation("ChannelInviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, recipientId])
+  @@index([recipientId])
+  @@index([createdById])
+  @@map("channel_invites")
 }

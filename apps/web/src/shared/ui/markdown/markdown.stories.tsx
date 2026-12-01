@@ -2,10 +2,10 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { Markdown } from './markdown';
 
 const basicSample = [
-  'Привет! Подготовил обновление по задаче: **жирный текст**, *курсив* и встроенный код `pnpm test`.',
+  'Hi! I prepared an update on the task: **bold text**, *italic* and inline code `pnpm test`.',
   '',
-  '- Первый пункт списка',
-  '- Второй пункт с [внешней ссылкой](https://example.com)',
+  '- First list item',
+  '- Second item with an [external link](https://example.com)',
   '',
   '```ts',
   'function greet(name: string): string {',
@@ -15,55 +15,55 @@ const basicSample = [
 ].join('\n');
 
 const longCodeSample = [
-  'Блок кода на 500 строк (должен скроллиться и не ломать сетку):',
+  'A 500-line code block (should scroll and not break the layout):',
   '',
   '```ts',
   ...Array.from({ length: 500 }, (_, i) => `const line${String(i + 1)} = "example payload value";`),
   '```',
 ].join('\n');
 
-const longLinkSample = `Длинная ссылка на 300 символов: [перейти по ссылке](https://example.com/${'a'.repeat(300)})`;
+const longLinkSample = `A 300-character link: [follow the link](https://example.com/${'a'.repeat(300)})`;
 
 const xssSample = [
-  'Попытка XSS-инъекции:',
+  'XSS injection attempt:',
   '',
-  'Скрипт: <script>alert("xss")</script>',
+  'Script: <script>alert("xss")</script>',
   '',
-  'Картинка с обработчиком: <img src="x" onerror="alert(1)" />',
+  'Image with a handler: <img src="x" onerror="alert(1)" />',
   '',
-  'Опасная ссылка: [нажми сюда](javascript:alert(1))',
+  'Dangerous link: [click here](javascript:alert(1))',
   '',
-  'Картинка с чужого сервера (не загружается, остаётся ссылкой): ![пиксель](https://example.com/pixel.gif)',
+  'Image from a foreign server (not loaded, stays a link): ![pixel](https://example.com/pixel.gif)',
   '',
-  'Цитата глубиной 500 (разметкой остаются первые уровни, остальное — текст):',
+  'Quote nested 500 deep (the first levels stay markup, the rest is text):',
   '',
-  `${'>'.repeat(500)} текст`,
+  `${'>'.repeat(500)} text`,
 ].join('\n');
 
 const gfmSample = [
-  '# Заголовок первого уровня',
-  '## Заголовок второго уровня',
-  '### Заголовок третьего уровня',
+  '# First-level heading',
+  '## Second-level heading',
+  '### Third-level heading',
   '',
-  '> Цитата: «сначала тесты на вредный ввод, потом красота».',
-  '> > Вложенная цитата.',
+  '> Quote: "tests for harmful input first, polish second".',
+  '> > Nested quote.',
   '',
-  '3. Список продолжается с тройки',
-  '4. Четвёртый пункт',
-  '   - вложенный пункт',
+  '3. The list continues from three',
+  '4. Fourth item',
+  '   - nested item',
   '',
-  '- [x] тесты написаны',
-  '- [ ] ревью пройдено',
+  '- [x] tests written',
+  '- [ ] review passed',
   '',
-  '| Колонка | Значение | Очень длинная колонка, которая не помещается в узкое сообщение |',
+  '| Column | Value | A very long column that does not fit into a narrow message |',
   '| :-- | --: | :-- |',
-  '| `rehype-sanitize` | 6.0.0 | ~~зачёркнутый~~ текст и ссылка https://example.com |',
+  '| `rehype-sanitize` | 6.0.0 | ~~strikethrough~~ text and a link https://example.com |',
   '',
   '---',
   '',
-  'Текст со сноской[^1].',
+  'Text with a footnote[^1].',
   '',
-  '[^1]: Текст сноски со ссылкой назад.',
+  '[^1]: Footnote text with a back link.',
 ].join('\n');
 
 const meta = {
@@ -92,7 +92,7 @@ export const ThemesAndEdgeCases: Story = {
         <div key={theme} className={theme === 'dark' ? 'dark' : undefined}>
           <div className="flex max-w-2xl flex-col gap-4 rounded-2xl border border-line bg-surface p-6 text-fg-primary">
             <h3 className="text-base font-bold">
-              {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+              {theme === 'light' ? 'Light theme' : 'Dark theme'}
             </h3>
             <div className="rounded-xl border border-line bg-app p-4">
               <Markdown content={basicSample} />

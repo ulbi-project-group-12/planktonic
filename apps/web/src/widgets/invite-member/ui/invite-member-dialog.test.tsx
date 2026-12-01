@@ -19,12 +19,16 @@ function mockInviteCreate(token = 'abc123', role = 'MEMBER') {
 
 describe('InviteMemberButton', () => {
   it('renders «Пригласить» for the owner', () => {
-    renderWithApi(<InviteMemberButton workspaceSlug="demo-hq" inviterRole="OWNER" />);
+    renderWithApi(<InviteMemberButton workspaceSlug="demo-hq" inviterRole="OWNER" />, {
+      locale: 'ru',
+    });
     expect(screen.getByRole('button', { name: 'Пригласить' })).toBeInTheDocument();
   });
 
   it('hides «Пригласить» from a member (ADR-0002 §2)', () => {
-    renderWithApi(<InviteMemberButton workspaceSlug="demo-hq" inviterRole="MEMBER" />);
+    renderWithApi(<InviteMemberButton workspaceSlug="demo-hq" inviterRole="MEMBER" />, {
+      locale: 'ru',
+    });
     expect(screen.queryByRole('button', { name: 'Пригласить' })).not.toBeInTheDocument();
   });
 });
@@ -48,6 +52,7 @@ describe('InviteMemberDialog', () => {
     mockInviteCreate('tok42');
     renderWithApi(
       <InviteMemberDialog isShown onClose={() => {}} workspaceSlug="demo-hq" inviterRole="OWNER" />,
+      { locale: 'ru' },
     );
 
     const linkInput = await screen.findByLabelText('Invite-ссылка');
@@ -71,6 +76,7 @@ describe('InviteMemberDialog', () => {
     );
     renderWithApi(
       <InviteMemberDialog isShown onClose={() => {}} workspaceSlug="demo-hq" inviterRole="OWNER" />,
+      { locale: 'ru' },
     );
     // Timer callbacks set state — advancing the clock outside act() would leave the
     // rendered output stale. The sync callback makes act() flush synchronously.
@@ -118,6 +124,7 @@ describe('InviteMemberDialog', () => {
           inviterRole="OWNER"
         />
       </StrictMode>,
+      { locale: 'ru' },
     );
 
     const linkInput = await screen.findByLabelText('Invite-ссылка');
@@ -145,6 +152,7 @@ describe('InviteMemberDialog', () => {
           workspaceSlug="demo-hq"
           inviterRole="OWNER"
         />,
+        { locale: 'ru' },
       );
 
       const linkInput = await screen.findByLabelText('Invite-ссылка');
@@ -170,6 +178,7 @@ describe('InviteMemberDialog', () => {
     const user = userEvent.setup();
     renderWithApi(
       <InviteMemberDialog isShown onClose={() => {}} workspaceSlug="demo-hq" inviterRole="ADMIN" />,
+      { locale: 'ru' },
     );
 
     // A single possible role makes the select a fixed readout — no listbox to open.
@@ -177,5 +186,25 @@ describe('InviteMemberDialog', () => {
     expect(trigger).toBeDisabled();
     await user.click(trigger);
     expect(screen.queryByRole('option')).not.toBeInTheDocument();
+  });
+});
+
+describe('InviteMemberDialog — in English', () => {
+  it('labels the dialog, the role select and the link in English', async () => {
+    const user = userEvent.setup();
+    mockInviteCreate('tok-en');
+    renderWithApi(
+      <InviteMemberDialog isShown onClose={() => {}} workspaceSlug="demo-hq" inviterRole="OWNER" />,
+    );
+
+    expect(screen.getByRole('dialog', { name: 'Invite to the workspace' })).toBeVisible();
+    expect(screen.getByText('Member role')).toBeVisible();
+    expect(screen.getByText('The link works only once')).toBeVisible();
+    const linkInput = await screen.findByLabelText('Invite link');
+    await waitFor(() => {
+      expect(linkInput).toHaveValue('http://localhost:3000/invite/tok-en');
+    });
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeVisible();
   });
 });

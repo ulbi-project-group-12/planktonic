@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Modal } from '@/shared/ui';
 import type { WorkspaceRole } from '../model/roles';
 import { InviteLinkPanel } from './invite-link-panel';
@@ -13,7 +14,7 @@ interface InviteMemberDialogProps {
 }
 
 /**
- * «Пригласить» window: pick a role, get a single-use invite link, copy it in one click
+ * "Invite" window: pick a role, get a single-use invite link, copy it in one click
  * (UL-220). The panel lives inside the modal content — Radix unmounts it on close, so
  * every open starts with a fresh link and clean state.
  */
@@ -23,8 +24,9 @@ export function InviteMemberDialog({
   workspaceSlug,
   inviterRole,
 }: InviteMemberDialogProps) {
+  const t = useTranslations('members.invite');
   return (
-    <Modal isShown={isShown} onClose={onClose} title="Пригласить в пространство" size="s">
+    <Modal isShown={isShown} onClose={onClose} title={t('dialogTitle')} size="s">
       <InviteLinkPanel workspaceSlug={workspaceSlug} inviterRole={inviterRole} />
     </Modal>
   );

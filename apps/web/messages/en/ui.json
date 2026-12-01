@@ -1,0 +1,56 @@
+{
+  "button": {
+    "loading": "Loading…"
+  },
+  "spinner": {
+    "label": "Loading"
+  },
+  "modal": {
+    "title": "Dialog",
+    "close": "Close"
+  },
+  "alert": {
+    "close": "Close"
+  },
+  "toast": {
+    "close": "Close",
+    "region": "Notifications",
+    "item": "Notification"
+  },
+  "chip": {
+    "remove": "Remove"
+  },
+  "avatar": {
+    "presence": {
+      "online": "Online",
+      "away": "Away",
+      "dnd": "Do not disturb",
+      "offline": "Offline"
+    }
+  },
+  "select": {
+    "placeholder": "Select…",
+    "searchLabel": "Search the list",
+    "searchPlaceholder": "Find…",
+    "empty": "Nothing found",
+    "selectedCount": "Selected: {count} of {total}",
+    "shownCount": "Showing {count} of {total} · scroll for more"
+  },
+  "table": {
+    "actions": "Actions",
+    "selection": "Row selection",
+    "selectAll": "Select all",
+    "selectRow": "Select row",
+    "empty": "No data"
+  },
+  "pagination": {
+    "label": "Pagination",
+    "previous": "Previous",
+    "next": "Next",
+    "page": "Page {page}",
+    "loadMore": "Load more",
+    "loadingMore": "Loading…",
+    "batch": "loads {count, plural, one {# more message} other {# more messages}}",
+    "status": "Showing {shown} of {total}"
+  }
+}

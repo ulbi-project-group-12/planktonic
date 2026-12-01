@@ -1,11 +1,14 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import NextLink from 'next/link';
+import { useTranslations } from 'next-intl';
 import { routes } from '@/shared/config';
-import { Button } from '@/shared/ui/button';
+import { Button, buttonClassName } from '@/shared/ui/button';
 import { Link } from '@/shared/ui/link';
 import { Typography } from '@/shared/ui/typography';
 import { LoginForm } from './login-form';
 
 export function LoginPage({ next }: { next?: string } = {}) {
+  const t = useTranslations('auth');
   return (
     <main className="flex min-h-[calc(100svh-4rem)] items-center justify-center bg-app p-4">
       <div className="flex w-full max-w-[400px] flex-col gap-5 rounded-2xl border border-line bg-surface p-8">
@@ -22,33 +25,44 @@ export function LoginPage({ next }: { next?: string } = {}) {
         </div>
         <div className="flex flex-col items-center gap-1 text-center">
           <Typography as="h1" size="h4" weight="700" className="tracking-[-0.12px]">
-            Войти
+            {t('login.title')}
           </Typography>
           <Typography as="p" size="body-s" color="text-secondary">
-            Мессенджер, задачи и GitHub — в одном месте
+            {t('brand.tagline')}
           </Typography>
         </div>
         <LoginForm next={next} />
         <div aria-hidden className="flex w-full items-center gap-3">
           <div className="h-px flex-1 bg-line" />
-          <span className="text-body-xs leading-6 text-fg-muted">или</span>
+          <span className="text-body-xs leading-6 text-fg-muted">{t('login.or')}</span>
           <div className="h-px flex-1 bg-line" />
         </div>
+        <NextLink
+          href={routes.emailLinkSignIn(next)}
+          className={buttonClassName({
+            variant: 'secondary',
+            size: 'l',
+            fullWidth: true,
+            className: 'text-[15px] leading-6',
+          })}
+        >
+          {t('login.emailLink')}
+        </NextLink>
         <Button
           type="button"
           variant="secondary"
           size="l"
           fullWidth
           disabled
-          title="Вход через GitHub пока недоступен"
+          title={t('login.githubUnavailable')}
           className="text-[15px] leading-6"
         >
-          Войти через GitHub
+          {t('login.github')}
         </Button>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
-          Нет аккаунта?{' '}
+          {t('login.noAccount')}{' '}
           <Link href={routes.register(next)} className="font-bold leading-6">
-            Зарегистрироваться
+            {t('login.register')}
           </Link>
         </Typography>
       </div>

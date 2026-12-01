@@ -38,30 +38,30 @@ const semanticVariants: BadgeVariant[] = ['success', 'danger', 'warning', 'info'
 function BadgeSpec() {
   return (
     <div className="flex flex-col gap-6">
-      <Card label="Типы">
-        <Row label="Счётчик" caption="h 20 · radius full">
+      <Card label="Types">
+        <Row label="Counter" caption="h 20 · radius full">
           <Badge count={3} />
           <Badge count={12} variant="success" />
           <Badge count={5} variant="danger" />
           <Badge count={1} variant="warning" />
         </Row>
-        <Row label="Переполнение" caption="99+ сверх лимита">
+        <Row label="Overflow" caption="99+ over the limit">
           <Badge count={128} />
           <Badge count={256} variant="warning" />
           <Badge count={100} variant="muted" />
         </Row>
-        <Row label="Упоминание" caption="@ + число">
+        <Row label="Mention" caption="@ + number">
           <Badge count={1} mention variant="danger" />
           <Badge count={4} mention />
           <Badge count={12} mention variant="info" />
         </Row>
-        <Row label="Dot" caption="8 px без числа">
+        <Row label="Dot" caption="8 px, no number">
           {badgeVariants.map((variant) => (
             <Badge key={variant} dot variant={variant} />
           ))}
         </Row>
       </Card>
-      <Card label="Семантика">
+      <Card label="Semantics">
         <div className="flex flex-wrap items-center gap-2">
           {semanticVariants.map((variant) => (
             <Badge key={variant} count={12} variant={variant} />
@@ -70,7 +70,7 @@ function BadgeSpec() {
         </div>
       </Card>
       <p className="text-[11px] text-fg-muted">
-        на аватаре — кольцо surface 2 px (пример: обернуть бейдж absolute -right-0.5 -bottom-0.5
+        on an avatar — surface ring 2 px (example: wrap the badge in absolute -right-0.5 -bottom-0.5
         ring-2 ring-surface)
       </p>
     </div>
@@ -82,9 +82,9 @@ function ThemeBlock({ theme }: { theme: 'light' | 'dark' }) {
     <div className={theme === 'dark' ? 'dark' : undefined}>
       <div className="rounded-2xl border border-line bg-surface p-6">
         <h2 className="mb-6 text-base font-bold text-fg-primary">
-          {theme === 'light' ? 'Светлая тема' : 'Тёмная тема'}
+          {theme === 'light' ? 'Light theme' : 'Dark theme'}
         </h2>
-        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Атомы — бейджи</h3>
+        <h3 className="mb-4 text-body-l font-bold text-fg-primary">Atoms — badges</h3>
         <BadgeSpec />
       </div>
     </div>

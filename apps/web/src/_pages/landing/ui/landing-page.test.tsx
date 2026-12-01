@@ -1,14 +1,56 @@
-import { render, screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { renderWithIntl } from '@/shared/lib/testing';
 import { LandingPage } from './landing-page';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/',
+  useSearchParams: () => new URLSearchParams(),
 }));
 
-describe('LandingPage', () => {
+describe('LandingPage in English (the default)', () => {
+  it('renders every section in English', () => {
+    renderWithIntl(<LandingPage />);
+
+    expect(
+      screen.getByRole('heading', {
+        level: 1,
+        name: 'Discussions, tasks and code — all in one place',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'How it works' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Features' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'GitHub integration' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Sign up' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: 'Log in' }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/register');
+    expect(screen.getByRole('button', { name: 'Color theme' })).toBeInTheDocument();
+  });
+
+  it('leaves no Russian text on the English page', () => {
+    const { container } = renderWithIntl(<LandingPage />);
+
+    // The switcher's «Русский» is the one Russian word, by design: each language is named in itself.
+    const switcher = screen.getByRole('group', { name: 'Language' });
+    const text = container.textContent.replace(switcher.textContent, '');
+    expect(text).not.toMatch(/[а-яё]/i);
+  });
+
+  it('puts the language switcher in the header, returning to the landing', () => {
+    renderWithIntl(<LandingPage />);
+
+    const switcher = within(screen.getByRole('banner')).getByRole('group', { name: 'Language' });
+    expect(within(switcher).getByRole('link', { name: 'Русский' })).toHaveAttribute(
+      'href',
+      '/set-locale?locale=ru&returnTo=%2F',
+    );
+  });
+});
+
+describe('LandingPage in Russian', () => {
   it('renders the hero with the promise and the main call to action', () => {
-    render(<LandingPage />);
+    renderWithIntl(<LandingPage />, { locale: 'ru' });
 
     expect(
       screen.getByRole('heading', { level: 1, name: /Обсуждения, задачи и код/ }),
@@ -17,7 +59,7 @@ describe('LandingPage', () => {
   });
 
   it('renders the «Как это работает» and «Возможности» sections', () => {
-    render(<LandingPage />);
+    renderWithIntl(<LandingPage />, { locale: 'ru' });
 
     expect(screen.getByRole('heading', { name: /Как это работает/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Возможности/ })).toBeInTheDocument();
@@ -26,9 +68,10 @@ describe('LandingPage', () => {
   });
 
   it('offers the login and registration entry points', () => {
-    render(<LandingPage />);
+    renderWithIntl(<LandingPage />, { locale: 'ru' });
 
     expect(screen.getAllByRole('link', { name: /Войти/ }).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: /Регистрация/ })).toHaveAttribute('href', '/register');
+    expect(screen.getByRole('link', { name: 'Русский' })).toHaveAttribute('aria-current', 'true');
   });
 });

@@ -12,7 +12,10 @@ export const UserName = z
   .min(USER_NAME_MIN_LENGTH)
   .max(USER_NAME_MAX_LENGTH)
   // PostgreSQL text cannot store U+0000: without this check the insert fails with a 500.
-  .refine((name) => !name.includes('\u0000'), 'Name must not contain a null character');
+  .refine((name) => !name.includes('\u0000'), {
+    error: 'Name must not contain a null character',
+    params: { code: 'validation.null_character' },
+  });
 
 export type UserName = z.infer<typeof UserName>;
 
@@ -67,10 +70,26 @@ function isIanaTimeZone(tz: string): boolean {
 export const TimeZone = z
   .string()
   .max(TIME_ZONE_MAX_LENGTH)
-  .refine(isIanaTimeZone, 'Expected an IANA time zone like Europe/Berlin')
+  .refine(isIanaTimeZone, {
+    error: 'Expected an IANA time zone like Europe/Berlin',
+    params: { code: 'user.time_zone_invalid' },
+  })
   .brand<'TimeZone'>();
 
 export type TimeZone = z.infer<typeof TimeZone>;
+
+/**
+ * The languages the product speaks (UL-450/451). English is the default; Russian is complete.
+ * Logs, system errors and server messages stay English only.
+ */
+export const LOCALES = ['en', 'ru'] as const;
+
+export const DEFAULT_LOCALE = 'en' satisfies (typeof LOCALES)[number];
+
+/** A user's interface and letter language. */
+export const Locale = z.enum(LOCALES);
+
+export type Locale = z.infer<typeof Locale>;
 
 export const UpdateMeRequestSchema = z
   .object({
@@ -82,9 +101,14 @@ export const UpdateMeRequestSchema = z
       description: 'IANA time zone id.',
       example: 'Europe/Berlin',
     }).optional(),
+    locale: Locale.meta({
+      description: 'Interface and letter language (UL-451).',
+      example: 'ru',
+    }).optional(),
   })
-  .refine((body) => body.name !== undefined || body.tz !== undefined, {
-    message: 'At least one field must be provided',
+  .refine((body) => body.name !== undefined || body.tz !== undefined || body.locale !== undefined, {
+    error: 'At least one field must be provided',
+    params: { code: 'validation.empty_update' },
   });
 
 export type UpdateMeRequest = z.infer<typeof UpdateMeRequestSchema>;

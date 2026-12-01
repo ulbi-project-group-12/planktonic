@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { LoginAttemptsConnection } from './login-attempts.connection.js';
 import { LoginAttemptsStore } from './login-attempts.store.js';
 import { LoginRepository } from './login.repository.js';
+import { SessionIssuer } from '../session/session-issuer.js';
 import { LoginService } from './login.service.js';
 import { SessionRepository } from '../session/session.repository.js';
 
@@ -43,6 +44,7 @@ async function setup(
   const moduleRef = await Test.createTestingModule({
     providers: [
       LoginService,
+      SessionIssuer,
       {
         provide: LoginAttemptsConnection,
         useValue: {
@@ -131,6 +133,34 @@ describe('LoginService.login', () => {
     );
     expect(sessionCall.expiresAt.getTime()).toBeGreaterThan(Date.now());
   });
+
+  it('gives an account without a saved language the one it signs in with (UL-451)', async () => {
+    const userId = '019a8f00-0000-7000-8000-000000000004';
+    const { service, findActiveByEmail, createSession, signAsync } = await setup();
+    findActiveByEmail.mockResolvedValue({ id: userId, passwordHash });
+    signAsync.mockResolvedValue('signed-token');
+
+    await service.login(request, '127.0.0.1', undefined, 'ru');
+
+    // With the session, in one write: a sign-in that fails to start saves no language.
+    expect(createSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ userId }),
+      'ru',
+    );
+  });
+
+  it('touches no language when the password is wrong', async () => {
+    const { service, findActiveByEmail, createSession } = await setup();
+    findActiveByEmail.mockResolvedValue({
+      id: '019a8f00-0000-7000-8000-000000000004',
+      passwordHash,
+    });
+
+    await expect(
+      service.login({ ...request, password: 'wrong-passphrase-x' }, '127.0.0.1', undefined, 'ru'),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(createSession).not.toHaveBeenCalled();
+  });
 });
 
 describe('LoginService browser detection', () => {
@@ -170,6 +200,9 @@ describe('LoginService browser detection', () => {
 
     await service.login(request, '127.0.0.1', userAgent);
 
-    expect(createSession).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ browser }));
+    expect(createSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ browser }),
+      'en',
+    );
   });
 });

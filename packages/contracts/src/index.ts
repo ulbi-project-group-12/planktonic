@@ -1,5 +1,36 @@
 export { TICKET_KEY_PATTERN, TicketKey } from './ticket-key.js';
-export { ChannelId } from './channel.js';
+export {
+  CHANNEL_DESCRIPTION_MAX_LENGTH,
+  CHANNEL_NAME_MAX_LENGTH,
+  type ChannelIdParams,
+  ChannelIdParamsSchema,
+  ChannelId,
+  ChannelDescriptionSchema,
+  ChannelNameSchema,
+  type ChannelInviteParams,
+  ChannelInviteParamsSchema,
+  type ChannelInviteResponse,
+  ChannelInviteResponseSchema,
+  type ChannelMemberParams,
+  ChannelMemberParamsSchema,
+  type ChannelMembersResponse,
+  ChannelMembersResponseSchema,
+  type ChannelNameConflictResponse,
+  ChannelNameConflictResponseSchema,
+  type ChannelResponse,
+  ChannelResponseSchema,
+  type ChannelDetailsResponse,
+  ChannelDetailsResponseSchema,
+  ChannelType,
+  type CreateChannelInviteRequest,
+  CreateChannelInviteRequestSchema,
+  type CreateChannelRequest,
+  CreateChannelRequestSchema,
+  type ListChannelsResponse,
+  ListChannelsResponseSchema,
+  type UpdateChannelRequest,
+  UpdateChannelRequestSchema,
+} from './channel.js';
 export {
   type CreateProjectRequest,
   CreateProjectRequestSchema,
@@ -9,12 +40,16 @@ export {
   PROJECT_KEY_PATTERN,
   PROJECT_NAME_MAX_LENGTH,
   ProjectKey,
+  type ProjectDetailsResponse,
+  ProjectDetailsResponseSchema,
   type ProjectKeyConflictResponse,
   ProjectKeyConflictResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
   type ProjectResponse,
   ProjectResponseSchema,
+  type UpdateProjectRequest,
+  UpdateProjectRequestSchema,
 } from './project.js';
 export {
   type CreateWorkspaceRequest,
@@ -99,11 +134,30 @@ export {
 } from './feed-sync.js';
 export {
   type ClientToServerEvents,
+  CONNECTION_STATES,
+  type ConnectionState,
   MESSAGE_NEW_EVENT,
   MessageNewEvent,
   type ServerToClientEvents,
+  SOCKET_CONNECT_ERROR_CODES,
+  SOCKET_PATH,
+  type SocketConnectErrorCode,
+  SocketConnectErrorData,
+  SocketHandshakeAuth,
 } from './realtime.js';
-export { HttpErrorResponse, ValidationErrorResponse } from './errors.js';
+export {
+  ERROR_CODES,
+  ERROR_MESSAGES,
+  ErrorCode,
+  ErrorParams,
+  errorMessage,
+  fieldConflictIssue,
+  HttpErrorResponse,
+  isErrorCode,
+  ValidationErrorResponse,
+  ValidationIssue,
+} from './errors.js';
+export { toValidationIssue, zodIssueCode, type ZodIssueWithInput } from './validation-issue.js';
 export { HealthResponse } from './health.js';
 export {
   type LoginRequest,
@@ -112,6 +166,24 @@ export {
   LoginResponseSchema,
   LoginRateLimitResponseSchema,
 } from './auth/login.js';
+export {
+  EMAIL_LINK_CODE_PATTERN,
+  EMAIL_LINK_NEXT_PATTERN,
+  EMAIL_LINK_TOKEN_PATTERN,
+  EMAIL_LINK_TTL_MINUTES,
+  EmailLinkCodeVerifySchema,
+  type EmailLinkRateLimitResponse,
+  EmailLinkRateLimitResponseSchema,
+  type EmailLinkRequest,
+  type EmailLinkRequestResponse,
+  EmailLinkRequestResponseSchema,
+  EmailLinkRequestSchema,
+  EmailLinkTokenVerifySchema,
+  type EmailLinkVerifyRequest,
+  EmailLinkVerifyRequestSchema,
+  type EmailLinkVerifyResponse,
+  EmailLinkVerifyResponseSchema,
+} from './auth/email-link.js';
 export {
   type RefreshResponse,
   RefreshResponseSchema,
@@ -140,6 +212,9 @@ export {
   RegisterResponseSchema,
 } from './auth/register.js';
 export {
+  DEFAULT_LOCALE,
+  Locale,
+  LOCALES,
   TIME_ZONE_MAX_LENGTH,
   TimeZone,
   type UpdateMeRequest,

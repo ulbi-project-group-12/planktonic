@@ -38,6 +38,58 @@ import type {
   AuthRegister400,
   AuthRegister409,
   AuthRegisterBody,
+  AuthRequestEmailLink202,
+  AuthRequestEmailLink400,
+  AuthRequestEmailLink429,
+  AuthRequestEmailLink503,
+  AuthRequestEmailLinkBody,
+  AuthVerifyEmailLink200,
+  AuthVerifyEmailLink400,
+  AuthVerifyEmailLink429,
+  AuthVerifyEmailLink503,
+  AuthVerifyEmailLinkBody,
+  ChannelAcceptInvite200,
+  ChannelAcceptInvite400,
+  ChannelAcceptInvite401,
+  ChannelAcceptInvite404,
+  ChannelAcceptInvite410,
+  ChannelCreate201,
+  ChannelCreate400,
+  ChannelCreate401,
+  ChannelCreate403,
+  ChannelCreate404,
+  ChannelCreate409,
+  ChannelCreateBody,
+  ChannelCreateInvite201,
+  ChannelCreateInvite400,
+  ChannelCreateInvite401,
+  ChannelCreateInvite403,
+  ChannelCreateInvite404,
+  ChannelCreateInvite409,
+  ChannelCreateInviteBody,
+  ChannelGetById200,
+  ChannelGetById400,
+  ChannelGetById401,
+  ChannelGetById404,
+  ChannelList200Item,
+  ChannelList400,
+  ChannelList401,
+  ChannelList404,
+  ChannelListMembers200,
+  ChannelListMembers400,
+  ChannelListMembers401,
+  ChannelListMembers404,
+  ChannelRemoveMember400,
+  ChannelRemoveMember401,
+  ChannelRemoveMember403,
+  ChannelRemoveMember404,
+  ChannelUpdate200,
+  ChannelUpdate400,
+  ChannelUpdate401,
+  ChannelUpdate403,
+  ChannelUpdate404,
+  ChannelUpdate409,
+  ChannelUpdateBody,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -67,6 +119,7 @@ import type {
   InviteRevoke404,
   MessagesCreate201,
   MessagesCreate400,
+  MessagesCreate403,
   MessagesCreate404,
   MessagesCreate409,
   MessagesCreateBody,
@@ -89,6 +142,12 @@ import type {
   ProjectList400,
   ProjectList401,
   ProjectList404,
+  ProjectUpdate200,
+  ProjectUpdate400,
+  ProjectUpdate401,
+  ProjectUpdate403,
+  ProjectUpdate404,
+  ProjectUpdateBody,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -576,6 +635,232 @@ export const useAuthLogout = <TError = ErrorType<AuthLogout503>, TContext = unkn
   return useMutation(getAuthLogoutMutationOptions(options), queryClient);
 };
 
+export const getAuthRequestEmailLinkUrl = () => {
+  return `/api/auth/email-link`;
+};
+
+/**
+ * Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
+ * @summary Email a sign-in link and code
+ */
+export const authRequestEmailLink = async (
+  authRequestEmailLinkBody: AuthRequestEmailLinkBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthRequestEmailLink202> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthRequestEmailLink202>(getAuthRequestEmailLinkUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authRequestEmailLinkBody),
+  });
+};
+
+export const getAuthRequestEmailLinkMutationKey = () => ['authRequestEmailLink'] as const;
+
+export const getAuthRequestEmailLinkMutationOptions = <
+  TError = ErrorType<AuthRequestEmailLink400 | AuthRequestEmailLink429 | AuthRequestEmailLink503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authRequestEmailLink>>,
+    TError,
+    AuthRequestEmailLinkMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authRequestEmailLink>>,
+  TError,
+  AuthRequestEmailLinkMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthRequestEmailLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authRequestEmailLink>>,
+    AuthRequestEmailLinkMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authRequestEmailLink(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthRequestEmailLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authRequestEmailLink>>
+>;
+export type AuthRequestEmailLinkMutationBody = AuthRequestEmailLinkBody;
+export type AuthRequestEmailLinkMutationError = ErrorType<
+  AuthRequestEmailLink400 | AuthRequestEmailLink429 | AuthRequestEmailLink503
+>;
+export type AuthRequestEmailLinkMutationVariables = { data: AuthRequestEmailLinkBody };
+
+/**
+ * Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
+ * @summary Email a sign-in link and code
+ */
+export const useAuthRequestEmailLink = <
+  TError = ErrorType<AuthRequestEmailLink400 | AuthRequestEmailLink429 | AuthRequestEmailLink503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authRequestEmailLink>>,
+      TError,
+      AuthRequestEmailLinkMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authRequestEmailLink>>,
+  TError,
+  AuthRequestEmailLinkMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthRequestEmailLinkMutationOptions(options), queryClient);
+};
+
+export const getAuthVerifyEmailLinkUrl = () => {
+  return `/api/auth/email-link/verify`;
+};
+
+/**
+ * Spends the link: a session starts as with a password (access token + refresh cookie).
+ * @summary Sign in with the link token or the emailed code
+ */
+export const authVerifyEmailLink = async (
+  authVerifyEmailLinkBody: AuthVerifyEmailLinkBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthVerifyEmailLink200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthVerifyEmailLink200>(getAuthVerifyEmailLinkUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authVerifyEmailLinkBody),
+  });
+};
+
+export const getAuthVerifyEmailLinkMutationKey = () => ['authVerifyEmailLink'] as const;
+
+export const getAuthVerifyEmailLinkMutationOptions = <
+  TError = ErrorType<AuthVerifyEmailLink400 | AuthVerifyEmailLink429 | AuthVerifyEmailLink503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authVerifyEmailLink>>,
+    TError,
+    AuthVerifyEmailLinkMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authVerifyEmailLink>>,
+  TError,
+  AuthVerifyEmailLinkMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthVerifyEmailLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authVerifyEmailLink>>,
+    AuthVerifyEmailLinkMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authVerifyEmailLink(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthVerifyEmailLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authVerifyEmailLink>>
+>;
+export type AuthVerifyEmailLinkMutationBody = AuthVerifyEmailLinkBody;
+export type AuthVerifyEmailLinkMutationError = ErrorType<
+  AuthVerifyEmailLink400 | AuthVerifyEmailLink429 | AuthVerifyEmailLink503
+>;
+export type AuthVerifyEmailLinkMutationVariables = { data: AuthVerifyEmailLinkBody };
+
+/**
+ * Spends the link: a session starts as with a password (access token + refresh cookie).
+ * @summary Sign in with the link token or the emailed code
+ */
+export const useAuthVerifyEmailLink = <
+  TError = ErrorType<AuthVerifyEmailLink400 | AuthVerifyEmailLink429 | AuthVerifyEmailLink503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authVerifyEmailLink>>,
+      TError,
+      AuthVerifyEmailLinkMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authVerifyEmailLink>>,
+  TError,
+  AuthVerifyEmailLinkMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthVerifyEmailLinkMutationOptions(options), queryClient);
+};
+
 export const getHealthLiveUrl = () => {
   return `/api/health`;
 };
@@ -827,7 +1112,7 @@ export const messagesCreate = async (
 export const getMessagesCreateMutationKey = () => ['messagesCreate'] as const;
 
 export const getMessagesCreateMutationOptions = <
-  TError = ErrorType<MessagesCreate400 | MessagesCreate404 | MessagesCreate409>,
+  TError = ErrorType<MessagesCreate400 | MessagesCreate403 | MessagesCreate404 | MessagesCreate409>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -865,12 +1150,12 @@ export const getMessagesCreateMutationOptions = <
 export type MessagesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof messagesCreate>>>;
 export type MessagesCreateMutationBody = MessagesCreateBody;
 export type MessagesCreateMutationError = ErrorType<
-  MessagesCreate400 | MessagesCreate404 | MessagesCreate409
+  MessagesCreate400 | MessagesCreate403 | MessagesCreate404 | MessagesCreate409
 >;
 export type MessagesCreateMutationVariables = { channelId: string; data: MessagesCreateBody };
 
 export const useMessagesCreate = <
-  TError = ErrorType<MessagesCreate400 | MessagesCreate404 | MessagesCreate409>,
+  TError = ErrorType<MessagesCreate400 | MessagesCreate403 | MessagesCreate404 | MessagesCreate409>,
   TContext = unknown,
 >(
   options?: {
@@ -1026,6 +1311,973 @@ export function useMessagesList<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getChannelCreateUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/channels`;
+};
+
+/**
+ * @summary Create a channel in a project
+ */
+export const channelCreate = async (
+  slug: string,
+  key: string,
+  channelCreateBody: ChannelCreateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelCreate201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ChannelCreate201>(getChannelCreateUrl(slug, key), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(channelCreateBody),
+  });
+};
+
+export const getChannelCreateMutationKey = () => ['channelCreate'] as const;
+
+export const getChannelCreateMutationOptions = <
+  TError = ErrorType<
+    ChannelCreate400 | ChannelCreate401 | ChannelCreate403 | ChannelCreate404 | ChannelCreate409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelCreate>>,
+    TError,
+    ChannelCreateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelCreate>>,
+  TError,
+  ChannelCreateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelCreateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelCreate>>,
+    ChannelCreateMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return channelCreate(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelCreateMutationResult = NonNullable<Awaited<ReturnType<typeof channelCreate>>>;
+export type ChannelCreateMutationBody = ChannelCreateBody;
+export type ChannelCreateMutationError = ErrorType<
+  ChannelCreate400 | ChannelCreate401 | ChannelCreate403 | ChannelCreate404 | ChannelCreate409
+>;
+export type ChannelCreateMutationVariables = { slug: string; key: string; data: ChannelCreateBody };
+
+/** @summary Create a channel in a project */
+export const useChannelCreate = <
+  TError = ErrorType<
+    ChannelCreate400 | ChannelCreate401 | ChannelCreate403 | ChannelCreate404 | ChannelCreate409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelCreate>>,
+      TError,
+      ChannelCreateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelCreate>>,
+  TError,
+  ChannelCreateMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelCreateMutationOptions(options), queryClient);
+};
+
+export const getChannelListUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/channels`;
+};
+
+/**
+ * @summary List the project channels the user may read
+ */
+export const channelList = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelList200Item[]> => {
+  return apiFetch<ChannelList200Item[]>(getChannelListUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getChannelListQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/channels`] as const;
+};
+
+export const getChannelListQueryOptions = <
+  TData = Awaited<ReturnType<typeof channelList>>,
+  TError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getChannelListQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof channelList>>> = ({ signal }) =>
+    channelList(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ChannelListQueryResult = NonNullable<Awaited<ReturnType<typeof channelList>>>;
+export type ChannelListQueryError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>;
+
+/** @summary List the project channels the user may read */
+export function useChannelList<
+  TData = Awaited<ReturnType<typeof channelList>>,
+  TError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelList>>,
+          TError,
+          Awaited<ReturnType<typeof channelList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the project channels the user may read */
+export function useChannelList<
+  TData = Awaited<ReturnType<typeof channelList>>,
+  TError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelList>>,
+          TError,
+          Awaited<ReturnType<typeof channelList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the project channels the user may read */
+export function useChannelList<
+  TData = Awaited<ReturnType<typeof channelList>>,
+  TError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the project channels the user may read */
+export function useChannelList<
+  TData = Awaited<ReturnType<typeof channelList>>,
+  TError = ErrorType<ChannelList400 | ChannelList401 | ChannelList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getChannelListQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getChannelCreateInviteUrl = (slug: string, channelId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/invites`;
+};
+
+/**
+ * @summary Invite a project member to a private channel
+ */
+export const channelCreateInvite = async (
+  slug: string,
+  channelId: string,
+  channelCreateInviteBody: ChannelCreateInviteBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelCreateInvite201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ChannelCreateInvite201>(getChannelCreateInviteUrl(slug, channelId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(channelCreateInviteBody),
+  });
+};
+
+export const getChannelCreateInviteMutationKey = () => ['channelCreateInvite'] as const;
+
+export const getChannelCreateInviteMutationOptions = <
+  TError = ErrorType<
+    | ChannelCreateInvite400
+    | ChannelCreateInvite401
+    | ChannelCreateInvite403
+    | ChannelCreateInvite404
+    | ChannelCreateInvite409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelCreateInvite>>,
+    TError,
+    ChannelCreateInviteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelCreateInvite>>,
+  TError,
+  ChannelCreateInviteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelCreateInviteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelCreateInvite>>,
+    ChannelCreateInviteMutationVariables
+  > = (props) => {
+    const { slug, channelId, data } = props ?? {};
+
+    return channelCreateInvite(slug, channelId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelCreateInviteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof channelCreateInvite>>
+>;
+export type ChannelCreateInviteMutationBody = ChannelCreateInviteBody;
+export type ChannelCreateInviteMutationError = ErrorType<
+  | ChannelCreateInvite400
+  | ChannelCreateInvite401
+  | ChannelCreateInvite403
+  | ChannelCreateInvite404
+  | ChannelCreateInvite409
+>;
+export type ChannelCreateInviteMutationVariables = {
+  slug: string;
+  channelId: string;
+  data: ChannelCreateInviteBody;
+};
+
+/** @summary Invite a project member to a private channel */
+export const useChannelCreateInvite = <
+  TError = ErrorType<
+    | ChannelCreateInvite400
+    | ChannelCreateInvite401
+    | ChannelCreateInvite403
+    | ChannelCreateInvite404
+    | ChannelCreateInvite409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelCreateInvite>>,
+      TError,
+      ChannelCreateInviteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelCreateInvite>>,
+  TError,
+  ChannelCreateInviteMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelCreateInviteMutationOptions(options), queryClient);
+};
+
+export const getChannelAcceptInviteUrl = (slug: string, channelId: string, inviteId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/invites/${encodeURIComponent(String(inviteId))}/accept`;
+};
+
+/**
+ * @summary Accept a private channel invitation
+ */
+export const channelAcceptInvite = async (
+  slug: string,
+  channelId: string,
+  inviteId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelAcceptInvite200> => {
+  return apiFetch<ChannelAcceptInvite200>(getChannelAcceptInviteUrl(slug, channelId, inviteId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getChannelAcceptInviteMutationKey = () => ['channelAcceptInvite'] as const;
+
+export const getChannelAcceptInviteMutationOptions = <
+  TError = ErrorType<
+    | ChannelAcceptInvite400
+    | ChannelAcceptInvite401
+    | ChannelAcceptInvite404
+    | ChannelAcceptInvite410
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelAcceptInvite>>,
+    TError,
+    ChannelAcceptInviteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelAcceptInvite>>,
+  TError,
+  ChannelAcceptInviteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelAcceptInviteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelAcceptInvite>>,
+    ChannelAcceptInviteMutationVariables
+  > = (props) => {
+    const { slug, channelId, inviteId } = props ?? {};
+
+    return channelAcceptInvite(slug, channelId, inviteId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelAcceptInviteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof channelAcceptInvite>>
+>;
+
+export type ChannelAcceptInviteMutationError = ErrorType<
+  ChannelAcceptInvite400 | ChannelAcceptInvite401 | ChannelAcceptInvite404 | ChannelAcceptInvite410
+>;
+export type ChannelAcceptInviteMutationVariables = {
+  slug: string;
+  channelId: string;
+  inviteId: string;
+};
+
+/** @summary Accept a private channel invitation */
+export const useChannelAcceptInvite = <
+  TError = ErrorType<
+    | ChannelAcceptInvite400
+    | ChannelAcceptInvite401
+    | ChannelAcceptInvite404
+    | ChannelAcceptInvite410
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelAcceptInvite>>,
+      TError,
+      ChannelAcceptInviteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelAcceptInvite>>,
+  TError,
+  ChannelAcceptInviteMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelAcceptInviteMutationOptions(options), queryClient);
+};
+
+export const getChannelListMembersUrl = (slug: string, channelId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/members`;
+};
+
+/**
+ * @summary List members of a private channel
+ */
+export const channelListMembers = async (
+  slug: string,
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelListMembers200> => {
+  return apiFetch<ChannelListMembers200>(getChannelListMembersUrl(slug, channelId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getChannelListMembersQueryKey = (slug: string, channelId: string) => {
+  return [`/api/workspaces/${slug}/channels/${channelId}/members`] as const;
+};
+
+export const getChannelListMembersQueryOptions = <
+  TData = Awaited<ReturnType<typeof channelListMembers>>,
+  TError = ErrorType<ChannelListMembers400 | ChannelListMembers401 | ChannelListMembers404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getChannelListMembersQueryKey(slug, channelId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof channelListMembers>>> = ({ signal }) =>
+    channelListMembers(slug, channelId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && channelId !== null && channelId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof channelListMembers>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ChannelListMembersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof channelListMembers>>
+>;
+export type ChannelListMembersQueryError = ErrorType<
+  ChannelListMembers400 | ChannelListMembers401 | ChannelListMembers404
+>;
+
+/** @summary List members of a private channel */
+export function useChannelListMembers<
+  TData = Awaited<ReturnType<typeof channelListMembers>>,
+  TError = ErrorType<ChannelListMembers400 | ChannelListMembers401 | ChannelListMembers404>,
+>(
+  slug: string,
+  channelId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListMembers>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelListMembers>>,
+          TError,
+          Awaited<ReturnType<typeof channelListMembers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List members of a private channel */
+export function useChannelListMembers<
+  TData = Awaited<ReturnType<typeof channelListMembers>>,
+  TError = ErrorType<ChannelListMembers400 | ChannelListMembers401 | ChannelListMembers404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListMembers>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelListMembers>>,
+          TError,
+          Awaited<ReturnType<typeof channelListMembers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List members of a private channel */
+export function useChannelListMembers<
+  TData = Awaited<ReturnType<typeof channelListMembers>>,
+  TError = ErrorType<ChannelListMembers400 | ChannelListMembers401 | ChannelListMembers404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List members of a private channel */
+export function useChannelListMembers<
+  TData = Awaited<ReturnType<typeof channelListMembers>>,
+  TError = ErrorType<ChannelListMembers400 | ChannelListMembers401 | ChannelListMembers404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getChannelListMembersQueryOptions(slug, channelId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getChannelRemoveMemberUrl = (slug: string, channelId: string, userId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/members/${encodeURIComponent(String(userId))}`;
+};
+
+/**
+ * @summary Remove a member from a private channel
+ */
+export const channelRemoveMember = async (
+  slug: string,
+  channelId: string,
+  userId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getChannelRemoveMemberUrl(slug, channelId, userId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getChannelRemoveMemberMutationKey = () => ['channelRemoveMember'] as const;
+
+export const getChannelRemoveMemberMutationOptions = <
+  TError = ErrorType<
+    | ChannelRemoveMember400
+    | ChannelRemoveMember401
+    | ChannelRemoveMember403
+    | ChannelRemoveMember404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelRemoveMember>>,
+    TError,
+    ChannelRemoveMemberMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelRemoveMember>>,
+  TError,
+  ChannelRemoveMemberMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelRemoveMemberMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelRemoveMember>>,
+    ChannelRemoveMemberMutationVariables
+  > = (props) => {
+    const { slug, channelId, userId } = props ?? {};
+
+    return channelRemoveMember(slug, channelId, userId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelRemoveMemberMutationResult = NonNullable<
+  Awaited<ReturnType<typeof channelRemoveMember>>
+>;
+
+export type ChannelRemoveMemberMutationError = ErrorType<
+  ChannelRemoveMember400 | ChannelRemoveMember401 | ChannelRemoveMember403 | ChannelRemoveMember404
+>;
+export type ChannelRemoveMemberMutationVariables = {
+  slug: string;
+  channelId: string;
+  userId: string;
+};
+
+/** @summary Remove a member from a private channel */
+export const useChannelRemoveMember = <
+  TError = ErrorType<
+    | ChannelRemoveMember400
+    | ChannelRemoveMember401
+    | ChannelRemoveMember403
+    | ChannelRemoveMember404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelRemoveMember>>,
+      TError,
+      ChannelRemoveMemberMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelRemoveMember>>,
+  TError,
+  ChannelRemoveMemberMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelRemoveMemberMutationOptions(options), queryClient);
+};
+
+export const getChannelGetByIdUrl = (slug: string, channelId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}`;
+};
+
+/**
+ * @summary Get a channel by id
+ */
+export const channelGetById = async (
+  slug: string,
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelGetById200> => {
+  return apiFetch<ChannelGetById200>(getChannelGetByIdUrl(slug, channelId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getChannelGetByIdQueryKey = (slug: string, channelId: string) => {
+  return [`/api/workspaces/${slug}/channels/${channelId}`] as const;
+};
+
+export const getChannelGetByIdQueryOptions = <
+  TData = Awaited<ReturnType<typeof channelGetById>>,
+  TError = ErrorType<ChannelGetById400 | ChannelGetById401 | ChannelGetById404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getChannelGetByIdQueryKey(slug, channelId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof channelGetById>>> = ({ signal }) =>
+    channelGetById(slug, channelId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && channelId !== null && channelId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ChannelGetByIdQueryResult = NonNullable<Awaited<ReturnType<typeof channelGetById>>>;
+export type ChannelGetByIdQueryError = ErrorType<
+  ChannelGetById400 | ChannelGetById401 | ChannelGetById404
+>;
+
+/** @summary Get a channel by id */
+export function useChannelGetById<
+  TData = Awaited<ReturnType<typeof channelGetById>>,
+  TError = ErrorType<ChannelGetById400 | ChannelGetById401 | ChannelGetById404>,
+>(
+  slug: string,
+  channelId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelGetById>>,
+          TError,
+          Awaited<ReturnType<typeof channelGetById>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a channel by id */
+export function useChannelGetById<
+  TData = Awaited<ReturnType<typeof channelGetById>>,
+  TError = ErrorType<ChannelGetById400 | ChannelGetById401 | ChannelGetById404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelGetById>>,
+          TError,
+          Awaited<ReturnType<typeof channelGetById>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a channel by id */
+export function useChannelGetById<
+  TData = Awaited<ReturnType<typeof channelGetById>>,
+  TError = ErrorType<ChannelGetById400 | ChannelGetById401 | ChannelGetById404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a channel by id */
+export function useChannelGetById<
+  TData = Awaited<ReturnType<typeof channelGetById>>,
+  TError = ErrorType<ChannelGetById400 | ChannelGetById401 | ChannelGetById404>,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelGetById>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getChannelGetByIdQueryOptions(slug, channelId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getChannelUpdateUrl = (slug: string, channelId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}`;
+};
+
+/**
+ * @summary Update a channel: rename, change description, or archive
+ */
+export const channelUpdate = async (
+  slug: string,
+  channelId: string,
+  channelUpdateBody: ChannelUpdateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelUpdate200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ChannelUpdate200>(getChannelUpdateUrl(slug, channelId), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(channelUpdateBody),
+  });
+};
+
+export const getChannelUpdateMutationKey = () => ['channelUpdate'] as const;
+
+export const getChannelUpdateMutationOptions = <
+  TError = ErrorType<
+    ChannelUpdate400 | ChannelUpdate401 | ChannelUpdate403 | ChannelUpdate404 | ChannelUpdate409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelUpdate>>,
+    TError,
+    ChannelUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelUpdate>>,
+  TError,
+  ChannelUpdateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelUpdateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelUpdate>>,
+    ChannelUpdateMutationVariables
+  > = (props) => {
+    const { slug, channelId, data } = props ?? {};
+
+    return channelUpdate(slug, channelId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof channelUpdate>>>;
+export type ChannelUpdateMutationBody = ChannelUpdateBody;
+export type ChannelUpdateMutationError = ErrorType<
+  ChannelUpdate400 | ChannelUpdate401 | ChannelUpdate403 | ChannelUpdate404 | ChannelUpdate409
+>;
+export type ChannelUpdateMutationVariables = {
+  slug: string;
+  channelId: string;
+  data: ChannelUpdateBody;
+};
+
+/** @summary Update a channel: rename, change description, or archive */
+export const useChannelUpdate = <
+  TError = ErrorType<
+    ChannelUpdate400 | ChannelUpdate401 | ChannelUpdate403 | ChannelUpdate404 | ChannelUpdate409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelUpdate>>,
+      TError,
+      ChannelUpdateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelUpdate>>,
+  TError,
+  ChannelUpdateMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelUpdateMutationOptions(options), queryClient);
+};
 
 export const getUsersUpdateMeUrl = () => {
   return `/api/users/me`;
@@ -2242,6 +3494,115 @@ export function useProjectGetByKey<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getProjectUpdateUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}`;
+};
+
+/**
+ * @summary Update a workspace project
+ */
+export const projectUpdate = async (
+  slug: string,
+  key: string,
+  projectUpdateBody: ProjectUpdateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ProjectUpdate200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ProjectUpdate200>(getProjectUpdateUrl(slug, key), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(projectUpdateBody),
+  });
+};
+
+export const getProjectUpdateMutationKey = () => ['projectUpdate'] as const;
+
+export const getProjectUpdateMutationOptions = <
+  TError = ErrorType<ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof projectUpdate>>,
+    TError,
+    ProjectUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof projectUpdate>>,
+  TError,
+  ProjectUpdateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getProjectUpdateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof projectUpdate>>,
+    ProjectUpdateMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return projectUpdate(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProjectUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof projectUpdate>>>;
+export type ProjectUpdateMutationBody = ProjectUpdateBody;
+export type ProjectUpdateMutationError = ErrorType<
+  ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404
+>;
+export type ProjectUpdateMutationVariables = { slug: string; key: string; data: ProjectUpdateBody };
+
+/** @summary Update a workspace project */
+export const useProjectUpdate = <
+  TError = ErrorType<ProjectUpdate400 | ProjectUpdate401 | ProjectUpdate403 | ProjectUpdate404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof projectUpdate>>,
+      TError,
+      ProjectUpdateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof projectUpdate>>,
+  TError,
+  ProjectUpdateMutationVariables,
+  TContext
+> => {
+  return useMutation(getProjectUpdateMutationOptions(options), queryClient);
+};
 
 export const getInviteListUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/invites`;
