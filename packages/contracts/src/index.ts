@@ -202,6 +202,9 @@ export {
   RegisterResponseSchema,
 } from './auth/register.js';
 export {
+  DEFAULT_LOCALE,
+  Locale,
+  LOCALES,
   TIME_ZONE_MAX_LENGTH,
   TimeZone,
   type UpdateMeRequest,

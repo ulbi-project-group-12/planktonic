@@ -1,3 +1,4 @@
+import { isLocale } from '@/shared/i18n';
 import { getSessionGeneration } from './session-generation';
 
 export class ApiError extends Error {
@@ -101,6 +102,17 @@ async function unauthorizedError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, parseErrorBody(text));
 }
 
+/**
+ * The language the page is shown in (`<html lang>`, set by the root layout from the request's
+ * locale). The api writes letters and saves a new account's language from Accept-Language
+ * (UL-451), so it gets the interface language rather than the browser's default.
+ */
+function interfaceLocale(): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const lang = document.documentElement.lang;
+  return isLocale(lang) ? lang : undefined;
+}
+
 export async function apiFetch<T>(url: string, options: ApiRequestOptions = {}): Promise<T> {
   // Not a TypeError: that is what fetch throws for a network failure, and those are retried.
   if (!url.startsWith('/api/')) throw new Error('Expected a relative /api/ URL');
@@ -111,6 +123,8 @@ export async function apiFetch<T>(url: string, options: ApiRequestOptions = {}):
     const sentToken = accessToken && !headers.has('Authorization') ? accessToken : undefined;
     const sentGeneration = getSessionGeneration();
     if (sentToken) headers.set('Authorization', `Bearer ${sentToken}`);
+    const locale = headers.has('Accept-Language') ? undefined : interfaceLocale();
+    if (locale) headers.set('Accept-Language', locale);
     const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
 
     if (response.status === 401 && sentToken && url !== REFRESH_URL && url !== LOGIN_URL) {

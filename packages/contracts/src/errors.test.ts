@@ -104,6 +104,9 @@ describe('zod issues as coded validation issues', () => {
     expect(issues(UpdateMeRequestSchema, { tz: 'Mars/Olympus' })).toEqual([
       expect.objectContaining({ path: 'tz', code: 'user.time_zone_invalid' }),
     ]);
+    expect(issues(UpdateMeRequestSchema, { locale: 'de' })).toEqual([
+      expect.objectContaining({ path: 'locale', code: 'validation.invalid_value' }),
+    ]);
     expect(
       issues(RegisterRequestSchema, {
         name: 'Ada',

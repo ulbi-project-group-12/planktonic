@@ -12,6 +12,7 @@ const profile = {
   name: 'Ada',
   email: 'ada@example.com',
   tz: 'Europe/Moscow',
+  locale: null,
 };
 const updateProfile = vi.fn<UsersRepository['updateProfile']>();
 
@@ -81,6 +82,22 @@ describe('PATCH /api/users/me', () => {
 
     expect(response.status).toBe(200);
     expect(updateProfile).toHaveBeenCalledExactlyOnceWith(profile.id, { tz: 'UTC' });
+  });
+
+  it('updates the language alone (UL-451)', async () => {
+    const response = await patchMe({ locale: 'ru' });
+
+    expect(response.status).toBe(200);
+    expect(updateProfile).toHaveBeenCalledExactlyOnceWith(profile.id, { locale: 'ru' });
+    expect(MeResponseSchema.parse(await response.json())).toEqual({ ...profile, locale: 'ru' });
+  });
+
+  it.each(['de', 'RU', 'en-US', '', null, 1])('rejects the language %j', async (locale) => {
+    const response = await patchMe({ locale });
+
+    expect(response.status).toBe(400);
+    expect(updateProfile).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({ statusCode: 400, issues: [{ path: 'locale' }] });
   });
 
   it.each(['Mars/Olympus', 'europe/berlin', '+05:00', 'Europe/Berlin '])(

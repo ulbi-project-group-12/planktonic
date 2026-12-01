@@ -78,6 +78,19 @@ export const TimeZone = z
 
 export type TimeZone = z.infer<typeof TimeZone>;
 
+/**
+ * The languages the product speaks (UL-450/451). English is the default; Russian is complete.
+ * Logs, system errors and server messages stay English only.
+ */
+export const LOCALES = ['en', 'ru'] as const;
+
+export const DEFAULT_LOCALE = 'en' satisfies (typeof LOCALES)[number];
+
+/** A user's interface and letter language. */
+export const Locale = z.enum(LOCALES);
+
+export type Locale = z.infer<typeof Locale>;
+
 export const UpdateMeRequestSchema = z
   .object({
     name: UserName.meta({
@@ -88,8 +101,12 @@ export const UpdateMeRequestSchema = z
       description: 'IANA time zone id.',
       example: 'Europe/Berlin',
     }).optional(),
+    locale: Locale.meta({
+      description: 'Interface and letter language (UL-451).',
+      example: 'ru',
+    }).optional(),
   })
-  .refine((body) => body.name !== undefined || body.tz !== undefined, {
+  .refine((body) => body.name !== undefined || body.tz !== undefined || body.locale !== undefined, {
     error: 'At least one field must be provided',
     params: { code: 'validation.empty_update' },
   });

@@ -2,8 +2,13 @@
 
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { LOCALES, setLocaleHref } from '@/shared/i18n';
+import type { MouseEvent } from 'react';
+import { useStore } from 'zustand';
+import { sessionStore } from '@/shared/api';
+import { type Locale, LOCALES, setLocaleHref } from '@/shared/i18n';
 import { cn } from '@/shared/lib';
+import { toast } from '@/shared/ui/toast';
+import { useSaveLocale } from '../model/use-save-locale';
 
 interface LocaleSwitcherProps {
   /** Where to come back after switching; the current page with its query by default. */
@@ -16,10 +21,17 @@ interface LocaleSwitcherProps {
  * `/set-locale`, which stores the choice in a cookie and returns to this page, so it works
  * without JS and the next visit opens in the chosen language.
  *
+ * Signed in (UL-451), a click saves the language to the profile instead, so it follows the
+ * account to other devices and into letters, and the page switches without leaving it. The
+ * links stay real links: before hydration, or with a modifier key, they still go to
+ * `/set-locale`.
+ *
  * Accessibility: a labelled group («Language»); each link reads the language's own name in
  * that language (`English`, `Русский`); the current one carries `aria-current`.
  */
 export function LocaleSwitcher({ returnTo, className }: LocaleSwitcherProps) {
+  const signedIn = useStore(sessionStore, (state) => state.accessToken !== undefined);
+  if (signedIn) return <ProfileLocaleLinks returnTo={returnTo} className={className} />;
   if (returnTo !== undefined) return <LocaleLinks returnTo={returnTo} className={className} />;
   return <CurrentPageLocaleLinks className={className} />;
 }
@@ -33,19 +45,66 @@ export function LocaleSwitcher({ returnTo, className }: LocaleSwitcherProps) {
  * switcher ever become statically prerendered, `next build` fails with "Missing Suspense
  * boundary with useSearchParams" instead of shipping links that silently drop the query.
  */
-function CurrentPageLocaleLinks({ className }: { className?: string }) {
+function useCurrentPage(): string {
   const pathname = usePathname();
   const query = useSearchParams().toString();
-  return <LocaleLinks returnTo={query ? `${pathname}?${query}` : pathname} className={className} />;
+  return query ? `${pathname}?${query}` : pathname;
 }
 
-function LocaleLinks({ returnTo, className }: { returnTo: string; className?: string }) {
+function CurrentPageLocaleLinks({ className }: { className?: string }) {
+  return <LocaleLinks returnTo={useCurrentPage()} className={className} />;
+}
+
+/** A plain click on a link, not one meant to open it elsewhere. */
+function isPlainClick(event: MouseEvent): boolean {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+function ProfileLocaleLinks({ returnTo, className }: { returnTo?: string; className?: string }) {
+  const t = useTranslations('common.localeSwitcher');
+  const current = useLocale();
+  const currentPage = useCurrentPage();
+  const save = useSaveLocale();
+  return (
+    <LocaleLinks
+      returnTo={returnTo ?? currentPage}
+      className={className}
+      busy={save.isPending}
+      onChoose={(locale, event) => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        if (locale === current || save.isPending) return;
+        save.mutate(
+          { data: { locale } },
+          {
+            onError: () => {
+              toast({ palette: 'danger', title: t('saveFailed') });
+            },
+          },
+        );
+      }}
+    />
+  );
+}
+
+function LocaleLinks({
+  returnTo,
+  className,
+  busy,
+  onChoose,
+}: {
+  returnTo: string;
+  className?: string;
+  busy?: boolean;
+  onChoose?: (locale: Locale, event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
   const t = useTranslations('common.localeSwitcher');
   const current = useLocale();
   return (
     <div
       role="group"
       aria-label={t('label')}
+      aria-busy={busy ? true : undefined}
       className={cn('flex items-center gap-0.5 rounded-button border border-line p-0.5', className)}
     >
       {LOCALES.map((locale) => {
@@ -57,6 +116,13 @@ function LocaleLinks({ returnTo, className }: { returnTo: string; className?: st
             hrefLang={locale}
             lang={locale}
             aria-current={active ? 'true' : undefined}
+            onClick={
+              onChoose
+                ? (event) => {
+                    onChoose(locale, event);
+                  }
+                : undefined
+            }
             className={cn(
               'flex h-7 min-w-9 items-center justify-center rounded-md px-2 text-caption font-bold outline-none transition-colors focus-visible:ring-3 focus-visible:ring-brand-ring desktop-s:h-8',
               active

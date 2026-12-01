@@ -19,6 +19,7 @@ import {
   ValidationErrorResponse,
 } from '@app/contracts';
 import { z } from 'zod';
+import { requestLocale } from '../../../core/i18n/request-locale.js';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import { Public } from '../decorators/public.decorator.js';
 import { refreshCookieValue } from '../session/session.cookie.js';
@@ -52,7 +53,7 @@ export class LoginController {
   async login(
     @Body({ schema: LoginRequestSchema }) body: LoginRequest,
     @Ip() ip: string,
-    @Req() request: { headers: { 'user-agent'?: string } },
+    @Req() request: { headers: { 'user-agent'?: string; 'accept-language'?: string } },
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): unknown },
   ): Promise<LoginResponse> {
     try {
@@ -60,6 +61,7 @@ export class LoginController {
         body,
         ip,
         request.headers['user-agent'],
+        requestLocale(request.headers['accept-language']),
       );
       const secure = process.env.NODE_ENV === 'production';
       response.setHeader('Set-Cookie', refreshCookieValue(refreshToken, secure));

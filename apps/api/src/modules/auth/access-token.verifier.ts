@@ -58,7 +58,7 @@ export class AccessTokenVerifier {
     const user = await this.repository.findActiveById(claims.data.sub);
     if (!user) return null;
 
-    const { id, name, email, tz } = user;
-    return { user: { id, name, email, tz }, sessionId: session.id };
+    const { id, name, email, tz, locale } = user;
+    return { user: { id, name, email, tz, locale }, sessionId: session.id };
   }
 }

@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { UsersUpdateMeBodyLocale } from './usersUpdateMeBodyLocale';
 
 export type UsersUpdateMeBody = {
   /**
@@ -17,4 +18,6 @@ export type UsersUpdateMeBody = {
    * @maxLength 64
    */
   tz?: string;
+  /** Interface and letter language (UL-451). */
+  locale?: UsersUpdateMeBodyLocale;
 };

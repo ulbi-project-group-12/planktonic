@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import type { Locale } from '@app/contracts';
 import type { Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { type CreateSessionData, SessionRepository } from './session.repository.js';
@@ -43,9 +44,10 @@ export class SessionIssuer {
     return { accessSecret, refreshSecret };
   }
 
-  async issue(userId: string, userAgent?: string): Promise<IssuedSession> {
+  /** `fillLocale`: saved with the session for an account that has no language yet (UL-451). */
+  async issue(userId: string, userAgent?: string, fillLocale?: Locale): Promise<IssuedSession> {
     const { row, ...session } = await this.prepare(userId, userAgent);
-    await this.sessionRepository.create(row);
+    await this.sessionRepository.create(row, fillLocale);
     return session;
   }
 

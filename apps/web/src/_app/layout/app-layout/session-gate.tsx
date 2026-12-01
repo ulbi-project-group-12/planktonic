@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useStore } from 'zustand';
+import { ProfileLocaleSync } from '@/features/locale-switch';
 import { restoreSession, sessionStore, useAuthMe } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Spinner } from '@/shared/ui';
@@ -85,5 +86,10 @@ export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
     );
   }
 
-  return children;
+  return (
+    <>
+      <ProfileLocaleSync locale={me.data.locale} />
+      {children}
+    </>
+  );
 }

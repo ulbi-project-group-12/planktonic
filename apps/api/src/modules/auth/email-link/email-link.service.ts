@@ -11,7 +11,8 @@ import {
 } from '@app/contracts';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
-import { mailLocaleFrom } from '../../../core/mail/mail-locale.js';
+import { requestLocale } from '../../../core/i18n/request-locale.js';
+import { letterLocale } from '../../../core/mail/mail-locale.js';
 import { MailService } from '../../../core/mail/mail.service.js';
 import { productName } from '../../../core/mail/product-name.js';
 import { signInLinkLetter } from '../../../core/mail/templates/sign-in-link.js';
@@ -177,7 +178,8 @@ export class EmailLinkService {
     // The token goes in the fragment: browsers never send it, so it reaches no access log
     // (Traefik records paths and queries) and no Referer. `next` stays in the database for the
     // same reason (an invite path carries the invite token); verify returns it.
-    const rendered = signInLinkLetter(mailLocaleFrom(context.acceptLanguage), {
+    // The recipient's saved language; the request's for an account that has none yet (UL-451).
+    const rendered = signInLinkLetter(letterLocale(user.locale, context.acceptLanguage), {
       url: `${origin}/login/link#${token}`,
       code,
       ttlMinutes: EMAIL_LINK_TTL_MINUTES,
@@ -222,7 +224,11 @@ export class EmailLinkService {
     const link = await this.repository.findByTokenHash(hashLinkToken(token));
     if (!link) return null;
     const session = await this.sessions.prepare(link.userId, context.userAgent);
-    const spent = await this.repository.claim(link.id, session.row);
+    const spent = await this.repository.claim(
+      link.id,
+      session.row,
+      requestLocale(context.acceptLanguage),
+    );
     if (!spent) return null;
     this.logger.log(`Sign-in link used user=${link.userId} link=${link.id} via=token`);
     return { session, nextPath: spent.nextPath };
@@ -239,6 +245,7 @@ export class EmailLinkService {
     const session = await this.sessions.prepare(userId, context.userAgent);
     const result = await this.repository.spendCode(userId, {
       session: session.row,
+      locale: requestLocale(context.acceptLanguage),
       maxAttemptsPerLink: EMAIL_LINK_LIMITS.codeAttemptsPerLink,
       maxWrongPerDay: EMAIL_LINK_LIMITS.wrongCodesPerDay,
       // Links live minutes, so every wrong code of the last day sits on a link created no more

@@ -66,13 +66,18 @@ async function post(
   });
 }
 
-async function createUser(email = EMAIL, deactivated = false): Promise<string> {
+async function createUser(
+  email = EMAIL,
+  deactivated = false,
+  locale: 'en' | 'ru' | null = null,
+): Promise<string> {
   const user = await stand.prisma.user.create({
     data: {
       name: 'Ada',
       email,
       passwordHash: '!',
       deactivatedAt: deactivated ? new Date() : null,
+      locale,
     },
   });
   return user.id;
@@ -373,7 +378,7 @@ it('kills the code after five wrong tries but keeps the link working', async () 
   await expectSession(await post('/auth/email-link/verify', { token: tokenOf(letter) }));
 });
 
-it('writes the letter in the language of the request', async () => {
+it('writes the letter in the language of the request when the account has none saved', async () => {
   await createUser();
   const russian = await requestLetter(EMAIL, { headers: { 'accept-language': 'ru-RU,ru;q=0.9' } });
   expect(russian.subject).toContain('код для входа');
@@ -382,6 +387,41 @@ it('writes the letter in the language of the request', async () => {
 
   const english = await requestLetter(EMAIL, { headers: { 'accept-language': 'de, en;q=0.5' } });
   expect(english.subject).toContain('sign-in code');
+});
+
+it('writes the letter in the recipient’s saved language, whatever the request’s (UL-451)', async () => {
+  await createUser(EMAIL, false, 'ru');
+  const letter = await requestLetter(EMAIL, { headers: { 'accept-language': 'en-US,en' } });
+  expect(letter.subject).toContain('код для входа');
+  expect(letter.html).toContain('lang="ru"');
+});
+
+it('saves the language of the first sign-in by the link for an account without one', async () => {
+  const userId = await createUser();
+  const letter = await requestLetter();
+  await expectSession(
+    await post(
+      '/auth/email-link/verify',
+      { token: tokenOf(letter) },
+      { headers: { 'accept-language': 'ru' } },
+    ),
+  );
+  await expect(
+    stand.prisma.user.findUniqueOrThrow({ where: { id: userId } }),
+  ).resolves.toMatchObject({ locale: 'ru' });
+
+  // A saved choice stays.
+  const next = await requestLetter();
+  await expectSession(
+    await post(
+      '/auth/email-link/verify',
+      { email: EMAIL, code: codeOf(next) },
+      { headers: { 'accept-language': 'en' } },
+    ),
+  );
+  await expect(
+    stand.prisma.user.findUniqueOrThrow({ where: { id: userId } }),
+  ).resolves.toMatchObject({ locale: 'ru' });
 });
 
 it('limits letters per address across both replicas, unknown addresses included', async () => {

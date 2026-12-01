@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Locale } from '@app/contracts';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import type { CreateSessionData } from '../session/session.repository.js';
@@ -24,6 +25,12 @@ export interface SpentLink {
   nextPath: string | null;
 }
 
+export interface ActiveUser {
+  id: string;
+  email: string;
+  locale: Locale | null;
+}
+
 export interface LiveSignInLink {
   id: string;
   userId: string;
@@ -41,13 +48,15 @@ type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
 
 /**
  * The end of a successful spend, inside its transaction: the letter reached its owner, so the
- * address is proven (first time only), and the device session starts.
+ * address is proven (first time only), an account from before UL-451 gets the language it signs
+ * in with (first time only), and the device session starts.
  */
-async function startSession(tx: Tx, session: CreateSessionData): Promise<void> {
+async function startSession(tx: Tx, session: CreateSessionData, locale: Locale): Promise<void> {
   await tx.user.updateMany({
     where: { id: session.userId, emailVerifiedAt: null },
     data: { emailVerifiedAt: new Date() },
   });
+  await tx.user.updateMany({ where: { id: session.userId, locale: null }, data: { locale } });
   await tx.session.create({ data: session });
 }
 
@@ -58,10 +67,14 @@ const KEEP_EXPIRED_MS = 24 * 60 * 60 * 1000;
 export class EmailLinkRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** The active account with this address (case-insensitive), with the address as stored. */
-  async findActiveUserByEmail(email: string): Promise<{ id: string; email: string } | null> {
-    const [user] = await this.prisma.$queryRaw<{ id: string; email: string }[]>`
-      SELECT id, email FROM users WHERE lower(email) = lower(${email}) AND deactivated_at IS NULL`;
+  /**
+   * The active account with this address (case-insensitive), with the address as stored and its
+   * saved language (the letter's language, UL-451).
+   */
+  async findActiveUserByEmail(email: string): Promise<ActiveUser | null> {
+    const [user] = await this.prisma.$queryRaw<ActiveUser[]>`
+      SELECT id, email, locale FROM users
+      WHERE lower(email) = lower(${email}) AND deactivated_at IS NULL`;
     return user ?? null;
   }
 
@@ -109,6 +122,8 @@ export class EmailLinkRepository {
       matches: (link: LiveSignInLink) => boolean;
       /** Written in the same transaction as the spend, so neither exists without the other. */
       session: CreateSessionData;
+      /** The language of the request, saved when the account has none yet. */
+      locale: Locale;
     },
   ): Promise<CodeOutcome> {
     return this.prisma.$transaction(async (tx) => {
@@ -144,7 +159,7 @@ export class EmailLinkRepository {
         SpentLink[]
       >`${SPEND} WHERE id = ${link.id}::uuid ${STILL_LIVE}`;
       if (!spent) return { outcome: 'none' };
-      await startSession(tx, options.session);
+      await startSession(tx, options.session, options.locale);
       return { outcome: 'used', linkId: link.id, nextPath: spent.nextPath };
     });
   }
@@ -155,7 +170,7 @@ export class EmailLinkRepository {
    * spend back, so the link still works for a retry. Wrong codes never block the token: it has
    * 256 bits and cannot be guessed.
    */
-  claim(id: string, session: CreateSessionData): Promise<SpentLink | null> {
+  claim(id: string, session: CreateSessionData, locale: Locale): Promise<SpentLink | null> {
     return this.prisma.$transaction(async (tx) => {
       // The user row first, as the code path and link issuing do: one lock order, no deadlock
       // when the token and the code of one letter arrive together.
@@ -164,7 +179,7 @@ export class EmailLinkRepository {
         SpentLink[]
       >`${SPEND} WHERE id = ${id}::uuid ${STILL_LIVE}`;
       if (!spent) return null;
-      await startSession(tx, session);
+      await startSession(tx, session, locale);
       return spent;
     });
   }

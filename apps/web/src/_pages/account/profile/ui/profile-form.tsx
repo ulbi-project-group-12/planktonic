@@ -1,11 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm, type FieldError } from 'react-hook-form';
 import { z } from 'zod';
-import { getApiIssues, isApiError, useApiErrorText } from '@/shared/api';
+import { useApplyProfileLocale } from '@/features/locale-switch';
+import { getApiIssues, getSessionGeneration, isApiError, useApiErrorText } from '@/shared/api';
+import { DEFAULT_LOCALE, isLocale, LOCALES } from '@/shared/i18n';
 import { Alert, Avatar, Button, Field, Input, Select } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useUpdateProfile, type ProfileMe } from '../api/profile';
@@ -25,14 +27,18 @@ const ProfileFormSchema = z.object({
     .min(2, 'nameLength' satisfies ValidationKey)
     .max(15, 'nameTooLong' satisfies ValidationKey),
   tz: z.string().min(1, 'timeZoneRequired' satisfies ValidationKey),
+  locale: z.enum(LOCALES),
 });
 type ProfileFormValues = z.infer<typeof ProfileFormSchema>;
 
-const FIELDS: readonly (keyof ProfileFormValues)[] = ['name', 'tz'];
+const FIELDS: readonly (keyof ProfileFormValues)[] = ['name', 'tz', 'locale'];
 
 export function ProfileForm({ initial }: { initial: ProfileMe }) {
   const t = useTranslations('account.profile.form');
   const tCommon = useTranslations('common');
+  const tLanguage = useTranslations('common.localeSwitcher.names');
+  const currentLocale = useLocale();
+  const applyLocale = useApplyProfileLocale();
   const updateProfile = useUpdateProfile();
   const [submitError, setSubmitError] = useState<string>();
   const {
@@ -49,7 +55,12 @@ export function ProfileForm({ initial }: { initial: ProfileMe }) {
     // server values. `values` (not `defaultValues`) keeps the form in step with the me cache: a
     // refetch that brings a name changed elsewhere updates the untouched fields, so a later save
     // does not send the stale one back. Fields the user has edited keep their input.
-    values: { name: initial.name, tz: initial.tz ?? getBrowserTimeZone() },
+    // An account without a saved language (UL-451) starts from the one on screen.
+    values: {
+      name: initial.name,
+      tz: initial.tz ?? getBrowserTimeZone(),
+      locale: initial.locale ?? (isLocale(currentLocale) ? currentLocale : DEFAULT_LOCALE),
+    },
     resetOptions: { keepDirtyValues: true },
   });
 
@@ -61,8 +72,16 @@ export function ProfileForm({ initial }: { initial: ProfileMe }) {
       // The saved answer becomes the new baseline: the submit goes disabled again. A plain
       // reset() inherits resetOptions and would leave the saved fields marked as edited, so
       // the next refetch could no longer update them.
+      const generation = getSessionGeneration();
       const saved = await updateProfile.mutateAsync({ data: values });
-      reset({ name: saved.name, tz: saved.tz }, { keepDirtyValues: false });
+      // Signed out (or in as someone else) while saving: this was the previous account's profile.
+      if (generation !== getSessionGeneration()) return;
+      reset(
+        { name: saved.name, tz: saved.tz, locale: saved.locale ?? values.locale },
+        { keepDirtyValues: false },
+      );
+      // A new language takes effect at once: the page re-renders in it.
+      applyLocale(saved.locale);
       toast({ title: t('saved') });
     } catch (error) {
       if (isApiError(error)) {
@@ -135,6 +154,29 @@ export function ProfileForm({ initial }: { initial: ProfileMe }) {
               value={field.value ? [field.value] : []}
               onValueChange={(values) => {
                 field.onChange(values[0]);
+              }}
+            />
+          </Field>
+        )}
+      />
+
+      <Controller
+        name="locale"
+        control={control}
+        render={({ field }) => (
+          <Field
+            label={<span className="text-fg-secondary">{t('language')}</span>}
+            hint={t('languageHint')}
+            error={errorText(errors.locale)}
+          >
+            <Select
+              options={LOCALES.map((locale) => ({ value: locale, label: tLanguage(locale) }))}
+              aria-label={t('language')}
+              disabled={updateProfile.isPending}
+              value={[field.value]}
+              onValueChange={(values) => {
+                const [locale] = values;
+                if (isLocale(locale)) field.onChange(locale);
               }}
             />
           </Field>

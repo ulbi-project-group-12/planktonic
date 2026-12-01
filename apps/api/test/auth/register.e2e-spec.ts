@@ -62,10 +62,10 @@ afterAll(async () => {
   await app?.close();
 });
 
-function register(body: unknown) {
+function register(body: unknown, headers: Record<string, string> = {}) {
   return fetch(`${baseUrl}/api/auth/register`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
   });
 }
@@ -81,6 +81,16 @@ describe('POST /api/auth/register', () => {
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual(user);
     expect(create).toHaveBeenCalledOnce();
+    expect(create.mock.calls[0]?.[3]).toBe('en');
+  });
+
+  it('saves the language of the request with the account (UL-451)', async () => {
+    create.mockResolvedValue(user);
+
+    expect((await register(request, { 'accept-language': 'ru-RU,ru;q=0.9,en;q=0.8' })).status).toBe(
+      201,
+    );
+    expect(create.mock.calls[0]?.[3]).toBe('ru');
   });
 
   it('returns HTTP 400 with a password issue for a blocked password', async () => {

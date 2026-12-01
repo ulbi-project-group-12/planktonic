@@ -10,6 +10,7 @@ import {
 } from '@app/contracts';
 import { PRODUCT_SLUG } from '@app/config/product';
 import { createStore } from 'zustand/vanilla';
+import { forgetProfileLocale } from '@/shared/i18n';
 import { authLogin, authVerifyEmailLink, getAuthLogoutUrl } from './generated/api';
 import {
   ApiError,
@@ -295,6 +296,9 @@ export async function signOut(): Promise<void> {
   // Mark the browser as explicitly signed out even before the server request, so a failed
   // revocation cannot be recovered by simply reloading the page.
   setSignedOutFlag();
+  // The saved language belonged to the account (UL-451); the switcher's cookie keeps the
+  // language on screen for the next visitor.
+  forgetProfileLocale();
   let localTimeout: ReturnType<typeof setTimeout> | undefined;
   const localCleanup = new Promise<void>((resolve) => {
     localTimeout = setTimeout(() => {

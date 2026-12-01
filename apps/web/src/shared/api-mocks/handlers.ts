@@ -130,6 +130,9 @@ const currentUser = {
   name: 'Ada',
   email: 'ada@example.com',
   tz: 'Europe/Berlin',
+  // No saved language (an account from before UL-451), so stories and tests keep the language
+  // they render in; a PATCH saves one.
+  locale: null as 'en' | 'ru' | null,
 };
 
 /** Workspace routes share an in-memory list per handler set. */
@@ -1180,6 +1183,7 @@ function createUserHandlers(user: typeof currentUser) {
       }
       user.name = parsed.data.name ?? user.name;
       user.tz = parsed.data.tz ?? user.tz;
+      user.locale = parsed.data.locale ?? user.locale;
       return HttpResponse.json(user);
     }),
   ];

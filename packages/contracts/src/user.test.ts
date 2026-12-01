@@ -68,12 +68,14 @@ describe('TimeZone', () => {
 });
 
 describe('UpdateMeRequestSchema', () => {
-  it.each([{ name: 'Ada' }, { tz: 'Europe/Berlin' }, { name: 'Ada', tz: 'Europe/Berlin' }])(
-    'accepts %j',
-    (body) => {
-      expect(UpdateMeRequestSchema.parse(body)).toEqual(body);
-    },
-  );
+  it.each([
+    { name: 'Ada' },
+    { tz: 'Europe/Berlin' },
+    { locale: 'ru' },
+    { name: 'Ada', tz: 'Europe/Berlin', locale: 'en' },
+  ])('accepts %j', (body) => {
+    expect(UpdateMeRequestSchema.parse(body)).toEqual(body);
+  });
 
   it('requires at least one field', () => {
     const result = UpdateMeRequestSchema.safeParse({});
@@ -84,6 +86,10 @@ describe('UpdateMeRequestSchema', () => {
     expect(UpdateMeRequestSchema.safeParse({ tz: 'Mars/Olympus_Mons' }).success).toBe(false);
     expect(UpdateMeRequestSchema.safeParse({ name: 'a' }).success).toBe(false);
   });
+
+  it.each(['de', 'EN', 'en-US', '', null])('rejects the language %j', (locale) => {
+    expect(UpdateMeRequestSchema.safeParse({ locale }).success).toBe(false);
+  });
 });
 
 describe('MeResponseSchema', () => {
@@ -92,6 +98,7 @@ describe('MeResponseSchema', () => {
     name: 'Ada',
     email: 'ada@example.com',
     tz: 'Europe/Berlin',
+    locale: 'ru',
   };
 
   it('accepts a profile with an IANA zone', () => {
@@ -102,5 +109,13 @@ describe('MeResponseSchema', () => {
     const withoutTz = { id: me.id, name: me.name, email: me.email };
     expect(MeResponseSchema.safeParse(withoutTz).success).toBe(false);
     expect(MeResponseSchema.safeParse({ ...me, tz: 'GMT+3' }).success).toBe(false);
+  });
+
+  it('accepts a profile without a saved language (an account from before UL-451)', () => {
+    expect(MeResponseSchema.parse({ ...me, locale: null })).toEqual({ ...me, locale: null });
+  });
+
+  it('rejects a language the product does not speak', () => {
+    expect(MeResponseSchema.safeParse({ ...me, locale: 'de' }).success).toBe(false);
   });
 });
