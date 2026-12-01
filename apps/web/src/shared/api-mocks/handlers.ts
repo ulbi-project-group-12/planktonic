@@ -6,6 +6,7 @@ import {
   CreateProjectRequestSchema,
   type InviteRole,
   ChangeWorkspaceMemberRoleRequestSchema,
+  UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
   UpdateProjectRequestSchema,
   type WorkspaceMember,
@@ -621,6 +622,7 @@ interface MockChannel {
   name: string;
   description: string;
   type: 'PUBLIC';
+  archivedAt: string | null;
 }
 
 /**
@@ -658,6 +660,7 @@ function createChannelHandlers(
     name: channel.name,
     description: channel.description,
     type: channel.type,
+    archivedAt: channel.archivedAt,
   });
 
   return [
@@ -719,6 +722,7 @@ function createChannelHandlers(
           name,
           description,
           type: 'PUBLIC',
+          archivedAt: null,
         };
         channels.set(channel.id, channel);
         saveMap(CHANNELS_KEY, channels);
@@ -727,12 +731,72 @@ function createChannelHandlers(
     ),
     http.get<{ slug: string; channelId: string }>(
       '*/api/workspaces/:slug/channels/:channelId',
-      ({ params }) => {
+      ({ params, request }) => {
         if (!workspaces.get(params.slug)) return workspaceNotFound();
         const channel = channels.get(params.channelId);
         // An id minted under another workspace answers 404 under this slug, like the api.
         if (channel?.workspaceSlug !== params.slug) return channelNotFound();
-        return HttpResponse.json(toChannelResponse(channel));
+        return HttpResponse.json({
+          ...toChannelResponse(channel),
+          canManageChannel: !isMember(request) && channel.archivedAt === null,
+        });
+      },
+    ),
+    http.patch<{ slug: string; channelId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId',
+      async ({ params, request }) => {
+        const parsed = UpdateChannelRequestSchema.safeParse(await request.json());
+        if (!parsed.success) {
+          return HttpResponse.json(
+            {
+              statusCode: 400,
+              message: 'Validation failed',
+              issues: parsed.error.issues.map((issue) => ({
+                path: issue.path.join('.'),
+                message: issue.message,
+              })),
+            },
+            { status: 400 },
+          );
+        }
+        if (!workspaces.get(params.slug)) return workspaceNotFound();
+        const channel = channels.get(params.channelId);
+        if (channel?.workspaceSlug !== params.slug) return channelNotFound();
+        if (isMember(request) || channel.archivedAt !== null) {
+          return HttpResponse.json(
+            { statusCode: 403, message: 'Channel update forbidden', error: 'Forbidden' },
+            { status: 403 },
+          );
+        }
+        const { name, description, archived } = parsed.data;
+        if (name !== undefined) {
+          const taken = [...channels.values()].some(
+            (c) =>
+              c.workspaceSlug === params.slug &&
+              c.id !== channel.id &&
+              c.name.localeCompare(name, 'ru', { sensitivity: 'accent' }) === 0,
+          );
+          if (taken) {
+            return HttpResponse.json(
+              {
+                statusCode: 409,
+                message: `Channel name "${name}" is already taken`,
+                error: 'Conflict',
+                issues: [{ path: 'name', message: 'This name is already taken' }],
+              },
+              { status: 409 },
+            );
+          }
+        }
+        const updated: MockChannel = {
+          ...channel,
+          name: name ?? channel.name,
+          description: description ?? channel.description,
+          archivedAt: archived ? new Date().toISOString() : channel.archivedAt,
+        };
+        channels.set(channel.id, updated);
+        saveMap(CHANNELS_KEY, channels);
+        return HttpResponse.json(toChannelResponse(updated));
       },
     ),
   ];

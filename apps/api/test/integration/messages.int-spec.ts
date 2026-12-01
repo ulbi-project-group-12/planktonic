@@ -9,7 +9,10 @@ import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { GetMessagesResponse, MessageResponse } from '@app/contracts';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { MessagesRepository } from '../../src/modules/messages/messages.repository.js';
+import {
+  type CreateMessageRowResult,
+  MessagesRepository,
+} from '../../src/modules/messages/messages.repository.js';
 import { createChannel, getMessages, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
 
@@ -147,8 +150,9 @@ describe('idempotent send (UL-126)', () => {
       ),
     );
 
-    expect(results.filter((r) => r?.created === true)).toHaveLength(1);
-    expect(new Set(results.map((r) => r?.row.id)).size).toBe(1);
+    const rows = results.filter((r): r is CreateMessageRowResult => r !== null && r !== 'archived');
+    expect(rows.filter((r) => r.created)).toHaveLength(1);
+    expect(new Set(rows.map((r) => r.row.id)).size).toBe(1);
     expect(await lastSeq(channelId)).toBe(1n);
   });
 
@@ -168,9 +172,11 @@ describe('idempotent send (UL-126)', () => {
     const mine = await repository().create(channelId, DEFAULT_AUTHOR_ID, key, 'mine');
     const theirs = await repository().create(channelId, OTHER_AUTHOR_ID, key, 'theirs');
 
-    expect([mine?.created, theirs?.created]).toEqual([true, true]);
-    expect(theirs?.row.id).not.toBe(mine?.row.id);
-    expect([mine?.row.seq, theirs?.row.seq]).toEqual([1n, 2n]);
+    expect([mine, theirs].every((r) => r !== null && r !== 'archived')).toBe(true);
+    const [mineRow, theirsRow] = [mine, theirs] as [CreateMessageRowResult, CreateMessageRowResult];
+    expect([mineRow.created, theirsRow.created]).toEqual([true, true]);
+    expect(theirsRow.row.id).not.toBe(mineRow.row.id);
+    expect([mineRow.row.seq, theirsRow.row.seq]).toEqual([1n, 2n]);
     expect(await rowsWithKey(key)).toHaveLength(2);
   });
 

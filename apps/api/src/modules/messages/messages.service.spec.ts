@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
@@ -21,6 +21,7 @@ const row: MessageRow = {
 };
 
 const publish = vi.fn();
+const assertCanWrite = vi.fn<AccessService['assertCanWrite']>();
 const assertCanRead = vi.fn<AccessService['assertCanRead']>();
 
 const readableChannel = {
@@ -35,13 +36,14 @@ const readableChannel = {
 
 async function setup(repository: Partial<MessagesRepository>, access: Partial<AccessService> = {}) {
   publish.mockReset();
+  assertCanWrite.mockReset().mockResolvedValue(readableChannel);
   assertCanRead.mockReset().mockResolvedValue(readableChannel);
   const moduleRef = await Test.createTestingModule({
     providers: [
       MessagesService,
       { provide: MessagesRepository, useValue: repository },
       { provide: RealtimePublisher, useValue: { publish } },
-      { provide: AccessService, useValue: { assertCanRead, ...access } },
+      { provide: AccessService, useValue: { assertCanWrite, assertCanRead, ...access } },
     ],
   }).compile();
   return moduleRef.get(MessagesService);
@@ -64,7 +66,20 @@ describe('MessagesService', () => {
       },
       created: true,
     });
+    expect(assertCanWrite).toHaveBeenCalledWith({ id: AUTHOR }, CHANNEL);
     expect(create).toHaveBeenCalledWith(CHANNEL, AUTHOR, KEY, 'hello');
+  });
+
+  it('throws 403 and publishes nothing when posting to an archived channel', async () => {
+    const access = {
+      assertCanWrite: vi.fn().mockRejectedValue(new ForbiddenException('Channel is archived')),
+    };
+    const service = await setup({ create: vi.fn() }, access);
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hello')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('passes a found row through with created: false', async () => {
@@ -99,6 +114,15 @@ describe('MessagesService', () => {
     await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('throws 403 when the channel becomes archived inside the send race', async () => {
+    const service = await setup({ create: vi.fn().mockResolvedValue('archived') });
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('publishes message:new to the channel room after the repository resolves', async () => {
@@ -215,6 +239,7 @@ describe('MessagesService', () => {
     async (method) => {
       const access = {
         assertCanRead: vi.fn().mockRejectedValue(new NotFoundException('Channel not found')),
+        assertCanWrite: vi.fn().mockRejectedValue(new NotFoundException('Channel not found')),
       };
       const service = await setup({}, access);
 

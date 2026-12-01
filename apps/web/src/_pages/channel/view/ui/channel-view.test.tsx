@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
-import { sessionStore } from '@/shared/api';
+import { ensureSessionHandlers, sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
 
@@ -60,6 +60,8 @@ describe('ChannelView', () => {
           name: 'общий',
           description: '',
           type: 'PUBLIC',
+          archivedAt: null,
+          canManageChannel: false,
         });
       }),
     );
@@ -87,6 +89,65 @@ describe('ChannelView', () => {
       `/workspaces/${SLUG}`,
     );
     expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
+  });
+
+  it('shows a settings button for a channel manager', async () => {
+    const channel = await postChannel({ name: 'managed' });
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}`, () =>
+        HttpResponse.json({
+          id: channel.id,
+          name: 'managed',
+          description: '',
+          type: 'PUBLIC',
+          archivedAt: null,
+          canManageChannel: true,
+        }),
+      ),
+    );
+    renderWithApi(view(channel.id));
+    expect(await screen.findByRole('button', { name: 'Настройки' })).toBeInTheDocument();
+  });
+
+  it('hides the settings button for a plain member', async () => {
+    ensureSessionHandlers();
+    sessionStore.setState({ accessToken: 'msw-member-token' });
+    const channel = await postChannel({ name: 'member-only' });
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}`, () =>
+        HttpResponse.json({
+          id: channel.id,
+          name: 'member-only',
+          description: '',
+          type: 'PUBLIC',
+          archivedAt: null,
+          canManageChannel: false,
+        }),
+      ),
+    );
+    renderWithApi(view(channel.id));
+    expect(await screen.findByRole('heading', { name: 'member-only' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Настройки' })).not.toBeInTheDocument();
+  });
+
+  it('shows an archive badge for an archived channel', async () => {
+    const channel = await postChannel({ name: 'old' });
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}`, () =>
+        HttpResponse.json({
+          id: channel.id,
+          name: 'old',
+          description: '',
+          type: 'PUBLIC',
+          archivedAt: '2026-11-30T12:00:00.000Z',
+          canManageChannel: false,
+        }),
+      ),
+    );
+    renderWithApi(view(channel.id));
+
+    expect(await screen.findByText('Архив')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Настройки' })).not.toBeInTheDocument();
   });
 
   it('offers a retry on a server error and shows the channel after it', async () => {

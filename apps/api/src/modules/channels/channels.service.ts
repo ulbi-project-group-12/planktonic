@@ -5,23 +5,18 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  type ChannelDetailsResponse,
+  ChannelDetailsResponseSchema,
   type ChannelNameConflictResponse,
   type ChannelResponse,
   ChannelResponseSchema,
   type CreateChannelRequest,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
+  type UpdateChannelRequest,
 } from '@app/contracts';
-import type { ChannelType } from '../../generated/prisma/enums.js';
 import { AccessService } from '../../core/access/access.service.js';
-import { ChannelsRepository } from './channels.repository.js';
-
-interface ChannelRow {
-  id: string;
-  name: string | null;
-  description: string;
-  type: ChannelType;
-}
+import { type ChannelRow, ChannelsRepository } from './channels.repository.js';
 
 function toResponse(channel: ChannelRow): ChannelResponse {
   return {
@@ -29,6 +24,7 @@ function toResponse(channel: ChannelRow): ChannelResponse {
     name: channel.name ?? '',
     description: channel.description,
     type: channel.type,
+    archivedAt: channel.archivedAt?.toISOString() ?? null,
   };
 }
 
@@ -108,13 +104,69 @@ export class ChannelsService {
     return ChannelResponseSchema.parse(toResponse(channel));
   }
 
-  async getChannel(slug: string, channelId: string, userId: string): Promise<ChannelResponse> {
+  async getChannel(
+    slug: string,
+    channelId: string,
+    userId: string,
+  ): Promise<ChannelDetailsResponse> {
     const channel = await this.access.assertCanRead({ id: userId }, channelId);
     const workspace = await this.repository.findWorkspaceBySlug(slug);
     // An id minted under another workspace answers 404 under this slug.
     if (workspace?.id !== channel.workspaceId) {
       throw new NotFoundException('Channel not found');
     }
-    return ChannelResponseSchema.parse(toResponse(channel));
+    const canManageChannel = await this.access.can({ id: userId }, 'channel.manage', { channel });
+    return ChannelDetailsResponseSchema.parse({
+      ...toResponse(channel),
+      canManageChannel,
+    });
+  }
+
+  async updateChannel(
+    slug: string,
+    channelId: string,
+    input: UpdateChannelRequest,
+    userId: string,
+  ): Promise<ChannelResponse> {
+    const user = { id: userId };
+    const channel = await this.access.assertCanRead(user, channelId);
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    if (workspace?.id !== channel.workspaceId) {
+      throw new NotFoundException('Channel not found');
+    }
+    if (!(await this.access.can(user, 'channel.manage', { channel }))) {
+      throw new ForbiddenException('Channel update forbidden');
+    }
+
+    const updated = await this.repository.updateChannel(
+      channelId,
+      workspace.id,
+      userId,
+      input,
+      ({ channelType, archivedAt, workspaceRole, projectRole, channelRole }) =>
+        this.access.canManageChannel(
+          workspaceRole,
+          projectRole,
+          channelRole,
+          channelType,
+          archivedAt,
+        ),
+    );
+    if (updated === undefined) {
+      throw new NotFoundException('Channel not found');
+    }
+    if (updated === 'forbidden') {
+      throw new ForbiddenException('Channel update forbidden');
+    }
+    if (updated === null) {
+      const response: ChannelNameConflictResponse = {
+        statusCode: 409,
+        message: 'Channel name is already in use',
+        error: 'Conflict',
+        issues: [{ path: 'name', message: 'This name is already taken' }],
+      };
+      throw new ConflictException(response);
+    }
+    return ChannelResponseSchema.parse(toResponse(updated));
   }
 }

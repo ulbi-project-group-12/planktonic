@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   type GetMessagesQuery,
   type GetMessagesResponse,
@@ -59,10 +64,13 @@ export class MessagesService {
     clientMsgId: string,
     body: string,
   ): Promise<CreateMessageResult> {
-    await this.access.assertCanRead({ id: authorId }, channelId);
+    await this.access.assertCanWrite({ id: authorId }, channelId);
     const result = await this.repository.create(channelId, authorId, clientMsgId, body);
     if (result === null) {
       throw new NotFoundException('Channel not found');
+    }
+    if (result === 'archived') {
+      throw new ForbiddenException('Channel is archived');
     }
     // A key is per message, so a "retry" into another channel is a client bug, not a retry.
     // The path keeps its letter case (ChannelMessagesParams) and Postgres returns lowercase: compare

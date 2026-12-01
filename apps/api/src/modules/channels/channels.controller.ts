@@ -1,6 +1,8 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import {
+  type ChannelDetailsResponse,
+  ChannelDetailsResponseSchema,
   type ChannelIdParams,
   ChannelIdParamsSchema,
   ChannelNameConflictResponseSchema,
@@ -13,6 +15,8 @@ import {
   ListChannelsResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
+  type UpdateChannelRequest,
+  UpdateChannelRequestSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
@@ -76,7 +80,7 @@ export class ChannelsController {
   @Get('channels/:channelId')
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Get a channel by id', operationId: 'Channel_getById' })
-  @ApiZodResponse(200, 'Channel', ChannelResponseSchema)
+  @ApiZodResponse(200, 'Channel', ChannelDetailsResponseSchema)
   @ApiZodResponse(400, 'Invalid workspace slug or channel id', ValidationErrorResponse)
   @ApiZodResponse(
     401,
@@ -87,7 +91,35 @@ export class ChannelsController {
   getChannel(
     @Param({ schema: ChannelIdParamsSchema }) { slug, channelId }: ChannelIdParams,
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<ChannelResponse> {
+  ): Promise<ChannelDetailsResponse> {
     return this.channelsService.getChannel(slug, channelId, user.id);
+  }
+
+  @Patch('channels/:channelId')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Update a channel: rename, change description, or archive',
+    operationId: 'Channel_update',
+  })
+  @ApiZodResponse(200, 'Channel updated', ChannelResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid channel fields, workspace slug or channel id',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Channel update forbidden or channel is archived', HttpErrorResponse)
+  @ApiZodResponse(404, 'Channel not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'Channel name is already in use', ChannelNameConflictResponseSchema)
+  updateChannel(
+    @Param({ schema: ChannelIdParamsSchema }) { slug, channelId }: ChannelIdParams,
+    @Body({ schema: UpdateChannelRequestSchema }) body: UpdateChannelRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ChannelResponse> {
+    return this.channelsService.updateChannel(slug, channelId, body, user.id);
   }
 }

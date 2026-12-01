@@ -59,6 +59,8 @@ export const Default: Story = {
         name: 'общий',
         description: 'Общие обсуждения команды: новости, вопросы, объявления.',
         type: 'PUBLIC',
+        archivedAt: null,
+        canManageChannel: true,
       }),
     ),
   ),
@@ -91,6 +93,22 @@ export const ServerError: Story = {
     workspaceDetailsHandler,
     http.get(channelUrl, () =>
       HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+    ),
+  ),
+};
+
+export const Archived: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    http.get(channelUrl, () =>
+      HttpResponse.json({
+        id: CHANNEL_ID,
+        name: 'общий',
+        description: 'Архивный канал.',
+        type: 'PUBLIC',
+        archivedAt: '2026-11-30T12:00:00.000Z',
+        canManageChannel: false,
+      }),
     ),
   ),
 };

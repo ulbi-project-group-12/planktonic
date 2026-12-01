@@ -72,14 +72,15 @@ export class MessagesRepository {
    * spends no transaction, so a retry storm does not queue behind real sends. It is not the guard;
    * two concurrent requests both miss it, and the index decides between them.
    *
-   * Returns null when the channel does not exist.
+   * The UPDATE also checks `archived_at IS NULL`; an archived channel returns `'archived'` so the
+   * service can answer 403 before publishing anything (UL-180). A missing channel returns `null`.
    */
   async create(
     channelId: string,
     authorId: string,
     clientMsgId: string,
     body: string,
-  ): Promise<CreateMessageRowResult | null> {
+  ): Promise<CreateMessageRowResult | null | 'archived'> {
     const earlier = await this.findByKey(authorId, clientMsgId);
     if (earlier !== null) {
       return { row: earlier, created: false };
@@ -88,15 +89,19 @@ export class MessagesRepository {
       const row = await this.prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw<{ last_seq: bigint }[]>`
           UPDATE channels SET last_seq = last_seq + 1
-          WHERE id = ${channelId}::uuid
+          WHERE id = ${channelId}::uuid AND archived_at IS NULL
           RETURNING last_seq`;
         const seq = rows[0]?.last_seq;
         if (seq === undefined) {
-          return null;
+          // Distinguish "archived" from "missing" so the service can pick the right HTTP status.
+          const [check] = await tx.$queryRaw<{ archived_at: Date | null }[]>`
+            SELECT archived_at FROM channels WHERE id = ${channelId}::uuid`;
+          return check ? 'archived' : null;
         }
         return tx.message.create({ data: { channelId, authorId, clientMsgId, body, seq } });
       });
-      return row === null ? null : { row, created: true };
+      if (row === null || row === 'archived') return row;
+      return { row, created: true };
     } catch (error) {
       if (!isUniqueViolation(error)) {
         throw error;

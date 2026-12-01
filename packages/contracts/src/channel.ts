@@ -18,26 +18,33 @@ export type ChannelType = z.infer<typeof ChannelType>;
 export const CHANNEL_NAME_MAX_LENGTH = 80;
 export const CHANNEL_DESCRIPTION_MAX_LENGTH = 1_000;
 
+const NUL = '\u0000';
+
+/** Shared channel name rules: trimmed, non-empty, limited length, no NUL (UL-178, UL-180). */
+export const ChannelNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(CHANNEL_NAME_MAX_LENGTH)
+  .refine((name) => !name.includes(NUL), 'Name must not contain a null character');
+
+/** Shared channel description rules: trimmed, limited length, no NUL (UL-178, UL-180). */
+export const ChannelDescriptionSchema = z
+  .string()
+  .trim()
+  .max(CHANNEL_DESCRIPTION_MAX_LENGTH)
+  .refine(
+    (description) => !description.includes(NUL),
+    'Description must not contain a null character',
+  );
+
 /**
  * Body of `POST` a channel. UL-178 opens only public channels of a project, so the type is not
  * asked for: a channel created here is `PUBLIC`.
  */
 export const CreateChannelRequestSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(CHANNEL_NAME_MAX_LENGTH)
-    .refine((name) => !name.includes('\u0000'), 'Name must not contain a null character'),
-  description: z
-    .string()
-    .trim()
-    .max(CHANNEL_DESCRIPTION_MAX_LENGTH)
-    .refine(
-      (description) => !description.includes('\u0000'),
-      'Description must not contain a null character',
-    )
-    .default(''),
+  name: ChannelNameSchema,
+  description: ChannelDescriptionSchema.default(''),
 });
 
 export type CreateChannelRequest = z.infer<typeof CreateChannelRequestSchema>;
@@ -47,13 +54,37 @@ export const ChannelResponseSchema = z.object({
   name: z.string(),
   description: z.string(),
   type: ChannelType,
+  archivedAt: z.iso.datetime().nullable(),
 });
 
 export type ChannelResponse = z.infer<typeof ChannelResponseSchema>;
 
+export const ChannelDetailsResponseSchema = ChannelResponseSchema.extend({
+  canManageChannel: z.boolean(),
+});
+
+export type ChannelDetailsResponse = z.infer<typeof ChannelDetailsResponseSchema>;
+
 export const ListChannelsResponseSchema = z.array(ChannelResponseSchema);
 
 export type ListChannelsResponse = z.infer<typeof ListChannelsResponseSchema>;
+
+/**
+ * Body of `PATCH /workspaces/:slug/channels/:channelId` (UL-180). All fields are optional, but at
+ * least one must be present. `archived` accepts only `true`: unarchiving is a separate product
+ * decision (ADR-0002 §5).
+ */
+export const UpdateChannelRequestSchema = z
+  .strictObject({
+    name: ChannelNameSchema.optional(),
+    description: ChannelDescriptionSchema.optional(),
+    archived: z.literal(true).optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'At least one field must be provided',
+  });
+
+export type UpdateChannelRequest = z.infer<typeof UpdateChannelRequestSchema>;
 
 /**
  * Path params of `GET /workspaces/:slug/channels/:channelId`. The slug scopes the lookup, so an id

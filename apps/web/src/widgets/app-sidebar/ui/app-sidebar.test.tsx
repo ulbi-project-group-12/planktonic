@@ -343,6 +343,32 @@ describe('channel section', () => {
     expect(screen.queryByRole('link', { name: /Создать канал/ })).not.toBeInTheDocument();
   });
 
+  it('shows an archive label next to an archived channel', async () => {
+    await postWorkspace({ name: 'Archive Team', slug: 'archive-team' });
+    await postProject('archive-team', { name: 'Web App', key: 'WEB' });
+    const archived = await postChannel('archive-team', 'WEB', { name: 'старое' });
+    server.use(
+      http.get('/api/workspaces/archive-team/projects/WEB/channels', () =>
+        HttpResponse.json([
+          {
+            id: archived.id,
+            name: 'старое',
+            description: '',
+            type: 'PUBLIC',
+            archivedAt: '2026-11-30T12:00:00.000Z',
+          },
+        ]),
+      ),
+    );
+    params = { workspaceSlug: 'archive-team' };
+    renderWithApi(<AppSidebar />);
+
+    const channels = await screen.findByRole('navigation', { name: 'Каналы проекта' });
+    const link = within(channels).getByRole('link', { name: /старое/ });
+    expect(link).toBeInTheDocument();
+    expect(within(link).getByText('Архив')).toBeInTheDocument();
+  });
+
   it('tells quietly when the channel list fails to load', async () => {
     await postWorkspace({ name: 'Chan Err Team', slug: 'chan-err-team' });
     await postProject('chan-err-team', { name: 'Web App', key: 'WEB' });

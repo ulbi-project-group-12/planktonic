@@ -1,5 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import type { ChannelType, ProjectRole, WsRole } from '../../generated/prisma/enums.js';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type {
+  ChannelRole,
+  ChannelType,
+  ProjectRole,
+  WsRole,
+} from '../../generated/prisma/enums.js';
 import { AccessRepository } from './access.repository.js';
 
 const OWNER = 'OWNER' satisfies WsRole;
@@ -29,7 +34,8 @@ export type Permission =
   | 'project.read'
   | 'project.update'
   | 'channel.read'
-  | 'channel.create';
+  | 'channel.create'
+  | 'channel.manage';
 
 /** What `channel.read` and `assertCanRead` decide on: the channel row's access-relevant fields. */
 export interface ChannelAccess {
@@ -37,6 +43,7 @@ export interface ChannelAccess {
   type: ChannelType;
   workspaceId: string;
   projectId: string | null;
+  archivedAt: Date | null;
 }
 
 export interface AccessScope {
@@ -120,6 +127,27 @@ export class AccessService {
       return this.isProjectMember(user, workspaceId, projectId);
     }
 
+    if (permission === 'channel.manage') {
+      const channel =
+        scope.channel ??
+        (scope.channelId === undefined ? null : await this.repository.findChannel(scope.channelId));
+      if (!channel || !(await this.canReadChannel(user, channel))) return false;
+      const [workspaceRole, projectRole, channelRole] = await Promise.all([
+        this.getWorkspaceRole(user, channel.workspaceId),
+        channel.projectId === null
+          ? Promise.resolve(null)
+          : this.repository.findProjectRole(user.id, channel.workspaceId, channel.projectId),
+        this.repository.findChannelRole(user.id, channel.id),
+      ]);
+      return this.canManageChannel(
+        workspaceRole,
+        projectRole,
+        channelRole,
+        channel.type,
+        channel.archivedAt,
+      );
+    }
+
     const { workspaceId, targetRole, targetUserId, newRole } = scope;
     if (!isWorkspacePermission(permission) || !workspaceId) return false;
 
@@ -152,6 +180,34 @@ export class AccessService {
   /** The `project.update` row of ADR-0002 §3 for roles already read under a row lock. */
   canUpdateProject(workspaceRole: WsRole, projectRole: ProjectRole | null): boolean {
     return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole === ADMIN;
+  }
+
+  /**
+   * The channel management row of ADR-0002 §5 for roles already read under a row lock.
+   * `DM` and `GROUP` are never manageable through the API; archived channels are read-only.
+   */
+  canManageChannel(
+    workspaceRole: WsRole | null,
+    projectRole: ProjectRole | null,
+    channelRole: ChannelRole | null,
+    channelType: ChannelType,
+    archivedAt: Date | null,
+  ): boolean {
+    if (archivedAt !== null) return false;
+    if (channelType === 'DM' || channelType === 'GROUP') return false;
+    // Active workspace membership is mandatory for every channel management path (ADR-0002 §1).
+    if (workspaceRole === null) return false;
+    if (
+      workspaceRole === OWNER ||
+      workspaceRole === ADMIN ||
+      projectRole === ADMIN ||
+      channelRole === ADMIN
+    ) {
+      // `PUBLIC` needs project membership; `PRIVATE` also needs direct channel membership.
+      if (projectRole === null) return false;
+      return channelType === 'PUBLIC' || channelRole !== null;
+    }
+    return false;
   }
 
   /** The `project.create` row of the matrix for a role already read under a row lock. */
@@ -222,6 +278,18 @@ export class AccessService {
     const channel = await this.repository.findChannel(channelId);
     if (!channel || !(await this.canReadChannel(user, channel))) {
       throw new NotFoundException('Channel not found');
+    }
+    return channel;
+  }
+
+  /**
+   * The channel the user may write to. Reuses `assertCanRead`, then forbids archived channels
+   * with 403 — they stay readable, but messages and settings are frozen (ADR-0002 §5).
+   */
+  async assertCanWrite(user: { id: string }, channelId: string) {
+    const channel = await this.assertCanRead(user, channelId);
+    if (channel.archivedAt !== null) {
+      throw new ForbiddenException('Channel is archived');
     }
     return channel;
   }
