@@ -1,11 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { isApiError, type InviteList200Item } from '@/shared/api';
+import { useFormatter, useTranslations } from 'next-intl';
+import { isApiError, useApiErrorText, type InviteList200Item } from '@/shared/api';
 import { Button, Chip, Modal, Table, type TableColumn } from '@/shared/ui';
 import { useRevokeInvite } from '../api/revoke-invite';
-import { formatInviteExpiresAt } from '../model/invite-time';
-import { WORKSPACE_ROLE_LABEL } from '../model/roles';
+import { browserTimeZone, formatInviteExpiresAt } from '../model/invite-time';
 
 type ActiveInvite = InviteList200Item;
 
@@ -22,6 +22,11 @@ export function ActiveInvitesTable({
   now,
   onError,
 }: ActiveInvitesTableProps) {
+  const t = useTranslations('members');
+  const tCommon = useTranslations('common');
+  const errorText = useApiErrorText();
+  const format = useFormatter();
+  const [timeZone] = useState(browserTimeZone);
   const revokeInvite = useRevokeInvite(workspaceSlug);
   const [revokeTarget, setRevokeTarget] = useState<ActiveInvite | null>(null);
 
@@ -35,9 +40,7 @@ export function ActiveInvitesTable({
     setRevokeTarget(null);
     revokeInvite.mutateAsync({ inviteId: target.id }).catch((error: unknown) => {
       onError(
-        isApiError(error)
-          ? 'Сервер ответил ошибкой. Попробуйте ещё раз чуть позже.'
-          : 'Проверьте подключение к сети и попробуйте ещё раз.',
+        isApiError(error) ? errorText({ code: 'server.internal' }) : tCommon('errors.network'),
       );
     });
   };
@@ -45,28 +48,28 @@ export function ActiveInvitesTable({
   const columns: TableColumn<ActiveInvite>[] = [
     {
       id: 'role',
-      header: 'Роль',
+      header: t('activeInvites.columnRole'),
       width: 120,
-      accessor: (invite) => WORKSPACE_ROLE_LABEL[invite.role],
+      accessor: (invite) => t(`roles.${invite.role}`),
       cell: (invite) => (
         <Chip palette={invite.role === 'ADMIN' ? 'info' : 'brand'} fill="subtle">
-          {WORKSPACE_ROLE_LABEL[invite.role]}
+          {t(`roles.${invite.role}`)}
         </Chip>
       ),
     },
     {
       id: 'createdBy',
-      header: 'Кто создал',
+      header: t('activeInvites.columnCreatedBy'),
       accessor: (invite) => invite.createdBy.name,
       sortable: true,
     },
     {
       id: 'expiresAt',
-      header: 'Действует до',
+      header: t('activeInvites.columnExpiresAt'),
       accessor: (invite) => invite.expiresAt,
       sortable: true,
       sortType: 'date',
-      cell: (invite) => formatInviteExpiresAt(invite.expiresAt, now),
+      cell: (invite) => formatInviteExpiresAt(format, invite.expiresAt, now, timeZone),
     },
     {
       id: 'revoke',
@@ -80,12 +83,12 @@ export function ActiveInvitesTable({
           size="s"
           loading={isRevoking(invite)}
           disabled={revokeInvite.isPending}
-          aria-label={`Отозвать приглашение для роли ${WORKSPACE_ROLE_LABEL[invite.role]}`}
+          aria-label={t('activeInvites.revokeLabel', { role: t(`roles.${invite.role}`) })}
           onClick={() => {
             setRevokeTarget(invite);
           }}
         >
-          Отозвать
+          {t('activeInvites.revoke')}
         </Button>
       ),
     },
@@ -97,10 +100,10 @@ export function ActiveInvitesTable({
         data={invites}
         columns={columns}
         rowKey={(invite) => invite.id}
-        caption="Активные приглашения"
+        caption={t('activeInvites.title')}
         empty={
           <div className="px-3 py-8 text-center text-body-s text-fg-muted">
-            Нет активных приглашений
+            {t('activeInvites.empty')}
           </div>
         }
       />
@@ -110,22 +113,23 @@ export function ActiveInvitesTable({
         onClose={() => {
           setRevokeTarget(null);
         }}
-        title="Отозвать приглашение?"
+        title={t('activeInvites.confirmTitle')}
         size="s"
         secondaryAction={{
-          label: 'Отмена',
+          label: tCommon('actions.cancel'),
           onClick: () => {
             setRevokeTarget(null);
           },
         }}
-        primaryAction={{ label: 'Отозвать', palette: 'danger', onClick: confirmRevoke }}
+        primaryAction={{
+          label: t('activeInvites.revoke'),
+          palette: 'danger',
+          onClick: confirmRevoke,
+        }}
       >
-        {revokeTarget ? (
-          <>
-            Ссылка для роли «{WORKSPACE_ROLE_LABEL[revokeTarget.role]}» перестанет работать.
-            Участники, которые уже приняли её, останутся в пространстве.
-          </>
-        ) : null}
+        {revokeTarget
+          ? t('activeInvites.confirmBody', { role: t(`roles.${revokeTarget.role}`) })
+          : null}
       </Modal>
     </>
   );

@@ -80,17 +80,17 @@ const interactiveHandlers = () => {
 };
 
 export const OwnerView: Story = {
-  name: 'Владелец — смена ролей',
+  name: 'Owner — changes roles',
   loaders: withApiMocks(viewerRoleHandler('OWNER'), ...interactiveHandlers()),
 };
 
 export const AdminView: Story = {
-  name: 'Админ — только чтение',
+  name: 'Admin — read only',
   loaders: withApiMocks(viewerRoleHandler('ADMIN'), membersHandler),
 };
 
 export const MemberView: Story = {
-  name: 'Участник — только чтение',
+  name: 'Member — read only',
   loaders: withApiMocks(viewerRoleHandler('MEMBER'), membersHandler),
 };
 
@@ -122,7 +122,7 @@ export const NoRights: Story = {
 };
 
 export const ChangeError: Story = {
-  name: 'Ошибка смены роли',
+  name: 'Role change error',
   loaders: withApiMocks(
     viewerRoleHandler('OWNER'),
     membersHandler,
@@ -137,4 +137,11 @@ export const Empty: Story = {
     viewerRoleHandler('OWNER'),
     http.get(`*/api/workspaces/${SLUG}/members`, () => HttpResponse.json([])),
   ),
+};
+
+/** The owner's view in Russian, whatever the toolbar says. */
+export const OwnerViewRussian: Story = {
+  name: 'Owner — changes roles (Russian)',
+  globals: { locale: 'ru' },
+  loaders: OwnerView.loaders,
 };

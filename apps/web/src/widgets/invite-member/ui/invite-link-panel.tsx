@@ -2,12 +2,13 @@
 
 import type { InviteRole } from '@app/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { routes } from '@/shared/config';
 import { copyTextToClipboard } from '@/shared/lib';
 import { Alert, Button, Field, Input, Select } from '@/shared/ui';
 import type { InviteCreate201 } from '@/shared/api';
 import { useCreateInvite } from '../api/create-invite';
-import { invitableRoles, WORKSPACE_ROLE_LABEL, type WorkspaceRole } from '../model/roles';
+import { invitableRoles, type WorkspaceRole } from '../model/roles';
 
 const COPY_RESET_MS = 2000;
 
@@ -15,7 +16,7 @@ interface InviteLinkPanelProps {
   workspaceSlug: string;
   /** Role of the inviting user — it bounds the select (ADR-0002 §2). */
   inviterRole: WorkspaceRole;
-  /** Hint under the link field; the wizard adds a skip note to the default. */
+  /** Hint under the link field, already translated; the wizard adds a skip note to the default. */
   linkHint?: string;
 }
 
@@ -24,11 +25,8 @@ interface InviteLinkPanelProps {
  * link — the dialog remounts it on every open, the create-workspace wizard on entering
  * step 2, so no reset bookkeeping is needed here.
  */
-export function InviteLinkPanel({
-  workspaceSlug,
-  inviterRole,
-  linkHint = 'Ссылку можно использовать только один раз',
-}: InviteLinkPanelProps) {
+export function InviteLinkPanel({ workspaceSlug, inviterRole, linkHint }: InviteLinkPanelProps) {
+  const t = useTranslations('members');
   const roles = invitableRoles(inviterRole);
   const [role, setRole] = useState<InviteRole>('MEMBER');
   const [invite, setInvite] = useState<InviteCreate201>();
@@ -114,7 +112,7 @@ export function InviteLinkPanel({
     const copiedToClipboard = await copyTextToClipboard(link);
     if (request !== requestRef.current) return;
     if (!copiedToClipboard) {
-      setCopyError('Не удалось скопировать — выделите ссылку и скопируйте вручную.');
+      setCopyError(t('invite.copyFailed'));
       return;
     }
     setCopied(true);
@@ -127,9 +125,9 @@ export function InviteLinkPanel({
 
   return (
     <div className="flex flex-col gap-4">
-      <Field label="Роль участника" hint="Роль, с которой человек войдёт в пространство">
+      <Field label={t('invite.role')} hint={t('invite.roleHint')}>
         <Select
-          options={roles.map((r) => ({ value: r, label: WORKSPACE_ROLE_LABEL[r] }))}
+          options={roles.map((r) => ({ value: r, label: t(`roles.${r}`) }))}
           value={[role]}
           onValueChange={handleRoleChange}
           disabled={state === 'pending' || roles.length <= 1}
@@ -138,9 +136,9 @@ export function InviteLinkPanel({
       {state === 'error' && (
         <Alert
           palette="danger"
-          title="Не удалось создать ссылку."
+          title={t('invite.linkFailed')}
           action={{
-            label: 'Попробовать ещё раз',
+            label: t('invite.tryAgain'),
             onClick: () => {
               requestInvite(role);
             },
@@ -148,13 +146,13 @@ export function InviteLinkPanel({
         />
       )}
       {copyError && <Alert palette="danger" title={copyError} />}
-      <Field label="Invite-ссылка" hint={linkHint}>
+      <Field label={t('invite.link')} hint={linkHint ?? t('invite.linkHint')}>
         <div className="flex items-center gap-2">
           <Input
             readOnly
             value={link ?? ''}
-            placeholder={state === 'pending' ? 'Создаём ссылку…' : 'Ссылка не создана'}
-            aria-label="Invite-ссылка"
+            placeholder={state === 'pending' ? t('invite.creating') : t('invite.notCreated')}
+            aria-label={t('invite.link')}
             onFocus={(event) => {
               event.currentTarget.select();
             }}
@@ -166,7 +164,7 @@ export function InviteLinkPanel({
               void copyLink();
             }}
           >
-            {copied ? 'Скопировано' : 'Копировать'}
+            {copied ? t('invite.copied') : t('invite.copy')}
           </Button>
         </div>
       </Field>
