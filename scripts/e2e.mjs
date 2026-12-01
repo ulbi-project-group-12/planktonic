@@ -53,6 +53,10 @@ const childEnv = {
     process.env.E2E_JWT_ACCESS_SECRET ?? 'e2e-access-token-secret-for-playwright-tests',
   JWT_REFRESH_SECRET:
     process.env.E2E_JWT_REFRESH_SECRET ?? 'e2e-refresh-token-secret-for-playwright-tests',
+  // Letters are logged, never sent: a RESEND_API_KEY or SMTP_URL in a developer's .env must not
+  // make a test registration mail anyone. Links in them point at the e2e web app.
+  MAIL_TRANSPORT: 'log',
+  APP_PUBLIC_URL: `http://127.0.0.1:${webPort}`,
   NEXT_PUBLIC_API_MOCKING: '',
   NEXT_TELEMETRY_DISABLED: '1',
   E2E_BASE_URL: `http://127.0.0.1:${webPort}`,

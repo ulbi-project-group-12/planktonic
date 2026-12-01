@@ -20,8 +20,13 @@ pnpm e2e
 - uses a separate database `app_e2e`, Redis logical database `2`, web port `3100` and api port
   `3101` by default;
 - applies migrations and runs the dev seed;
+- runs the api with `MAIL_TRANSPORT=log`, so a mail key in your `.env` never sends a real letter;
 - starts the api and web dev servers through Playwright's `webServer` management and stops them
   after the run.
+
+If a default port is taken, set `E2E_WEB_PORT` / `E2E_API_PORT`; the run fails fast instead of
+testing whatever already listens there. `E2E_REUSE_SERVERS=true` reuses api and web servers you
+started yourself on those ports (faster iterations while writing a test).
 
 Repeat runs must pass: the harness never drops or truncates the database, and tests generate
 unique data. Override the `E2E_*` connection variables only for a deliberate custom stand, never
@@ -36,10 +41,12 @@ than pinning a different Playwright version.
 The dev seed creates two users with obviously dev-only credentials. They exist only for local
 and throwaway CI databases:
 
-| User   | Email                      | Password                    | Role in `E2E Workspace` |
-| ------ | -------------------------- | --------------------------- | ----------------------- |
-| Owner  | `e2e-owner@users.invalid`  | `e2e-owner-dev-passphrase`  | owner                   |
-| Member | `e2e-member@users.invalid` | `e2e-member-dev-passphrase` | member                  |
+| User   | Email                  | Password              | Role in workspace `dev` |
+| ------ | ---------------------- | --------------------- | ----------------------- |
+| Owner  | `owner@users.invalid`  | `owner-dev-password`  | owner                   |
+| Member | `member@users.invalid` | `member-dev-password` | member                  |
+
+These are the UL-156 seed users (`apps/api/prisma/seed.ts`); `support/seed-users.ts` mirrors them.
 
 `auth.setup.ts` signs in as the member. Use these accounts as stable entry points, not as objects
 of destructive changes: a later test must still be able to sign in as them.
@@ -61,9 +68,13 @@ and overrides the state with an empty one because its subject is the login form 
 
 ## Rules for new tests
 
-1. **Use accessible locators.** Prefer `getByRole`, `getByLabel` and `getByText` with the text a
-   user can see. Do not depend on generated classes, CSS module names or DOM depth. This keeps
-   tests stable when markup is refactored and also checks that controls expose accessible names.
+1. **Use accessible locators.** Prefer `getByRole` and `getByLabel`; reach for `getByTestId` only
+   when a control has no accessible name. Do not depend on generated classes, CSS module names or
+   DOM depth. This keeps tests stable when markup is refactored and also checks that controls
+   expose accessible names.
+   **Take names from the catalog, not from literals:** `t('auth.login.form.submit')` from
+   `support/messages.ts` reads `apps/web/messages/en`, and the browser is pinned to `en-US` in
+   `playwright.config.ts`. A copy edit then never breaks a test, and no test hard-codes UI text.
 2. **Never sleep on a timer.** Do not use `waitForTimeout`. Wait for a URL, a network response,
    or the visibility of a concrete element. Timer sleeps make tests both slow and flaky.
 3. **Each test prepares its own data.** Use unique generated emails, names and slugs. Do not edit

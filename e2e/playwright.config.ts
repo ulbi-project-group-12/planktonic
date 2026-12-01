@@ -3,6 +3,9 @@ import { defineConfig, devices } from '@playwright/test';
 const webPort = process.env.E2E_WEB_PORT ?? '3100';
 const apiPort = process.env.E2E_API_PORT ?? '3101';
 const baseURL = process.env.E2E_BASE_URL ?? `http://127.0.0.1:${webPort}`;
+// Reusing a server that already answers on the port is opt-in: a default port taken by another
+// local app would otherwise be tested instead of this one. With reuse off, a taken port fails fast.
+const reuseExistingServer = process.env.E2E_REUSE_SERVERS === 'true';
 
 export default defineConfig({
   testDir: './tests',
@@ -17,6 +20,9 @@ export default defineConfig({
     : [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL,
+    // The app picks its language from Accept-Language; tests read their accessible names from the
+    // English catalog (support/messages.ts), so every browser context is pinned to English.
+    locale: 'en-US',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -41,7 +47,7 @@ export default defineConfig({
       command: 'pnpm --filter @app/api dev',
       url: `http://127.0.0.1:${apiPort}/api/health/ready`,
       timeout: 180_000,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer,
       stdout: 'pipe',
       stderr: 'pipe',
     },
@@ -49,7 +55,7 @@ export default defineConfig({
       command: `pnpm --filter @app/web exec next dev -H 127.0.0.1 -p ${webPort}`,
       url: `http://127.0.0.1:${webPort}/login`,
       timeout: 180_000,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer,
       stdout: 'pipe',
       stderr: 'pipe',
     },
