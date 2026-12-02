@@ -52,6 +52,51 @@ export class SessionRepository {
     });
   }
 
+  findActiveByUserId(userId: string) {
+    return this.prisma.session.findMany({
+      where: {
+        userId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { lastUsedAt: 'desc' },
+      select: {
+        id: true,
+        browser: true,
+        os: true,
+        createdAt: true,
+        lastUsedAt: true,
+      },
+    });
+  }
+
+  /** Revokes every active session of the user except `keepSessionId` and returns their ids. */
+  async revokeOtherOwned(userId: string, keepSessionId: string, now: Date): Promise<string[]> {
+    return this.prisma.$transaction(async (tx) => {
+      const others = await tx.session.findMany({
+        where: {
+          userId,
+          id: { not: keepSessionId },
+          revokedAt: null,
+          expiresAt: { gt: now },
+        },
+        select: { id: true },
+      });
+      if (others.length === 0) return [];
+
+      const ids = others.map((session) => session.id);
+      await tx.session.updateMany({
+        where: {
+          id: { in: ids },
+          userId,
+          revokedAt: null,
+        },
+        data: { revokedAt: now },
+      });
+      return ids;
+    });
+  }
+
   async rotateRefreshToken(
     id: string,
     oldHash: string,

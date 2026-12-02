@@ -1,0 +1,156 @@
+import { HttpException } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
+import type { SessionRepository } from './session.repository.js';
+import type { SessionRevocationStore } from './session-revocation.store.js';
+import { SessionsService } from './sessions.service.js';
+
+const USER = '019a8f00-0000-7000-8000-000000000001';
+const CURRENT_SESSION = '019a8f00-0000-7000-8000-000000000002';
+const OTHER_SESSION = '019a8f00-0000-7000-8000-000000000003';
+const THIRD_SESSION = '019a8f00-0000-7000-8000-000000000004';
+
+function setup() {
+  const sessions = {
+    findActiveByUserId: vi.fn(),
+    revokeOwned: vi.fn(),
+    revokeOtherOwned: vi.fn(),
+  };
+  const revocationStore = {
+    markRevoked: vi.fn().mockResolvedValue(undefined),
+  };
+  const sockets = {
+    disconnectSession: vi.fn(),
+  };
+  const service = new SessionsService(
+    sessions as unknown as SessionRepository,
+    revocationStore as unknown as SessionRevocationStore,
+    sockets,
+  );
+  return { service, sessions, revocationStore, sockets };
+}
+
+describe('SessionsService', () => {
+  describe('list', () => {
+    it('maps active sessions and marks the current session', async () => {
+      const { service, sessions } = setup();
+      const signedIn = new Date('2026-12-01T10:00:00.000Z');
+      const lastActive = new Date('2026-12-02T12:00:00.000Z');
+      sessions.findActiveByUserId.mockResolvedValue([
+        {
+          id: OTHER_SESSION,
+          browser: 'Firefox 132',
+          os: 'Linux',
+          createdAt: signedIn,
+          lastUsedAt: lastActive,
+        },
+        {
+          id: CURRENT_SESSION,
+          browser: 'Chrome 131',
+          os: 'Windows 10.0',
+          createdAt: signedIn,
+          lastUsedAt: signedIn,
+        },
+      ]);
+
+      const result = await service.list(USER, CURRENT_SESSION);
+
+      expect(sessions.findActiveByUserId).toHaveBeenCalledExactlyOnceWith(USER);
+      expect(result).toEqual([
+        {
+          id: OTHER_SESSION,
+          browser: 'Firefox 132',
+          os: 'Linux',
+          signedInAt: '2026-12-01T10:00:00.000Z',
+          lastActiveAt: '2026-12-02T12:00:00.000Z',
+          isCurrent: false,
+        },
+        {
+          id: CURRENT_SESSION,
+          browser: 'Chrome 131',
+          os: 'Windows 10.0',
+          signedInAt: '2026-12-01T10:00:00.000Z',
+          lastActiveAt: '2026-12-01T10:00:00.000Z',
+          isCurrent: true,
+        },
+      ]);
+    });
+  });
+
+  describe('revokeOne', () => {
+    it('revokes an owned other session, adds it to denylist and disconnects sockets', async () => {
+      const { service, sessions, revocationStore, sockets } = setup();
+      sessions.revokeOwned.mockResolvedValue({ count: 1 });
+
+      await expect(service.revokeOne(USER, OTHER_SESSION, CURRENT_SESSION)).resolves.toEqual({});
+
+      expect(sessions.revokeOwned).toHaveBeenCalledWith(OTHER_SESSION, USER, expect.any(Date));
+      expect(revocationStore.markRevoked).toHaveBeenCalledExactlyOnceWith([OTHER_SESSION]);
+      expect(sockets.disconnectSession).toHaveBeenCalledExactlyOnceWith(OTHER_SESSION);
+    });
+
+    it('refuses revoking the current session with 400', async () => {
+      const { service, sessions, revocationStore, sockets } = setup();
+
+      await expect(service.revokeOne(USER, CURRENT_SESSION, CURRENT_SESSION)).rejects.toMatchObject(
+        {
+          status: 400,
+        },
+      );
+      expect(sessions.revokeOwned).not.toHaveBeenCalled();
+      expect(revocationStore.markRevoked).not.toHaveBeenCalled();
+      expect(sockets.disconnectSession).not.toHaveBeenCalled();
+    });
+
+    it('throws 404 auth.session_not_found when the session does not exist or belongs to another user', async () => {
+      const { service, sessions, revocationStore, sockets } = setup();
+      sessions.revokeOwned.mockResolvedValue({ count: 0 });
+
+      try {
+        await service.revokeOne(USER, OTHER_SESSION, CURRENT_SESSION);
+        expect.fail('Expected 404 error');
+      } catch (error) {
+        expect(error).toBeInstanceOf(HttpException);
+        expect((error as HttpException).getStatus()).toBe(404);
+        expect((error as HttpException).getResponse()).toMatchObject({
+          code: 'auth.session_not_found',
+        });
+      }
+      expect(revocationStore.markRevoked).not.toHaveBeenCalled();
+      expect(sockets.disconnectSession).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('revokeOthers', () => {
+    it('revokes all other active sessions, marks them in Redis and disconnects their sockets', async () => {
+      const { service, sessions, revocationStore, sockets } = setup();
+      sessions.revokeOtherOwned.mockResolvedValue([OTHER_SESSION, THIRD_SESSION]);
+
+      const result = await service.revokeOthers(USER, CURRENT_SESSION);
+
+      expect(result).toEqual({ revokedCount: 2 });
+      expect(sessions.revokeOtherOwned).toHaveBeenCalledWith(
+        USER,
+        CURRENT_SESSION,
+        expect.any(Date),
+      );
+      expect(revocationStore.markRevoked).toHaveBeenCalledExactlyOnceWith([
+        OTHER_SESSION,
+        THIRD_SESSION,
+      ]);
+      expect(sockets.disconnectSession).toHaveBeenCalledTimes(2);
+      expect(sockets.disconnectSession).toHaveBeenNthCalledWith(1, OTHER_SESSION);
+      expect(sockets.disconnectSession).toHaveBeenNthCalledWith(2, THIRD_SESSION);
+    });
+
+    it('skips Redis and sockets when no other active sessions exist', async () => {
+      const { service, sessions, revocationStore, sockets } = setup();
+      sessions.revokeOtherOwned.mockResolvedValue([]);
+
+      await expect(service.revokeOthers(USER, CURRENT_SESSION)).resolves.toEqual({
+        revokedCount: 0,
+      });
+      expect(revocationStore.markRevoked).not.toHaveBeenCalled();
+      expect(sockets.disconnectSession).not.toHaveBeenCalled();
+    });
+  });
+});

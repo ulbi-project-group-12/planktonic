@@ -33,6 +33,7 @@ export class AuthGuard implements CanActivate {
     }
 
     request.user = access.user;
+    request.sessionId = access.sessionId;
     return true;
   }
 }

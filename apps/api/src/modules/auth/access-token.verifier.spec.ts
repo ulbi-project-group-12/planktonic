@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AccessTokenVerifier } from './access-token.verifier.js';
 import { AuthRepository } from './auth.repository.js';
 import { SessionRepository } from './session/session.repository.js';
+import { SessionRevocationStore } from './session/session-revocation.store.js';
 
 const secret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000004';
@@ -32,6 +33,7 @@ async function setup(configured: string | undefined = secret) {
   const jwt = new JwtService({ secret });
   const findUser = vi.fn<AuthRepository['findActiveById']>().mockResolvedValue(profile);
   const findSession = vi.fn<SessionRepository['findActiveById']>().mockResolvedValue(session);
+  const isRevoked = vi.fn<SessionRevocationStore['isRevoked']>().mockResolvedValue(false);
   const moduleRef = await Test.createTestingModule({
     providers: [
       AccessTokenVerifier,
@@ -39,11 +41,12 @@ async function setup(configured: string | undefined = secret) {
       { provide: ConfigService, useValue: { get: () => configured } },
       { provide: AuthRepository, useValue: { findActiveById: findUser } },
       { provide: SessionRepository, useValue: { findActiveById: findSession } },
+      { provide: SessionRevocationStore, useValue: { isRevoked } },
     ],
   }).compile();
   const token = (claims: object = { sub: userId, sid: sessionId }, options: object = {}) =>
     jwt.signAsync(claims, { expiresIn: '15m', ...options });
-  return { verifier: moduleRef.get(AccessTokenVerifier), token, findUser, findSession };
+  return { verifier: moduleRef.get(AccessTokenVerifier), token, findUser, findSession, isRevoked };
 }
 
 describe('AccessTokenVerifier.verify', () => {
@@ -54,7 +57,15 @@ describe('AccessTokenVerifier.verify', () => {
     expect(findSession).toHaveBeenCalledExactlyOnceWith(sessionId);
     expect(findUser).toHaveBeenCalledExactlyOnceWith(userId);
   });
+  it('rejects a session present in the revocation denylist without hitting the database', async () => {
+    const { verifier, token, isRevoked, findSession, findUser } = await setup();
+    isRevoked.mockResolvedValue(true);
 
+    await expect(verifier.verify(await token())).resolves.toBeNull();
+    expect(isRevoked).toHaveBeenCalledExactlyOnceWith(sessionId);
+    expect(findSession).not.toHaveBeenCalled();
+    expect(findUser).not.toHaveBeenCalled();
+  });
   it('returns only the public profile fields of the user row', async () => {
     const { verifier, token, findUser } = await setup();
     findUser.mockResolvedValue({ ...profile, passwordHash: 'secret' } as typeof profile);

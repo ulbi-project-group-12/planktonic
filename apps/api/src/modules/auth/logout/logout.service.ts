@@ -6,6 +6,7 @@ import type { Env } from '../../../core/config/env.js';
 import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { apiError } from '../../../core/errors/api-error.js';
+import { SessionRevocationStore } from '../session/session-revocation.store.js';
 
 const refreshClaims = z.object({ sub: z.uuid(), sid: z.uuid(), exp: z.int().positive() });
 
@@ -17,6 +18,7 @@ export class LogoutService {
     private readonly sessions: SessionRepository,
     // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
     @Optional() private readonly sockets?: SessionSockets,
+    @Optional() private readonly revocationStore?: SessionRevocationStore,
   ) {}
 
   async logout(refreshToken: string | undefined): Promise<void> {
@@ -43,6 +45,7 @@ export class LogoutService {
     // Also when an earlier logout already revoked it (count 0): that call may have died between
     // the revoke and the disconnect, and a repeated logout must still finish the job.
     if (revoked.count > 0 || (await this.sessions.isOwned(sid, sub))) {
+      await this.revocationStore?.markRevoked([sid]);
       this.sockets?.disconnectSession(sid);
     }
   }

@@ -21,6 +21,9 @@ import { RefreshController } from './refresh/refresh.controller.js';
 import { RefreshService } from './refresh/refresh.service.js';
 import { SessionIssuer } from './session/session-issuer.js';
 import { SessionRepository } from './session/session.repository.js';
+import { SessionRevocationStore } from './session/session-revocation.store.js';
+import { SessionsController } from './session/sessions.controller.js';
+import { SessionsService } from './session/sessions.service.js';
 import { PasswordBreachService } from './register/password-breach.service.js';
 import { RegisterController } from './register/register.controller.js';
 import { RegisterRepository } from './register/register.repository.js';
@@ -35,6 +38,7 @@ import { RegisterService } from './register/register.service.js';
     RefreshController,
     LogoutController,
     EmailLinkController,
+    SessionsController,
   ],
   providers: [
     RegisterService,
@@ -48,6 +52,8 @@ import { RegisterService } from './register/register.service.js';
     RefreshService,
     LogoutService,
     SessionRepository,
+    SessionRevocationStore,
+    SessionsService,
     SessionIssuer,
     EmailLinkService,
     EmailLinkRepository,
