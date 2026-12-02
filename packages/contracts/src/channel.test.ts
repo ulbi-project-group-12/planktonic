@@ -8,7 +8,11 @@ import {
   ChannelNameConflictResponseSchema,
   ChannelNameSchema,
   ChannelResponseSchema,
+  ChannelDetailsResponseSchema,
   CreateChannelRequestSchema,
+  ListDirectMessagesResponseSchema,
+  OpenDirectMessageRequestSchema,
+  OpenDirectMessageResponseSchema,
   UpdateChannelRequestSchema,
 } from './channel.js';
 
@@ -172,4 +176,46 @@ it('requires a name field issue for a channel name conflict', () => {
       issues: [{ path: 'key', code: 'channel.name_taken', message: 'Taken' }],
     }).success,
   ).toBe(false);
+});
+
+describe('direct messages (UL-181)', () => {
+  const channelId = '019a8f00-0000-7000-8000-000000000004';
+  const peer = { userId: '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f', name: 'Maria', active: true };
+
+  it('opens by the other member’s id only', () => {
+    expect(OpenDirectMessageRequestSchema.safeParse({ userId: peer.userId }).success).toBe(true);
+    expect(OpenDirectMessageRequestSchema.safeParse({ userId: 'maria' }).success).toBe(false);
+    expect(OpenDirectMessageRequestSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('answers with a uuidv7 channel id', () => {
+    expect(OpenDirectMessageResponseSchema.parse({ channelId })).toEqual({ channelId });
+    const uuidV4 = '0190f5a2-7c1e-4b3a-9f4d-2a6b8c1d0e5f';
+    expect(OpenDirectMessageResponseSchema.safeParse({ channelId: uuidV4 }).success).toBe(false);
+  });
+
+  it('lists each conversation with the other participant', () => {
+    expect(ListDirectMessagesResponseSchema.parse([{ channelId, peer }])).toEqual([
+      { channelId, peer },
+    ]);
+    expect(
+      ListDirectMessagesResponseSchema.safeParse([{ channelId, peer: { name: 'Maria' } }]).success,
+    ).toBe(false);
+  });
+
+  it('adds the peer to the details of a DM and leaves it out elsewhere', () => {
+    const base = {
+      id: channelId,
+      name: '',
+      description: '',
+      archivedAt: null,
+      canManageChannel: false,
+    };
+    expect(
+      ChannelDetailsResponseSchema.parse({ ...base, type: 'DM', directMessagePeer: peer }),
+    ).toMatchObject({ directMessagePeer: peer });
+    expect(
+      ChannelDetailsResponseSchema.parse({ ...base, name: 'general', type: 'PUBLIC' }),
+    ).not.toHaveProperty('directMessagePeer');
+  });
 });

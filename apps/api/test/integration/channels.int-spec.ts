@@ -154,6 +154,92 @@ describe('workspace direct messages (UL-181)', () => {
     expect((await api(DEFAULT_AUTHOR_ID, byId(first, 'other-team'))).status).toBe(404);
   });
 
+  it('answers the loser of the dm_key insert race with the committed winner', async () => {
+    const { workspace, member } = await setupProject();
+    const participants = [DEFAULT_AUTHOR_ID, member.id].sort();
+    const dmKey = [workspace.id, ...participants].join(':');
+
+    let opening: Promise<Response> | undefined;
+    let winner: string | undefined;
+    try {
+      await stand.prisma.$transaction(
+        async (tx) => {
+          // An uncommitted winner: the request reads no row under its key, inserts and waits on
+          // the unique index until this transaction commits, then gets a unique violation.
+          const [row] = await tx.$queryRaw<{ id: string; pid: number }[]>`
+            INSERT INTO channels (workspace_id, type, dm_key, created_by_id)
+            VALUES (${workspace.id}::uuid, 'DM', ${dmKey}, ${member.id}::uuid)
+            RETURNING id, pg_backend_pid() AS pid
+          `;
+          winner = row!.id;
+          await tx.channelMember.createMany({
+            data: participants.map((userId) => ({
+              channelId: row!.id,
+              userId,
+              role: ChannelRole.MEMBER,
+            })),
+          });
+          opening = api(DEFAULT_AUTHOR_ID, directMessages, { body: { userId: member.id } });
+          await vi.waitFor(async () => {
+            const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                WHERE ${row!.pid}::int = ANY(pg_blocking_pids(pid))
+              ) AS waiting
+            `;
+            expect(blocked?.waiting).toBe(true);
+          });
+        },
+        { timeout: 10_000 },
+      );
+
+      const response = await opening!;
+      expect(response.status).toBe(200);
+      expect(OpenDirectMessageResponseSchema.parse(await response.json())).toEqual({
+        channelId: winner,
+      });
+      expect(
+        await stand.prisma.channel.count({ where: { workspaceId: workspace.id, type: 'DM' } }),
+      ).toBe(1);
+    } finally {
+      await opening?.catch(() => {});
+    }
+  });
+
+  it('keeps a DM out of project lists and refuses invites, rosters, removals and settings', async () => {
+    const { member, wsMember } = await setupProject();
+    const channelId = await openDirectMessage(member.id, DEFAULT_AUTHOR_ID);
+
+    const listed = await api(member.id, LIST);
+    expect(ListChannelsResponseSchema.parse(await listed.json()).map(({ id }) => id)).not.toContain(
+      channelId,
+    );
+    for (const actor of [member.id, DEFAULT_AUTHOR_ID]) {
+      const invite = await api(actor, `${byId(channelId)}/invites`, {
+        body: { recipientId: wsMember.id },
+      });
+      expect(invite.status).toBe(404);
+      expect((await api(actor, `${byId(channelId)}/members`)).status).toBe(404);
+      const peerId = actor === member.id ? DEFAULT_AUTHOR_ID : member.id;
+      expect(
+        (await api(actor, `${byId(channelId)}/members/${peerId}`, { method: 'DELETE' })).status,
+      ).toBe(404);
+      for (const body of [{ name: 'Renamed' }, { description: 'x' }, { archived: true }]) {
+        const update = await api(actor, byId(channelId), { method: 'PATCH', body });
+        expect(update.status).toBe(403);
+        expect(await update.json()).toMatchObject({ code: 'channel.update_forbidden' });
+      }
+    }
+
+    expect(await stand.prisma.channelInvite.count({ where: { channelId } })).toBe(0);
+    const channel = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: channelId },
+      select: { name: true, description: true, archivedAt: true, members: true },
+    });
+    expect(channel).toMatchObject({ name: null, description: '', archivedAt: null });
+    expect(channel.members).toHaveLength(2);
+  });
+
   it('shows each participant the other name and hides the channel and feed from administrators outside the DM', async () => {
     const { member, wsMember, wsAdmin, outsider } = await setupProject();
     const channelId = await openDirectMessage(member.id, wsMember.id);

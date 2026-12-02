@@ -23,8 +23,11 @@ import {
   HttpErrorResponse,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
+  type ListDirectMessagesResponse,
   ListDirectMessagesResponseSchema,
+  type OpenDirectMessageRequest,
   OpenDirectMessageRequestSchema,
+  type OpenDirectMessageResponse,
   OpenDirectMessageResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
@@ -34,7 +37,6 @@ import {
   type WorkspaceSlugParams,
   WorkspaceSlugParamsSchema,
 } from '@app/contracts';
-import type { z } from 'zod';
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
@@ -57,7 +59,7 @@ export class ChannelsController {
   listDirectMessages(
     @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<z.infer<typeof ListDirectMessagesResponseSchema>> {
+  ): Promise<ListDirectMessagesResponse> {
     return this.channelsService.listDirectMessages(slug, user.id);
   }
 
@@ -73,9 +75,9 @@ export class ChannelsController {
   openDirectMessage(
     @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
     @Body({ schema: OpenDirectMessageRequestSchema })
-    { userId }: z.infer<typeof OpenDirectMessageRequestSchema>,
+    { userId }: OpenDirectMessageRequest,
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<z.infer<typeof OpenDirectMessageResponseSchema>> {
+  ): Promise<OpenDirectMessageResponse> {
     return this.channelsService.openDirectMessage(slug, user.id, userId);
   }
 

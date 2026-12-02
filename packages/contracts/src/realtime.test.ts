@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ERROR_MESSAGES } from './errors.js';
 import {
   CONNECTION_STATES,
+  DIRECT_MESSAGES_CHANGED_EVENT,
+  DirectMessagesChangedEvent,
   MESSAGE_NEW_EVENT,
   MessageNewEvent,
   SOCKET_CONNECT_ERROR_CODES,
@@ -70,5 +72,17 @@ describe('connection states', () => {
       'reconnecting',
       'offline',
     ]);
+  });
+});
+
+describe('DirectMessagesChangedEvent', () => {
+  it('is named direct-messages:changed and names the workspace only', () => {
+    expect(DIRECT_MESSAGES_CHANGED_EVENT).toBe('direct-messages:changed');
+    expect(DirectMessagesChangedEvent.parse({ workspaceSlug: 'team' })).toEqual({
+      workspaceSlug: 'team',
+    });
+    expect(DirectMessagesChangedEvent.safeParse({ workspaceSlug: 'Not A Slug' }).success).toBe(
+      false,
+    );
   });
 });

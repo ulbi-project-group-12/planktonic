@@ -13,7 +13,9 @@ import {
   type CreateChannelRequest,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
+  type ListDirectMessagesResponse,
   ListDirectMessagesResponseSchema,
+  type OpenDirectMessageResponse,
   type UpdateChannelRequest,
   type WorkspaceSlugParams,
   fieldConflictIssue,
@@ -77,7 +79,8 @@ export class ChannelsService {
     return ListChannelsResponseSchema.parse(channels.map(toResponse));
   }
 
-  async listDirectMessages(slug: string, userId: string) {
+  /** The caller's DMs in the workspace; 404 for anyone outside it (ADR-0002 §0). */
+  async listDirectMessages(slug: string, userId: string): Promise<ListDirectMessagesResponse> {
     const workspace = await this.repository.findWorkspaceBySlug(slug);
     if (!workspace || !(await this.access.getWorkspaceRole({ id: userId }, workspace.id))) {
       throw apiError(404, 'workspace.not_found');
@@ -87,7 +90,15 @@ export class ChannelsService {
     );
   }
 
-  async openDirectMessage(slug: WorkspaceSlugParams['slug'], actorId: string, targetId: string) {
+  /**
+   * Opens, or creates on first use, the DM of the caller and another active member (UL-181). A new
+   * DM is announced to both participants' live sessions after the commit (ADR-0006).
+   */
+  async openDirectMessage(
+    slug: WorkspaceSlugParams['slug'],
+    actorId: string,
+    targetId: string,
+  ): Promise<OpenDirectMessageResponse> {
     const workspace = await this.repository.findWorkspaceBySlug(slug);
     const userId = actorId.toLowerCase();
     const peerId = targetId.toLowerCase();
