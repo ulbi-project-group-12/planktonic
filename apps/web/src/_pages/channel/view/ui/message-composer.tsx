@@ -9,10 +9,12 @@ import { useSendMessage } from '../model/messages';
 interface MessageComposerProps {
   channelId: string;
   isArchived: boolean;
+  /** Called after a message was accepted (the feed then follows to it). */
+  onSent?: () => void;
 }
 
 /** The temporary one-line composer of UL-183; statuses, retry and Markdown arrive in UL-192/193. */
-export function MessageComposer({ channelId, isArchived }: MessageComposerProps) {
+export function MessageComposer({ channelId, isArchived, onSent }: MessageComposerProps) {
   const t = useTranslations('chat.composer');
   const errorText = useApiErrorText();
   const [draft, setDraft] = useState('');
@@ -42,6 +44,7 @@ export function MessageComposer({ channelId, isArchived }: MessageComposerProps)
         onSuccess: () => {
           clientMsgIdRef.current = null;
           setDraft('');
+          onSent?.();
         },
       },
     );

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock } from 'lucide-react';
 import { useChannel } from '@/entities/channel';
@@ -34,6 +35,8 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
   const workspace = useWorkspace(workspaceSlug);
+  // Counts this user's sends, so the feed follows to the message they just posted.
+  const [sentCount, setSentCount] = useState(0);
 
   if (channel.isPending) {
     return (
@@ -126,8 +129,14 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           </Typography>
         ) : null}
       </header>
-      <ChannelMessages workspaceSlug={workspaceSlug} channelId={channelId} />
-      <MessageComposer channelId={channelId} isArchived={isArchived} />
+      <ChannelMessages workspaceSlug={workspaceSlug} channelId={channelId} sentCount={sentCount} />
+      <MessageComposer
+        channelId={channelId}
+        isArchived={isArchived}
+        onSent={() => {
+          setSentCount((count) => count + 1);
+        }}
+      />
     </main>
   );
 }

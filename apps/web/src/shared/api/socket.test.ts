@@ -2,7 +2,7 @@ import { io } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getConnectionState, resetConnectionStore } from './connection';
 import { refreshAccessToken, sessionStore } from './session';
-import { ensureSocketSession, getSocket, resetSocket } from './socket';
+import { ensureSocketSession, getSocket, HANDSHAKE_TIMEOUT_MS, resetSocket } from './socket';
 
 type Handler = (...args: unknown[]) => void;
 
@@ -508,6 +508,67 @@ describe('recovery: what socket.io does not retry by itself', () => {
     await vi.advanceTimersByTimeAsync(60_000);
 
     expect(refresh).not.toHaveBeenCalled();
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+    expect(getConnectionState()).toBe('offline');
+  });
+});
+
+describe('a handshake the server never answers (UL-184)', () => {
+  it('gives the attempt up after the timeout, shows offline and retries with backoff', async () => {
+    ensureSocketSession();
+    signIn(token('s1'));
+    const socket = current();
+    // The transport opened; the server's handshake middleware hangs.
+    socket.io.fire('open');
+    expect(getConnectionState()).toBe('connecting');
+
+    await vi.advanceTimersByTimeAsync(HANDSHAKE_TIMEOUT_MS - 1);
+    expect(socket.disconnect).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(socket.disconnect).toHaveBeenCalledTimes(1);
+    expect(getConnectionState()).toBe('offline');
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(socket.connect).toHaveBeenCalledTimes(2);
+    socket.io.fire('open');
+    // A second hang waits longer before the next try.
+    await vi.advanceTimersByTimeAsync(HANDSHAKE_TIMEOUT_MS + 1_999);
+    expect(socket.connect).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(socket.connect).toHaveBeenCalledTimes(3);
+    socket.io.fire('open');
+    socket.accept();
+    expect(getConnectionState()).toBe('connected');
+  });
+
+  it('stops the clock on any answer: accepted, refused, or dropped', async () => {
+    ensureSocketSession();
+    signIn(token('s1'));
+    const socket = current();
+    socket.io.fire('open');
+    socket.accept();
+    await vi.advanceTimersByTimeAsync(HANDSHAKE_TIMEOUT_MS * 2);
+    expect(socket.disconnect).not.toHaveBeenCalled();
+    expect(getConnectionState()).toBe('connected');
+
+    socket.drop();
+    socket.io.fire('open');
+    socket.refuse('service.unavailable');
+    await vi.advanceTimersByTimeAsync(HANDSHAKE_TIMEOUT_MS);
+    // Only the refusal's own retry ran; the timeout did not close the socket on top of it.
+    expect(socket.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('forgets a pending timeout on sign-out', async () => {
+    ensureSocketSession();
+    signIn(token('s1'));
+    const socket = current();
+    socket.io.fire('open');
+
+    signOut();
+    await vi.advanceTimersByTimeAsync(HANDSHAKE_TIMEOUT_MS * 2);
+
+    expect(socket.disconnect).toHaveBeenCalledTimes(1);
     expect(socket.connect).toHaveBeenCalledTimes(1);
     expect(getConnectionState()).toBe('offline');
   });
