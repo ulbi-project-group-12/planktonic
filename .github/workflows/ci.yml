@@ -154,7 +154,9 @@ jobs:
           changed=$(git diff --name-only HEAD^1 HEAD)
           printf '%s\n' "$changed"
           # The apps, the packages they build from, the tests, and what installs or runs them.
-          pattern='^(apps/|packages/|e2e/|\.github/workflows/ci\.yml$|\.github/actions/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|\.nvmrc$)'
+          # `scripts/e2e.mjs` is what `pnpm e2e` runs; in CI it starts no compose services (the
+          # job has its own), so compose files are not listed.
+          pattern='^(apps/|packages/|e2e/|scripts/e2e\.mjs$|\.github/workflows/ci\.yml$|\.github/actions/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|\.nvmrc$)'
           if printf '%s\n' "$changed" | grep -qE "$pattern"; then
             echo run=true >> "$GITHUB_OUTPUT"
           else
