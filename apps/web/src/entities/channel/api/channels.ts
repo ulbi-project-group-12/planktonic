@@ -110,10 +110,13 @@ export function useChannelMembers(slug: string, channelId: string, enabled: bool
 
 export function useRemoveChannelMember(slug: string, channelId: string) {
   const queryClient = useQueryClient();
+  const refetchRoster = () =>
+    queryClient.invalidateQueries({ queryKey: getChannelListMembersQueryKey(slug, channelId) });
   return useChannelRemoveMember({
     mutation: {
-      onSuccess: () =>
-        queryClient.invalidateQueries({ queryKey: getChannelListMembersQueryKey(slug, channelId) }),
+      onSuccess: refetchRoster,
+      // 404: the member is already gone (or the caller lost the channel) — the roster is stale.
+      onError: (error) => (hasApiStatus(error, 404) ? refetchRoster() : undefined),
     },
   });
 }

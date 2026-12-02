@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 const stepKeys = ['discuss', 'create', 'take', 'pullRequest', 'result'] as const;
 
 /**
- * «Как это работает» — the main scenario from the product brief in five steps:
+ * "How it works" — the main scenario from the product brief in five steps:
  * discuss → create → take → PR → result.
  */
 export function StepsSection() {

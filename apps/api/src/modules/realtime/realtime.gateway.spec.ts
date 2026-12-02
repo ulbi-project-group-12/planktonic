@@ -4,8 +4,8 @@ import { Test } from '@nestjs/testing';
 import type { Server, Socket } from 'socket.io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
+import { AccessService } from '../../core/access/access.service.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
-import { ChannelsService } from '../channels/channels.service.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
 import { RealtimeGateway, type SocketData } from './realtime.gateway.js';
 import { DEBUG_EVENT, DEBUG_ROOM, RealtimeService } from './realtime.service.js';
@@ -24,12 +24,15 @@ const access = {
   sessionId: SESSION_ID,
 };
 
-function channelsWith(ids: string[]) {
+/** The reader sessions `publishToChannel` reads; the handshake reads no channel at all. */
+function accessWith(sessions: string[]) {
   return {
-    provide: ChannelsService,
-    useValue: { channelIdsForSocket: vi.fn().mockResolvedValue(ids) },
+    provide: AccessService,
+    useValue: { listReaderSessionIds: vi.fn().mockResolvedValue(sessions) },
   };
 }
+
+const ROOMS = [`user:${USER_ID}`, `session:${SESSION_ID}`];
 
 type Middleware = (socket: Socket, next: (error?: Error) => void) => void;
 
@@ -38,7 +41,7 @@ interface Handshake {
   auth?: unknown;
   /** The verifier's answer; the default accepts `TOKEN` only. */
   verify?: (token: string | undefined) => Promise<typeof access | null>;
-  channels?: ReturnType<typeof channelsWith>;
+  accessProvider?: ReturnType<typeof accessWith>;
   join?: (rooms: string[]) => unknown;
 }
 
@@ -48,7 +51,7 @@ async function realtimeWith(
   {
     auth = { token: TOKEN },
     verify = (token) => Promise.resolve(token === TOKEN ? access : null),
-    channels = channelsWith([]),
+    accessProvider = accessWith([]),
     join = vi.fn(),
   }: Handshake = {},
 ) {
@@ -58,7 +61,7 @@ async function realtimeWith(
     providers: [
       RealtimeGateway,
       RealtimeService,
-      channels,
+      accessProvider,
       { provide: AccessTokenVerifier, useValue: verifier },
       { provide: INSTANCE_ID, useValue: 'test-api-1' },
       { provide: ConfigService, useValue: { get: (key: keyof typeof env) => env[key] } },
@@ -69,13 +72,37 @@ async function realtimeWith(
   const emit = vi.fn();
   const to = vi.fn(() => ({ emit }));
   const use = vi.fn();
-  gateway.afterInit({ to, use } as unknown as Server);
+  const on = vi.fn();
+  gateway.afterInit({ to, use, on } as unknown as Server);
   expect(use).toHaveBeenCalledOnce();
   const socket = { id: 'socket-1', join, handshake: { auth }, data: {} as Partial<SocketData> };
   const nextError = await new Promise<Error | undefined>((resolve) => {
     (use.mock.calls[0]![0] as Middleware)(socket as unknown as Socket, resolve);
   });
-  return { moduleRef, controller, join, nextError, emit, to, socket, verifier, channels };
+  /** Runs the `connection` handler, as Socket.IO does once the socket is registered. */
+  const connected = async () => {
+    const onConnection = on.mock.calls.find(([event]) => event === 'connection')?.[1] as
+      ((socket: unknown) => void) | undefined;
+    const disconnect = vi.fn();
+    onConnection?.({ ...socket, disconnect });
+    await vi.waitFor(() => {
+      expect(verifier.verify.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+    await Promise.resolve();
+    return disconnect;
+  };
+  return {
+    moduleRef,
+    controller,
+    join,
+    nextError,
+    emit,
+    to,
+    socket,
+    verifier,
+    accessProvider,
+    connected,
+  };
 }
 
 describe('Realtime debug access', () => {
@@ -88,7 +115,7 @@ describe('Realtime debug access', () => {
     const { moduleRef, controller, join, nextError, to, emit } = await realtimeWith(env);
     try {
       expect(() => controller.ping()).toThrow(NotFoundException);
-      expect(join).toHaveBeenCalledExactlyOnceWith([`user:${USER_ID}`]);
+      expect(join).toHaveBeenCalledExactlyOnceWith(ROOMS);
       expect(nextError).toBeUndefined();
       expect(to).not.toHaveBeenCalled();
       expect(emit).not.toHaveBeenCalled();
@@ -102,7 +129,7 @@ describe('Realtime debug access', () => {
     async (env) => {
       const { moduleRef, controller, join, to, emit } = await realtimeWith(env);
       try {
-        expect(join).toHaveBeenCalledExactlyOnceWith([`user:${USER_ID}`, DEBUG_ROOM]);
+        expect(join).toHaveBeenCalledExactlyOnceWith([...ROOMS, DEBUG_ROOM]);
         expect(controller.ping()).toEqual({ instanceId: 'test-api-1' });
         expect(to).toHaveBeenCalledExactlyOnceWith(DEBUG_ROOM);
         expect(emit).toHaveBeenCalledExactlyOnceWith(DEBUG_EVENT, { instanceId: 'test-api-1' });
@@ -121,7 +148,7 @@ describe('Socket handshake auth', () => {
     ['a token that is not a string', { token: 42 }],
     ['a token the verifier rejects', { token: 'forged' }],
   ])('refuses %s with auth.unauthorized and joins nothing', async (_name, auth) => {
-    const { moduleRef, join, nextError, socket, channels } = await realtimeWith(
+    const { moduleRef, join, nextError, socket } = await realtimeWith(
       { NODE_ENV: 'test' },
       { auth },
     );
@@ -131,7 +158,6 @@ describe('Socket handshake auth', () => {
         data: { code: 'auth.unauthorized' },
       });
       expect(join).not.toHaveBeenCalled();
-      expect(channels.useValue.channelIdsForSocket).not.toHaveBeenCalled();
       expect(socket.data).toEqual({});
     } finally {
       await moduleRef.close();
@@ -147,15 +173,14 @@ describe('Socket handshake auth', () => {
     }
   });
 
-  it('keeps who the socket is on socket.data and looks rooms up for that user', async () => {
-    const { moduleRef, socket, verifier, channels, nextError } = await realtimeWith({
+  it('keeps who the socket is on socket.data', async () => {
+    const { moduleRef, socket, verifier, nextError } = await realtimeWith({
       NODE_ENV: 'production',
     });
     try {
       expect(nextError).toBeUndefined();
       expect(verifier.verify).toHaveBeenCalledExactlyOnceWith(TOKEN);
       expect(socket.data).toEqual({ userId: USER_ID, sessionId: SESSION_ID });
-      expect(channels.useValue.channelIdsForSocket).toHaveBeenCalledExactlyOnceWith(USER_ID);
     } finally {
       await moduleRef.close();
     }
@@ -177,18 +202,43 @@ describe('Socket handshake auth', () => {
 });
 
 describe('Rooms on connect', () => {
-  it('joins the user room and every readable channel room before the connection completes', async () => {
-    const { moduleRef, join, nextError } = await realtimeWith(
+  it('joins only the user and session rooms before the connection completes', async () => {
+    const { moduleRef, join, nextError } = await realtimeWith({ NODE_ENV: 'production' });
+    try {
+      expect(join).toHaveBeenCalledExactlyOnceWith(ROOMS);
+      expect(nextError).toBeUndefined();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('checks the session again once the socket is registered, and keeps a live one', async () => {
+    const { moduleRef, connected, verifier } = await realtimeWith({ NODE_ENV: 'production' });
+    try {
+      const disconnect = await connected();
+      expect(verifier.verify.mock.calls).toEqual([[TOKEN], [TOKEN]]);
+      expect(disconnect).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it.each([
+    ['revoked while the middleware ran', () => Promise.resolve(null)],
+    ['that cannot be checked any more', () => Promise.reject(new Error('db down'))],
+  ])('disconnects a registered socket whose session was %s', async (_name, recheck) => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    let checks = 0;
+    const { moduleRef, connected, nextError } = await realtimeWith(
       { NODE_ENV: 'production' },
-      { channels: channelsWith([CHANNEL_A, CHANNEL_B]) },
+      { verify: () => (++checks === 1 ? Promise.resolve(access) : recheck()) },
     );
     try {
-      expect(join).toHaveBeenCalledExactlyOnceWith([
-        `user:${USER_ID}`,
-        `channel:${CHANNEL_A}`,
-        `channel:${CHANNEL_B}`,
-      ]);
       expect(nextError).toBeUndefined();
+      const disconnect = await connected();
+      await vi.waitFor(() => {
+        expect(disconnect).toHaveBeenCalledExactlyOnceWith(true);
+      });
     } finally {
       await moduleRef.close();
     }
@@ -197,29 +247,8 @@ describe('Rooms on connect', () => {
   it('refuses the connection when the room join fails', async () => {
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const join = vi.fn().mockRejectedValue(new Error('join failed'));
-    const { moduleRef, nextError } = await realtimeWith(
-      { NODE_ENV: 'test' },
-      { channels: channelsWith([CHANNEL_A]), join },
-    );
+    const { moduleRef, nextError } = await realtimeWith({ NODE_ENV: 'test' }, { join });
     try {
-      expect(nextError).toMatchObject({ data: { code: 'service.unavailable' } });
-    } finally {
-      await moduleRef.close();
-    }
-  });
-
-  it('refuses the connection without joining when the channel lookup fails', async () => {
-    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-    const failing = {
-      provide: ChannelsService,
-      useValue: { channelIdsForSocket: vi.fn().mockRejectedValue(new Error('db down')) },
-    };
-    const { moduleRef, join, nextError } = await realtimeWith(
-      { NODE_ENV: 'test' },
-      { channels: failing },
-    );
-    try {
-      expect(join).not.toHaveBeenCalled();
       expect(nextError).toMatchObject({ data: { code: 'service.unavailable' } });
     } finally {
       await moduleRef.close();
@@ -228,15 +257,17 @@ describe('Rooms on connect', () => {
 });
 
 describe('RealtimeService as RealtimePublisher', () => {
-  async function publisher() {
+  async function publisher(readers: () => Promise<string[]> = () => Promise.resolve([])) {
+    const listReaderSessionIds = vi.fn(readers);
     const moduleRef = await Test.createTestingModule({
       providers: [
         RealtimeService,
+        { provide: AccessService, useValue: { listReaderSessionIds } },
         { provide: INSTANCE_ID, useValue: 'test-api-1' },
         { provide: ConfigService, useValue: { get: () => undefined } },
       ],
     }).compile();
-    return { moduleRef, realtime: moduleRef.get(RealtimeService) };
+    return { moduleRef, realtime: moduleRef.get(RealtimeService), listReaderSessionIds };
   }
 
   const event = {
@@ -258,10 +289,101 @@ describe('RealtimeService as RealtimePublisher', () => {
       const to = vi.fn(() => ({ emit }));
       realtime.bindServer({ to } as unknown as Server);
 
-      realtime.publish(`channel:${CHANNEL_A}`, 'message:new', event);
+      realtime.publish(`user:${USER_ID}`, 'channel:removed', { channelIds: [CHANNEL_A] });
 
-      expect(to).toHaveBeenCalledExactlyOnceWith(`channel:${CHANNEL_A}`);
+      expect(to).toHaveBeenCalledExactlyOnceWith([`user:${USER_ID}`]);
+      expect(emit).toHaveBeenCalledExactlyOnceWith('channel:removed', { channelIds: [CHANNEL_A] });
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('sends a channel event to the live sessions of the readers it reads at emit time', async () => {
+    const OTHER = '00000000-0000-7000-8000-0000000000FF';
+    const { moduleRef, realtime, listReaderSessionIds } = await publisher(() =>
+      Promise.resolve([SESSION_ID, OTHER]),
+    );
+    try {
+      const emit = vi.fn();
+      const to = vi.fn(() => ({ emit }));
+      realtime.bindServer({ to } as unknown as Server);
+
+      await realtime.publishToChannel(CHANNEL_B, 'message:new', event);
+
+      expect(listReaderSessionIds).toHaveBeenCalledExactlyOnceWith(CHANNEL_B);
+      // One emit for every session: a socket in several of the rooms still gets it once.
+      expect(to).toHaveBeenCalledExactlyOnceWith([
+        `session:${SESSION_ID}`,
+        `session:${OTHER.toLowerCase()}`,
+      ]);
       expect(emit).toHaveBeenCalledExactlyOnceWith('message:new', event);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it.each([
+    ['nobody may read the channel', () => Promise.resolve([])],
+    ['the readers cannot be read', () => Promise.reject(new Error('db down'))],
+  ])('sends a channel event to nobody when %s', async (_name, readers) => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { moduleRef, realtime } = await publisher(readers);
+    try {
+      const to = vi.fn(() => ({ emit: vi.fn() }));
+      realtime.bindServer({ to } as unknown as Server);
+
+      await expect(
+        realtime.publishToChannel(CHANNEL_A, 'message:new', event),
+      ).resolves.toBeUndefined();
+      expect(to).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('disconnects a session on this replica first, then through the adapter', async () => {
+    const { moduleRef, realtime } = await publisher();
+    try {
+      const calls: string[] = [];
+      const local = vi.fn((name: string) => ({
+        disconnectSockets: () => {
+          calls.push(`local:${name}`);
+        },
+      }));
+      const adapter = {
+        disconnectSockets: vi.fn((opts: { rooms: Set<string> }) => {
+          calls.push(`cluster:${[...opts.rooms].join()}`);
+          return Promise.resolve();
+        }),
+      };
+      realtime.bindServer({ local: { in: local }, of: () => ({ adapter }) } as unknown as Server);
+
+      realtime.disconnectSession(SESSION_ID.toUpperCase());
+
+      expect(calls).toEqual([`local:session:${SESSION_ID}`, `cluster:session:${SESSION_ID}`]);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('logs a cross-replica disconnect the adapter rejects, without throwing', async () => {
+    const { moduleRef, realtime } = await publisher();
+    try {
+      const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const adapter = {
+        disconnectSockets: () => Promise.reject(new Error('redis down')),
+      };
+      realtime.bindServer({
+        local: { in: () => ({ disconnectSockets: vi.fn() }) },
+        of: () => ({ adapter }),
+      } as unknown as Server);
+
+      expect(() => {
+        realtime.disconnectSession(SESSION_ID);
+      }).not.toThrow();
+      await vi.waitFor(() => {
+        expect(logError).toHaveBeenCalledOnce();
+      });
     } finally {
       await moduleRef.close();
     }
@@ -273,7 +395,7 @@ describe('RealtimeService as RealtimePublisher', () => {
       vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       expect(() => {
-        realtime.publish('channel:x', 'message:new', event);
+        realtime.publish('user:x', 'message:new', event);
       }).not.toThrow();
 
       const to = vi.fn(() => ({
@@ -283,7 +405,7 @@ describe('RealtimeService as RealtimePublisher', () => {
       }));
       realtime.bindServer({ to } as unknown as Server);
       expect(() => {
-        realtime.publish('channel:x', 'message:new', event);
+        realtime.publish('user:x', 'message:new', event);
       }).not.toThrow();
     } finally {
       await moduleRef.close();

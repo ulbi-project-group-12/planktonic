@@ -96,6 +96,21 @@ STACK §3.1 layering, enforced by the `nest()` ESLint preset (`packages/config/R
 A database health ping goes controller → service → an indicator in `src/core/prisma`, as
 `modules/health` shows.
 
+## Access checks
+
+`AccessService` (`src/core/access`) is the one place that decides channel access (ADR-0002):
+
+- **Read**: `assertCanRead(user, channelId)` answers 404 for a channel the caller may not see, so
+  its existence does not leak. Lists filter by the same rule in SQL (`readableBy`).
+- **Write** (new messages today; edits, reactions, threads and uploads later): reading plus an
+  active channel. A write path checks it twice: `can(user, 'channel.message.send', { channel })`
+  before its transaction (403 `message.send_forbidden`), then `canSendMessageFacts` on the facts it
+  re-reads inside the transaction under row locks (channel `FOR UPDATE` first, memberships
+  `FOR SHARE`), so a removal or an archive cannot slip between the check and the write. There is
+  no separate `assertCanWrite`: a write path takes this pair and passes its own error code.
+- **Manage** (rename, describe, archive, invite, remove members): `can(user, 'channel.manage')`,
+  re-checked inside the transaction with `canManageChannel` the same way.
+
 ## Environment
 
 `src/core/config/env.ts` validates the environment with zod at startup. A failure names the
@@ -143,19 +158,56 @@ middleware checks it with `AccessTokenVerifier`, the same check the REST `AuthGu
 signature and expiry, a live session, an active account. A refused handshake reaches the client as
 `connect_error` with `data.code`: `auth.unauthorized` (no token, or it is invalid, expired or
 revoked) or `service.unavailable` (the check or the room join failed; not a verdict on the token).
-The token is checked at the handshake only, so a connected socket outlives its 15-minute token;
-dropping the sockets of a revoked session or a removed member is a later ticket.
+The token is checked at the handshake (and once more right after the socket is registered, see
+below), so a connected socket outlives its 15-minute token while its session stays live. A revoked
+session or a removed member gets no later channel events (ADR-0006), and a revoked session's sockets
+are disconnected.
 
-Rooms are assigned on the server only, in the same middleware and from the database: `user:{id}`
-and one `channel:{id}` per channel the user may read (`AccessService.listAllReadableChannelIds`,
-the rule of ADR-0002 §4; names come from `core/realtime/rooms.ts`). There is no client `join`
-event, and every reconnect reads the membership again. `RealtimeService` is the emitter that
-services and controllers use; the gateway only binds the Socket.IO server, authenticates and
-assigns rooms. While `REALTIME_DEBUG=true` (always under `NODE_ENV=test`) every socket joins the
-diagnostic room `debug`, and `POST /api/debug/realtime/ping` broadcasts `debug:ping` with
-the sender's `instanceId` to it (202 with the same payload). While it is off the endpoint answers
-404 and sockets join no room. The compose profile `realtime` turns it on; a deployment leaves it
-unset.
+Rooms are assigned on the server only, in the same middleware: `user:{id}` and `session:{id}`
+(names from `core/realtime/rooms.ts`, ids lower-cased). They follow from who the socket is, never
+from what it may read, so they never change while the socket lives. There is no client `join`
+event. `RealtimeService` is the emitter that services and controllers use; the gateway only binds
+the Socket.IO server, authenticates and assigns rooms. While `REALTIME_DEBUG=true` (always under
+`NODE_ENV=test`) every socket joins the diagnostic room `debug`, and `POST /api/debug/realtime/ping`
+broadcasts `debug:ping` with the sender's `instanceId` to it (202 with the same payload). While it
+is off the endpoint answers 404 and sockets join no debug room. The compose profile `realtime`
+turns it on; a deployment leaves it unset.
+
+Channel events go to the live sessions of the channel's readers, not to a channel room
+([ADR-0006](../../docs/adr/0006-channel-event-delivery.md) and its amendment):
+`RealtimePublisher.publishToChannel` reads, after the sender's commit, the sessions that are
+neither revoked nor expired of the active users who may read the channel
+(`AccessService.listReaderSessionIds`, the rule of ADR-0002 §4) and emits once to their
+`session:{id}` rooms. Access changes and session revocations therefore need no room changes, and no
+stale room, late join, missed disconnect or lost Redis publish can put a channel in front of a user
+who lost access or a session that was revoked. The boundary is the recipient query: a change that
+commits before it removes the user or session from that event and every later one; an emit whose
+recipients were already read just before the change commits still goes out, once, to the list it
+read, as a `GET` that ran just before would have. What else follows such a change:
+
+- removal from a private channel (`ChannelsService.removeMember`) and from the workspace
+  (`WorkspaceService.removeMember`) send `channel:removed { channelIds }` to the user's room, so
+  their open tabs drop the channels. For the workspace it lists only channels the user could read
+  before the removal. It is a UI hint; access does not depend on it;
+- logout and refresh-token reuse revoke the session and disconnect its `session:{id}` sockets (this
+  replica at once, the others through the adapter), also when a logout or refresh presents a token
+  of a session already revoked for that user (an earlier cleanup may have died or failed); the
+  reconnect is refused. This is cleanup: a socket the disconnect misses gets
+  no channel event anyway. Socket.IO registers a socket only after the middleware, where a
+  disconnect cannot reach it yet, so the gateway checks the session once more in its `connection`
+  handler and disconnects the socket if it ended meanwhile.
+
+What a request waits for and what it does not: `POST /api/channels/:id/messages` waits for the one
+reader-sessions query (an indexed join) before it answers; the emit itself, like every other emit,
+disconnect and `channel:removed`, is handed to the adapter without waiting. A failed reader lookup
+drops that one event with an error log. The adapter's publish client has no offline queue
+(`core/realtime/realtime.setup.ts`): during a Redis outage an emit fails at once and is dropped
+(the adapter swallows the error; only its `debug` output shows it) rather than delivered minutes
+later to recipients chosen before the outage. Delivery is at most once. The client heals a gap
+when a later `seq` skips one or the socket reconnects; when the dropped event was the last one on
+a socket that stayed connected, nothing reveals it, so an open feed also reads its newest page
+again when its tab becomes visible or focused and every 60 s while visible
+(`FEED_RECOVERY_INTERVAL_MS`, apps/web README).
 
 On shutdown `RedisConnectionLifecycle` closes the publishing client within 5 seconds and destroys
 it after that. It also tracks the adapter's read and sub duplicates and destroys any still open
@@ -427,9 +479,13 @@ The specs:
   `clientMsgId` on the other instance returns the same message and sends no second `message:new`.
 - `socket-auth.int-spec.ts` (UL-184), on two instances: a socket without a valid access token is
   refused (no token, malformed, forged, expired, a refresh token, a revoked or expired session, a
-  deactivated account); an accepted one is in `user:{id}` and exactly its readable `channel:{id}`
-  rooms; an event published on instance 1 reaches only the room's members on both instances; a
-  reconnect reads the membership again.
+  deactivated account); an accepted one is in `user:{id}` and `session:{id}` only; a channel event
+  published on instance 1 reaches exactly the channel's readers on both instances, and follows
+  access changes on an open socket without any room change (UL-185, ADR-0006).
+- `message-new.int-spec.ts` (UL-185, ADR-0006), on two instances: a removed member never gets a
+  later private message, whether the removal raced the handshake, a stale channel-named room was
+  joined afterwards, or Redis publishes were failing during it; removal from the workspace too;
+  `channel:removed` reaches the user; logout disconnects the session's sockets on both instances.
 - `realtime.int-spec.ts` (UL-124): without the Redis Streams adapter a broadcast stays on its app;
   with it, a broadcast from either app reaches both, `POST /api/debug/realtime/ping` crosses
   instances, a socket outside the room gets nothing, and `app.close()` leaves no Redis connection.

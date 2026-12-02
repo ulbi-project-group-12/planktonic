@@ -2,7 +2,13 @@
 
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
-import { useChannelCreateInvite } from '@/shared/api';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  getChannelListMembersQueryKey,
+  hasApiStatus,
+  useApiErrorText,
+  useChannelCreateInvite,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { copyTextToClipboard } from '@/shared/lib';
 import { Alert, Button, Input, Typography } from '@/shared/ui';
@@ -21,14 +27,35 @@ export function ChannelInviteForm({
   const t = useTranslations('channel');
   const selectId = useId();
   const [recipientId, setRecipientId] = useState('');
+  const errorText = useApiErrorText();
+  const queryClient = useQueryClient();
   const invite = useChannelCreateInvite();
   const selected = candidates.find((candidate) => candidate.userId === recipientId);
+  const failure = invite.isError ? (
+    <Alert palette="danger" title={t('createInviteFailed')} description={errorText(invite.error)} />
+  ) : null;
+  const created = invite.isSuccess ? (
+    <InvitationLink
+      key={invite.data.id}
+      path={routes.channelInvite(workspaceSlug, channelId, invite.data.id)}
+    />
+  ) : null;
+  const refetchRoster = () =>
+    queryClient.invalidateQueries({
+      queryKey: getChannelListMembersQueryKey(workspaceSlug, channelId),
+    });
 
+  // The reason of a refusal, or the link just created, stays on screen when the refetch that
+  // follows leaves nobody to invite.
   if (candidates.length === 0) {
     return (
-      <Typography size="caption" color="text-secondary">
-        {t('allJoined')}
-      </Typography>
+      <div className="flex flex-col gap-2 pb-3">
+        {failure}
+        {created}
+        <Typography size="caption" color="text-secondary">
+          {t('allJoined')}
+        </Typography>
+      </div>
     );
   }
 
@@ -38,7 +65,23 @@ export function ChannelInviteForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!selected || invite.isPending) return;
-        invite.mutate({ slug: workspaceSlug, channelId, data: { recipientId: selected.userId } });
+        invite.mutate(
+          { slug: workspaceSlug, channelId, data: { recipientId: selected.userId } },
+          {
+            // The roster may have changed since the window opened (someone accepted an earlier
+            // invitation, left the project): read it again after every answer that says so.
+            onSuccess: () => {
+              void refetchRoster();
+            },
+            onError: (error) => {
+              // 404 (recipient left the project) and 409 (already a member): the roster and the
+              // candidates are stale, so read them again.
+              if (hasApiStatus(error, 404) || hasApiStatus(error, 409)) {
+                void refetchRoster();
+              }
+            },
+          },
+        );
       }}
     >
       <label htmlFor={selectId}>{t('selectRecipient')}</label>
@@ -64,13 +107,8 @@ export function ChannelInviteForm({
           {t('invite')}
         </Button>
       </div>
-      {invite.isError ? <Alert palette="danger" title={t('createInviteFailed')} /> : null}
-      {invite.isSuccess ? (
-        <InvitationLink
-          key={invite.data.id}
-          path={routes.channelInvite(workspaceSlug, channelId, invite.data.id)}
-        />
-      ) : null}
+      {failure}
+      {created}
     </form>
   );
 }

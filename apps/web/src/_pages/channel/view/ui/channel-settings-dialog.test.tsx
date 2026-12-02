@@ -115,6 +115,61 @@ describe('ChannelSettingsDialog', () => {
     expect(
       await screen.findByText('This name is already taken. Choose another one.'),
     ).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't save settings")).not.toBeInTheDocument();
+  });
+
+  function answer400(channelId: string, issues: unknown[]) {
+    server.use(
+      http.patch(`*/api/workspaces/${SLUG}/channels/${channelId}`, () =>
+        HttpResponse.json(
+          {
+            statusCode: 400,
+            code: 'validation.failed',
+            message: 'Validation failed',
+            error: 'Bad Request',
+            issues,
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+  }
+
+  it('shows a 400 field issue on the field only, without the general banner', async () => {
+    const channel = await postChannel({ name: 'invalid' });
+    const user = userEvent.setup();
+    answer400(channel.id, [{ path: 'name', code: 'validation.required', message: 'Required' }]);
+    renderWithApi(
+      <ChannelSettingsDialog
+        workspaceSlug={SLUG}
+        channelId={channel.id}
+        initialValues={{ name: 'invalid', description: '' }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Required field.')).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't save settings")).not.toBeInTheDocument();
+  });
+
+  it('keeps the general banner for a 400 without a field it can show', async () => {
+    const channel = await postChannel({ name: 'unknown-field' });
+    const user = userEvent.setup();
+    answer400(channel.id, [{ path: 'archived', code: 'validation.invalid_value', message: 'No' }]);
+    renderWithApi(
+      <ChannelSettingsDialog
+        workspaceSlug={SLUG}
+        channelId={channel.id}
+        initialValues={{ name: 'unknown-field', description: '' }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText("Couldn't save settings")).toBeInTheDocument();
   });
 
   it('archives the channel after confirmation', async () => {

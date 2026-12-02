@@ -18,11 +18,16 @@ export async function configureRealtime(app: INestApplication): Promise<void> {
   const instanceId = app.get<string>(INSTANCE_ID);
 
   // The name (CLIENT SETNAME) carries over to the adapter's duplicated read and sub connections,
-  // so `CLIENT LIST` shows which replica holds which connection. The offline queue keeps its
-  // default: commands sent during a Redis outage wait in memory until it reconnects.
+  // so `CLIENT LIST` shows which replica holds which connection.
+  //
+  // This client publishes every emit and room operation (XADD). Its offline queue is off
+  // (ADR-0006, amendment): during a Redis outage a publish fails at once and the event is dropped
+  // (at most once; the client heals the gap), instead of waiting in memory and going out minutes
+  // later to the recipients chosen before the outage, some of whom may have lost access since.
   const redisClient = createClient({
     url: redisUrl,
     name: `api:${instanceId}`,
+    disableOfflineQueue: true,
   });
 
   redisClient.on('error', (error: Error) => {
@@ -41,10 +46,12 @@ export async function configureRealtime(app: INestApplication): Promise<void> {
     ]);
 
     // The adapter duplicates the client for its read and sub connections; route every copy
-    // through the lifecycle so shutdown bounds them as well.
+    // through the lifecycle so shutdown bounds them as well. The copies keep the offline queue:
+    // the adapter's XREAD loop retries at once on an error, so without the queue it would spin
+    // through an outage instead of waiting for the reconnect.
     const duplicate = redisClient.duplicate.bind(redisClient);
-    redisClient.duplicate = ((...args: Parameters<typeof duplicate>) => {
-      const copy = duplicate(...args);
+    redisClient.duplicate = ((overrides?: Parameters<typeof duplicate>[0]) => {
+      const copy = duplicate({ ...overrides, disableOfflineQueue: false });
       lifecycle.track(copy);
       return copy;
     }) as typeof redisClient.duplicate;

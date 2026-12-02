@@ -121,27 +121,30 @@ export class ChannelsRepository {
       `;
         if (channel?.workspace_id !== workspaceId) return undefined;
 
-        const [workspaceMember, projectMember, channelMember] = await Promise.all([
-          tx.$queryRaw<{ role: WsRole }[]>`
+        // The roles only need to stay unchanged until the commit, so they are read `FOR SHARE`,
+        // the same strength the send transaction uses: a role change or removal waits for this
+        // transaction, while sends of the same user elsewhere in the workspace do not. Sequential
+        // on purpose: an interactive transaction runs on one connection anyway.
+        const workspaceMember = await tx.$queryRaw<{ role: WsRole }[]>`
           SELECT wm.role FROM workspace_members wm
           JOIN users u ON u.id = wm.user_id
           WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${userId}::uuid
             AND u.deactivated_at IS NULL
-          FOR UPDATE OF wm FOR SHARE OF u
-        `,
+          FOR SHARE OF wm, u
+        `;
+        const projectMember =
           channel.project_id === null
-            ? Promise.resolve([])
-            : tx.$queryRaw<{ role: ProjectRole }[]>`
+            ? []
+            : await tx.$queryRaw<{ role: ProjectRole }[]>`
               SELECT role FROM project_members
               WHERE project_id = ${channel.project_id}::uuid AND user_id = ${userId}::uuid
-              FOR UPDATE
-            `,
-          tx.$queryRaw<{ role: ChannelRole }[]>`
+              FOR SHARE
+            `;
+        const channelMember = await tx.$queryRaw<{ role: ChannelRole }[]>`
           SELECT role FROM channel_members
           WHERE channel_id = ${channelId}::uuid AND user_id = ${userId}::uuid
-          FOR UPDATE
-        `,
-        ]);
+          FOR SHARE
+        `;
 
         if (
           !canUpdate({
@@ -220,7 +223,18 @@ export class ChannelsRepository {
     `;
   }
 
-  private async lockPrivateChannel(tx: Prisma.TransactionClient, slug: string, channelId: string) {
+  /**
+   * The project PRIVATE channel `channelId` under `slug`, row-locked for the writes below (invite,
+   * accept, remove): they decide on its archive state and memberships, so the channel row is the
+   * first lock, like the update and send transactions. The roster read passes `lock: false`.
+   */
+  private async lockPrivateChannel(
+    tx: Prisma.TransactionClient,
+    slug: string,
+    channelId: string,
+    { lock = true }: { lock?: boolean } = {},
+  ) {
+    const forUpdate = lock ? Prisma.sql`FOR UPDATE OF c` : Prisma.empty;
     const [channel] = await tx.$queryRaw<
       {
         workspaceId: string;
@@ -233,7 +247,7 @@ export class ChannelsRepository {
       FROM channels c JOIN workspaces w ON w.id = c.workspace_id
       WHERE c.id = ${channelId}::uuid AND w.slug = ${slug}
         AND c.type = 'PRIVATE' AND c.project_id IS NOT NULL
-      FOR UPDATE OF c
+      ${forUpdate}
     `;
     return channel;
   }
@@ -315,14 +329,17 @@ export class ChannelsRepository {
     });
   }
 
+  /**
+   * The roster of a PRIVATE channel, or `null` (404) unless the caller is an active member of it.
+   * A plain read without row locks: it decides nothing that is written, and locking the channel
+   * row would queue every message send of the channel behind each opened members window.
+   */
   async listMembers(slug: string, channelId: string, userId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const channel = await this.lockPrivateChannel(tx, slug, channelId);
+      const channel = await this.lockPrivateChannel(tx, slug, channelId, { lock: false });
       if (!channel) return null;
 
-      const activeMembers = await this.lockActiveProjectMembers(tx, channel, [userId]);
-      if (activeMembers.length === 0) return null;
-
+      // Only active project users are listed, so the caller is found only while they are one.
       const activeProjectUser = {
         deactivatedAt: null,
         workspaceMemberships: { some: { workspaceId: channel.workspaceId } },
@@ -388,6 +405,9 @@ export class ChannelsRepository {
    * removed since the service checked `channel.create`, and a row written after their removal
    * would leave them a channel they can still administrate. The user row is share-locked too, so
    * a deactivation (ADR-0002, rule P-2) waits for this transaction instead of slipping in before the insert.
+   * The workspace membership is share-locked first (the order of workspace removal): a removal
+   * either commits before (the row is gone, 404) or waits for the channel and then hands its
+   * admin role over (ADR-0002 §6) instead of leaving a PRIVATE channel with nobody in it.
    *
    * Returns `undefined` when the membership is gone (the caller answers 404), `null` when the
    * name is taken (a 409 field error), the channel row otherwise.
@@ -400,6 +420,12 @@ export class ChannelsRepository {
   ) {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const [workspaceMember] = await tx.$queryRaw<{ role: WsRole }[]>`
+          SELECT role FROM workspace_members
+          WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
+          FOR SHARE
+        `;
+        if (!workspaceMember) return undefined;
         const [membership] = await tx.$queryRaw<{ role: ProjectRole }[]>`
           SELECT pm.role FROM project_members pm
           JOIN users u ON u.id = pm.user_id

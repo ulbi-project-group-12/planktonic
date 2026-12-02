@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - e2e
 
 # 14 days, in minutes; applies to transitive deps too
 minimumReleaseAge: 20160
@@ -45,6 +46,7 @@ catalog:
   '@nestjs/testing': 12.3.2
   '@nestjs/websockets': 12.3.2
   '@next/eslint-plugin-next': 16.4.5
+  '@playwright/test': 1.65.0
   '@prisma/adapter-pg': 7.10.1
   '@prisma/client': 7.10.1
   '@socket.io/redis-streams-adapter': 0.3.1

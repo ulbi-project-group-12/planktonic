@@ -8,7 +8,6 @@ import {
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
-import { channelRoom } from '../../core/realtime/rooms.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 
 function toResponse(row: MessageRow): MessageResponse {
@@ -51,7 +50,8 @@ export class MessagesService {
    * be sent there (including an archived channel; a retry of a stored message still gets it back),
    * and 409 when the key was already used in another channel.
    *
-   * Then announces a fresh message to its channel room (UL-127). The repository's transaction has
+   * Then announces a fresh message to the channel's readers (UL-127, ADR-0006): read after the
+   * commit, so a user whose access ended before it gets nothing. The repository's transaction has
    * committed by the time it resolves, so the event never describes a row a rollback undid (no
    * emit inside `$transaction`, STACK §4.3). A retry publishes nothing: the first request did.
    */
@@ -86,7 +86,7 @@ export class MessagesService {
       return this.retried(result.row, channelId);
     }
     const message = toResponse(result.row);
-    this.realtime.publish(channelRoom(message.channelId), MESSAGE_NEW_EVENT, { message });
+    await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
     return { message, created: true };
   }
 

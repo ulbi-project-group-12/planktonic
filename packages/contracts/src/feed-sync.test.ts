@@ -49,6 +49,19 @@ describe('mergeMessages', () => {
     expect(seqs(mergeMessages(feed, [msg(3), msg(4)]))).toEqual(['1', '2', '3', '4']);
   });
 
+  it('the POST copy and the live copy with the same clientMsgId are one row', () => {
+    const stored = msg(1);
+    const delivered = {
+      ...stored,
+      id: '00000000-0000-7000-8000-000000000099',
+      seq: '2',
+      body: 'canonical',
+    };
+    const merged = mergeMessages([stored], [delivered]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toEqual(delivered);
+  });
+
   it('sorts past 2^53 by BigInt', () => {
     const big = mergeMessages([msg('9007199254740993')], [msg('9007199254740992')]);
     expect(seqs(big)).toEqual(['9007199254740992', '9007199254740993']);

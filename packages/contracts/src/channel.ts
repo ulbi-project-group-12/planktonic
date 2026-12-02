@@ -38,8 +38,8 @@ export const ChannelDescriptionSchema = z
   });
 
 /**
- * Body of `POST` a channel. UL-178 opens only public channels of a project, so the type is not
- * asked for: a channel created here is `PUBLIC`.
+ * Body of `POST` a channel of a project: `PUBLIC` (the default) or `PRIVATE` (UL-179). `DM` and
+ * `GROUP` are not project channels and are never created here.
  */
 export const CreateChannelRequestSchema = z.object({
   type: z.enum(['PUBLIC', 'PRIVATE']).default('PUBLIC'),

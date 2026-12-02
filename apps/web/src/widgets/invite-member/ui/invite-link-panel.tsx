@@ -39,7 +39,7 @@ export function InviteLinkPanel({ workspaceSlug, inviterRole, linkHint }: Invite
   // resolve must not overwrite a newer role's link, and a new request drops the old link
   // before it starts, so an error never leaves a stale link behind.
   const requestRef = useRef(0);
-  // The "Скопировано" reset timer is cleared on unmount and before it is re-armed —
+  // The "Copied" reset timer is cleared on unmount and before it is re-armed —
   // no stale setCopied after the panel is gone.
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialRequestRef = useRef(false);
@@ -65,7 +65,7 @@ export function InviteLinkPanel({ workspaceSlug, inviterRole, linkHint }: Invite
   function requestInvite(inviteRole: InviteRole) {
     setState('pending');
     setInvite(undefined);
-    // A new link replaces the old one: drop its "Скопировано" state and copy error — and
+    // A new link replaces the old one: drop its "Copied" state and copy error — and
     // the timer too, or a timer armed by the previous copy would flip the button back early.
     setCopied(false);
     setCopyError(null);

@@ -40,6 +40,7 @@ export function getSocket(): AppSocket {
     });
     bindConnectionListeners(socket);
     bindRecovery(socket);
+    bindHandshakeTimeout(socket);
   }
   return socket;
 }
@@ -129,6 +130,44 @@ function onSetback(code?: SocketConnectErrorCode): void {
   else retryIn(retryDelay(attempt));
 }
 
+// --- A handshake the server never answers ------------------------------------------------------
+//
+// Socket.IO's own `timeout` (20 s) covers opening the transport only. Once it is open the client
+// sends the namespace handshake and waits for the answer without a limit, and the transport's
+// heartbeat keeps the connection alive meanwhile: a server whose handshake middleware hangs (a
+// stalled database behind the token or session check) would leave the tab `connecting` forever.
+
+/** How long the server may take to accept or refuse the handshake once the transport is open. */
+export const HANDSHAKE_TIMEOUT_MS = 20_000;
+
+let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
+
+function cancelHandshakeTimer(): void {
+  clearTimeout(handshakeTimer);
+  handshakeTimer = undefined;
+}
+
+/**
+ * Starts the clock each time the transport opens (the first connect and every reconnect), stops
+ * it on any answer. Without one in time the attempt is given up like a refusal the client cannot
+ * read: the socket is closed, the state reads `offline`, and the retry backs off as usual.
+ */
+function bindHandshakeTimeout(target: AppSocket): void {
+  target.io.on('open', () => {
+    cancelHandshakeTimer();
+    handshakeTimer = setTimeout(() => {
+      handshakeTimer = undefined;
+      if (target.connected) return;
+      target.disconnect();
+      applyConnectionEvent({ type: 'connect_error' });
+      onSetback();
+    }, HANDSHAKE_TIMEOUT_MS);
+  });
+  target.on('connect', cancelHandshakeTimer);
+  target.on('connect_error', cancelHandshakeTimer);
+  target.on('disconnect', cancelHandshakeTimer);
+}
+
 function bindRecovery(target: AppSocket): void {
   target.on('connect', () => {
     setbacks = 0;
@@ -176,6 +215,7 @@ function open(): void {
 
 function close(): void {
   cancelRetry();
+  cancelHandshakeTimer();
   setbacks = 0;
   // Before a `connect` there is no `disconnect` event, so the state is set here as well.
   socket?.disconnect();
@@ -219,6 +259,7 @@ export function resetSocket(): void {
   unfollow?.();
   unfollow = undefined;
   cancelRetry();
+  cancelHandshakeTimer();
   setbacks = 0;
   sentToken = undefined;
   socket = undefined;

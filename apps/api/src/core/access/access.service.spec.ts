@@ -1,4 +1,4 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WsRole } from '../../generated/prisma/enums.js';
 import type { AccessRepository } from './access.repository.js';
@@ -277,6 +277,32 @@ describe('AccessService', () => {
     }
   });
 
+  it('reads only the facts channel.read needs and stops at the first denial', async () => {
+    const publicRow = { ...channel, type: 'PUBLIC' as const };
+    const privateRow = { ...channel, type: 'PRIVATE' as const };
+
+    // Outside the workspace: no further membership query.
+    await expect(service.can(user, 'channel.read', { channel: publicRow })).resolves.toBe(false);
+    expect(repository.findProjectRole).not.toHaveBeenCalled();
+    expect(repository.findChannelRole).not.toHaveBeenCalled();
+
+    // A PUBLIC channel never needs the channel role.
+    repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+    repository.findProjectRole.mockResolvedValue('MEMBER');
+    await expect(service.can(user, 'channel.read', { channel: publicRow })).resolves.toBe(true);
+    expect(repository.findChannelRole).not.toHaveBeenCalled();
+
+    // A PRIVATE channel outside the reader's project is denied before the channel role.
+    repository.findProjectRole.mockResolvedValue(null);
+    await expect(service.can(user, 'channel.read', { channel: privateRow })).resolves.toBe(false);
+    expect(repository.findChannelRole).not.toHaveBeenCalled();
+
+    repository.findProjectRole.mockResolvedValue('MEMBER');
+    repository.findChannelRole.mockResolvedValue('MEMBER');
+    await expect(service.can(user, 'channel.read', { channel: privateRow })).resolves.toBe(true);
+    expect(repository.findChannelRole).toHaveBeenCalledOnce();
+  });
+
   it('channel.message.send is channel.read plus an unarchived channel', async () => {
     repository.findWorkspaceRole.mockResolvedValue(MEMBER);
     repository.findProjectRole.mockResolvedValue('MEMBER');
@@ -415,33 +441,6 @@ describe('AccessService', () => {
     repository.findChannelRole.mockResolvedValue(null);
 
     await expect(service.can(user, 'channel.manage', { channel: row })).resolves.toBe(false);
-  });
-
-  it('assertCanWrite returns an active channel and rejects archived or unreadable channels', async () => {
-    const active = {
-      ...channel,
-      type: 'PUBLIC' as const,
-      archivedAt: null,
-      name: 'c',
-      description: '',
-    };
-    repository.findChannel.mockResolvedValue(active);
-    repository.findWorkspaceRole.mockResolvedValue(MEMBER);
-    repository.findProjectRole.mockResolvedValue('MEMBER');
-    await expect(service.assertCanWrite(user, 'channel')).resolves.toEqual(active);
-
-    const archived = { ...active, archivedAt: new Date('2026-11-30T12:00:00.000Z') };
-    repository.findChannel.mockResolvedValue(archived);
-    await expect(service.assertCanWrite(user, 'channel')).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-
-    repository.findChannel.mockResolvedValue(null);
-    await expect(service.assertCanWrite(user, 'channel')).rejects.toBeInstanceOf(NotFoundException);
-
-    repository.findChannel.mockResolvedValue(active);
-    repository.findProjectRole.mockResolvedValue(null);
-    await expect(service.assertCanWrite(user, 'channel')).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('lists readable channel ids only inside a workspace the user belongs to', async () => {

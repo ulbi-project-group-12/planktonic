@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthRepository } from '../auth.repository.js';
+import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { RefreshService } from './refresh.service.js';
 
@@ -20,7 +21,9 @@ async function setup(
   const findActiveByIdWithUser = vi.fn<SessionRepository['findActiveByIdWithUser']>();
   const findActiveById = vi.fn<AuthRepository['findActiveById']>();
   const rotateRefreshToken = vi.fn<SessionRepository['rotateRefreshToken']>();
-  const revoke = vi.fn<SessionRepository['revoke']>();
+  const revoke = vi.fn<SessionRepository['revoke']>().mockResolvedValue({ count: 1 });
+  const disconnectSession = vi.fn<SessionSockets['disconnectSession']>();
+  const isRevokedOwned = vi.fn<SessionRepository['isRevokedOwned']>().mockResolvedValue(false);
   const config = {
     get: (key: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET') =>
       key === 'JWT_ACCESS_SECRET'
@@ -38,9 +41,10 @@ async function setup(
       { provide: ConfigService, useValue: { get: config.get } },
       {
         provide: SessionRepository,
-        useValue: { findActiveByIdWithUser, rotateRefreshToken, revoke },
+        useValue: { findActiveByIdWithUser, rotateRefreshToken, revoke, isRevokedOwned },
       },
       { provide: AuthRepository, useValue: { findActiveById } },
+      { provide: SessionSockets, useValue: { disconnectSession } },
     ],
   }).compile();
   return {
@@ -50,6 +54,8 @@ async function setup(
     findActiveById,
     rotateRefreshToken,
     revoke,
+    disconnectSession,
+    isRevokedOwned,
   };
 }
 
@@ -107,10 +113,24 @@ describe('RefreshService.refresh', () => {
   });
 
   it('rejects when the session is unknown', async () => {
-    const { service, jwt, findActiveByIdWithUser } = await setup();
+    const { service, jwt, findActiveByIdWithUser, disconnectSession } = await setup();
     findActiveByIdWithUser.mockResolvedValue(null);
     const token = makeRefreshToken(jwt);
     await expect(service.refresh(token)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(disconnectSession).not.toHaveBeenCalled();
+  });
+
+  it('repeats the socket cleanup for a token of a session already revoked for its subject', async () => {
+    // The request that revoked it (reuse or logout) may have died before its disconnect, or the
+    // cross-replica disconnect failed: a repeated reuse finishes the job.
+    const { service, jwt, findActiveByIdWithUser, isRevokedOwned, disconnectSession } =
+      await setup();
+    findActiveByIdWithUser.mockResolvedValue(null);
+    isRevokedOwned.mockResolvedValue(true);
+    const token = makeRefreshToken(jwt);
+    await expect(service.refresh(token)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(isRevokedOwned).toHaveBeenCalledExactlyOnceWith(sessionId, userId);
+    expect(disconnectSession).toHaveBeenCalledExactlyOnceWith(sessionId);
   });
 
   it('rejects when the session user does not match the token sub', async () => {
@@ -169,7 +189,10 @@ describe('RefreshService.refresh', () => {
   });
 
   it('revokes the session and rejects when the token hash does not match', async () => {
-    const { service, jwt, findActiveByIdWithUser, findActiveById, revoke } = await setup();
+    const { service, jwt, findActiveByIdWithUser, findActiveById, revoke, disconnectSession } =
+      await setup();
+    // A concurrent request may have revoked it first (count 0): the sockets go all the same.
+    revoke.mockResolvedValue({ count: 0 });
     findActiveByIdWithUser.mockResolvedValue({
       id: sessionId,
       userId,
@@ -201,6 +224,7 @@ describe('RefreshService.refresh', () => {
     const token = makeRefreshToken(jwt);
     await expect(service.refresh(token)).rejects.toBeInstanceOf(UnauthorizedException);
     expect(revoke).toHaveBeenCalledWith(sessionId, expect.any(Date));
+    expect(disconnectSession).toHaveBeenCalledExactlyOnceWith(sessionId);
   });
 
   it('returns new tokens and rotates the stored hash', async () => {

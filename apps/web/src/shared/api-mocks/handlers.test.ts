@@ -1,4 +1,10 @@
-import { MessageSeq, RegisterResponseSchema } from '@app/contracts';
+import {
+  ChannelInviteResponseSchema,
+  ChannelMembersResponseSchema,
+  ChannelResponseSchema,
+  MessageSeq,
+  RegisterResponseSchema,
+} from '@app/contracts';
 import { expect, it, vi } from 'vitest';
 import { getAuthRegisterMockHandler409, getMessagesListResponseMock } from '.';
 import { ApiError, authRegister, messagesList } from '../api';
@@ -89,6 +95,58 @@ it('stores posted messages, pages them and answers a retry with the same row', a
   expect(page.hasMore).toBe(false);
 });
 
+it('keeps a private channel roster: invite, accept, remove (UL-179)', async () => {
+  await postWorkspace({ name: 'Private Team', slug: 'private-team' });
+  await postProject('private-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/private-team';
+  const json = (body: unknown) => ({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const created = await fetch(
+    `${base}/projects/WEB/channels`,
+    json({ name: 'secret', type: 'PRIVATE' }),
+  );
+  const channel = ChannelResponseSchema.parse(await created.json());
+  const roster = async () =>
+    ChannelMembersResponseSchema.parse(
+      await (await fetch(`${base}/channels/${channel.id}/members`)).json(),
+    );
+
+  const before = await roster();
+  expect(before.members).toEqual([expect.objectContaining({ role: 'ADMIN', canRemove: false })]);
+  const recipient = before.inviteCandidates[0]!;
+
+  const invited = await fetch(
+    `${base}/channels/${channel.id}/invites`,
+    json({ recipientId: recipient.userId }),
+  );
+  expect(invited.status).toBe(201);
+  const invite = ChannelInviteResponseSchema.parse(await invited.json());
+  const accepted = await fetch(`${base}/channels/${channel.id}/invites/${invite.id}/accept`, {
+    method: 'POST',
+  });
+  expect(accepted.status).toBe(200);
+  expect((await roster()).members).toContainEqual(
+    expect.objectContaining({ userId: recipient.userId, role: 'MEMBER', canRemove: true }),
+  );
+
+  const again = await fetch(
+    `${base}/channels/${channel.id}/invites`,
+    json({ recipientId: recipient.userId }),
+  );
+  expect(again.status).toBe(409);
+  expect(await again.json()).toMatchObject({ code: 'channel.invite_already_member' });
+
+  const remove = () =>
+    fetch(`${base}/channels/${channel.id}/members/${recipient.userId}`, { method: 'DELETE' });
+  expect((await remove()).status).toBe(204);
+  const gone = await remove();
+  expect(gone.status).toBe(404);
+  expect(await gone.json()).toMatchObject({ code: 'channel.member_not_found' });
+});
+
 // Workspace operations share an in-memory list, so each test uses its own slug.
 function postWorkspace(body: unknown): Promise<Response> {
   return fetch('http://api.example.invalid/api/workspaces', {
@@ -157,6 +215,42 @@ it('keeps an invite usable across a fresh handler set (a new page load)', async 
     const dead = await fetch(`http://api.example.invalid/api/invites/${token}`);
     expect(dead.status).toBe(410);
     expect(await dead.json()).toMatchObject({ code: 'invite.consumed' });
+  } finally {
+    server.resetHandlers(...createApiHandlers());
+  }
+});
+
+it('keeps a private channel invitation usable across a fresh handler set (UL-179)', async () => {
+  await postWorkspace({ name: 'Private Link Team', slug: 'private-link-team' });
+  await postProject('private-link-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/private-link-team';
+  const created = await fetch(`${base}/projects/WEB/channels`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'link', type: 'PRIVATE' }),
+  });
+  const channel = ChannelResponseSchema.parse(await created.json());
+  const roster = await fetch(`${base}/channels/${channel.id}/members`);
+  const [recipient] = ChannelMembersResponseSchema.parse(await roster.json()).inviteCandidates;
+  const invited = await fetch(`${base}/channels/${channel.id}/invites`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ recipientId: recipient!.userId }),
+  });
+  const invite = ChannelInviteResponseSchema.parse(await invited.json());
+
+  // The copied link opened in a new tab: a full page load starts mocks from scratch.
+  server.resetHandlers(...createApiHandlers());
+  try {
+    const accept = () =>
+      fetch(`${base}/channels/${channel.id}/invites/${invite.id}/accept`, { method: 'POST' });
+    expect((await accept()).status).toBe(200);
+    const members = await fetch(`${base}/channels/${channel.id}/members`);
+    expect(ChannelMembersResponseSchema.parse(await members.json()).members).toContainEqual(
+      expect.objectContaining({ userId: recipient!.userId, role: 'MEMBER' }),
+    );
+    // Spent: the same link answers 404, like the api.
+    expect((await accept()).status).toBe(404);
   } finally {
     server.resetHandlers(...createApiHandlers());
   }
@@ -523,7 +617,50 @@ it('answers 409 when patching to a name taken in the workspace', async () => {
 
   const conflict = await patchChannel('conflict-team', id, { name: 'second' });
   expect(conflict.status).toBe(409);
-  expect(await conflict.json()).toMatchObject({ statusCode: 409, issues: [{ path: 'name' }] });
+  expect(await conflict.json()).toMatchObject({
+    statusCode: 409,
+    code: 'channel.name_taken',
+    issues: [{ path: 'name', code: 'channel.name_taken' }],
+  });
+});
+
+it('compares channel names like the api lower(): case only, ё stays apart from е', async () => {
+  await postWorkspace({ name: 'Lower Team', slug: 'lower-team' });
+  await postProject('lower-team', { name: 'Web', key: 'WEB' });
+  const channels = 'http://api.example.invalid/api/workspaces/lower-team/projects/WEB/channels';
+  const post = (name: string) =>
+    fetch(channels, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+  const { id } = (await (await post('Ёлка')).json()) as { id: string };
+
+  expect((await post('ёлка')).status).toBe(409);
+  expect((await post('елка')).status).toBe(201);
+  // Renaming a channel to another case of its own name is not a conflict.
+  expect((await patchChannel('lower-team', id, { name: 'ЁЛКА' })).status).toBe(200);
+});
+
+it('answers a 400 with issue codes when the patch body is invalid', async () => {
+  await postWorkspace({ name: 'Invalid Patch Team', slug: 'invalid-patch-team' });
+  await postProject('invalid-patch-team', { name: 'Web', key: 'WEB' });
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/invalid-patch-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'General' }),
+    },
+  );
+  const { id } = (await created.json()) as { id: string };
+
+  const invalid = await patchChannel('invalid-patch-team', id, { name: 'x'.repeat(81) });
+  expect(invalid.status).toBe(400);
+  expect(await invalid.json()).toMatchObject({
+    code: 'validation.failed',
+    issues: [{ path: 'name', code: 'validation.too_long' }],
+  });
 });
 
 it('archives a channel and forbids further updates', async () => {

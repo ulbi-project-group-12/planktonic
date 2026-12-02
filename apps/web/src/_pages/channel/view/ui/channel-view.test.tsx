@@ -1,9 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
-import { ensureSessionHandlers, sessionStore } from '@/shared/api';
+import { ensureSessionHandlers, getMessagesListQueryKey, sessionStore } from '@/shared/api';
+import { CHANNEL_MESSAGES_LIMIT, FEED_RECOVERY_INTERVAL_MS } from '../model/messages';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
@@ -53,6 +55,9 @@ async function postMessage(channelId: string, body: string): Promise<void> {
     throw new Error(`postMessage failed: ${String(response.status)} ${await response.text()}`);
   }
 }
+
+const feedKey = (channelId: string) =>
+  getMessagesListQueryKey(channelId, { limit: String(CHANNEL_MESSAGES_LIMIT) });
 
 const view = (channelId = CHANNEL_ID) => <ChannelView workspaceSlug={SLUG} channelId={channelId} />;
 
@@ -127,6 +132,9 @@ describe('ChannelView', () => {
     const removeButton = await dialog.findByRole('button', { name: 'Удалить Борис' });
     expect(dialog.queryByRole('button', { name: 'Удалить Анна' })).not.toBeInTheDocument();
     await user.click(removeButton);
+    expect(dialog.getByText('Удалить Борис из канала?')).toBeInTheDocument();
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole('button', { name: 'Удалить' }));
 
     await waitFor(() => {
       expect(dialog.queryByText('Борис')).not.toBeInTheDocument();
@@ -176,6 +184,137 @@ describe('ChannelView', () => {
     expect(dialog.queryByText('Борис', { selector: 'li' })).not.toBeInTheDocument();
   });
 
+  it('reads the roster again after an invitation and keeps the link on screen', async () => {
+    const channel = await postChannel({ name: 'invite refetch', type: 'PRIVATE' });
+    const recipient = { userId: uuidv7(), name: 'Boris' };
+    const inviteId = uuidv7();
+    const channelUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}`;
+    let candidates = [recipient];
+    const readRoster = vi.fn(() =>
+      HttpResponse.json({ canInvite: true, inviteCandidates: candidates, members: [] }),
+    );
+    server.use(
+      http.get(`${channelUrl}/members`, readRoster),
+      http.post(`${channelUrl}/invites`, () => {
+        // Meanwhile the last candidate joined through an earlier invitation.
+        candidates = [];
+        return HttpResponse.json(
+          { id: inviteId, recipientId: recipient.userId, expiresAt: new Date().toISOString() },
+          { status: 201 },
+        );
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
+    await user.selectOptions(await dialog.findByLabelText('Invite someone'), recipient.userId);
+    await user.click(dialog.getByRole('button', { name: 'Invite' }));
+
+    expect(
+      await dialog.findByText('Everyone in the project is already in this channel.'),
+    ).toBeInTheDocument();
+    expect(readRoster).toHaveBeenCalledTimes(2);
+    expect(dialog.getByLabelText('Invitation link')).toHaveValue(
+      new URL(`/channel-invite/${SLUG}/${channel.id}/${inviteId}`, window.location.origin).href,
+    );
+  });
+
+  it('explains a refused invitation by its code and reloads the stale roster', async () => {
+    const channel = await postChannel({ name: 'invite refused', type: 'PRIVATE' });
+    const recipient = { userId: uuidv7(), name: 'Boris' };
+    const channelUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}`;
+    let candidates = [recipient];
+    const readRoster = vi.fn(() =>
+      HttpResponse.json({ canInvite: true, inviteCandidates: candidates, members: [] }),
+    );
+    server.use(
+      http.get(`${channelUrl}/members`, readRoster),
+      http.post(`${channelUrl}/invites`, () => {
+        candidates = [];
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'channel.invite_already_member',
+            message: 'User already belongs to the channel',
+          },
+          { status: 409 },
+        );
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
+    await user.selectOptions(await dialog.findByLabelText('Invite someone'), recipient.userId);
+    await user.click(dialog.getByRole('button', { name: 'Invite' }));
+
+    expect(
+      await dialog.findByText('This person already belongs to the channel.'),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(readRoster).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('explains a failed removal by its code', async () => {
+    const channel = await postChannel({ name: 'removal refused', type: 'PRIVATE' });
+    const member = { userId: uuidv7(), name: 'Boris', role: 'MEMBER', canRemove: true };
+    const rosterUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}/members`;
+    server.use(
+      http.get(rosterUrl, () =>
+        HttpResponse.json({ canInvite: false, inviteCandidates: [], members: [member] }),
+      ),
+      http.delete(`${rosterUrl}/${member.userId}`, () =>
+        HttpResponse.json(
+          {
+            statusCode: 403,
+            code: 'channel.member_remove_forbidden',
+            message: 'Removing this channel member is forbidden',
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
+    await user.click(await dialog.findByRole('button', { name: 'Remove Boris' }));
+    await user.click(dialog.getByRole('button', { name: 'Remove' }));
+
+    expect(
+      await dialog.findByText('Only a channel admin can remove another member.'),
+    ).toBeInTheDocument();
+  });
+
+  it('removes nobody when the removal is cancelled', async () => {
+    const channel = await postChannel({ name: 'removal cancelled', type: 'PRIVATE' });
+    const member = { userId: uuidv7(), name: 'Boris', role: 'MEMBER', canRemove: true };
+    const rosterUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}/members`;
+    const remove = vi.fn(() => new HttpResponse(null, { status: 204 }));
+    server.use(
+      http.get(rosterUrl, () =>
+        HttpResponse.json({ canInvite: false, inviteCandidates: [], members: [member] }),
+      ),
+      http.delete(`${rosterUrl}/${member.userId}`, remove),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
+    await user.click(await dialog.findByRole('button', { name: 'Remove Boris' }));
+    expect(dialog.getByText('Remove Boris from the channel?')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+
+    expect(await dialog.findByRole('button', { name: 'Remove Boris' })).toBeInTheDocument();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it('shows the channel name, workspace caption and description', async () => {
     const channel = await postChannel({ name: 'general', description: 'Team discussions' });
     renderWithApi(view(channel.id));
@@ -213,6 +352,55 @@ describe('ChannelView', () => {
     first.unmount();
     renderWithApi(view(channel.id));
     expect(await screen.findByText('First message')).toBeInTheDocument();
+  });
+
+  it('shows a message whose live event was lost, on the next focus and on the recovery interval', async () => {
+    const channel = await postChannel({ name: 'lost-event' });
+    await postMessage(channel.id, 'Seen live');
+    const { queryClient } = renderWithApi(view(channel.id));
+    expect(await screen.findByText('Seen live')).toBeInTheDocument();
+
+    // A message whose `message:new` never arrives (dropped during a Redis outage), and no later
+    // message or reconnect to reveal the gap. The cached page is still fresh.
+    await postMessage(channel.id, 'Lost on the wire');
+    expect(queryClient.getQueryState(feedKey(channel.id))?.isInvalidated).toBe(false);
+
+    // Coming back to the tab reads the page again, fresh cache or not.
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(await screen.findByText('Lost on the wire')).toBeInTheDocument();
+    focusManager.setFocused(undefined);
+
+    // Without any focus change, the interval does it too.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await postMessage(channel.id, 'Lost again');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FEED_RECOVERY_INTERVAL_MS);
+      });
+      expect(await screen.findByText('Lost again')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a message sent while the channel was closed when it is reopened within staleTime', async () => {
+    const channel = await postChannel({ name: 'away' });
+    await postMessage(channel.id, 'Before leaving');
+    const first = renderWithApi(view(channel.id));
+    expect(await screen.findByText('Before leaving')).toBeInTheDocument();
+    // Leave the channel: its feed stops listening, so a live event for it would be ignored.
+    first.unmount();
+
+    // Somebody posts meanwhile. The cached page is still fresh (staleTime 30 s).
+    await postMessage(channel.id, 'Sent while away');
+    expect(first.queryClient.getQueryState(feedKey(channel.id))?.isInvalidated).toBe(false);
+
+    renderWithApi(view(channel.id), { queryClient: first.queryClient });
+    expect(await screen.findByText('Sent while away')).toBeInTheDocument();
+    expect(screen.getByText('Before leaving')).toBeInTheDocument();
   });
 
   it('keeps the draft and explains a failed send', async () => {
@@ -302,7 +490,9 @@ describe('ChannelView', () => {
 
     const list = await screen.findByRole('list', { name: 'Channel messages' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+    // The sender had scrolled up to read: their own message still brings them to the end.
     list.scrollTop = 0;
+    fireEvent.scroll(list);
     await user.type(screen.getByLabelText('Message'), 'newest');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
@@ -310,6 +500,80 @@ describe('ChannelView', () => {
     expect(within(list).getAllByRole('listitem')).toHaveLength(50);
     expect(list.scrollTop).toBe(1000);
     height.mockRestore();
+  });
+
+  /** jsdom lays nothing out: a 1000 px feed in a 300 px window. */
+  function layOutFeed() {
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    return () => {
+      height.mockRestore();
+      client.mockRestore();
+    };
+  }
+
+  it('follows a new message from someone else while the reader is at the end', async () => {
+    const channel = await postChannel({ name: 'follow' });
+    await postMessage(channel.id, 'first');
+    const restore = layOutFeed();
+    const { queryClient } = renderWithApi(view(channel.id));
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    expect(list.scrollTop).toBe(1000);
+    // At the end of a 1000 px feed in a 300 px window.
+    list.scrollTop = 700;
+    fireEvent.scroll(list);
+
+    await postMessage(channel.id, 'from someone else');
+    await queryClient.refetchQueries({ queryKey: feedKey(channel.id) });
+
+    expect(await within(list).findByText('from someone else')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(list.scrollTop).toBe(1000);
+    });
+    expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
+    restore();
+  });
+
+  it('keeps the place of a reader scrolled up and offers to jump to new messages', async () => {
+    const channel = await postChannel({ name: 'reading-history' });
+    await postMessage(channel.id, 'old');
+    const restore = layOutFeed();
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(view(channel.id));
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    list.scrollTop = 100;
+    fireEvent.scroll(list);
+
+    await postMessage(channel.id, 'arrived while reading');
+    await queryClient.refetchQueries({ queryKey: feedKey(channel.id) });
+
+    expect(await within(list).findByText('arrived while reading')).toBeInTheDocument();
+    expect(list.scrollTop).toBe(100);
+    await user.click(await screen.findByRole('button', { name: 'New messages' }));
+    expect(list.scrollTop).toBe(1000);
+    expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
+    restore();
+  });
+
+  it('hides the new messages button once the reader scrolls to the end', async () => {
+    const channel = await postChannel({ name: 'scroll-down' });
+    await postMessage(channel.id, 'old');
+    const restore = layOutFeed();
+    const { queryClient } = renderWithApi(view(channel.id));
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    list.scrollTop = 0;
+    fireEvent.scroll(list);
+    await postMessage(channel.id, 'new');
+    await queryClient.refetchQueries({ queryKey: feedKey(channel.id) });
+    expect(await screen.findByRole('button', { name: 'New messages' })).toBeInTheDocument();
+
+    list.scrollTop = 690;
+    fireEvent.scroll(list);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
+    });
+    restore();
   });
 
   it('lands on the newest message again after a failed refetch is retried', async () => {

@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Users } from 'lucide-react';
 import { useChannelMembers, useRemoveChannelMember } from '@/entities/channel';
+import { useApiErrorText } from '@/shared/api';
 import { ChannelInviteForm } from './channel-invite-form';
 import { Alert, Button, Modal, Skeleton, Typography } from '@/shared/ui';
 
@@ -14,9 +15,16 @@ interface ChannelMembersProps {
 
 export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps) {
   const t = useTranslations('channel');
+  const tCommon = useTranslations('common');
   const [open, setOpen] = useState(false);
+  // The member whose removal waits for confirmation: removal is destructive (the member loses the
+  // channel history), so it is confirmed like archiving.
+  const [pendingRemoval, setPendingRemoval] = useState<{ userId: string; name: string } | null>(
+    null,
+  );
   const roster = useChannelMembers(workspaceSlug, channelId, open);
   const removeMember = useRemoveChannelMember(workspaceSlug, channelId);
+  const errorText = useApiErrorText();
 
   return (
     <>
@@ -34,11 +42,49 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
         isShown={open}
         onClose={() => {
           setOpen(false);
+          setPendingRemoval(null);
           if (!removeMember.isPending) removeMember.reset();
         }}
         title={t('membersTitle')}
+        primaryAction={
+          pendingRemoval === null
+            ? undefined
+            : {
+                label: t('removeConfirm.confirm'),
+                palette: 'danger',
+                onClick: () => {
+                  if (removeMember.isPending) return;
+                  removeMember.mutate(
+                    { slug: workspaceSlug, channelId, userId: pendingRemoval.userId },
+                    {
+                      // Back to the roster either way: it shows the result or the refusal.
+                      onSettled: () => {
+                        setPendingRemoval(null);
+                      },
+                    },
+                  );
+                },
+              }
+        }
+        secondaryAction={
+          pendingRemoval === null
+            ? undefined
+            : {
+                label: tCommon('actions.cancel'),
+                onClick: () => {
+                  setPendingRemoval(null);
+                },
+              }
+        }
       >
-        {roster.isPending ? (
+        {pendingRemoval !== null ? (
+          <div className="flex flex-col gap-3">
+            <Typography as="p" className="wrap-anywhere">
+              {t('removeConfirm.title', { name: pendingRemoval.name })}
+            </Typography>
+            <Alert palette="warning" title={t('removeConfirm.description')} />
+          </div>
+        ) : roster.isPending ? (
           <div role="status" aria-label={t('loadingMembers')}>
             <Skeleton className="h-10 w-full" />
           </div>
@@ -56,7 +102,13 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
           </div>
         ) : (
           <>
-            {removeMember.isError ? <Alert palette="danger" title={t('removeFailed')} /> : null}
+            {removeMember.isError ? (
+              <Alert
+                palette="danger"
+                title={t('removeFailed')}
+                description={errorText(removeMember.error)}
+              />
+            ) : null}
             {roster.data.canInvite ? (
               <ChannelInviteForm
                 workspaceSlug={workspaceSlug}
@@ -82,11 +134,8 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
                         removeMember.isPending && removeMember.variables.userId === member.userId
                       }
                       onClick={() => {
-                        removeMember.mutate({
-                          slug: workspaceSlug,
-                          channelId,
-                          userId: member.userId,
-                        });
+                        removeMember.reset();
+                        setPendingRemoval({ userId: member.userId, name: member.name });
                       }}
                     >
                       {t('remove')}
