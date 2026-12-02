@@ -63,14 +63,14 @@ describe('POST /api/workspaces/:slug/projects', () => {
     expect(
       await stand.prisma.boardColumn.findMany({
         where: { projectId: project.id },
-        select: { category: true },
+        select: { name: true, category: true },
         orderBy: { category: 'asc' },
       }),
     ).toEqual([
-      { category: 'TODO' },
-      { category: 'IN_PROGRESS' },
-      { category: 'REVIEW' },
-      { category: 'DONE' },
+      { name: 'To do', category: 'TODO' },
+      { name: 'In progress', category: 'IN_PROGRESS' },
+      { name: 'Review', category: 'REVIEW' },
+      { name: 'Done', category: 'DONE' },
     ]);
     expect(await stand.prisma.projectMember.findMany()).toEqual([
       { projectId: project.id, userId: DEFAULT_AUTHOR_ID, role: ProjectRole.ADMIN },

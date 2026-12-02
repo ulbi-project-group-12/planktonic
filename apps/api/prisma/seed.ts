@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { argon2id, hash } from 'argon2';
+import { BASE_BOARD_COLUMNS } from '../src/core/prisma/base-board-columns.js';
 import { ChannelRole, ChannelType, ProjectRole, WsRole } from '../src/generated/prisma/client.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 
@@ -118,12 +119,7 @@ async function main(): Promise<void> {
       create: { projectId: project.id, userId: member.id, role: ProjectRole.MEMBER },
     });
 
-    for (const column of [
-      { name: 'TODO', category: 'TODO' as const },
-      { name: 'In progress', category: 'IN_PROGRESS' as const },
-      { name: 'Review', category: 'REVIEW' as const },
-      { name: 'Done', category: 'DONE' as const },
-    ]) {
+    for (const column of BASE_BOARD_COLUMNS) {
       const existing = await prisma.boardColumn.findFirst({
         where: { projectId: project.id, category: column.category },
         select: { id: true },

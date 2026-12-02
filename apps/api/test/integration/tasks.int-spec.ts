@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ListTasksResponseSchema, TaskResponseSchema } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
+import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
@@ -20,14 +21,7 @@ async function fixture() {
           key: 'WEB',
           name: 'Website',
           members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
-          boardColumns: {
-            create: [
-              { name: 'TODO', category: 'TODO' },
-              { name: 'In progress', category: 'IN_PROGRESS' },
-              { name: 'Review', category: 'REVIEW' },
-              { name: 'Done', category: 'DONE' },
-            ],
-          },
+          boardColumns: { create: [...BASE_BOARD_COLUMNS] },
         },
       },
     },

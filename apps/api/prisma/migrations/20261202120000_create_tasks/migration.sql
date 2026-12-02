@@ -29,6 +29,9 @@ CREATE TABLE "tasks" (
 );
 
 -- CreateIndex
+CREATE INDEX "board_columns_project_id_idx" ON "board_columns"("project_id");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "tasks_project_id_number_key" ON "tasks"("project_id", "number");
 
 -- CreateIndex
@@ -49,7 +52,7 @@ ALTER TABLE "tasks" ADD CONSTRAINT "tasks_column_id_fkey" FOREIGN KEY ("column_i
 -- Every project created before this migration starts with the same four columns a new project
 -- now gets in its creation transaction. Category, not the display name, is the invariant.
 INSERT INTO "board_columns" ("project_id", "name", "category")
-SELECT "id", 'TODO', 'TODO'::"column_category" FROM "projects"
+SELECT "id", 'To do', 'TODO'::"column_category" FROM "projects"
 UNION ALL
 SELECT "id", 'In progress', 'IN_PROGRESS'::"column_category" FROM "projects"
 UNION ALL

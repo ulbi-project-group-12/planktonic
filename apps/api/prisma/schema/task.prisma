@@ -19,6 +19,7 @@ model BoardColumn {
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks   Task[]
 
+  @@index([projectId])
   @@map("board_columns")
 }
 

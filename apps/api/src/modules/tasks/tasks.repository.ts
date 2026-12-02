@@ -1,18 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import type { CreateTaskRequest } from '@app/contracts';
+import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import {
   type ColumnCategory,
   type ProjectRole,
   type WsRole,
 } from '../../generated/prisma/client.js';
-
-const BASE_COLUMNS = [
-  { name: 'TODO', category: 'TODO' },
-  { name: 'In progress', category: 'IN_PROGRESS' },
-  { name: 'Review', category: 'REVIEW' },
-  { name: 'Done', category: 'DONE' },
-] as const;
 
 export interface TaskRow {
   id: string;
@@ -111,7 +105,7 @@ export class TasksRepository {
           where: { projectId },
           select: { category: true },
         });
-        const missing = BASE_COLUMNS.filter(
+        const missing = BASE_BOARD_COLUMNS.filter(
           (column) => !existing.some((row) => row.category === column.category),
         );
         if (missing.length > 0) {
