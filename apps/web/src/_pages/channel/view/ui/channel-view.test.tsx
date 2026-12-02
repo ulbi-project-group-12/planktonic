@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { ensureSessionHandlers, getMessagesListQueryKey, sessionStore } from '@/shared/api';
-import { CHANNEL_MESSAGES_LIMIT } from '../model/messages';
+import { CHANNEL_MESSAGES_LIMIT, FEED_RECOVERY_INTERVAL_MS } from '../model/messages';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
@@ -286,6 +287,38 @@ describe('ChannelView', () => {
     first.unmount();
     renderWithApi(view(channel.id));
     expect(await screen.findByText('First message')).toBeInTheDocument();
+  });
+
+  it('shows a message whose live event was lost, on the next focus and on the recovery interval', async () => {
+    const channel = await postChannel({ name: 'lost-event' });
+    await postMessage(channel.id, 'Seen live');
+    const { queryClient } = renderWithApi(view(channel.id));
+    expect(await screen.findByText('Seen live')).toBeInTheDocument();
+
+    // A message whose `message:new` never arrives (dropped during a Redis outage), and no later
+    // message or reconnect to reveal the gap. The cached page is still fresh.
+    await postMessage(channel.id, 'Lost on the wire');
+    expect(queryClient.getQueryState(feedKey(channel.id))?.isInvalidated).toBe(false);
+
+    // Coming back to the tab reads the page again, fresh cache or not.
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(await screen.findByText('Lost on the wire')).toBeInTheDocument();
+    focusManager.setFocused(undefined);
+
+    // Without any focus change, the interval does it too.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await postMessage(channel.id, 'Lost again');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FEED_RECOVERY_INTERVAL_MS);
+      });
+      expect(await screen.findByText('Lost again')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows a message sent while the channel was closed when it is reopened within staleTime', async () => {

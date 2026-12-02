@@ -134,10 +134,21 @@ export function useLiveChannelMessages(channelId: string): void {
   );
 }
 
+/**
+ * How often an open, visible feed reads its newest page again. Live delivery is at most once: a
+ * `message:new` the server dropped (a Redis outage, ADR-0006 amendment) leaves no trace on a socket
+ * that stays connected when it was the last message, since no later `seq` reveals the gap and no
+ * `connect` follows. This bounds that blind spot. A hidden tab does not poll; it refetches when it
+ * is shown again (`refetchOnWindowFocus: 'always'`, which also covers a focus within `staleTime`).
+ */
+export const FEED_RECOVERY_INTERVAL_MS = 60_000;
+
 export function useChannelMessages(channelId: string) {
   const queryClient = useQueryClient();
   return useMessagesList(channelId, historyParams, {
     query: {
+      refetchInterval: FEED_RECOVERY_INTERVAL_MS,
+      refetchOnWindowFocus: 'always',
       queryFn: async ({ signal }) => {
         const page = await messagesList(channelId, historyParams, { signal });
         return mergeRefetchedPage(

@@ -23,6 +23,7 @@ async function setup(
   const rotateRefreshToken = vi.fn<SessionRepository['rotateRefreshToken']>();
   const revoke = vi.fn<SessionRepository['revoke']>().mockResolvedValue({ count: 1 });
   const disconnectSession = vi.fn<SessionSockets['disconnectSession']>();
+  const isRevokedOwned = vi.fn<SessionRepository['isRevokedOwned']>().mockResolvedValue(false);
   const config = {
     get: (key: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET') =>
       key === 'JWT_ACCESS_SECRET'
@@ -40,7 +41,7 @@ async function setup(
       { provide: ConfigService, useValue: { get: config.get } },
       {
         provide: SessionRepository,
-        useValue: { findActiveByIdWithUser, rotateRefreshToken, revoke },
+        useValue: { findActiveByIdWithUser, rotateRefreshToken, revoke, isRevokedOwned },
       },
       { provide: AuthRepository, useValue: { findActiveById } },
       { provide: SessionSockets, useValue: { disconnectSession } },
@@ -54,6 +55,7 @@ async function setup(
     rotateRefreshToken,
     revoke,
     disconnectSession,
+    isRevokedOwned,
   };
 }
 
@@ -111,10 +113,24 @@ describe('RefreshService.refresh', () => {
   });
 
   it('rejects when the session is unknown', async () => {
-    const { service, jwt, findActiveByIdWithUser } = await setup();
+    const { service, jwt, findActiveByIdWithUser, disconnectSession } = await setup();
     findActiveByIdWithUser.mockResolvedValue(null);
     const token = makeRefreshToken(jwt);
     await expect(service.refresh(token)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(disconnectSession).not.toHaveBeenCalled();
+  });
+
+  it('repeats the socket cleanup for a token of a session already revoked for its subject', async () => {
+    // The request that revoked it (reuse or logout) may have died before its disconnect, or the
+    // cross-replica disconnect failed: a repeated reuse finishes the job.
+    const { service, jwt, findActiveByIdWithUser, isRevokedOwned, disconnectSession } =
+      await setup();
+    findActiveByIdWithUser.mockResolvedValue(null);
+    isRevokedOwned.mockResolvedValue(true);
+    const token = makeRefreshToken(jwt);
+    await expect(service.refresh(token)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(isRevokedOwned).toHaveBeenCalledExactlyOnceWith(sessionId, userId);
+    expect(disconnectSession).toHaveBeenCalledExactlyOnceWith(sessionId);
   });
 
   it('rejects when the session user does not match the token sub', async () => {

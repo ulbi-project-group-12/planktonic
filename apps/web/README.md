@@ -383,7 +383,11 @@ the feed opens (a cached page misses what arrived while the channel was closed, 
 `staleTime`; a first load in flight is joined, not repeated) and on every `connect` while it is
 open (the first one covers a message saved before the socket joined its rooms, a later one the
 events lost while offline). A refetched page is merged with `resetFeed`, so a live message that
-arrived during the request is kept. The seq-based catch-up is UL-186.
+arrived during the request is kept. Live delivery is at most once, and a dropped event that was
+the channel's last one leaves no `seq` gap to notice, so an open feed also refetches whenever its
+tab becomes visible or focused (`refetchOnWindowFocus: 'always'`, even within `staleTime`) and
+every 60 s while visible (`FEED_RECOVERY_INTERVAL_MS`; a hidden tab does not poll; ADR-0006
+amendment). The seq-based catch-up is UL-186.
 
 `channel:removed` (ADR-0006) is handled app-wide by `useChannelAccessEvents` (`entities/channel`,
 mounted in `ApiProviders` while somebody is signed in): channel lists and the lost channel refetch,

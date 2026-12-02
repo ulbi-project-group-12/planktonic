@@ -54,6 +54,13 @@ export class RefreshService {
 
     const session = await this.sessionRepository.findActiveByIdWithUser(payload.sid);
     if (session?.userId !== payload.sub) {
+      // A token of a session already revoked for this user (reuse detected earlier, or a logout)
+      // repeats the socket cleanup: the request that revoked it may have died before its
+      // disconnect, or the cross-replica disconnect may have failed. Cleanup only: a revoked
+      // session already receives no channel events (ADR-0006, amendment).
+      if (await this.sessionRepository.isRevokedOwned(payload.sid, payload.sub)) {
+        this.sockets?.disconnectSession(payload.sid);
+      }
       throw new UnauthorizedException();
     }
 

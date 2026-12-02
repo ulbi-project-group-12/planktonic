@@ -143,8 +143,10 @@ middleware checks it with `AccessTokenVerifier`, the same check the REST `AuthGu
 signature and expiry, a live session, an active account. A refused handshake reaches the client as
 `connect_error` with `data.code`: `auth.unauthorized` (no token, or it is invalid, expired or
 revoked) or `service.unavailable` (the check or the room join failed; not a verdict on the token).
-The token is checked at the handshake only, so a connected socket outlives its 15-minute token;
-dropping the sockets of a revoked session or a removed member is a later ticket.
+The token is checked at the handshake (and once more right after the socket is registered, see
+below), so a connected socket outlives its 15-minute token while its session stays live. A revoked
+session or a removed member gets no later channel events (ADR-0006), and a revoked session's sockets
+are disconnected.
 
 Rooms are assigned on the server only, in the same middleware: `user:{id}` and `session:{id}`
 (names from `core/realtime/rooms.ts`, ids lower-cased). They follow from who the socket is, never
@@ -162,16 +164,20 @@ Channel events go to the live sessions of the channel's readers, not to a channe
 neither revoked nor expired of the active users who may read the channel
 (`AccessService.listReaderSessionIds`, the rule of ADR-0002 §4) and emits once to their
 `session:{id}` rooms. Access changes and session revocations therefore need no room changes, and no
-stale room, late join, missed disconnect or lost Redis publish can deliver a channel to a user who
-lost access or to a session that was revoked. What else follows such a change:
+stale room, late join, missed disconnect or lost Redis publish can put a channel in front of a user
+who lost access or a session that was revoked. The boundary is the recipient query: a change that
+commits before it removes the user or session from that event and every later one; an emit whose
+recipients were already read just before the change commits still goes out, once, to the list it
+read, as a `GET` that ran just before would have. What else follows such a change:
 
 - removal from a private channel (`ChannelsService.removeMember`) and from the workspace
   (`WorkspaceService.removeMember`) send `channel:removed { channelIds }` to the user's room, so
   their open tabs drop the channels. For the workspace it lists only channels the user could read
   before the removal. It is a UI hint; access does not depend on it;
 - logout and refresh-token reuse revoke the session and disconnect its `session:{id}` sockets (this
-  replica at once, the others through the adapter), also on a repeated logout of an already
-  revoked session; the reconnect is refused. This is cleanup: a socket the disconnect misses gets
+  replica at once, the others through the adapter), also when a logout or refresh presents a token
+  of a session already revoked for that user (an earlier cleanup may have died or failed); the
+  reconnect is refused. This is cleanup: a socket the disconnect misses gets
   no channel event anyway. Socket.IO registers a socket only after the middleware, where a
   disconnect cannot reach it yet, so the gateway checks the session once more in its `connection`
   handler and disconnects the socket if it ended meanwhile.
@@ -182,7 +188,11 @@ disconnect and `channel:removed`, is handed to the adapter without waiting. A fa
 drops that one event with an error log. The adapter's publish client has no offline queue
 (`core/realtime/realtime.setup.ts`): during a Redis outage an emit fails at once and is dropped
 (the adapter swallows the error; only its `debug` output shows it) rather than delivered minutes
-later to recipients chosen before the outage. Delivery is at most once; the client heals a gap.
+later to recipients chosen before the outage. Delivery is at most once. The client heals a gap
+when a later `seq` skips one or the socket reconnects; when the dropped event was the last one on
+a socket that stayed connected, nothing reveals it, so an open feed also reads its newest page
+again when its tab becomes visible or focused and every 60 s while visible
+(`FEED_RECOVERY_INTERVAL_MS`, apps/web README).
 
 On shutdown `RedisConnectionLifecycle` closes the publishing client within 5 seconds and destroys
 it after that. It also tracks the adapter's read and sub duplicates and destroys any still open

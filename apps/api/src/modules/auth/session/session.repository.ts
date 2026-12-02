@@ -79,6 +79,15 @@ export class SessionRepository {
     });
   }
 
+  /** Whether the session belongs to this user and has been revoked. */
+  async isRevokedOwned(id: string, userId: string): Promise<boolean> {
+    const session = await this.prisma.session.findFirst({
+      where: { id, userId, revokedAt: { not: null } },
+      select: { id: true },
+    });
+    return session !== null;
+  }
+
   /** Whether the session exists and belongs to this user, revoked or not. */
   async isOwned(id: string, userId: string): Promise<boolean> {
     const session = await this.prisma.session.findFirst({
