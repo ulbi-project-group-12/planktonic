@@ -196,11 +196,17 @@ export { type MeResponse, MeResponseSchema } from './auth/me.js';
 export { type LogoutResponse, LogoutResponseSchema } from './auth/logout.js';
 export {
   type AuthSession,
+  type AuthSessionNotFoundResponse,
+  AuthSessionNotFoundResponseSchema,
   type AuthSessionParams,
   AuthSessionParamsSchema,
   AuthSessionSchema,
   type AuthSessionsResponse,
   AuthSessionsResponseSchema,
+  type RevokeAuthSessionResponse,
+  RevokeAuthSessionResponseSchema,
+  type RevokeOtherAuthSessionsResponse,
+  RevokeOtherAuthSessionsResponseSchema,
 } from './auth/sessions.js';
 export {
   EMAIL_MAX_LENGTH,

@@ -53,6 +53,7 @@ export const ERROR_MESSAGES = {
   'auth.too_many_email_link_requests': 'Too many sign-in letters requested',
   'auth.too_many_email_link_attempts': 'Too many sign-in attempts',
   'auth.email_link_unavailable': 'Sign-in by email is unavailable',
+  'auth.session_not_found': 'Session not found',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 

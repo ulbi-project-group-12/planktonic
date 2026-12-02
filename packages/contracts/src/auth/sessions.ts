@@ -3,8 +3,7 @@ import { z } from 'zod';
 /**
  * One signed-in device of the account, as the "Devices" settings screen shows it.
  *
- * Draft: the screen (UL-223) runs on a mock of this shape; UL-157 builds the API and may adjust
- * it. Deliberately absent: the refresh-token hash, the raw `User-Agent` and the IP address.
+ * Deliberately absent: the refresh-token hash, the raw `User-Agent` and the IP address.
  */
 export const AuthSessionSchema = z.object({
   id: z.uuid().meta({ description: 'Session id: the `sid` claim of its access tokens.' }),
@@ -37,3 +36,27 @@ export type AuthSessionsResponse = z.infer<typeof AuthSessionsResponseSchema>;
 export const AuthSessionParamsSchema = z.object({ sessionId: z.uuid() });
 
 export type AuthSessionParams = z.infer<typeof AuthSessionParamsSchema>;
+
+/** Response body of `DELETE /api/auth/sessions/:sessionId` when the session is revoked. */
+export const RevokeAuthSessionResponseSchema = z.looseObject({});
+
+export type RevokeAuthSessionResponse = z.infer<typeof RevokeAuthSessionResponseSchema>;
+
+/** Response body of `DELETE /api/auth/sessions` (revokes every session except the current one). */
+export const RevokeOtherAuthSessionsResponseSchema = z.object({
+  revokedCount: z.number().int().nonnegative().meta({
+    description: 'Number of other active sessions that were revoked.',
+  }),
+});
+
+export type RevokeOtherAuthSessionsResponse = z.infer<typeof RevokeOtherAuthSessionsResponseSchema>;
+
+/** `404` when the target session does not exist or belongs to another account. */
+export const AuthSessionNotFoundResponseSchema = z.object({
+  statusCode: z.literal(404),
+  code: z.literal('auth.session_not_found'),
+  message: z.string(),
+  error: z.string(),
+});
+
+export type AuthSessionNotFoundResponse = z.infer<typeof AuthSessionNotFoundResponseSchema>;
