@@ -193,12 +193,12 @@ const MEMBERS_KEY = 'api-mocks.members';
 const CHANNEL_ROSTERS_KEY = 'api-mocks.channel-rosters';
 const CHANNEL_INVITES_KEY = 'api-mocks.channel-invites';
 
-function loadMap<V>(key: string): Map<string, V> {
-  if (typeof localStorage === 'undefined') return new Map();
+function loadMap<V>(key: string, fallback = new Map<string, V>()): Map<string, V> {
+  if (typeof localStorage === 'undefined') return fallback;
   try {
     return new Map(JSON.parse(localStorage.getItem(key) ?? '[]') as [string, V][]);
   } catch {
-    return new Map();
+    return fallback;
   }
 }
 
@@ -954,11 +954,13 @@ function createChannelMemberHandlers(
   channels: Map<string, MockChannel>,
 ) {
   const rosters = loadMap<MockChannelMember[]>(CHANNEL_ROSTERS_KEY);
-  const invites = loadMap<MockChannelInvite>(CHANNEL_INVITES_KEY);
+  let cachedInvites = new Map<string, MockChannelInvite>();
+  const readInvites = () => loadMap(CHANNEL_INVITES_KEY, cachedInvites);
   const saveRosters = () => {
     saveMap(CHANNEL_ROSTERS_KEY, rosters);
   };
-  const saveInvites = () => {
+  const saveInvites = (invites: Map<string, MockChannelInvite>) => {
+    cachedInvites = invites;
     saveMap(CHANNEL_INVITES_KEY, invites);
   };
   const people = [
@@ -1008,6 +1010,35 @@ function createChannelMemberHandlers(
         });
       },
     ),
+    http.get<{ slug: string; channelId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId/invites',
+      ({ params, request }) => {
+        const channel = privateChannel(params.slug, params.channelId);
+        if (!channel) return channelNotFound();
+        if (isMember(request)) {
+          return channelError(403, 'channel.invite_forbidden', 'Channel invitation forbidden');
+        }
+        if (channel.archivedAt) return HttpResponse.json([]);
+
+        const now = Date.now();
+        return HttpResponse.json(
+          [...readInvites().values()]
+            .filter(
+              ({ channelId, expiresAt }) => channelId === channel.id && Date.parse(expiresAt) > now,
+            )
+            .sort(
+              (left, right) =>
+                left.expiresAt.localeCompare(right.expiresAt) || left.id.localeCompare(right.id),
+            )
+            .flatMap(({ id, recipientId, expiresAt }) => {
+              const recipient = people.find(({ userId }) => userId === recipientId);
+              return recipient
+                ? [{ id, recipientId, recipientName: recipient.name, expiresAt }]
+                : [];
+            }),
+        );
+      },
+    ),
     http.post<{ slug: string; channelId: string }>(
       '*/api/workspaces/:slug/channels/:channelId/invites',
       async ({ params, request }) => {
@@ -1036,6 +1067,7 @@ function createChannelMemberHandlers(
           );
         }
         // A pending, unexpired invitation is returned again, like the api.
+        const invites = readInvites();
         let invite = [...invites.values()].find(
           (entry) =>
             entry.channelId === channel.id &&
@@ -1050,16 +1082,40 @@ function createChannelMemberHandlers(
             expiresAt: new Date(Date.now() + CHANNEL_INVITE_TTL_MS).toISOString(),
           };
           invites.set(invite.id, invite);
-          saveInvites();
+          saveInvites(invites);
         }
         const { id, expiresAt } = invite;
         return HttpResponse.json({ id, recipientId, expiresAt }, { status: 201 });
+      },
+    ),
+    http.delete<{ slug: string; channelId: string; inviteId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId',
+      ({ params, request }) => {
+        const channel = privateChannel(params.slug, params.channelId);
+        if (!channel) return channelNotFound();
+        if (isMember(request)) {
+          return channelError(403, 'channel.invite_forbidden', 'Channel invitation forbidden');
+        }
+        const invites = readInvites();
+        const invite = invites.get(params.inviteId);
+        if (
+          channel.archivedAt ||
+          invite?.channelId !== channel.id ||
+          Date.parse(invite.expiresAt) <= Date.now()
+        ) {
+          return channelError(404, 'invite.not_found', 'Invite not found');
+        }
+
+        invites.delete(invite.id);
+        saveInvites(invites);
+        return new HttpResponse(null, { status: 204 });
       },
     ),
     http.post<{ slug: string; channelId: string; inviteId: string }>(
       '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId/accept',
       ({ params }) => {
         const channel = privateChannel(params.slug, params.channelId);
+        const invites = readInvites();
         const invite = invites.get(params.inviteId);
         if (!channel || channel.archivedAt || invite?.channelId !== channel.id) {
           return channelError(404, 'invite.not_found', 'Invite not found');
@@ -1082,7 +1138,7 @@ function createChannelMemberHandlers(
         }
         invites.delete(invite.id);
         saveRosters();
-        saveInvites();
+        saveInvites(invites);
         return HttpResponse.json({
           id: channel.id,
           name: channel.name,

@@ -165,6 +165,12 @@ export const ChannelInviteResponseSchema = z.object({
 
 export type ChannelInviteResponse = z.infer<typeof ChannelInviteResponseSchema>;
 
+export const ListChannelInvitesResponseSchema = z.array(
+  ChannelInviteResponseSchema.extend({ recipientName: z.string() }),
+);
+
+export type ListChannelInvitesResponse = z.infer<typeof ListChannelInvitesResponseSchema>;
+
 export const ChannelNameConflictResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(409),
   code: z.literal('channel.name_taken'),

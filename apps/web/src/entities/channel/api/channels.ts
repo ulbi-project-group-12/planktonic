@@ -125,7 +125,7 @@ export function useUpdateChannel(slug: string, channelId: string) {
 }
 
 export function useChannelMembers(slug: string, channelId: string, enabled: boolean) {
-  return useChannelListMembers(slug, channelId, { query: { enabled } });
+  return useChannelListMembers(slug, channelId, { query: { enabled, staleTime: 0 } });
 }
 
 export function useRemoveChannelMember(slug: string, channelId: string) {

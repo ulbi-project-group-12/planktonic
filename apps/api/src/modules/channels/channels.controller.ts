@@ -21,6 +21,8 @@ import {
   type CreateChannelRequest,
   CreateChannelRequestSchema,
   HttpErrorResponse,
+  type ListChannelInvitesResponse,
+  ListChannelInvitesResponseSchema,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
   type ListDirectMessagesResponse,
@@ -127,6 +129,24 @@ export class ChannelsController {
     return this.channelsService.listChannels(slug, key, user.id);
   }
 
+  @Get('channels/:channelId/invites')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List pending private channel invitations',
+    operationId: 'Channel_listInvites',
+  })
+  @ApiZodResponse(200, 'Pending channel invitations', ListChannelInvitesResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or channel id', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', HttpErrorResponse)
+  @ApiZodResponse(403, 'Channel invitation access forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Channel not found', HttpErrorResponse)
+  listInvites(
+    @Param({ schema: ChannelIdParamsSchema }) { slug, channelId }: ChannelIdParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListChannelInvitesResponse> {
+    return this.channelsService.listInvites(slug, channelId, user.id);
+  }
+
   @Post('channels/:channelId/invites')
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({
@@ -153,6 +173,30 @@ export class ChannelsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ChannelInviteResponse> {
     return this.channelsService.createInvite(slug, channelId, recipientId, user.id);
+  }
+
+  @Delete('channels/:channelId/invites/:inviteId')
+  @HttpCode(204)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Revoke a pending private channel invitation',
+    operationId: 'Channel_revokeInvite',
+  })
+  @ApiResponse({ status: 204, description: 'Channel invitation revoked' })
+  @ApiZodResponse(
+    400,
+    'Invalid workspace slug, channel id or invitation id',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(401, 'Authentication required', HttpErrorResponse)
+  @ApiZodResponse(403, 'Channel invitation revocation forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Channel or invitation not found', HttpErrorResponse)
+  revokeInvite(
+    @Param({ schema: ChannelInviteParamsSchema })
+    { slug, channelId, inviteId }: ChannelInviteParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<void> {
+    return this.channelsService.revokeInvite(slug, channelId, inviteId, user.id);
   }
 
   @Post('channels/:channelId/invites/:inviteId/accept')
