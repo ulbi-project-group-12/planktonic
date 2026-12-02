@@ -5,6 +5,7 @@ import type {
   InviteRole,
   UpdateProjectRequest,
 } from '@app/contracts';
+import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
 
@@ -210,6 +211,7 @@ export class WorkspaceRepository {
             key,
             description,
             members: { create: { userId, role: ProjectRole.ADMIN } },
+            boardColumns: { create: [...BASE_BOARD_COLUMNS] },
           },
           select: projectSelect,
         });

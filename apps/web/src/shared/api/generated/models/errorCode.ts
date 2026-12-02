@@ -62,6 +62,8 @@ export const ErrorCode = {
   projectkey_taken: 'project.key_taken',
   projectcreate_forbidden: 'project.create_forbidden',
   projectupdate_forbidden: 'project.update_forbidden',
+  taskread_forbidden: 'task.read_forbidden',
+  taskwrite_forbidden: 'task.write_forbidden',
   ticketkey_invalid: 'ticket.key_invalid',
   channelnot_found: 'channel.not_found',
   channelname_taken: 'channel.name_taken',
