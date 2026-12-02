@@ -126,11 +126,49 @@ jobs:
       - run: pnpm db:migrate
       - run: pnpm --filter @app/api test:integration
 
+  # Whether the e2e job has anything to test. A job-level gate, not a workflow path filter (see
+  # the header): the workflow always runs, and a skipped job reports success, so this stays safe
+  # if e2e becomes a required check. A pull request checks out its merge commit, whose first
+  # parent is the base tip: `HEAD^1..HEAD` is the change as it would merge. A push to main always
+  # runs e2e (one run per merge).
+  e2e-changes:
+    name: e2e-changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: diff
+        name: Look for changes the browser tests cover
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != pull_request ]; then
+            echo run=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          printf '%s\n' "$changed"
+          # The apps, the packages they build from, the tests, and what installs or runs them.
+          pattern='^(apps/|packages/|e2e/|\.github/workflows/ci\.yml$|\.github/actions/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|\.nvmrc$)'
+          if printf '%s\n' "$changed" | grep -qE "$pattern"; then
+            echo run=true >> "$GITHUB_OUTPUT"
+          else
+            echo run=false >> "$GITHUB_OUTPUT"
+          fi
+
   # Browser harness (UL-207). Deliberately NOT a required check yet: the lead adds it to
   # the ruleset only after it has run stably for about a week. It uses its own database and
   # Redis logical DB so the integration job's destructive test stand can never intersect it.
+  # It runs only when `e2e-changes` found something it covers.
   e2e:
     name: e2e
+    needs: e2e-changes
+    if: needs.e2e-changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -160,8 +198,26 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      # The browser download is cached per Playwright version (a new version needs a new
+      # browser build); the system libraries it needs are not in the cache, so a hit still
+      # installs those.
+      - id: playwright
+        name: Read the Playwright version
+        run: |
+          version=$(pnpm --filter @app/e2e exec playwright --version | awk '/^Version / {print $2}')
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
       - name: Install the Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: pnpm --filter @app/e2e exec playwright install --with-deps chromium
+      - name: Install the browser's system libraries
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @app/e2e exec playwright install-deps chromium
       - name: Run browser tests
         run: pnpm e2e
       - name: Upload Playwright failure artifacts
