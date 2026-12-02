@@ -151,52 +151,91 @@ describe('subscribeToChannelAccess', () => {
     unsubscribe();
   });
 
+  /** Observes a detail whose fetches the test answers by hand, as a mounted page would. */
+  function observeDetail(
+    queryClient: ReturnType<typeof createQueryClient>,
+    queryKey: readonly unknown[],
+    initialData?: unknown,
+  ) {
+    const answers: ((value: unknown) => void)[] = [];
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: () =>
+        new Promise<unknown>((resolve) => {
+          answers.push(resolve);
+        }),
+      ...(initialData === undefined ? {} : { initialData, staleTime: Infinity }),
+    });
+    return { answers, stop: observer.subscribe(() => undefined) };
+  }
+
   it('cancels and refetches a DM whose first load is in flight on a reconnect', async () => {
     const { socket, emit } = fakeSocket();
     const queryClient = createQueryClient({ retry: false });
     const dm = getChannelGetByIdQueryKey('team', DM);
-    const channel = getChannelGetByIdQueryKey('team', KEPT);
-    // The sidebar's DM list names the DM; the other channel is not in it.
+    // The sidebar's DM list names the DM.
     queryClient.setQueryData(getChannelListDirectMessagesQueryKey('team'), [
       { channelId: DM.toUpperCase(), peer: { userId: KEPT, name: 'Мария', active: true } },
     ]);
-    const answers: Record<'dm' | 'other', ((value: { active: boolean }) => void)[]> = {
-      dm: [],
-      other: [],
-    };
-    const observe = (queryKey: readonly unknown[], name: 'dm' | 'other') => {
-      const observer = new QueryObserver(queryClient, {
-        queryKey,
-        queryFn: () =>
-          new Promise<{ active: boolean }>((resolve) => {
-            answers[name].push(resolve);
-          }),
-      });
-      return observer.subscribe(() => undefined);
-    };
-    const stopDm = observe(dm, 'dm');
-    const stopOther = observe(channel, 'other');
-    expect(answers.dm).toHaveLength(1);
-    expect(answers.other).toHaveLength(1);
+    const pending = observeDetail(queryClient, dm);
+    // A loaded public channel: nothing about it can have been missed.
+    const loaded = observeDetail(queryClient, getChannelGetByIdQueryKey('team', KEPT), {
+      id: KEPT,
+      type: 'PUBLIC',
+    });
+    expect(pending.answers).toHaveLength(1);
+    expect(loaded.answers).toHaveLength(0);
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
 
     // The first load read the DM before the disconnect; its peer left meanwhile.
     emit('disconnect');
     emit('connect');
     await vi.waitFor(() => {
-      expect(answers.dm).toHaveLength(2);
+      expect(pending.answers).toHaveLength(2);
     });
-    answers.dm[0]!({ active: true });
-    answers.dm[1]!({ active: false });
+    pending.answers[0]!({ active: true });
+    pending.answers[1]!({ active: false });
     await vi.waitFor(() => {
       expect(queryClient.getQueryData(dm)).toEqual({ active: false });
     });
-    // A channel the DM list does not name keeps its single first load.
-    expect(answers.other).toHaveLength(1);
+    expect(loaded.answers).toHaveLength(0);
 
     unsubscribe();
-    stopDm();
-    stopOther();
+    pending.stop();
+    loaded.stop();
+  });
+
+  it('cancels and refetches a detail in its first load on a reconnect also with no cached DM list', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const dm = getChannelGetByIdQueryKey('team', DM);
+    // The DM page opened before the sidebar's DM list arrived: nothing says it is a DM yet.
+    const pending = observeDetail(queryClient, dm);
+    const loaded = observeDetail(queryClient, getChannelGetByIdQueryKey('team', KEPT), {
+      id: KEPT,
+      type: 'PUBLIC',
+    });
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit('disconnect');
+    emit('connect');
+    await vi.waitFor(() => {
+      expect(pending.answers).toHaveLength(2);
+    });
+    pending.answers[0]!({ type: 'DM', active: true });
+    pending.answers[1]!({ type: 'DM', active: false });
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(dm)).toEqual({ type: 'DM', active: false });
+    });
+    // A loaded public channel detail is not refetched.
+    expect(loaded.answers).toHaveLength(0);
+    expect(queryClient.getQueryState(getChannelGetByIdQueryKey('team', KEPT))?.isInvalidated).toBe(
+      false,
+    );
+
+    unsubscribe();
+    pending.stop();
+    loaded.stop();
   });
 
   it('refetches the channel lists on a reconnect, when a channel:removed may have been missed', async () => {

@@ -94,6 +94,22 @@ function isDirectMessageDetail(
 }
 
 /**
+ * A channel detail whose first load is still in flight: no data yet, so its type is unknown.
+ * It may be a DM opened before the sidebar's DM list arrived, whose answer was read before a
+ * disconnect and a missed `direct-messages:changed`.
+ */
+function isFirstDetailLoadInFlight(query: {
+  queryKey: readonly unknown[];
+  state: { data: unknown; fetchStatus: string };
+}): boolean {
+  return (
+    CHANNEL_DETAIL_KEY.test(firstKey(query)) &&
+    query.state.data === undefined &&
+    query.state.fetchStatus === 'fetching'
+  );
+}
+
+/**
  * `direct-messages:changed` (UL-181): a DM of this workspace was created, or its peer left the
  * workspace or came back. The workspace's DM list refetches, and so does that DM, whose peer
  * decides whether an open page shows the composer or the read-only notice. A request already in
@@ -122,8 +138,8 @@ export function applyDirectMessagesChanged(
 /**
  * Listens to `channel:removed` and `direct-messages:changed`. An event sent while the socket was
  * down is lost (at most once), so the first `connect` after a `disconnect` refetches the channel
- * lists and the DM details as well, also one whose first load is still in flight; an open channel
- * the user lost refetches on its own when its feed reconnects.
+ * lists, the DM details and any channel detail whose first load is still in flight as well; an
+ * open channel the user lost refetches on its own when its feed reconnects.
  */
 export function subscribeToChannelAccess(
   queryClient: QueryClient,
@@ -152,9 +168,14 @@ export function subscribeToChannelAccess(
     // Such a load may have read the DM before the disconnect and a missed
     // `direct-messages:changed`. A refetch would reuse an in-flight fetch that has no data yet
     // (TanStack cancels only a fetch that has), so these are cancelled first, then fetched again.
-    const directMessages = queryClient
-      .getQueryCache()
-      .findAll({ predicate: (query) => isDirectMessageDetail(queryClient, query) });
+    // A first load that started before the DM list was cached cannot be told apart from a
+    // channel's, so every channel detail still in its first load is re-run too, whatever its type.
+    // That is the trade-off: usually none or one such query is pending, and repeating a request
+    // that has not answered yet costs one GET. Loaded non-DM details are left alone.
+    const directMessages = queryClient.getQueryCache().findAll({
+      predicate: (query) =>
+        isDirectMessageDetail(queryClient, query) || isFirstDetailLoadInFlight(query),
+    });
     const isDirectMessage = (query: object) => directMessages.some((dm) => dm === query);
     void queryClient.cancelQueries({ predicate: isDirectMessage }).then(() =>
       queryClient.invalidateQueries({
