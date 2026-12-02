@@ -110,7 +110,9 @@ export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
         data={tasks.data}
         rowKey={(task) => task.id}
         caption={t('list.tableCaption')}
-        empty={t('list.empty')}
+        empty={
+          <div className="px-3 py-8 text-center text-body-s text-fg-muted">{t('list.empty')}</div>
+        }
         columns={[
           { id: 'key', header: t('columns.key'), accessor: (task) => task.key, width: 110 },
           {

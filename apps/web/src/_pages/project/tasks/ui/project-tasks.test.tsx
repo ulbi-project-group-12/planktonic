@@ -87,7 +87,8 @@ describe('ProjectTasks', () => {
     const user = userEvent.setup();
     renderWithApi(<ProjectTasks workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
 
-    expect(await screen.findByText('Задач пока нет')).toBeInTheDocument();
+    const empty = await screen.findByText('Задач пока нет');
+    expect(empty).toHaveClass('px-3', 'py-8', 'text-center');
     await user.click(screen.getByRole('button', { name: 'Новая задача' }));
     await user.click(screen.getByRole('button', { name: 'Создать задачу' }));
     expect(await screen.findByText('Введите название задачи')).toBeInTheDocument();
