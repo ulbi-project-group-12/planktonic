@@ -1,7 +1,7 @@
 // UL-184/UL-185: the socket handshake on two app instances (shared Postgres and Redis). The server
 // refuses a socket without a valid access token and puts an accepted one into `user:{id}` and
-// `session:{id}` only. Channel events go to the user rooms of the channel's readers, read when the
-// event is sent (ADR-0006), so access changes need no room changes. Nothing a client sends picks
+// `session:{id}` only. Channel events go to the session rooms of the channel's readers, read when
+// the event is sent (ADR-0006), so access changes need no room changes. Nothing a client sends picks
 // a room.
 //
 // "No event" is proven with a control event, not a timer (see message-new.int-spec.ts): one

@@ -370,11 +370,13 @@ export class AccessService {
   }
 
   /**
-   * Ids of the active users who may read the channel right now (ADR-0002 §4): the recipients of
-   * its realtime events, read per event after the commit (ADR-0006).
+   * Ids of the live sessions of the active users who may read the channel right now (ADR-0002 §4):
+   * the recipients of its realtime events, read per event after the commit (ADR-0006 and its
+   * amendment). A revoked or expired session is not among them, so its socket gets nothing even if
+   * it is still connected.
    */
-  async listReadableUserIds(channelId: string): Promise<string[]> {
-    const rows = await this.repository.listReadableUserIds(channelId);
+  async listReaderSessionIds(channelId: string): Promise<string[]> {
+    const rows = await this.repository.listReaderSessionIds(channelId);
     return rows.map(({ id }) => id);
   }
 }

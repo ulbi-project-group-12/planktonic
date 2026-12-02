@@ -56,22 +56,55 @@ describe('applyChannelRemoved', () => {
 });
 
 describe('subscribeToChannelAccess', () => {
-  it('listens to channel:removed until unsubscribed', () => {
-    const listeners = new Set<(payload: unknown) => void>();
+  function fakeSocket() {
+    const listeners = new Map<string, Set<(payload?: unknown) => void>>();
     const socket = {
-      on: vi.fn((_event: string, listener: (payload: unknown) => void) => {
-        listeners.add(listener);
+      on: vi.fn((event: string, listener: (payload?: unknown) => void) => {
+        const set = listeners.get(event) ?? new Set();
+        set.add(listener);
+        listeners.set(event, set);
       }),
-      off: vi.fn((_event: string, listener: (payload: unknown) => void) => {
-        listeners.delete(listener);
+      off: vi.fn((event: string, listener: (payload?: unknown) => void) => {
+        listeners.get(event)?.delete(listener);
       }),
     } as unknown as Pick<AppSocket, 'on' | 'off'>;
-    const { queryClient } = seeded();
+    const emit = (event: string, payload?: unknown) => {
+      for (const listener of [...(listeners.get(event) ?? [])]) listener(payload);
+    };
+    const count = () => [...listeners.values()].reduce((sum, set) => sum + set.size, 0);
+    return { socket, emit, count };
+  }
+
+  it('listens to channel:removed until unsubscribed', async () => {
+    const { socket, emit, count } = fakeSocket();
+    const { queryClient, keys } = seeded();
 
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
     expect(socket.on).toHaveBeenCalledWith(CHANNEL_REMOVED_EVENT, expect.any(Function));
-    expect(listeners.size).toBe(1);
+    emit(CHANNEL_REMOVED_EVENT, { channelIds: [LOST] });
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(keys.lostFeed)).toBeUndefined();
+    });
     unsubscribe();
-    expect(listeners.size).toBe(0);
+    expect(count()).toBe(0);
+  });
+
+  it('refetches the channel lists on a reconnect, when a channel:removed may have been missed', async () => {
+    const { socket, emit } = fakeSocket();
+    const { queryClient, keys } = seeded();
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit('connect');
+    await Promise.resolve();
+    expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(false);
+
+    emit('disconnect');
+    emit('connect');
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(true);
+    });
+    // Only the lists: the feeds refetch on their own connect.
+    expect(queryClient.getQueryState(keys.keptFeed)?.isInvalidated).toBe(false);
+    unsubscribe();
   });
 });

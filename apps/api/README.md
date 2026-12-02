@@ -156,22 +156,33 @@ broadcasts `debug:ping` with the sender's `instanceId` to it (202 with the same 
 is off the endpoint answers 404 and sockets join no debug room. The compose profile `realtime`
 turns it on; a deployment leaves it unset.
 
-Channel events go to the channel's readers, not to a channel room ([ADR-0006](../../docs/adr/0006-channel-event-delivery.md)):
-`RealtimePublisher.publishToChannel` reads the readers after the sender's commit
-(`AccessService.listReadableUserIds`, the rule of ADR-0002 §4) and emits once to their `user:{id}`
-rooms. Access changes therefore need no room changes, and no stale room, late join or lost Redis
-publish can deliver a channel to a user who lost access. What else follows an access change:
+Channel events go to the live sessions of the channel's readers, not to a channel room
+([ADR-0006](../../docs/adr/0006-channel-event-delivery.md) and its amendment):
+`RealtimePublisher.publishToChannel` reads, after the sender's commit, the sessions that are
+neither revoked nor expired of the active users who may read the channel
+(`AccessService.listReaderSessionIds`, the rule of ADR-0002 §4) and emits once to their
+`session:{id}` rooms. Access changes and session revocations therefore need no room changes, and no
+stale room, late join, missed disconnect or lost Redis publish can deliver a channel to a user who
+lost access or to a session that was revoked. What else follows such a change:
 
 - removal from a private channel (`ChannelsService.removeMember`) and from the workspace
   (`WorkspaceService.removeMember`) send `channel:removed { channelIds }` to the user's room, so
-  their open tabs drop the channels; it is a UI hint, access does not depend on it;
+  their open tabs drop the channels. For the workspace it lists only channels the user could read
+  before the removal. It is a UI hint; access does not depend on it;
 - logout and refresh-token reuse revoke the session and disconnect its `session:{id}` sockets (this
-  replica at once, the others through the adapter); the reconnect is refused. The handshake checks
-  the token a second time after joining, so a revocation that commits in between still ends it.
+  replica at once, the others through the adapter), also on a repeated logout of an already
+  revoked session; the reconnect is refused. This is cleanup: a socket the disconnect misses gets
+  no channel event anyway. Socket.IO registers a socket only after the middleware, where a
+  disconnect cannot reach it yet, so the gateway checks the session once more in its `connection`
+  handler and disconnects the socket if it ended meanwhile.
 
-Nothing here fails or holds the request: emits are fire-and-forget through the adapter (a failed
-Redis publish is swallowed by the adapter and only shows in its `debug` output), and a failed reader
-lookup drops that one event with an error log. Delivery is at most once; the client heals a gap.
+What a request waits for and what it does not: `POST /api/channels/:id/messages` waits for the one
+reader-sessions query (an indexed join) before it answers; the emit itself, like every other emit,
+disconnect and `channel:removed`, is handed to the adapter without waiting. A failed reader lookup
+drops that one event with an error log. The adapter's publish client has no offline queue
+(`core/realtime/realtime.setup.ts`): during a Redis outage an emit fails at once and is dropped
+(the adapter swallows the error; only its `debug` output shows it) rather than delivered minutes
+later to recipients chosen before the outage. Delivery is at most once; the client heals a gap.
 
 On shutdown `RedisConnectionLifecycle` closes the publishing client within 5 seconds and destroys
 it after that. It also tracks the adapter's read and sub duplicates and destroys any still open

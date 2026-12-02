@@ -17,9 +17,10 @@ export abstract class RealtimePublisher {
   ): void;
 
   /**
-   * Emits a channel event to the users who may read the channel at this moment (ADR-0006): reads
-   * the readers once, by the same ACL rule as every channel read, and emits to their `user:{id}`
-   * rooms. Call it after the commit. The only way to send a channel's content to sockets: there
+   * Emits a channel event to the live sessions of the users who may read the channel at this
+   * moment (ADR-0006 and its amendment): reads them once, by the same ACL rule as every channel
+   * read, and emits to their `session:{id}` rooms. Call it after the commit; the caller waits for
+   * that one query, not for the emit. The only way to send a channel's content to sockets: there
    * are no channel rooms whose membership could be stale.
    */
   abstract publishToChannel<E extends keyof ServerToClientEvents>(

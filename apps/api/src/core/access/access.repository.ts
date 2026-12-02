@@ -110,12 +110,17 @@ export class AccessRepository {
     `;
   }
 
-  /** Active workspace members who may read the channel, by the same SQL rule as the channel lists. */
-  async listReadableUserIds(channelId: string) {
+  /**
+   * The live sessions of the active workspace members who may read the channel, by the same SQL
+   * rule as the channel lists: a session neither revoked nor expired (`sessions` index on
+   * `user_id, revoked_at, expires_at`).
+   */
+  async listReaderSessionIds(channelId: string) {
     return this.prisma.$queryRaw<{ id: string }[]>`
-      SELECT wm.user_id AS id FROM channels c
+      SELECT s.id FROM channels c
       JOIN workspace_members wm ON wm.workspace_id = c.workspace_id
       JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
       WHERE c.id = ${channelId}::uuid AND ${this.readableBy(Prisma.raw('wm.user_id'))}
     `;
   }

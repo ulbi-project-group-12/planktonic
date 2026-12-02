@@ -24,11 +24,11 @@ const access = {
   sessionId: SESSION_ID,
 };
 
-/** The channel readers `publishToChannel` reads; the handshake reads no channel at all. */
-function accessWith(readers: string[]) {
+/** The reader sessions `publishToChannel` reads; the handshake reads no channel at all. */
+function accessWith(sessions: string[]) {
   return {
     provide: AccessService,
-    useValue: { listReadableUserIds: vi.fn().mockResolvedValue(readers) },
+    useValue: { listReaderSessionIds: vi.fn().mockResolvedValue(sessions) },
   };
 }
 
@@ -72,13 +72,37 @@ async function realtimeWith(
   const emit = vi.fn();
   const to = vi.fn(() => ({ emit }));
   const use = vi.fn();
-  gateway.afterInit({ to, use } as unknown as Server);
+  const on = vi.fn();
+  gateway.afterInit({ to, use, on } as unknown as Server);
   expect(use).toHaveBeenCalledOnce();
   const socket = { id: 'socket-1', join, handshake: { auth }, data: {} as Partial<SocketData> };
   const nextError = await new Promise<Error | undefined>((resolve) => {
     (use.mock.calls[0]![0] as Middleware)(socket as unknown as Socket, resolve);
   });
-  return { moduleRef, controller, join, nextError, emit, to, socket, verifier, accessProvider };
+  /** Runs the `connection` handler, as Socket.IO does once the socket is registered. */
+  const connected = async () => {
+    const onConnection = on.mock.calls.find(([event]) => event === 'connection')?.[1] as
+      ((socket: unknown) => void) | undefined;
+    const disconnect = vi.fn();
+    onConnection?.({ ...socket, disconnect });
+    await vi.waitFor(() => {
+      expect(verifier.verify.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+    await Promise.resolve();
+    return disconnect;
+  };
+  return {
+    moduleRef,
+    controller,
+    join,
+    nextError,
+    emit,
+    to,
+    socket,
+    verifier,
+    accessProvider,
+    connected,
+  };
 }
 
 describe('Realtime debug access', () => {
@@ -149,13 +173,13 @@ describe('Socket handshake auth', () => {
     }
   });
 
-  it('keeps who the socket is on socket.data and checks the token again after the join', async () => {
+  it('keeps who the socket is on socket.data', async () => {
     const { moduleRef, socket, verifier, nextError } = await realtimeWith({
       NODE_ENV: 'production',
     });
     try {
       expect(nextError).toBeUndefined();
-      expect(verifier.verify.mock.calls).toEqual([[TOKEN], [TOKEN]]);
+      expect(verifier.verify).toHaveBeenCalledExactlyOnceWith(TOKEN);
       expect(socket.data).toEqual({ userId: USER_ID, sessionId: SESSION_ID });
     } finally {
       await moduleRef.close();
@@ -188,16 +212,33 @@ describe('Rooms on connect', () => {
     }
   });
 
-  it('refuses a session revoked between the token check and the join', async () => {
+  it('checks the session again once the socket is registered, and keeps a live one', async () => {
+    const { moduleRef, connected, verifier } = await realtimeWith({ NODE_ENV: 'production' });
+    try {
+      const disconnect = await connected();
+      expect(verifier.verify.mock.calls).toEqual([[TOKEN], [TOKEN]]);
+      expect(disconnect).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it.each([
+    ['revoked while the middleware ran', () => Promise.resolve(null)],
+    ['that cannot be checked any more', () => Promise.reject(new Error('db down'))],
+  ])('disconnects a registered socket whose session was %s', async (_name, recheck) => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     let checks = 0;
-    const { moduleRef, join, nextError } = await realtimeWith(
+    const { moduleRef, connected, nextError } = await realtimeWith(
       { NODE_ENV: 'production' },
-      { verify: () => Promise.resolve(++checks === 1 ? access : null) },
+      { verify: () => (++checks === 1 ? Promise.resolve(access) : recheck()) },
     );
     try {
-      // Joined, then refused: socket.io's cleanup leaves the rooms of a refused socket.
-      expect(join).toHaveBeenCalledOnce();
-      expect(nextError).toMatchObject({ data: { code: 'auth.unauthorized' } });
+      expect(nextError).toBeUndefined();
+      const disconnect = await connected();
+      await vi.waitFor(() => {
+        expect(disconnect).toHaveBeenCalledExactlyOnceWith(true);
+      });
     } finally {
       await moduleRef.close();
     }
@@ -217,16 +258,16 @@ describe('Rooms on connect', () => {
 
 describe('RealtimeService as RealtimePublisher', () => {
   async function publisher(readers: () => Promise<string[]> = () => Promise.resolve([])) {
-    const listReadableUserIds = vi.fn(readers);
+    const listReaderSessionIds = vi.fn(readers);
     const moduleRef = await Test.createTestingModule({
       providers: [
         RealtimeService,
-        { provide: AccessService, useValue: { listReadableUserIds } },
+        { provide: AccessService, useValue: { listReaderSessionIds } },
         { provide: INSTANCE_ID, useValue: 'test-api-1' },
         { provide: ConfigService, useValue: { get: () => undefined } },
       ],
     }).compile();
-    return { moduleRef, realtime: moduleRef.get(RealtimeService), listReadableUserIds };
+    return { moduleRef, realtime: moduleRef.get(RealtimeService), listReaderSessionIds };
   }
 
   const event = {
@@ -257,10 +298,10 @@ describe('RealtimeService as RealtimePublisher', () => {
     }
   });
 
-  it('sends a channel event to the user rooms of the readers it reads at emit time', async () => {
+  it('sends a channel event to the live sessions of the readers it reads at emit time', async () => {
     const OTHER = '00000000-0000-7000-8000-0000000000FF';
-    const { moduleRef, realtime, listReadableUserIds } = await publisher(() =>
-      Promise.resolve([USER_ID, OTHER]),
+    const { moduleRef, realtime, listReaderSessionIds } = await publisher(() =>
+      Promise.resolve([SESSION_ID, OTHER]),
     );
     try {
       const emit = vi.fn();
@@ -269,11 +310,11 @@ describe('RealtimeService as RealtimePublisher', () => {
 
       await realtime.publishToChannel(CHANNEL_B, 'message:new', event);
 
-      expect(listReadableUserIds).toHaveBeenCalledExactlyOnceWith(CHANNEL_B);
-      // One emit for every reader: a socket in several of the rooms still gets it once.
+      expect(listReaderSessionIds).toHaveBeenCalledExactlyOnceWith(CHANNEL_B);
+      // One emit for every session: a socket in several of the rooms still gets it once.
       expect(to).toHaveBeenCalledExactlyOnceWith([
-        `user:${USER_ID}`,
-        `user:${OTHER.toLowerCase()}`,
+        `session:${SESSION_ID}`,
+        `session:${OTHER.toLowerCase()}`,
       ]);
       expect(emit).toHaveBeenCalledExactlyOnceWith('message:new', event);
     } finally {
@@ -304,20 +345,45 @@ describe('RealtimeService as RealtimePublisher', () => {
     const { moduleRef, realtime } = await publisher();
     try {
       const calls: string[] = [];
-      const room = (scope: string) =>
-        vi.fn((name: string) => ({
-          disconnectSockets: () => {
-            calls.push(`${scope}:${name}`);
-          },
-        }));
-      realtime.bindServer({
-        local: { in: room('local') },
-        in: room('cluster'),
-      } as unknown as Server);
+      const local = vi.fn((name: string) => ({
+        disconnectSockets: () => {
+          calls.push(`local:${name}`);
+        },
+      }));
+      const adapter = {
+        disconnectSockets: vi.fn((opts: { rooms: Set<string> }) => {
+          calls.push(`cluster:${[...opts.rooms].join()}`);
+          return Promise.resolve();
+        }),
+      };
+      realtime.bindServer({ local: { in: local }, of: () => ({ adapter }) } as unknown as Server);
 
       realtime.disconnectSession(SESSION_ID.toUpperCase());
 
       expect(calls).toEqual([`local:session:${SESSION_ID}`, `cluster:session:${SESSION_ID}`]);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('logs a cross-replica disconnect the adapter rejects, without throwing', async () => {
+    const { moduleRef, realtime } = await publisher();
+    try {
+      const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const adapter = {
+        disconnectSockets: () => Promise.reject(new Error('redis down')),
+      };
+      realtime.bindServer({
+        local: { in: () => ({ disconnectSockets: vi.fn() }) },
+        of: () => ({ adapter }),
+      } as unknown as Server);
+
+      expect(() => {
+        realtime.disconnectSession(SESSION_ID);
+      }).not.toThrow();
+      await vi.waitFor(() => {
+        expect(logError).toHaveBeenCalledOnce();
+      });
     } finally {
       await moduleRef.close();
     }

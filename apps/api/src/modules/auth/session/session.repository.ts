@@ -79,6 +79,15 @@ export class SessionRepository {
     });
   }
 
+  /** Whether the session exists and belongs to this user, revoked or not. */
+  async isOwned(id: string, userId: string): Promise<boolean> {
+    const session = await this.prisma.session.findFirst({
+      where: { id, userId },
+      select: { id: true },
+    });
+    return session !== null;
+  }
+
   /** Ends the session only when it belongs to this user. Ending an ended session changes nothing. */
   revokeOwned(id: string, userId: string, now: Date) {
     return this.prisma.session.updateMany({

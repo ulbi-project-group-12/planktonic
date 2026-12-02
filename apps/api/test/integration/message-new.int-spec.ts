@@ -1,7 +1,8 @@
 // UL-127/UL-185: REST send → `message:new` to the channel's readers, across two app instances in
 // one process (shared Postgres and Redis, Redis Streams adapter between them). The readers are
-// read after the commit and the event goes to their `user:{id}` rooms (ADR-0006), so a user whose
-// access ended never gets a later message, whatever rooms their socket is in.
+// read after the commit and the event goes to their live sessions' `session:{id}` rooms (ADR-0006
+// and its amendment), so neither a user whose access ended nor a revoked session gets a later
+// message, whatever rooms their socket is in.
 // Run with `pnpm test:integration`.
 //
 // "No event" is proven with a control event, not a timer: the instance that would have emitted
@@ -26,9 +27,10 @@ import {
 } from '@app/contracts';
 import { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
-import { userRoom } from '../../src/core/realtime/rooms.js';
+import { sessionRoom, userRoom } from '../../src/core/realtime/rooms.js';
 import { RealtimeGateway } from '../../src/modules/realtime/realtime.gateway.js';
 import { RealtimeService } from '../../src/modules/realtime/realtime.service.js';
+import { AccessTokenVerifier } from '../../src/modules/auth/access-token.verifier.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { recordEvents, waitForEvent, type EventRecorder } from './support/events.js';
@@ -191,6 +193,28 @@ async function post(channelId: string, body: string, app = apps[0]!): Promise<Me
   const response = await postMessage(app, channelId, body);
   expect(response.status).toBe(201);
   return MessageResponse.parse(await response.json());
+}
+
+/** A session of `userId` with its access token and a refresh token for `/auth/logout`. */
+async function openSession(userId: string) {
+  const app = apps[0]!;
+  const token = await accessToken(app, userId);
+  const { sid } = app.get(JwtService).decode<{ sid: string }>(token);
+  const refreshSecret = app
+    .get(ConfigService<Env, true>)
+    .get('JWT_REFRESH_SECRET', { infer: true });
+  const refreshToken = app
+    .get(JwtService)
+    .sign({ sub: userId, sid, jti: randomUUID() }, { secret: refreshSecret, expiresIn: '1d' });
+  return { token, sid, refreshToken };
+}
+
+/** `POST /auth/logout` on instance 1 with the session's refresh cookie. */
+async function logout(refreshToken: string): Promise<Response> {
+  return fetch(`${await apps[0]!.getUrl()}/api/auth/logout`, {
+    method: 'POST',
+    headers: { cookie: `refresh_token=${encodeURIComponent(refreshToken)}` },
+  });
 }
 
 describe('message:new after commit, across instances', () => {
@@ -458,6 +482,8 @@ describe('message:new after commit, across instances', () => {
   it('never delivers a later message to a member removed from the workspace, and tells them', async () => {
     const { workspace, project, member } = await teamWithProject();
     const general = await createChannelOverHttp(workspace.slug, project.key, { name: 'General' });
+    // A private channel the member never had: the event must not name (or reveal) it.
+    await createChannelOverHttp(workspace.slug, project.key, { name: 'Board', type: 'PRIVATE' });
     const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
     const events = recordEvents(memberSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
     const removedEvent = waitForEvent(memberSocket, CHANNEL_REMOVED_EVENT, {
@@ -478,17 +504,9 @@ describe('message:new after commit, across instances', () => {
 
   it('disconnects the sockets of a session that logs out, on both instances', async () => {
     const { member } = await teamWithProject();
-    const app = apps[0]!;
-    const token = await accessToken(app, member.id);
-    const { sid } = app.get(JwtService).decode<{ sid: string }>(token);
-    const refreshSecret = app
-      .get(ConfigService<Env, true>)
-      .get('JWT_REFRESH_SECRET', { infer: true });
-    const refreshToken = app
-      .get(JwtService)
-      .sign({ sub: member.id, sid, jti: randomUUID() }, { secret: refreshSecret, expiresIn: '1d' });
-    const onOne = await stand.connect(apps[0]!, 'member here', { token });
-    const onTwo = await stand.connect(apps[1]!, 'member there', { token });
+    const session = await openSession(member.id);
+    const onOne = await stand.connect(apps[0]!, 'member here', { token: session.token });
+    const onTwo = await stand.connect(apps[1]!, 'member there', { token: session.token });
     const other = await stand.connect(apps[1]!, 'member, other session', { as: member.id });
     const gone = [onOne, onTwo].map(
       (client) =>
@@ -497,13 +515,85 @@ describe('message:new after commit, across instances', () => {
         }),
     );
 
-    const logout = await fetch(`${await apps[0]!.getUrl()}/api/auth/logout`, {
-      method: 'POST',
-      headers: { cookie: `refresh_token=${encodeURIComponent(refreshToken)}` },
-    });
-    expect(logout.status).toBeLessThan(300);
+    expect((await logout(session.refreshToken)).status).toBeLessThan(300);
 
     expect(await Promise.all(gone)).toEqual(['io server disconnect', 'io server disconnect']);
     expect(other.connected).toBe(true);
+  });
+
+  it('drops a socket whose session is revoked during its handshake, and sends it nothing', async () => {
+    const { member, channel } = await privateChannelWithMember();
+    const session = await openSession(member.id);
+    const other = await stand.connect(apps[1]!, 'member, other session', { as: member.id });
+    const otherGot = waitForEvent(other, MESSAGE_NEW_EVENT, { parse: MessageNewEvent.parse });
+
+    // The revocation lands while instance 2's middleware runs, right after it accepted the token:
+    // the revoke commits, and its disconnect, applied on instance 2 before the socket is
+    // registered (Socket.IO registers it only after the middleware), finds nothing to disconnect.
+    const verifier = apps[1]!.get(AccessTokenVerifier);
+    const verify = verifier.verify.bind(verifier);
+    let revoked = false;
+    const spy = vi.spyOn(verifier, 'verify').mockImplementation(async (token) => {
+      const result = await verify(token);
+      if (!revoked && result?.sessionId === session.sid) {
+        revoked = true;
+        await stand.prisma.session.update({
+          where: { id: session.sid },
+          data: { revokedAt: new Date() },
+        });
+        // Only the synchronous local pass: the adapter's own pass is applied after its XADD and
+        // could find the socket registered by then, hiding the gap this test is about.
+        apps[1]!.get(RealtimeGateway).server.local.in(sessionRoom(session.sid)).disconnectSockets();
+      }
+      return result;
+    });
+    let client: Socket;
+    try {
+      client = await stand.connect(apps[1]!, 'member, revoked mid-handshake', {
+        token: session.token,
+      });
+      expect(revoked).toBe(true);
+      // The check after registration finds the revoked session and disconnects the socket.
+      await vi.waitFor(() => {
+        expect(client.connected).toBe(false);
+      });
+    } finally {
+      spy.mockRestore();
+    }
+
+    // Whatever happened to the socket, its session is not a recipient any more.
+    const events = recordEvents(client, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+    const message = await post(channel.id, 'after the revocation');
+    expect(await otherGot).toEqual({ message });
+    expect(events.events).toEqual([]);
+  });
+
+  it('sends nothing more to a session revoked while Redis publishes were failing', async () => {
+    const { member, channel } = await privateChannelWithMember();
+    const session = await openSession(member.id);
+    const revokedSocket = await stand.connect(apps[1]!, 'member, revoked', {
+      token: session.token,
+    });
+    const other = await stand.connect(apps[1]!, 'member, other session', { as: member.id });
+    const events = recordEvents(revokedSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+
+    // Instance 1 cannot publish while the session logs out through it, so the disconnect never
+    // reaches instance 2 (the adapter does not retry it).
+    const adapter = apps[0]!.get(RealtimeGateway).server.of('/').adapter as unknown as {
+      doPublish: (message: unknown) => Promise<string>;
+    };
+    const failing = vi.spyOn(adapter, 'doPublish').mockRejectedValue(new Error('publish failed'));
+    try {
+      expect((await logout(session.refreshToken)).status).toBeLessThan(300);
+    } finally {
+      failing.mockRestore();
+    }
+    expect(revokedSocket.connected).toBe(true);
+
+    // Redis is back: the member's other session gets the message, the revoked one nothing.
+    const otherGot = waitForEvent(other, MESSAGE_NEW_EVENT, { parse: MessageNewEvent.parse });
+    const message = await post(channel.id, 'after the revocation');
+    expect(await otherGot).toEqual({ message });
+    await expectOnly(apps[0]!, revokedSocket, member.id, events, []);
   });
 });

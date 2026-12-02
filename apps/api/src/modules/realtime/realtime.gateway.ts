@@ -56,7 +56,7 @@ export class RealtimeGateway implements OnGatewayInit {
     this.realtime.bindServer(server);
     // Middleware, not a guard on handleConnection (STACK §4.6): socket.io sends CONNECT only
     // after every middleware has called next(), so nothing reaches a socket that failed the
-    // check, and a client that sees `connect` is signed in and already in its user room, which
+    // check, and a client that sees `connect` is signed in and already in its session room, which
     // every channel event targets (ADR-0006). Its catch-up (GET on `connect`, STACK §4.4) then
     // cannot miss a message committed between the GET and the join. If the client drops
     // meanwhile, socket.io's cleanup leaves the rooms again.
@@ -76,6 +76,29 @@ export class RealtimeGateway implements OnGatewayInit {
         },
       );
     });
+    // A session revoked while the middleware ran is not reached by its disconnect: Socket.IO
+    // registers a socket in the namespace only after next(), and disconnectSockets looks sockets
+    // up there. So the session is checked once more here, after registration: a revocation that
+    // committed before this check is caught by it, one that commits later finds the socket.
+    server.on('connection', (socket: AppSocket) => {
+      void this.confirm(socket);
+    });
+  }
+
+  /** The check after registration; a socket whose session ended meanwhile is disconnected. */
+  private async confirm(socket: AppSocket): Promise<void> {
+    const auth = SocketHandshakeAuth.safeParse(socket.handshake.auth);
+    let live = false;
+    try {
+      live = auth.success && (await this.verifier.verify(auth.data.token)) !== null;
+    } catch (error) {
+      // Fail safe: without an answer the socket goes, and its reconnect is checked afresh.
+      this.logger.error(
+        `Failed to re-check socket ${socket.id}; disconnecting it`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+    if (!live) socket.disconnect(true);
   }
 
   /**
@@ -91,17 +114,14 @@ export class RealtimeGateway implements OnGatewayInit {
     socket.data.userId = access.user.id;
     socket.data.sessionId = access.sessionId;
     await this.joinRooms(socket, access.user.id, access.sessionId);
-    // A session revoked between the check above and the join sent its disconnect before this
-    // socket was in `session:{id}`: check again now that a later revocation would reach it.
-    if (!(await this.verifier.verify(auth.data.token))) return 'auth.unauthorized';
     return undefined;
   }
 
   /**
    * Joins `user:{id}` and `session:{id}` (core/realtime/rooms.ts). Both follow from who the socket
-   * is, never from what it may read: channel events are addressed to the readers' user rooms at
-   * emit time (ADR-0006), so no room has to follow access changes. Nothing the client sends picks
-   * a room.
+   * is, never from what it may read: channel events are addressed to the live sessions of the
+   * channel's readers at emit time (ADR-0006), so no room has to follow access changes. Nothing
+   * the client sends picks a room.
    */
   private async joinRooms(socket: AppSocket, userId: string, sessionId: string): Promise<void> {
     const rooms: string[] = [userRoom(userId), sessionRoom(sessionId)];

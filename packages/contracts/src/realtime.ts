@@ -20,7 +20,7 @@ import { MessageResponse } from './message.js';
  *
  * The server checks the token before the connection completes, exactly as it checks a REST
  * request: signature and expiry, a live session, an active account. Then it puts the socket into
- * its rooms itself — `user:{id}` and `session:{id}`. Channel events are addressed to the user
+ * its rooms itself — `user:{id}` and `session:{id}`. Channel events are addressed to the session
  * rooms of the channel's readers when they are sent (ADR-0006), so a client that sees `connect` is
  * signed in and already subscribed to every channel it may read; a client never names a room.
  *
@@ -103,8 +103,9 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
- * channel's readers after the commit and sends the event to each reader's `user:{id}` room
- * (ADR-0006), so a user who lost access never gets a later message. It carries the full message,
+ * live sessions of the channel's readers after the commit and sends the event to their
+ * `session:{id}` rooms (ADR-0006 and its amendment), so neither a user who lost access nor a
+ * revoked session gets a later message. It carries the full message,
  * the same object the `POST` returns (STACK §4.3), so a client needs no follow-up request. The
  * sender's own sockets get it too: the client merges it with the `POST` response by `id` and
  * `clientMsgId` (UL-128, UL-185).

@@ -97,9 +97,13 @@ export class RefreshService {
     return { accessToken, refreshToken: newRefreshToken, sessionId: session.id };
   }
 
-  /** Reuse of a refresh token ends the session, its open sockets included (ADR-0006). */
+  /**
+   * Reuse of a refresh token ends the session, its open sockets included (ADR-0006). The sockets
+   * are disconnected even when a concurrent request revoked the session first: that request may
+   * not have got as far as its own disconnect.
+   */
   private async revoke(sessionId: string, now: Date): Promise<void> {
-    const revoked = await this.sessionRepository.revoke(sessionId, now);
-    if (revoked.count > 0) this.sockets?.disconnectSession(sessionId);
+    await this.sessionRepository.revoke(sessionId, now);
+    this.sockets?.disconnectSession(sessionId);
   }
 }

@@ -226,19 +226,28 @@ describe('WorkspaceService.removeMember', () => {
     expect(canRemoveWorkspaceMember).toHaveBeenCalledExactlyOnceWith('ADMIN', 'ADMIN');
   });
 
-  it('tells the removed member which channels they can no longer read', async () => {
+  it('tells the removed member which of the channels they had they can no longer read', async () => {
     const setupResult = setup();
     const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
     removeMember.mockResolvedValue('removed');
-    setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-dm']);
-    setupResult.listAllReadableChannelIds.mockResolvedValue(['channel-dm', 'other-workspace']);
+    // `channel-never` is a private channel of the workspace the member never could read: it must
+    // not appear in the event.
+    setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-dm', 'channel-never']);
+    setupResult.listAllReadableChannelIds
+      .mockResolvedValueOnce(['channel-a', 'channel-dm', 'other-workspace'])
+      .mockResolvedValueOnce(['channel-dm', 'other-workspace']);
+    removeMember.mockImplementation(() => {
+      // The before-set is read before the removal runs.
+      expect(setupResult.listAllReadableChannelIds).toHaveBeenCalledOnce();
+      return Promise.resolve('removed');
+    });
 
     await service.removeMember(input.slug, userId, targetId);
 
-    expect(setupResult.listChannelIds).toHaveBeenCalledExactlyOnceWith(workspace.id);
+    expect(setupResult.listAllReadableChannelIds).toHaveBeenCalledTimes(2);
     expect(setupResult.publish).toHaveBeenCalledExactlyOnceWith(
       `user:${targetId}`,
       'channel:removed',

@@ -45,16 +45,36 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
     });
 }
 
+/**
+ * Listens to `channel:removed`. A `channel:removed` sent while the socket was down is lost (at
+ * most once), so the first `connect` after a `disconnect` refetches the channel lists as well; an
+ * open channel the user lost refetches on its own when its feed reconnects.
+ */
 export function subscribeToChannelAccess(
   queryClient: QueryClient,
   socket: Pick<AppSocket, 'on' | 'off'>,
 ): () => void {
-  const listener = (payload: unknown) => {
+  let missedEvents = false;
+  const onRemoved = (payload: unknown) => {
     void applyChannelRemoved(queryClient, payload);
   };
-  socket.on(CHANNEL_REMOVED_EVENT, listener);
+  const onDisconnect = () => {
+    missedEvents = true;
+  };
+  const onConnect = () => {
+    if (!missedEvents) return;
+    missedEvents = false;
+    void queryClient.invalidateQueries({
+      predicate: (query) => CHANNEL_LIST_KEY.test(firstKey(query)),
+    });
+  };
+  socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
+  socket.on('disconnect', onDisconnect);
+  socket.on('connect', onConnect);
   return () => {
-    socket.off(CHANNEL_REMOVED_EVENT, listener);
+    socket.off(CHANNEL_REMOVED_EVENT, onRemoved);
+    socket.off('disconnect', onDisconnect);
+    socket.off('connect', onConnect);
   };
 }
 
