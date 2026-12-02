@@ -1,9 +1,9 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
-import { sessionStore } from '@/shared/api';
+import { getTaskListQueryKey, sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ProjectTasks } from './project-tasks';
 import { ProjectTasksPage } from './project-tasks-page';
@@ -104,44 +104,181 @@ describe('ProjectTasks', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('keeps a reopened dialog untouched by the late answer of a cancelled submit', async () => {
-    let answer: (response: Response) => void = () => undefined;
+  it.each([
+    ['an error', 500],
+    ['a success', 201],
+  ])(
+    'keeps a reopened dialog untouched by %s that answers a cancelled submit late',
+    async (_, status) => {
+      // Set by the POST handler once the request is in flight: the test answers it by hand.
+      let answer: ((response: Response) => void) | undefined;
+      server.use(
+        http.get(url, () => HttpResponse.json([])),
+        http.post(
+          url,
+          () =>
+            new Promise<Response>((resolve) => {
+              answer = resolve;
+            }),
+        ),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(
+        <ProjectTasks workspaceSlug={SLUG} projectKey={KEY} />,
+        {
+          locale: 'ru',
+        },
+      );
+
+      await user.click(await screen.findByRole('button', { name: 'Новая задача' }));
+      await user.type(screen.getByLabelText(/Название/), 'Первая попытка');
+      await user.click(screen.getByRole('button', { name: 'Создать задачу' }));
+      // The request of the first opening is really in flight before that opening is cancelled.
+      await waitFor(() => {
+        expect(answer).toBeDefined();
+      });
+      expect(queryClient.isMutating()).toBe(1);
+      await user.click(screen.getByRole('button', { name: 'Отмена' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Новая задача' }));
+      await user.type(screen.getByLabelText(/Название/), 'Вторая попытка');
+      expect(screen.getByRole('button', { name: 'Создать задачу' })).not.toBeDisabled();
+
+      answer?.(
+        status === 201
+          ? HttpResponse.json(
+              {
+                id: TASK_ID,
+                key: 'WEB-1',
+                number: 1,
+                title: 'Первая попытка',
+                description: '',
+                status: 'TODO',
+                author: { id: AUTHOR_ID, name: 'Ann' },
+                version: 1,
+              },
+              { status: 201 },
+            )
+          : HttpResponse.json(
+              { statusCode: 500, code: 'server.internal', message: 'Internal', error: 'Error' },
+              { status: 500 },
+            ),
+      );
+      // The late answer is fully processed: the mutation has settled, and one task later every
+      // continuation of `mutateAsync` (the dialog's then/catch/finally) has run and rendered.
+      await waitFor(() => {
+        expect(queryClient.isMutating()).toBe(0);
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe(
+        status === 201 ? 'success' : 'error',
+      );
+
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByLabelText(/Название/)).toHaveValue('Вторая попытка');
+      expect(screen.queryByText('Не удалось создать задачу')).not.toBeInTheDocument();
+    },
+  );
+
+  it('keeps the create dialog and its draft when a background refetch of the list fails', async () => {
+    let failing = false;
     server.use(
-      http.get(url, () => HttpResponse.json([])),
-      http.post(
-        url,
-        () =>
-          new Promise<Response>((resolve) => {
-            answer = resolve;
-          }),
+      http.get(url, () =>
+        failing
+          ? HttpResponse.json(
+              { statusCode: 500, code: 'server.internal', message: 'Internal', error: 'Error' },
+              { status: 500 },
+            )
+          : HttpResponse.json([]),
+      ),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<ProjectTasks workspaceSlug={SLUG} projectKey={KEY} />, {
+      locale: 'ru',
+    });
+    const listKey = getTaskListQueryKey(SLUG, KEY);
+
+    await user.click(await screen.findByRole('button', { name: 'Новая задача' }));
+    await user.type(screen.getByLabelText(/Название/), 'Черновик');
+    await user.type(screen.getByLabelText(/Описание/), 'Не потерять');
+
+    // A focus refetch after staleTime, while the server is failing.
+    failing = true;
+    await act(() => queryClient.refetchQueries({ queryKey: listKey }));
+    expect(queryClient.getQueryState(listKey)?.status).toBe('error');
+
+    expect(await screen.findByText('Не удалось обновить задачи')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Название/)).toHaveValue('Черновик');
+    expect(screen.getByLabelText(/Описание/)).toHaveValue('Не потерять');
+    expect(screen.queryByText('Не удалось загрузить задачи')).not.toBeInTheDocument();
+
+    // The next refetch succeeds: the notice goes, the draft is still there.
+    failing = false;
+    await act(() => queryClient.refetchQueries({ queryKey: listKey }));
+    await waitFor(() => {
+      expect(screen.queryByText('Не удалось обновить задачи')).not.toBeInTheDocument();
+    });
+    expect(screen.getByLabelText(/Название/)).toHaveValue('Черновик');
+    expect(screen.getByLabelText(/Описание/)).toHaveValue('Не потерять');
+  });
+
+  it('still shows the full-page error when the first load fails, and recovers on retry', async () => {
+    let failing = true;
+    server.use(
+      http.get(url, () =>
+        failing
+          ? HttpResponse.json(
+              { statusCode: 500, code: 'server.internal', message: 'Internal', error: 'Error' },
+              { status: 500 },
+            )
+          : HttpResponse.json([]),
       ),
     );
     const user = userEvent.setup();
     renderWithApi(<ProjectTasks workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
 
-    await user.click(await screen.findByRole('button', { name: 'Новая задача' }));
-    await user.type(screen.getByLabelText(/Название/), 'Первая попытка');
-    await user.click(screen.getByRole('button', { name: 'Создать задачу' }));
-    await user.click(screen.getByRole('button', { name: 'Отмена' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
+    expect(
+      await screen.findByRole('heading', { name: 'Не удалось загрузить задачи' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Новая задача' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Новая задача' }));
-    await user.type(screen.getByLabelText(/Название/), 'Вторая попытка');
-    expect(screen.getByRole('button', { name: 'Создать задачу' })).not.toBeDisabled();
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByText('Задач пока нет')).toBeInTheDocument();
+  });
 
-    answer(
-      HttpResponse.json(
-        { statusCode: 500, code: 'server.internal', message: 'Internal', error: 'Error' },
-        { status: 500 },
+  it('shows the forbidden state when access is lost after the list loaded', async () => {
+    let denied = false;
+    server.use(
+      http.get(url, () =>
+        denied
+          ? HttpResponse.json(
+              {
+                statusCode: 403,
+                code: 'task.read_forbidden',
+                message: 'Task list forbidden',
+                error: 'Forbidden',
+              },
+              { status: 403 },
+            )
+          : HttpResponse.json([]),
       ),
     );
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const { queryClient } = renderWithApi(<ProjectTasks workspaceSlug={SLUG} projectKey={KEY} />, {
+      locale: 'ru',
+    });
+    expect(await screen.findByText('Задач пока нет')).toBeInTheDocument();
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByLabelText(/Название/)).toHaveValue('Вторая попытка');
-    expect(screen.queryByText('Не удалось создать задачу')).not.toBeInTheDocument();
+    denied = true;
+    await act(() => queryClient.refetchQueries({ queryKey: getTaskListQueryKey(SLUG, KEY) }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Вы не можете видеть задачи этого проекта' }),
+    ).toBeInTheDocument();
   });
 
   it('shows the forbidden state and a way back to the project', async () => {

@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useTasks, type TaskSummary } from '../model/tasks';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Button, Skeleton, Table, Typography } from '@/shared/ui';
+import { Alert, Button, Skeleton, Table, Typography } from '@/shared/ui';
 import { CreateTaskDialog } from './create-task-dialog';
 
 interface ProjectTasksProps {
@@ -33,9 +33,12 @@ export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
     );
   }
 
-  if (tasks.isError) {
-    const notFound = hasApiStatus(tasks.error, 404);
-    const forbidden = hasApiStatus(tasks.error, 403);
+  const notFound = tasks.isError && hasApiStatus(tasks.error, 404);
+  const forbidden = tasks.isError && hasApiStatus(tasks.error, 403);
+  // The full-page error is for a list that never loaded, or for a project the user lost. A failed
+  // background refetch (focus, staleTime) keeps the loaded list and, above all, the mounted
+  // create dialog with whatever the user is typing in it.
+  if (tasks.isError && (tasks.data === undefined || notFound || forbidden)) {
     return (
       <main className={columnClass}>
         <Typography as="h1" size="h3">
@@ -106,6 +109,19 @@ export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
         </Button>
       </div>
 
+      {tasks.isError ? (
+        <Alert
+          palette="warning"
+          title={t('list.refreshFailed')}
+          description={t('list.refreshFailedHint')}
+          action={{
+            label: tCommon('actions.retry'),
+            onClick: () => {
+              void tasks.refetch();
+            },
+          }}
+        />
+      ) : null}
       <Table
         data={tasks.data}
         rowKey={(task) => task.id}
