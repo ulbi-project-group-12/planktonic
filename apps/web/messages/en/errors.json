@@ -66,7 +66,8 @@
       "email_link_invalid": "This link or code is wrong, used or expired. Request a new email.",
       "too_many_email_link_requests": "Too many emails requested. Try again later.",
       "too_many_email_link_attempts": "Too many sign-in attempts. Try again later.",
-      "email_link_unavailable": "Signing in by email isn’t available right now. Use your password."
+      "email_link_unavailable": "Signing in by email isn’t available right now. Use your password.",
+      "session_not_found": "This session has already ended or doesn’t exist."
     },
     "user": {
       "time_zone_invalid": "Choose a time zone from the list."

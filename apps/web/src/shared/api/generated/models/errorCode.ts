@@ -48,6 +48,7 @@ export const ErrorCode = {
   authtoo_many_email_link_requests: 'auth.too_many_email_link_requests',
   authtoo_many_email_link_attempts: 'auth.too_many_email_link_attempts',
   authemail_link_unavailable: 'auth.email_link_unavailable',
+  authsession_not_found: 'auth.session_not_found',
   usertime_zone_invalid: 'user.time_zone_invalid',
   workspacenot_found: 'workspace.not_found',
   workspaceslug_invalid: 'workspace.slug_invalid',
