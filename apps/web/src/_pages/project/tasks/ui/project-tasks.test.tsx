@@ -104,6 +104,46 @@ describe('ProjectTasks', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('keeps a reopened dialog untouched by the late answer of a cancelled submit', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    server.use(
+      http.get(url, () => HttpResponse.json([])),
+      http.post(
+        url,
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<ProjectTasks workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
+
+    await user.click(await screen.findByRole('button', { name: 'Новая задача' }));
+    await user.type(screen.getByLabelText(/Название/), 'Первая попытка');
+    await user.click(screen.getByRole('button', { name: 'Создать задачу' }));
+    await user.click(screen.getByRole('button', { name: 'Отмена' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Новая задача' }));
+    await user.type(screen.getByLabelText(/Название/), 'Вторая попытка');
+    expect(screen.getByRole('button', { name: 'Создать задачу' })).not.toBeDisabled();
+
+    answer(
+      HttpResponse.json(
+        { statusCode: 500, code: 'server.internal', message: 'Internal', error: 'Error' },
+        { status: 500 },
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Название/)).toHaveValue('Вторая попытка');
+    expect(screen.queryByText('Не удалось создать задачу')).not.toBeInTheDocument();
+  });
+
   it('shows the forbidden state and a way back to the project', async () => {
     server.use(
       http.get(url, () =>

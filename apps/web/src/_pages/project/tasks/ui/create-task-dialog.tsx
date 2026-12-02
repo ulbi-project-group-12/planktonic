@@ -33,7 +33,12 @@ export function CreateTaskDialog({
   const errorText = useApiErrorText();
   const createTask = useCreateTask(workspaceSlug, projectKey);
   const [submitError, setSubmitError] = useState<string>();
-  const inFlightRef = useRef(false);
+  // Every close starts a new opening of the dialog. A request belongs to the opening that sent it:
+  // once that opening is closed, its late answer must not reset, close or annotate the next one.
+  const openingRef = useRef(0);
+  const [opening, setOpening] = useState(0);
+  const inFlightRef = useRef<number | null>(null);
+  const [submittingOpening, setSubmittingOpening] = useState<number | null>(null);
   const {
     register,
     handleSubmit,
@@ -45,14 +50,18 @@ export function CreateTaskDialog({
   });
 
   const close = () => {
+    openingRef.current += 1;
+    setOpening(openingRef.current);
     reset({ title: '', description: '' });
     setSubmitError(undefined);
     onClose();
   };
 
   const onSubmit = handleSubmit(async (values) => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
+    const current = openingRef.current;
+    if (inFlightRef.current === current) return;
+    inFlightRef.current = current;
+    setSubmittingOpening(current);
     setSubmitError(undefined);
     try {
       await createTask.mutateAsync({
@@ -60,15 +69,15 @@ export function CreateTaskDialog({
         key: projectKey,
         data: { title: values.title, description: values.description ?? '' },
       });
-      close();
+      // The list is invalidated by the mutation either way; only the opening that sent the
+      // request may close itself.
+      if (openingRef.current === current) close();
     } catch (error) {
-      if (isApiError(error)) {
-        setSubmitError(errorText(error));
-      } else {
-        setSubmitError(tCommon('errors.network'));
-      }
+      if (openingRef.current !== current) return;
+      setSubmitError(isApiError(error) ? errorText(error) : tCommon('errors.network'));
     } finally {
-      inFlightRef.current = false;
+      if (inFlightRef.current === current) inFlightRef.current = null;
+      setSubmittingOpening((submitting) => (submitting === current ? null : submitting));
     }
   });
 
@@ -113,7 +122,7 @@ export function CreateTaskDialog({
           <Button type="button" variant="secondary" onClick={close}>
             {tCommon('actions.cancel')}
           </Button>
-          <Button type="submit" loading={createTask.isPending}>
+          <Button type="submit" loading={submittingOpening === opening}>
             {t('create.submit')}
           </Button>
         </div>
