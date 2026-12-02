@@ -32,6 +32,8 @@
     "projects": "Проекты",
     "channels": "Каналы",
     "directMessages": "Личные сообщения",
+    "directMessagesLoading": "Загружаем личные сообщения",
+    "directMessagesLoadFailed": "Не удалось загрузить личные сообщения.",
     "noWorkspaceHint": "Разделы появятся после выбора пространства",
     "resize": "Ширина боковой панели"
   },

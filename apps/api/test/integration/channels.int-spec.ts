@@ -7,6 +7,8 @@ import {
   ChannelNameConflictResponseSchema,
   ChannelResponseSchema,
   ListChannelsResponseSchema,
+  ListDirectMessagesResponseSchema,
+  OpenDirectMessageResponseSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
@@ -95,6 +97,188 @@ async function api(
 
 const LIST = '/workspaces/team/projects/WEB/channels';
 const byId = (channelId: string, slug = 'team') => `/workspaces/${slug}/channels/${channelId}`;
+const directMessages = '/workspaces/team/direct-messages';
+
+async function openDirectMessage(actorId: string, userId: string, path = directMessages) {
+  const response = await api(actorId, path, { body: { userId } });
+  expect(response.status).toBe(200);
+  return OpenDirectMessageResponseSchema.parse(await response.json()).channelId;
+}
+
+describe('workspace direct messages (UL-181)', () => {
+  it('opens the same DM from both directions concurrently and keeps one channel per workspace', async () => {
+    const { workspace, wsMember } = await setupProject();
+    const [first, second] = await Promise.all([
+      openDirectMessage(DEFAULT_AUTHOR_ID, wsMember.id.toUpperCase()),
+      openDirectMessage(wsMember.id, DEFAULT_AUTHOR_ID),
+    ]);
+
+    expect(second).toBe(first);
+    await expect(openDirectMessage(DEFAULT_AUTHOR_ID, wsMember.id)).resolves.toBe(first);
+    const channels = await stand.prisma.channel.findMany({
+      where: { workspaceId: workspace.id, type: ChannelType.DM },
+      include: { members: true },
+    });
+    expect(channels).toHaveLength(1);
+    const participants = [DEFAULT_AUTHOR_ID, wsMember.id].sort();
+    expect(channels[0]).toMatchObject({
+      id: first,
+      projectId: null,
+      name: null,
+      dmKey: [workspace.id, ...participants].join(':'),
+    });
+    expect(
+      channels[0]?.members
+        .map(({ userId, role }) => ({ userId, role }))
+        .sort((left, right) => left.userId.localeCompare(right.userId)),
+    ).toEqual(participants.map((userId) => ({ userId, role: ChannelRole.MEMBER })));
+
+    await stand.prisma.workspace.create({
+      data: {
+        slug: 'other-team',
+        name: 'Other team',
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: WsRole.OWNER },
+            { userId: wsMember.id, role: WsRole.MEMBER },
+          ],
+        },
+      },
+    });
+    const other = await openDirectMessage(
+      DEFAULT_AUTHOR_ID,
+      wsMember.id,
+      '/workspaces/other-team/direct-messages',
+    );
+    expect(other).not.toBe(first);
+    expect((await api(DEFAULT_AUTHOR_ID, byId(first, 'other-team'))).status).toBe(404);
+  });
+
+  it('shows each participant the other name and hides the channel and feed from administrators outside the DM', async () => {
+    const { member, wsMember, wsAdmin, outsider } = await setupProject();
+    const channelId = await openDirectMessage(member.id, wsMember.id);
+    for (const [actor, peerId, peerName] of [
+      [member.id, wsMember.id, 'ws-member'],
+      [wsMember.id, member.id, 'member'],
+    ]) {
+      const peer = { userId: peerId, name: peerName, active: true };
+      const list = await api(actor!, directMessages);
+      expect(list.status).toBe(200);
+      expect(ListDirectMessagesResponseSchema.parse(await list.json())).toEqual([
+        { channelId, peer },
+      ]);
+      const details = await api(actor!, byId(channelId));
+      expect(details.status).toBe(200);
+      expect(ChannelDetailsResponseSchema.parse(await details.json())).toMatchObject({
+        type: ChannelType.DM,
+        canManageChannel: false,
+        directMessagePeer: peer,
+      });
+    }
+
+    const messagePath = `/channels/${channelId}/messages`;
+    const message = { clientMsgId: randomUUIDv7(), body: 'Hello' };
+    expect((await api(member.id, messagePath, { body: message })).status).toBe(201);
+    const feed = await api(wsMember.id, messagePath);
+    expect(feed.status).toBe(200);
+    expect(await feed.json()).toMatchObject({ messages: [{ body: 'Hello' }] });
+    for (const admin of [DEFAULT_AUTHOR_ID, wsAdmin.id]) {
+      const list = await api(admin, directMessages);
+      expect(list.status).toBe(200);
+      expect(await list.json()).toEqual([]);
+      expect((await api(admin, byId(channelId))).status).toBe(404);
+      expect((await api(admin, messagePath)).status).toBe(404);
+      expect((await api(admin, messagePath, { body: message })).status).toBe(404);
+    }
+    expect((await api(outsider.id, directMessages)).status).toBe(404);
+    expect((await api(outsider.id, directMessages, { body: { userId: member.id } })).status).toBe(
+      404,
+    );
+    expect((await api(member.id, directMessages, { body: { userId: outsider.id } })).status).toBe(
+      404,
+    );
+    expect((await api(member.id, directMessages, { body: { userId: member.id } })).status).toBe(
+      403,
+    );
+  });
+
+  it('keeps history read-only when the peer leaves and restores the same DM after rejoining', async () => {
+    const { workspace, member } = await setupProject();
+    const channelId = await openDirectMessage(DEFAULT_AUTHOR_ID, member.id);
+    const path = `/channels/${channelId}/messages`;
+    const body = { clientMsgId: randomUUIDv7(), body: 'Before leaving' };
+    expect((await api(DEFAULT_AUTHOR_ID, path, { body })).status).toBe(201);
+    expect(
+      (await api(DEFAULT_AUTHOR_ID, `/workspaces/team/members/${member.id}`, { method: 'DELETE' }))
+        .status,
+    ).toBe(204);
+
+    const list = await api(DEFAULT_AUTHOR_ID, directMessages);
+    expect(await list.json()).toMatchObject([{ channelId, peer: { active: false } }]);
+    expect((await api(member.id, byId(channelId))).status).toBe(404);
+    expect((await api(DEFAULT_AUTHOR_ID, path)).status).toBe(200);
+    expect(
+      (
+        await api(DEFAULT_AUTHOR_ID, path, {
+          body: { clientMsgId: randomUUIDv7(), body: 'After leaving' },
+        })
+      ).status,
+    ).toBe(403);
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: member.id, role: WsRole.MEMBER },
+    });
+    await expect(openDirectMessage(member.id, DEFAULT_AUTHOR_ID)).resolves.toBe(channelId);
+  });
+
+  it('lets workspace removal lock the sender after the DM send starts waiting for the owner', async () => {
+    const { workspace, member } = await setupProject();
+    expect(DEFAULT_AUTHOR_ID < member.id).toBe(true);
+    const channelId = await openDirectMessage(DEFAULT_AUTHOR_ID, member.id);
+
+    let sending: Promise<Response> | undefined;
+    try {
+      await stand.prisma.$transaction(
+        async (tx) => {
+          // Pause the removal after it locks the first of the two workspace memberships.
+          const [ownerLock] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pg_backend_pid() AS pid FROM workspace_members
+            WHERE workspace_id = ${workspace.id}::uuid AND user_id = ${DEFAULT_AUTHOR_ID}::uuid
+            FOR UPDATE
+          `;
+          sending = api(member.id, `/channels/${channelId}/messages`, {
+            body: { clientMsgId: randomUUIDv7(), body: 'During removal' },
+          });
+          await vi.waitFor(async () => {
+            const [row] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                WHERE ${ownerLock!.pid}::int = ANY(pg_blocking_pids(pid))
+              ) AS waiting
+            `;
+            expect(row?.waiting).toBe(true);
+          });
+
+          // A send that locks its author's membership first makes this fail immediately.
+          await tx.$queryRaw`
+            SELECT role FROM workspace_members
+            WHERE workspace_id = ${workspace.id}::uuid AND user_id = ${member.id}::uuid
+            FOR UPDATE NOWAIT
+          `;
+          await tx.workspaceMember.delete({
+            where: { workspaceId_userId: { workspaceId: workspace.id, userId: member.id } },
+          });
+        },
+        { timeout: 10_000 },
+      );
+
+      expect((await sending)?.status).toBe(403);
+      expect(await stand.prisma.message.count({ where: { channelId } })).toBe(0);
+      expect((await api(member.id, byId(channelId))).status).toBe(404);
+    } finally {
+      await sending?.catch(() => {});
+    }
+  });
+});
 
 async function createChannel(userId: string, body: unknown = { name: 'General' }) {
   const response = await api(userId, LIST, { body });

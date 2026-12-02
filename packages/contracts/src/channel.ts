@@ -59,8 +59,23 @@ export const ChannelResponseSchema = z.object({
 
 export type ChannelResponse = z.infer<typeof ChannelResponseSchema>;
 
+export const DirectMessagePeerSchema = z.object({
+  userId: z.uuid(),
+  name: z.string(),
+  active: z.boolean(),
+});
+
+export type DirectMessagePeer = z.infer<typeof DirectMessagePeerSchema>;
+
+export const OpenDirectMessageRequestSchema = z.object({ userId: z.uuid() });
+export const OpenDirectMessageResponseSchema = z.object({ channelId: z.uuidv7() });
+export const ListDirectMessagesResponseSchema = z.array(
+  OpenDirectMessageResponseSchema.extend({ peer: DirectMessagePeerSchema }),
+);
+
 export const ChannelDetailsResponseSchema = ChannelResponseSchema.extend({
   canManageChannel: z.boolean(),
+  directMessagePeer: DirectMessagePeerSchema.optional(),
 });
 
 export type ChannelDetailsResponse = z.infer<typeof ChannelDetailsResponseSchema>;

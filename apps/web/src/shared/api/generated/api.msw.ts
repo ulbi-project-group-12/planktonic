@@ -65,10 +65,20 @@ import type {
   ChannelList400,
   ChannelList401,
   ChannelList404,
+  ChannelListDirectMessages200Item,
+  ChannelListDirectMessages400,
+  ChannelListDirectMessages401,
+  ChannelListDirectMessages404,
   ChannelListMembers200,
   ChannelListMembers400,
   ChannelListMembers401,
   ChannelListMembers404,
+  ChannelOpenDirectMessage200,
+  ChannelOpenDirectMessage400,
+  ChannelOpenDirectMessage401,
+  ChannelOpenDirectMessage403,
+  ChannelOpenDirectMessage404,
+  ChannelOpenDirectMessageBody,
   ChannelRemoveMember400,
   ChannelRemoveMember401,
   ChannelRemoveMember403,
@@ -537,6 +547,193 @@ export const getAuthVerifyEmailLinkResponseMock429 = (
 export const getAuthVerifyEmailLinkResponseMock503 = (
   overrideResponse: Partial<Extract<AuthVerifyEmailLink503, object>> = {},
 ): AuthVerifyEmailLink503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelListDirectMessagesResponseMock = (): ChannelListDirectMessages200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    channelId: faker.string.uuid(),
+    peer: {
+      userId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      active: faker.datatype.boolean(),
+    },
+  }));
+
+export const getChannelListDirectMessagesResponseMock200 = (): ChannelListDirectMessages200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    channelId: faker.string.uuid(),
+    peer: {
+      userId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      active: faker.datatype.boolean(),
+    },
+  }));
+
+export const getChannelListDirectMessagesResponseMock400 = (
+  overrideResponse: Partial<Extract<ChannelListDirectMessages400, object>> = {},
+): ChannelListDirectMessages400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getChannelListDirectMessagesResponseMock401 = (
+  overrideResponse: Partial<Extract<ChannelListDirectMessages401, object>> = {},
+): ChannelListDirectMessages401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelListDirectMessagesResponseMock404 = (
+  overrideResponse: Partial<Extract<ChannelListDirectMessages404, object>> = {},
+): ChannelListDirectMessages404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelOpenDirectMessageResponseMock = (
+  overrideResponse: Partial<Extract<ChannelOpenDirectMessage200, object>> = {},
+): ChannelOpenDirectMessage200 => ({ channelId: faker.string.uuid(), ...overrideResponse });
+
+export const getChannelOpenDirectMessageResponseMock200 = (
+  overrideResponse: Partial<Extract<ChannelOpenDirectMessage200, object>> = {},
+): ChannelOpenDirectMessage200 => ({ channelId: faker.string.uuid(), ...overrideResponse });
+
+export const getChannelOpenDirectMessageResponseMock400 = (
+  overrideResponse: Partial<Extract<ChannelOpenDirectMessage400, object>> = {},
+): ChannelOpenDirectMessage400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getChannelOpenDirectMessageResponseMock401 = (
+  overrideResponse: Partial<Extract<ChannelOpenDirectMessage401, object>> = {},
+): ChannelOpenDirectMessage401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelOpenDirectMessageResponseMock403 = (
+  overrideResponse: Partial<Extract<ChannelOpenDirectMessage403, object>> = {},
+): ChannelOpenDirectMessage403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelOpenDirectMessageResponseMock404 = (
+  overrideResponse: Partial<Extract<ChannelOpenDirectMessage404, object>> = {},
+): ChannelOpenDirectMessage404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -1195,6 +1392,14 @@ export const getChannelGetByIdResponseMock = (
     null,
   ]),
   canManageChannel: faker.datatype.boolean(),
+  directMessagePeer: faker.helpers.arrayElement([
+    {
+      userId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      active: faker.datatype.boolean(),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -1210,6 +1415,14 @@ export const getChannelGetByIdResponseMock200 = (
     null,
   ]),
   canManageChannel: faker.datatype.boolean(),
+  directMessagePeer: faker.helpers.arrayElement([
+    {
+      userId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      active: faker.datatype.boolean(),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -3860,6 +4073,282 @@ export const getAuthVerifyEmailLinkMockHandler503 = (
             : overrideResponse
           : getAuthVerifyEmailLinkResponseMock503(),
         { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListDirectMessagesMockHandler = (
+  overrideResponse?:
+    | ChannelListDirectMessages200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<ChannelListDirectMessages200Item[]> | ChannelListDirectMessages200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListDirectMessagesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListDirectMessagesMockHandler200 = (
+  overrideResponse?:
+    | ChannelListDirectMessages200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<ChannelListDirectMessages200Item[]> | ChannelListDirectMessages200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListDirectMessagesResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListDirectMessagesMockHandler400 = (
+  overrideResponse?:
+    | ChannelListDirectMessages400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<ChannelListDirectMessages400> | ChannelListDirectMessages400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListDirectMessagesResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListDirectMessagesMockHandler401 = (
+  overrideResponse?:
+    | ChannelListDirectMessages401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<ChannelListDirectMessages401> | ChannelListDirectMessages401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListDirectMessagesResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListDirectMessagesMockHandler404 = (
+  overrideResponse?:
+    | ChannelListDirectMessages404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<ChannelListDirectMessages404> | ChannelListDirectMessages404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListDirectMessagesResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelOpenDirectMessageMockHandler = (
+  overrideResponse?:
+    | ChannelOpenDirectMessage200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+      ) => Promise<ChannelOpenDirectMessage200> | ChannelOpenDirectMessage200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelOpenDirectMessageBody>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelOpenDirectMessageResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelOpenDirectMessageMockHandler200 = (
+  overrideResponse?:
+    | ChannelOpenDirectMessage200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+      ) => Promise<ChannelOpenDirectMessage200> | ChannelOpenDirectMessage200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelOpenDirectMessageBody>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelOpenDirectMessageResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelOpenDirectMessageMockHandler400 = (
+  overrideResponse?:
+    | ChannelOpenDirectMessage400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+      ) => Promise<ChannelOpenDirectMessage400> | ChannelOpenDirectMessage400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelOpenDirectMessageBody>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelOpenDirectMessageResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelOpenDirectMessageMockHandler401 = (
+  overrideResponse?:
+    | ChannelOpenDirectMessage401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+      ) => Promise<ChannelOpenDirectMessage401> | ChannelOpenDirectMessage401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelOpenDirectMessageBody>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelOpenDirectMessageResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelOpenDirectMessageMockHandler403 = (
+  overrideResponse?:
+    | ChannelOpenDirectMessage403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+      ) => Promise<ChannelOpenDirectMessage403> | ChannelOpenDirectMessage403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelOpenDirectMessageBody>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelOpenDirectMessageResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelOpenDirectMessageMockHandler404 = (
+  overrideResponse?:
+    | ChannelOpenDirectMessage404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+      ) => Promise<ChannelOpenDirectMessage404> | ChannelOpenDirectMessage404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelOpenDirectMessageBody>(
+    '*/api/workspaces/:slug/direct-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string }, ChannelOpenDirectMessageBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelOpenDirectMessageResponseMock404(),
+        { status: 404 },
       );
     },
     options,
@@ -7723,6 +8212,8 @@ export const getApiMock = () => [
   getAuthLogoutMockHandler(),
   getAuthRequestEmailLinkMockHandler(),
   getAuthVerifyEmailLinkMockHandler(),
+  getChannelListDirectMessagesMockHandler(),
+  getChannelOpenDirectMessageMockHandler(),
   getChannelCreateMockHandler(),
   getChannelListMockHandler(),
   getChannelCreateInviteMockHandler(),

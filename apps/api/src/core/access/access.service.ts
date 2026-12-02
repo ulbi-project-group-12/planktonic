@@ -59,6 +59,7 @@ export interface ChannelAccessFacts {
 
 export type MessageSendFacts = Omit<ChannelAccessFacts, 'channel'> & {
   channel: ChannelAccess & { archivedAt: Date | null };
+  directMessagePeerActive?: boolean;
 };
 
 export interface AccessScope {
@@ -141,7 +142,13 @@ export class AccessService {
       return (
         channel !== null &&
         channel.archivedAt === null &&
-        (await this.canReadChannel(user, channel))
+        (await this.canReadChannel(user, channel)) &&
+        (channel.type !== 'DM' ||
+          (await this.repository.hasActiveDirectMessagePeer(
+            user.id,
+            channel.id,
+            channel.workspaceId,
+          )))
       );
     }
 
@@ -277,9 +284,13 @@ export class AccessService {
     return channelRole !== null;
   }
 
-  /** Sending is reading plus one extra fact: the channel must not be archived. */
+  /** Sending requires an unarchived channel and, in a DM, an active peer. */
   canSendMessageFacts(facts: MessageSendFacts): boolean {
-    return facts.channel.archivedAt === null && this.canReadChannelFacts(facts);
+    return (
+      facts.channel.archivedAt === null &&
+      this.canReadChannelFacts(facts) &&
+      (facts.channel.type !== 'DM' || facts.directMessagePeerActive === true)
+    );
   }
 
   /**
@@ -313,9 +324,9 @@ export class AccessService {
     const workspaceRole = await this.getWorkspaceRole(user, channel.workspaceId);
     if (workspaceRole === null) return false;
     const projectRole =
-      channel.projectId === null
-        ? null
-        : await this.repository.findProjectRole(user.id, channel.workspaceId, channel.projectId);
+      channel.projectId !== null && (channel.type === 'PUBLIC' || channel.type === 'PRIVATE')
+        ? await this.repository.findProjectRole(user.id, channel.workspaceId, channel.projectId)
+        : null;
     if (channel.type === 'PUBLIC' || (channel.type === 'PRIVATE' && projectRole === null)) {
       return this.canReadChannelFacts({ channel, workspaceRole, projectRole, channelRole: null });
     }

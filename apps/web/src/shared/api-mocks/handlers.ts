@@ -11,6 +11,8 @@ import {
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
   type InviteRole,
+  type DirectMessagePeer,
+  OpenDirectMessageRequestSchema,
   ChangeWorkspaceMemberRoleRequestSchema,
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
@@ -676,10 +678,11 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
 interface MockChannel {
   id: string;
   workspaceSlug: string;
-  projectKey: string;
+  projectKey: string | null;
   name: string;
   description: string;
-  type: 'PUBLIC' | 'PRIVATE';
+  type: 'PUBLIC' | 'PRIVATE' | 'DM';
+  directMessagePeer?: DirectMessagePeer;
   /** Legacy persisted rows may lack this field; normalize to `null` after loading. */
   archivedAt?: string | null;
 }
@@ -761,6 +764,60 @@ function createChannelHandlers(
   });
 
   return [
+    http.get<{ slug: string }>('*/api/workspaces/:slug/direct-messages', ({ params }) => {
+      if (!workspaces.has(params.slug)) return workspaceNotFound();
+      const conversations = [...channels.values()].flatMap((channel) =>
+        channel.workspaceSlug === params.slug && channel.directMessagePeer
+          ? [{ channelId: channel.id, peer: channel.directMessagePeer }]
+          : [],
+      );
+      return HttpResponse.json(conversations.reverse());
+    }),
+    http.post<{ slug: string }>(
+      '*/api/workspaces/:slug/direct-messages',
+      async ({ params, request }) => {
+        const parsed = OpenDirectMessageRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        if (!workspaces.has(params.slug)) return workspaceNotFound();
+
+        const userId = parsed.data.userId.toLowerCase();
+        if (userId === currentUser.id) {
+          return HttpResponse.json({ statusCode: 403, code: 'channel.dm_self' }, { status: 403 });
+        }
+        const roster = loadMap<WorkspaceMember[]>(MEMBERS_KEY).get(params.slug) ?? [
+          SEED_MEMBER_MARIA,
+          SEED_MEMBER_DMITRY,
+        ];
+        const peer = roster.find((member) => member.userId === userId);
+        if (!peer) {
+          return HttpResponse.json(
+            { statusCode: 404, code: 'workspace.member_not_found' },
+            { status: 404 },
+          );
+        }
+
+        const existing = [...channels.values()].find(
+          (channel) =>
+            channel.workspaceSlug === params.slug && channel.directMessagePeer?.userId === userId,
+        );
+        if (existing) return HttpResponse.json({ channelId: existing.id });
+        const channel: MockChannel = {
+          id: uuidv7(),
+          workspaceSlug: params.slug,
+          projectKey: null,
+          name: '',
+          description: '',
+          type: 'DM',
+          archivedAt: null,
+          directMessagePeer: { userId, name: peer.name, active: true },
+        };
+        channels.set(channel.id, channel);
+        saveMap(CHANNELS_KEY, channels);
+        return HttpResponse.json({ channelId: channel.id });
+      },
+    ),
     http.get<{ slug: string; key: string }>(
       '*/api/workspaces/:slug/projects/:key/channels',
       ({ params }) => {
@@ -811,7 +868,9 @@ function createChannelHandlers(
         if (channel?.workspaceSlug !== params.slug) return channelNotFound();
         return HttpResponse.json({
           ...toChannelResponse(channel),
-          canManageChannel: !isMember(request) && channel.archivedAt === null,
+          canManageChannel:
+            channel.type !== 'DM' && !isMember(request) && channel.archivedAt === null,
+          directMessagePeer: channel.directMessagePeer,
         });
       },
     ),
@@ -827,7 +886,7 @@ function createChannelHandlers(
         if (!workspaces.get(params.slug)) return workspaceNotFound();
         const channel = channels.get(params.channelId);
         if (channel?.workspaceSlug !== params.slug) return channelNotFound();
-        if (isMember(request) || channel.archivedAt !== null) {
+        if (channel.type === 'DM' || isMember(request) || channel.archivedAt !== null) {
           return HttpResponse.json(
             {
               statusCode: 403,

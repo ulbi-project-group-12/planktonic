@@ -28,6 +28,10 @@ export {
   CreateChannelRequestSchema,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
+  type DirectMessagePeer,
+  ListDirectMessagesResponseSchema,
+  OpenDirectMessageRequestSchema,
+  OpenDirectMessageResponseSchema,
   type UpdateChannelRequest,
   UpdateChannelRequestSchema,
 } from './channel.js';
@@ -134,6 +138,8 @@ export {
 } from './feed-sync.js';
 export {
   CHANNEL_REMOVED_EVENT,
+  DIRECT_MESSAGES_CHANGED_EVENT,
+  DirectMessagesChangedEvent,
   ChannelRemovedEvent,
   type ClientToServerEvents,
   CONNECTION_STATES,

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateChannelRequest, UpdateChannelRequest } from '@app/contracts';
+import type { CreateChannelRequest, DirectMessagePeer, UpdateChannelRequest } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import {
   ChannelRole,
@@ -24,6 +24,27 @@ const channelSelect = {
   type: true,
   archivedAt: true,
 } satisfies Prisma.ChannelSelect;
+
+function directMessagePeerSelect(workspaceId: string) {
+  return {
+    id: true,
+    name: true,
+    deactivatedAt: true,
+    workspaceMemberships: { where: { workspaceId }, select: { userId: true } },
+  } satisfies Prisma.UserSelect;
+}
+
+function toDirectMessagePeer(
+  user: Prisma.UserGetPayload<{
+    select: ReturnType<typeof directMessagePeerSelect>;
+  }>,
+): DirectMessagePeer {
+  return {
+    userId: user.id,
+    name: user.name,
+    active: user.deactivatedAt === null && user.workspaceMemberships.length > 0,
+  };
+}
 
 /** Prisma's error code for a unique-constraint violation. */
 const UNIQUE_VIOLATION = 'P2002';
@@ -77,6 +98,94 @@ export class ChannelsRepository {
       where: { workspaceId_key: { workspaceId, key } },
       select: { id: true },
     });
+  }
+
+  async openDirectMessage(workspaceId: string, actorId: string, peerId: string) {
+    const participants = [actorId, peerId].sort();
+    const dmKey = [workspaceId, ...participants].join(':');
+
+    const open = (afterConflict: boolean) =>
+      this.prisma.$transaction(async (tx) => {
+        const members = await tx.$queryRaw<{ user_id: string }[]>`
+          SELECT wm.user_id FROM workspace_members wm
+          JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+          WHERE wm.workspace_id = ${workspaceId}::uuid
+            AND wm.user_id IN (${actorId}::uuid, ${peerId}::uuid)
+          ORDER BY wm.user_id
+          FOR SHARE OF wm, u`;
+        if (!members.some(({ user_id }) => user_id === actorId))
+          return 'workspace_not_found' as const;
+        if (actorId === peerId) return 'self' as const;
+        if (members.length !== 2) return 'peer_not_found' as const;
+
+        const existing = await tx.channel.findUnique({
+          where: { dmKey },
+          select: { id: true },
+        });
+        if (existing) return { channelId: existing.id, created: false };
+        if (afterConflict) return null;
+
+        const channel = await tx.channel.create({
+          data: {
+            workspaceId,
+            createdById: actorId,
+            type: ChannelType.DM,
+            dmKey,
+            members: {
+              create: participants.map((userId) => ({ userId, role: ChannelRole.MEMBER })),
+            },
+          },
+          select: { id: true },
+        });
+        return { channelId: channel.id, created: true };
+      });
+
+    try {
+      return await open(false);
+    } catch (error) {
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== UNIQUE_VIOLATION
+      ) {
+        throw error;
+      }
+      // The failed transaction is aborted. Read the winner in a fresh transaction, with access
+      // checked again in case either participant left while the losing request waited.
+      const existing = await open(true);
+      if (existing === null) throw error;
+      return existing;
+    }
+  }
+
+  async listDirectMessages(workspaceId: string, userId: string) {
+    const conversations = await this.prisma.channel.findMany({
+      where: {
+        workspaceId,
+        type: ChannelType.DM,
+        members: { some: { userId } },
+        workspace: { members: { some: { userId, user: { deactivatedAt: null } } } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        members: {
+          where: { userId: { not: userId } },
+          select: { user: { select: directMessagePeerSelect(workspaceId) } },
+          take: 1,
+        },
+      },
+    });
+    return conversations.flatMap(({ id, members: [member] }) =>
+      member ? [{ channelId: id, peer: toDirectMessagePeer(member.user) }] : [],
+    );
+  }
+
+  async findDirectMessagePeer(workspaceId: string, channelId: string, userId: string) {
+    const member = await this.prisma.channelMember.findFirst({
+      where: { channelId, userId: { not: userId } },
+      select: { user: { select: directMessagePeerSelect(workspaceId) } },
+    });
+    return member ? toDirectMessagePeer(member.user) : undefined;
   }
 
   /**

@@ -1,13 +1,19 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, delay, http } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
-import type { WorkspaceListMembers200Item } from '@/shared/api';
+import {
+  createQueryClient,
+  getAuthMeQueryKey,
+  type WorkspaceListMembers200Item,
+} from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { WorkspaceMembersSection } from './workspace-members-section';
 
 const SLUG = 'mem-section';
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 
 const member = (userId: string, name: string, role: WorkspaceListMembers200Item['role']) => ({
   userId,
@@ -32,6 +38,40 @@ function mockMembers(body: WorkspaceListMembers200Item[] | (() => Response)) {
 const section = () => <WorkspaceMembersSection workspaceSlug={SLUG} />;
 
 describe('WorkspaceMembersSection', () => {
+  it('only offers to message other members and opens the returned channel', async () => {
+    mockMembers(roster);
+    const viewer = roster[1]!;
+    const recipient = roster[0]!;
+    const channelId = '019a8f00-0000-7000-8000-000000000004';
+    const open = vi.fn();
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(getAuthMeQueryKey(), {
+      id: viewer.userId,
+      name: viewer.name,
+      email: 'owner@users.invalid',
+      locale: 'ru',
+      tz: 'UTC',
+    });
+    server.use(
+      http.post(`*/api/workspaces/${SLUG}/direct-messages`, async ({ request }) => {
+        open(await request.json());
+        return HttpResponse.json({ channelId });
+      }),
+    );
+    renderWithApi(section(), { locale: 'ru', queryClient });
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: `Написать: ${recipient.name}` }),
+    );
+    expect(
+      screen.queryByRole('button', { name: `Написать: ${viewer.name}` }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(open).toHaveBeenCalledWith({ userId: recipient.userId });
+      expect(push).toHaveBeenCalledWith(`/workspaces/${SLUG}/channels/${channelId}`);
+    });
+  });
+
   it('lists members owner-first, then by name, with role chips', async () => {
     mockMembers(roster);
     renderWithApi(section(), { locale: 'ru' });

@@ -23,12 +23,18 @@ import {
   HttpErrorResponse,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
+  ListDirectMessagesResponseSchema,
+  OpenDirectMessageRequestSchema,
+  OpenDirectMessageResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
   type UpdateChannelRequest,
   UpdateChannelRequestSchema,
   ValidationErrorResponse,
+  type WorkspaceSlugParams,
+  WorkspaceSlugParamsSchema,
 } from '@app/contracts';
+import type { z } from 'zod';
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
@@ -40,6 +46,38 @@ import { ChannelsService } from './channels.service.js';
 @ApiBearerAuth()
 export class ChannelsController {
   constructor(private readonly channelsService: ChannelsService) {}
+
+  @Get('direct-messages')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'List direct messages', operationId: 'Channel_listDirectMessages' })
+  @ApiZodResponse(200, 'Direct messages', ListDirectMessagesResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
+  listDirectMessages(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<z.infer<typeof ListDirectMessagesResponseSchema>> {
+    return this.channelsService.listDirectMessages(slug, user.id);
+  }
+
+  @Post('direct-messages')
+  @HttpCode(200)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Open a direct message', operationId: 'Channel_openDirectMessage' })
+  @ApiZodResponse(200, 'Opened direct message', OpenDirectMessageResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or user id', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', HttpErrorResponse)
+  @ApiZodResponse(403, 'Cannot message yourself', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace or member not found', HttpErrorResponse)
+  openDirectMessage(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @Body({ schema: OpenDirectMessageRequestSchema })
+    { userId }: z.infer<typeof OpenDirectMessageRequestSchema>,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<z.infer<typeof OpenDirectMessageResponseSchema>> {
+    return this.channelsService.openDirectMessage(slug, user.id, userId);
+  }
 
   @Post('projects/:key/channels')
   @RequireAccess({ kind: 'authenticated' })

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Archive, Hash, Lock } from 'lucide-react';
+import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
 import { hasApiStatus } from '@/shared/api';
@@ -81,7 +81,10 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   }
 
   const isPrivate = channel.data.type === 'PRIVATE';
-  const Icon = isPrivate ? Lock : Hash;
+  const isDirectMessage = channel.data.type === 'DM';
+  const peer = channel.data.directMessagePeer;
+  const Icon = isDirectMessage ? Mail : isPrivate ? Lock : Hash;
+  const title = isDirectMessage ? (peer?.name ?? t('directMessage')) : channel.data.name;
   const isArchived = channel.data.archivedAt !== null;
 
   return (
@@ -91,7 +94,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           <Icon className="size-6 shrink-0 text-fg-muted" aria-hidden />
           {/* Name and description are free text: a long word must wrap, not widen the page. */}
           <Typography as="h1" size="h3" className="wrap-anywhere">
-            {channel.data.name}
+            {title}
           </Typography>
           {isPrivate ? (
             <div className="ml-auto shrink-0">
@@ -130,13 +133,19 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
         ) : null}
       </header>
       <ChannelMessages workspaceSlug={workspaceSlug} channelId={channelId} sentCount={sentCount} />
-      <MessageComposer
-        channelId={channelId}
-        isArchived={isArchived}
-        onSent={() => {
-          setSentCount((count) => count + 1);
-        }}
-      />
+      {isDirectMessage && peer?.active !== true ? (
+        <Typography color="text-secondary" role="status">
+          {t('directMessageUnavailable')}
+        </Typography>
+      ) : (
+        <MessageComposer
+          channelId={channelId}
+          isArchived={isArchived}
+          onSent={() => {
+            setSentCount((count) => count + 1);
+          }}
+        />
+      )}
     </main>
   );
 }

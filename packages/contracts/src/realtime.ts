@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MessageResponse } from './message.js';
+import { WorkspaceSlug } from './workspace.js';
 
 /**
  * The realtime contract: how a client opens the socket, what the server sends over it and which
@@ -100,6 +101,10 @@ export type ConnectionState = (typeof CONNECTION_STATES)[number];
 /** Socket event names the server emits (STACK §3.4). One place, so api and web never drift. */
 export const MESSAGE_NEW_EVENT = 'message:new';
 export const CHANNEL_REMOVED_EVENT = 'channel:removed';
+export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
+
+export const DirectMessagesChangedEvent = z.object({ workspaceSlug: WorkspaceSlug });
+export type DirectMessagesChangedEvent = z.infer<typeof DirectMessagesChangedEvent>;
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -135,6 +140,7 @@ export type ChannelRemovedEvent = z.infer<typeof ChannelRemovedEvent>;
 export interface ServerToClientEvents {
   [MESSAGE_NEW_EVENT]: (event: MessageNewEvent) => void;
   [CHANNEL_REMOVED_EVENT]: (event: ChannelRemovedEvent) => void;
+  [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

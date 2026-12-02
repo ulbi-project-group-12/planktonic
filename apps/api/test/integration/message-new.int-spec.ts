@@ -21,9 +21,12 @@ import {
   CHANNEL_REMOVED_EVENT,
   ChannelRemovedEvent,
   ChannelResponseSchema,
+  DIRECT_MESSAGES_CHANGED_EVENT,
+  DirectMessagesChangedEvent,
   MESSAGE_NEW_EVENT,
   MessageNewEvent,
   MessageResponse,
+  OpenDirectMessageResponseSchema,
 } from '@app/contracts';
 import { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
@@ -218,6 +221,51 @@ async function logout(refreshToken: string): Promise<Response> {
 }
 
 describe('message:new after commit, across instances', () => {
+  it('announces a new direct message to both participants and delivers its messages across replicas', async () => {
+    const { workspace, member, workspaceOnly } = await teamWithProject();
+    const author = await stand.connect(apps[0]!, 'author');
+    const peer = await stand.connect(apps[1]!, 'peer', { as: member.id });
+    const other = await stand.connect(apps[1]!, 'other', { as: workspaceOnly.id });
+    const authorChanges = recordEvents(
+      author,
+      DIRECT_MESSAGES_CHANGED_EVENT,
+      DirectMessagesChangedEvent.parse,
+    );
+    const peerChanges = recordEvents(
+      peer,
+      DIRECT_MESSAGES_CHANGED_EVENT,
+      DirectMessagesChangedEvent.parse,
+    );
+    const otherChanges = recordEvents(
+      other,
+      DIRECT_MESSAGES_CHANGED_EVENT,
+      DirectMessagesChangedEvent.parse,
+    );
+    const peerMessages = recordEvents(peer, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+    const otherMessages = recordEvents(other, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+
+    const path = `/workspaces/${workspace.slug}/direct-messages`;
+    const opened = await request(DEFAULT_AUTHOR_ID, path, { body: { userId: member.id } });
+    expect(opened.status).toBe(200);
+    const { channelId } = OpenDirectMessageResponseSchema.parse(await opened.json());
+    await authorChanges.waitForCount(1);
+    await peerChanges.waitForCount(1);
+    expect(authorChanges.events).toEqual([{ workspaceSlug: workspace.slug }]);
+    expect(peerChanges.events).toEqual(authorChanges.events);
+
+    const message = await post(channelId, 'private conversation across instances');
+    await peerMessages.waitForCount(1);
+    expect(peerMessages.events).toEqual([{ message }]);
+    apps[0]!
+      .get(RealtimePublisher)
+      .publish(userRoom(workspaceOnly.id), DIRECT_MESSAGES_CHANGED_EVENT, {
+        workspaceSlug: DirectMessagesChangedEvent.parse({ workspaceSlug: 'control' }).workspaceSlug,
+      });
+    await otherChanges.waitForCount(1);
+    expect(otherChanges.events).toEqual([{ workspaceSlug: 'control' }]);
+    expect(otherMessages.events).toEqual([]);
+  });
+
   // The UL-132 acceptance test: user A on instance 1 sends, user B on instance 2 receives.
   it('A on instance 1 sends, B on instance 2 receives message:new', async () => {
     const channelId = await createChannel(stand.prisma);
