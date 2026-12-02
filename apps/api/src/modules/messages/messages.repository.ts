@@ -143,13 +143,16 @@ export class MessagesRepository {
         if (!canSend(facts)) {
           return { status: 'forbidden' };
         }
+        // The channel row is locked `FOR UPDATE` in `readSendFacts` and `canSend` has seen it
+        // active, so it still exists and is not archived: the archive rule lives in `canSend`
+        // alone, and an empty result here would be a broken invariant, not a 404.
         const rows = await tx.$queryRaw<{ last_seq: bigint }[]>`
           UPDATE channels SET last_seq = last_seq + 1
-          WHERE id = ${channelId}::uuid AND archived_at IS NULL
+          WHERE id = ${channelId}::uuid
           RETURNING last_seq`;
         const seq = rows[0]?.last_seq;
         if (seq === undefined) {
-          return { status: 'missing' };
+          throw new Error(`Channel ${channelId} vanished under its row lock`);
         }
         const row = await tx.message.create({
           // Until Markdown rendering exists, the stored plain text is the message body itself.

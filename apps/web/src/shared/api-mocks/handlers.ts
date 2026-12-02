@@ -730,6 +730,28 @@ function createChannelHandlers(
       },
       { status: 404 },
     );
+  // The api's partial unique index is on `(workspace_id, lower(name))`: names collide when their
+  // lowercase forms are equal, so "Ёлка" and "ёлка" collide but "елка" and "ёлка" do not.
+  const nameTaken = (slug: string, name: string, exceptId?: string) =>
+    [...channels.values()].some(
+      (channel) =>
+        channel.workspaceSlug === slug &&
+        channel.id !== exceptId &&
+        channel.name.toLowerCase() === name.toLowerCase(),
+    );
+  const channelNameTaken = (name: string) =>
+    HttpResponse.json(
+      {
+        statusCode: 409,
+        code: 'channel.name_taken',
+        message: `Channel name "${name}" is already taken`,
+        error: 'Conflict',
+        issues: [
+          { path: 'name', code: 'channel.name_taken', message: 'This name is already taken' },
+        ],
+      },
+      { status: 409 },
+    );
   const toChannelResponse = (channel: MockChannel) => ({
     id: channel.id,
     name: channel.name,
@@ -765,26 +787,7 @@ function createChannelHandlers(
         if (!workspaces.get(params.slug)) return workspaceNotFound();
         if (!projectExists(params.slug, params.key)) return projectNotFound();
         const { name, description, type } = parsed.data;
-        // The api's partial index: unique name, case-insensitive, per workspace.
-        const taken = [...channels.values()].some(
-          (channel) =>
-            channel.workspaceSlug === params.slug &&
-            channel.name.localeCompare(name, 'ru', { sensitivity: 'accent' }) === 0,
-        );
-        if (taken) {
-          return HttpResponse.json(
-            {
-              statusCode: 409,
-              code: 'channel.name_taken',
-              message: `Channel name "${name}" is already taken`,
-              error: 'Conflict',
-              issues: [
-                { path: 'name', code: 'channel.name_taken', message: 'This name is already taken' },
-              ],
-            },
-            { status: 409 },
-          );
-        }
+        if (nameTaken(params.slug, name)) return channelNameTaken(name);
         const channel: MockChannel = {
           id: uuidv7(),
           workspaceSlug: params.slug,
@@ -815,19 +818,11 @@ function createChannelHandlers(
     http.patch<{ slug: string; channelId: string }>(
       '*/api/workspaces/:slug/channels/:channelId',
       async ({ params, request }) => {
-        const parsed = UpdateChannelRequestSchema.safeParse(await request.json());
+        const parsed = UpdateChannelRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
         if (!parsed.success) {
-          return HttpResponse.json(
-            {
-              statusCode: 400,
-              message: 'Validation failed',
-              issues: parsed.error.issues.map((issue) => ({
-                path: issue.path.join('.'),
-                message: issue.message,
-              })),
-            },
-            { status: 400 },
-          );
+          return validationFailed(parsed.error.issues);
         }
         if (!workspaces.get(params.slug)) return workspaceNotFound();
         const channel = channels.get(params.channelId);
@@ -844,24 +839,8 @@ function createChannelHandlers(
           );
         }
         const { name, description, archived } = parsed.data;
-        if (name !== undefined) {
-          const taken = [...channels.values()].some(
-            (c) =>
-              c.workspaceSlug === params.slug &&
-              c.id !== channel.id &&
-              c.name.localeCompare(name, 'ru', { sensitivity: 'accent' }) === 0,
-          );
-          if (taken) {
-            return HttpResponse.json(
-              {
-                statusCode: 409,
-                message: `Channel name "${name}" is already taken`,
-                error: 'Conflict',
-                issues: [{ path: 'name', message: 'This name is already taken' }],
-              },
-              { status: 409 },
-            );
-          }
+        if (name !== undefined && nameTaken(params.slug, name, channel.id)) {
+          return channelNameTaken(name);
         }
         const updated: MockChannel = {
           ...channel,

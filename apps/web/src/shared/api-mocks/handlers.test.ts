@@ -617,7 +617,50 @@ it('answers 409 when patching to a name taken in the workspace', async () => {
 
   const conflict = await patchChannel('conflict-team', id, { name: 'second' });
   expect(conflict.status).toBe(409);
-  expect(await conflict.json()).toMatchObject({ statusCode: 409, issues: [{ path: 'name' }] });
+  expect(await conflict.json()).toMatchObject({
+    statusCode: 409,
+    code: 'channel.name_taken',
+    issues: [{ path: 'name', code: 'channel.name_taken' }],
+  });
+});
+
+it('compares channel names like the api lower(): case only, ё stays apart from е', async () => {
+  await postWorkspace({ name: 'Lower Team', slug: 'lower-team' });
+  await postProject('lower-team', { name: 'Web', key: 'WEB' });
+  const channels = 'http://api.example.invalid/api/workspaces/lower-team/projects/WEB/channels';
+  const post = (name: string) =>
+    fetch(channels, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+  const { id } = (await (await post('Ёлка')).json()) as { id: string };
+
+  expect((await post('ёлка')).status).toBe(409);
+  expect((await post('елка')).status).toBe(201);
+  // Renaming a channel to another case of its own name is not a conflict.
+  expect((await patchChannel('lower-team', id, { name: 'ЁЛКА' })).status).toBe(200);
+});
+
+it('answers a 400 with issue codes when the patch body is invalid', async () => {
+  await postWorkspace({ name: 'Invalid Patch Team', slug: 'invalid-patch-team' });
+  await postProject('invalid-patch-team', { name: 'Web', key: 'WEB' });
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/invalid-patch-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'General' }),
+    },
+  );
+  const { id } = (await created.json()) as { id: string };
+
+  const invalid = await patchChannel('invalid-patch-team', id, { name: 'x'.repeat(81) });
+  expect(invalid.status).toBe(400);
+  expect(await invalid.json()).toMatchObject({
+    code: 'validation.failed',
+    issues: [{ path: 'name', code: 'validation.too_long' }],
+  });
 });
 
 it('archives a channel and forbids further updates', async () => {

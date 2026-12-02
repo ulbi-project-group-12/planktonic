@@ -283,8 +283,8 @@ export class AccessService {
   }
 
   /**
-   * Reads the membership facts a channel visibility or management decision needs. Kept as one
-   * method so `channel.manage` reuses the same roles instead of querying them twice.
+   * Reads every membership fact a channel management decision needs: management of a `PUBLIC`
+   * channel also looks at the channel role (a channel `ADMIN` may manage it), unlike reading.
    */
   private async readChannelAccessFacts(
     user: { id: string },
@@ -304,10 +304,23 @@ export class AccessService {
    * its project, a `PRIVATE` one to channel members who are also project members, a `DM` or
    * `GROUP` to its channel members — every variant requires an active workspace membership
    * (ADR-0002 §4). A `channel_members` row alone grants nothing on a `PUBLIC` channel.
+   *
+   * The decision itself is `canReadChannelFacts`; this method only reads the facts it needs, in
+   * order, and stops at the first one that already denies: no project role is read without a
+   * workspace membership, and no channel role for a `PUBLIC` channel (it plays no part there).
    */
   private async canReadChannel(user: { id: string }, channel: ChannelAccess): Promise<boolean> {
-    const facts = await this.readChannelAccessFacts(user, channel);
-    return this.canReadChannelFacts({ channel, ...facts });
+    const workspaceRole = await this.getWorkspaceRole(user, channel.workspaceId);
+    if (workspaceRole === null) return false;
+    const projectRole =
+      channel.projectId === null
+        ? null
+        : await this.repository.findProjectRole(user.id, channel.workspaceId, channel.projectId);
+    if (channel.type === 'PUBLIC' || (channel.type === 'PRIVATE' && projectRole === null)) {
+      return this.canReadChannelFacts({ channel, workspaceRole, projectRole, channelRole: null });
+    }
+    const channelRole = await this.repository.findChannelRole(user.id, channel.id);
+    return this.canReadChannelFacts({ channel, workspaceRole, projectRole, channelRole });
   }
 
   /** An active workspace member who also belongs to the project. */
@@ -332,18 +345,6 @@ export class AccessService {
       throw apiError(404, 'channel.not_found');
     }
     return channel;
-  }
-
-  /**
-   * The channel the user may write to. Reuses `assertCanRead`, then forbids archived channels
-   * with 403 — they stay readable, but messages and settings are frozen (ADR-0002 §5).
-   */
-  async assertCanWrite(user: { id: string }, channelId: string) {
-    const channel = await this.assertCanRead(user, channelId);
-    if (channel.archivedAt !== null) {
-      throw apiError(403, 'message.send_forbidden');
-    }
-    return channel as ChannelAccess & { archivedAt: Date | null };
   }
 
   /**

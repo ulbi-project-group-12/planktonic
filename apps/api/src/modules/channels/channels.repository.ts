@@ -121,27 +121,30 @@ export class ChannelsRepository {
       `;
         if (channel?.workspace_id !== workspaceId) return undefined;
 
-        const [workspaceMember, projectMember, channelMember] = await Promise.all([
-          tx.$queryRaw<{ role: WsRole }[]>`
+        // The roles only need to stay unchanged until the commit, so they are read `FOR SHARE`,
+        // the same strength the send transaction uses: a role change or removal waits for this
+        // transaction, while sends of the same user elsewhere in the workspace do not. Sequential
+        // on purpose: an interactive transaction runs on one connection anyway.
+        const workspaceMember = await tx.$queryRaw<{ role: WsRole }[]>`
           SELECT wm.role FROM workspace_members wm
           JOIN users u ON u.id = wm.user_id
           WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${userId}::uuid
             AND u.deactivated_at IS NULL
-          FOR UPDATE OF wm FOR SHARE OF u
-        `,
+          FOR SHARE OF wm, u
+        `;
+        const projectMember =
           channel.project_id === null
-            ? Promise.resolve([])
-            : tx.$queryRaw<{ role: ProjectRole }[]>`
+            ? []
+            : await tx.$queryRaw<{ role: ProjectRole }[]>`
               SELECT role FROM project_members
               WHERE project_id = ${channel.project_id}::uuid AND user_id = ${userId}::uuid
-              FOR UPDATE
-            `,
-          tx.$queryRaw<{ role: ChannelRole }[]>`
+              FOR SHARE
+            `;
+        const channelMember = await tx.$queryRaw<{ role: ChannelRole }[]>`
           SELECT role FROM channel_members
           WHERE channel_id = ${channelId}::uuid AND user_id = ${userId}::uuid
-          FOR UPDATE
-        `,
-        ]);
+          FOR SHARE
+        `;
 
         if (
           !canUpdate({
