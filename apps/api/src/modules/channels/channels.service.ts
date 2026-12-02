@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
+  CHANNEL_REMOVED_EVENT,
   type ChannelInviteResponse,
   type ChannelMembersResponse,
   type ChannelDetailsResponse,
@@ -15,6 +16,8 @@ import {
   fieldConflictIssue,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { userRoom } from '../../core/realtime/rooms.js';
 import { ChannelsRepository } from './channels.repository.js';
 import { apiError } from '../../core/errors/api-error.js';
 
@@ -43,15 +46,8 @@ export class ChannelsService {
   constructor(
     private readonly repository: ChannelsRepository,
     private readonly access: AccessService,
+    private readonly realtime: RealtimePublisher,
   ) {}
-
-  /**
-   * Channels whose events a user's socket receives: the ones they may read, by the same rule as
-   * the channel lists (ADR-0002 §4).
-   */
-  channelIdsForSocket(userId: string): Promise<string[]> {
-    return this.access.listAllReadableChannelIds({ id: userId });
-  }
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
   private async requireReadableProject(slug: string, key: string, userId: string) {
@@ -177,6 +173,11 @@ export class ChannelsService {
     if (result === 'channel_not_found') throw apiError(404, 'channel.not_found');
     if (result === 'forbidden') throw apiError(403, 'channel.member_remove_forbidden');
     if (result === 'member_not_found') throw apiError(404, 'channel.member_not_found');
+    // Committed: the user gets no later message of this channel whatever this event does (the
+    // readers are read per message, ADR-0006). The event only lets their open tabs tidy up.
+    this.realtime.publish(userRoom(targetId), CHANNEL_REMOVED_EVENT, {
+      channelIds: [channelId.toLowerCase()],
+    });
   }
 
   async getChannel(

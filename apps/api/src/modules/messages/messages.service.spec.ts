@@ -48,7 +48,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         provide: MessagesRepository,
         useValue: { findByKey: vi.fn().mockResolvedValue(null), ...repository },
       },
-      { provide: RealtimePublisher, useValue: { publish } },
+      { provide: RealtimePublisher, useValue: { publishToChannel: publish } },
       {
         provide: AccessService,
         useValue: { assertCanRead, can, canSendMessageFacts, ...access },
@@ -185,7 +185,7 @@ describe('MessagesService', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
-  it('publishes message:new to the channel room after the repository resolves', async () => {
+  it('publishes message:new to the channel readers after the repository resolves', async () => {
     let committed = false;
     const create = vi.fn(async () => {
       await Promise.resolve();
@@ -197,13 +197,14 @@ describe('MessagesService', () => {
     let committedAtPublish: boolean | undefined;
     publish.mockImplementation(() => {
       committedAtPublish = committed;
+      return Promise.resolve();
     });
 
     const { message } = await service.create(CHANNEL, AUTHOR, KEY, 'hello');
 
     expect(committedAtPublish).toBe(true);
 
-    expect(publish).toHaveBeenCalledExactlyOnceWith(`channel:${CHANNEL}`, 'message:new', {
+    expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:new', {
       message,
     });
   });

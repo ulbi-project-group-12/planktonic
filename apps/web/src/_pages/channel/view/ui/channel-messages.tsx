@@ -2,7 +2,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef } from 'react';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { Button, Skeleton, Typography } from '@/shared/ui';
-import { useChannelMessages } from '../model/messages';
+import { useChannelMessages, useLiveChannelMessages } from '../model/messages';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
@@ -15,6 +15,7 @@ export function ChannelMessages({ workspaceSlug, channelId }: ChannelMessagesPro
   const tCommon = useTranslations('common.actions');
   const format = useFormatter();
   const messages = useChannelMessages(channelId);
+  useLiveChannelMessages(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
   const listRef = useRef<HTMLOListElement>(null);
   const newestId = messages.data?.messages.at(-1)?.id;

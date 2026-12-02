@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { Env } from '../../../core/config/env.js';
 import { AuthRepository } from '../auth.repository.js';
+import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { apiError } from '../../../core/errors/api-error.js';
 
@@ -22,6 +23,8 @@ export class RefreshService {
     private readonly config: ConfigService<Env>,
     private readonly sessionRepository: SessionRepository,
     private readonly authRepository: AuthRepository,
+    // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
+    @Optional() private readonly sockets?: SessionSockets,
   ) {}
 
   async refresh(refreshToken: string | undefined): Promise<RefreshResult> {
@@ -51,6 +54,13 @@ export class RefreshService {
 
     const session = await this.sessionRepository.findActiveByIdWithUser(payload.sid);
     if (session?.userId !== payload.sub) {
+      // A token of a session already revoked for this user (reuse detected earlier, or a logout)
+      // repeats the socket cleanup: the request that revoked it may have died before its
+      // disconnect, or the cross-replica disconnect may have failed. Cleanup only: a revoked
+      // session already receives no channel events (ADR-0006, amendment).
+      if (await this.sessionRepository.isRevokedOwned(payload.sid, payload.sub)) {
+        this.sockets?.disconnectSession(payload.sid);
+      }
       throw new UnauthorizedException();
     }
 
@@ -61,7 +71,7 @@ export class RefreshService {
 
     const refreshTokenHash = createHash('sha256').update(refreshToken).digest('hex');
     if (session.refreshTokenHash !== refreshTokenHash) {
-      await this.sessionRepository.revoke(session.id, new Date());
+      await this.revoke(session.id, new Date());
       throw new UnauthorizedException();
     }
 
@@ -82,7 +92,7 @@ export class RefreshService {
     );
     if (!rotated) {
       // A concurrent request already consumed this token; treat it as reuse.
-      await this.sessionRepository.revoke(session.id, now);
+      await this.revoke(session.id, now);
       throw new UnauthorizedException();
     }
 
@@ -92,5 +102,15 @@ export class RefreshService {
     );
 
     return { accessToken, refreshToken: newRefreshToken, sessionId: session.id };
+  }
+
+  /**
+   * Reuse of a refresh token ends the session, its open sockets included (ADR-0006). The sockets
+   * are disconnected even when a concurrent request revoked the session first: that request may
+   * not have got as far as its own disconnect.
+   */
+  private async revoke(sessionId: string, now: Date): Promise<void> {
+    await this.sessionRepository.revoke(sessionId, now);
+    this.sockets?.disconnectSession(sessionId);
   }
 }

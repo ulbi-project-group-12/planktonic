@@ -20,8 +20,9 @@ import { MessageResponse } from './message.js';
  *
  * The server checks the token before the connection completes, exactly as it checks a REST
  * request: signature and expiry, a live session, an active account. Then it puts the socket into
- * its rooms itself — `user:{id}` and one `channel:{id}` per channel the user may read. A client
- * that sees `connect` is signed in and already subscribed; a client never names a room.
+ * its rooms itself — `user:{id}` and `session:{id}`. Channel events are addressed to the session
+ * rooms of the channel's readers when they are sent (ADR-0006), so a client that sees `connect` is
+ * signed in and already subscribed to every channel it may read; a client never names a room.
  *
  * A refused handshake reaches the client as `connect_error` whose `data` is
  * {@link SocketConnectErrorData}:
@@ -98,12 +99,16 @@ export type ConnectionState = (typeof CONNECTION_STATES)[number];
 
 /** Socket event names the server emits (STACK §3.4). One place, so api and web never drift. */
 export const MESSAGE_NEW_EVENT = 'message:new';
+export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 
 /**
- * `message:new`: a message was committed in a channel the socket's room covers (`channel:{id}`).
- * It carries the full message, the same object the `POST` returns (STACK §4.3), so a client needs
- * no follow-up request. Every member of the room gets it, the sender's own sockets included: the
- * client merges it with the `POST` response by `id` (UL-128).
+ * `message:new`: a message was committed in a channel the user may read. The server reads the
+ * live sessions of the channel's readers after the commit and sends the event to their
+ * `session:{id}` rooms (ADR-0006 and its amendment), so neither a user who lost access nor a
+ * revoked session gets a later message. It carries the full message,
+ * the same object the `POST` returns (STACK §4.3), so a client needs no follow-up request. The
+ * sender's own sockets get it too: the client merges it with the `POST` response by `id` and
+ * `clientMsgId` (UL-128, UL-185).
  */
 export const MessageNewEvent = z.object({
   message: MessageResponse,
@@ -112,11 +117,24 @@ export const MessageNewEvent = z.object({
 export type MessageNewEvent = z.infer<typeof MessageNewEvent>;
 
 /**
+ * `channel:removed`: the user lost read access to these channels (removed from a private channel
+ * or from the workspace), sent to `user:{id}` after the change commits (ADR-0006). The client
+ * drops their cached feeds and refetches the channel lists and the open channel, which then answers
+ * 404. Delivery is at most once and only tidies the UI: access itself is enforced by the server.
+ */
+export const ChannelRemovedEvent = z.object({
+  channelIds: z.array(z.uuid()).min(1),
+});
+
+export type ChannelRemovedEvent = z.infer<typeof ChannelRemovedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
 export interface ServerToClientEvents {
   [MESSAGE_NEW_EVENT]: (event: MessageNewEvent) => void;
+  [CHANNEL_REMOVED_EVENT]: (event: ChannelRemovedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

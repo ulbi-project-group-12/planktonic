@@ -1,15 +1,26 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ServerToClientEvents } from '@app/contracts';
-import type { Server } from 'socket.io';
+import type { Namespace, Server } from 'socket.io';
+import { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { sessionRoom } from '../../core/realtime/rooms.js';
+import { SessionSockets } from '../../core/realtime/session-sockets.js';
+
+type BroadcastOptions = Parameters<Namespace['adapter']['disconnectSockets']>[0];
 
 /**
- * Diagnostic room every socket joins while debug is on. Clients never choose rooms. Not a
- * `channel:{id}` room (core/realtime/rooms.ts), so it never receives channel events.
+ * `disconnectSockets` as the cluster adapter implements it: publish to the other replicas, then
+ * apply locally, returning a promise (the base type declares `void`; the in-memory adapter of a
+ * single instance returns `undefined`).
  */
+interface ClusterRoomOps {
+  disconnectSockets(opts: BroadcastOptions, close: boolean): Promise<void> | undefined;
+}
+
+/** Diagnostic room every socket joins while debug is on. Clients never choose rooms. */
 export const DEBUG_ROOM = 'debug';
 /** Diagnostic event; its payload names the replica that emitted it. */
 export const DEBUG_EVENT = 'debug:ping';
@@ -24,7 +35,7 @@ export interface DebugPing {
  * this class or the gateway (an adapter in nest() terms).
  */
 @Injectable()
-export class RealtimeService extends RealtimePublisher {
+export class RealtimeService extends RealtimePublisher implements SessionSockets {
   readonly debugEnabled: boolean;
 
   private readonly logger = new Logger(RealtimeService.name);
@@ -33,6 +44,7 @@ export class RealtimeService extends RealtimePublisher {
   constructor(
     @Inject(INSTANCE_ID) private readonly instanceId: string,
     config: ConfigService<Env, true>,
+    private readonly access: AccessService,
   ) {
     super();
     this.debugEnabled =
@@ -49,20 +61,86 @@ export class RealtimeService extends RealtimePublisher {
     event: E,
     ...args: Parameters<ServerToClientEvents[E]>
   ): void {
+    this.emit([room], event, ...args);
+  }
+
+  private emit<E extends keyof ServerToClientEvents>(
+    rooms: string[],
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): void {
+    const target = rooms.length === 1 ? rooms[0] : `${String(rooms.length)} rooms`;
     if (!this.server) {
-      this.logger.warn(`Dropped ${event} to ${room}: the Socket.IO server is not bound yet`);
+      this.logger.warn(
+        `Dropped ${event} to ${String(target)}: the Socket.IO server is not bound yet`,
+      );
       return;
     }
     // At most once by design (STACK §4.3): the data is committed and the client heals a gap.
     // The Redis Streams adapter broadcasts asynchronously and swallows an XADD failure itself
     // (socket.io-adapter ClusterAdapter), so the catch below only sees synchronous throws, such
-    // as a payload that fails to encode. During a Redis outage the XADD waits in the client's
-    // offline queue, and delivery, local sockets included, waits with it.
+    // as a payload that fails to encode. During a Redis outage the publish client has no offline
+    // queue (realtime.setup.ts): the XADD fails at once and the adapter drops the event, local
+    // sockets included, rather than delivering it later to recipients chosen before the outage.
+    // One emit to several rooms reaches a socket in more than one of them once.
     try {
-      this.server.to(room).emit(event, ...args);
+      this.server.to(rooms).emit(event, ...args);
     } catch (error) {
       this.logger.error(
-        `Failed to publish ${event} to ${room}`,
+        `Failed to publish ${event} to ${String(target)}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  async publishToChannel<E extends keyof ServerToClientEvents>(
+    channelId: string,
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): Promise<void> {
+    let sessions: string[];
+    try {
+      // After the caller's commit, in a statement of its own: every access change and session
+      // revocation committed before this read counts, on whichever replica it happened.
+      sessions = await this.access.listReaderSessionIds(channelId);
+    } catch (error) {
+      this.logger.error(
+        `Dropped ${event} for channel ${channelId}: could not read its readers`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return;
+    }
+    if (sessions.length === 0) return;
+    this.emit(sessions.map(sessionRoom), event, ...args);
+  }
+
+  /**
+   * Disconnects the session's sockets: on this replica at once (no Redis needed), on the others
+   * through the adapter, without waiting for it (a Redis outage must not hold the request). This
+   * is cleanup, not the access boundary: a revoked session is no longer among the recipients of
+   * channel events (ADR-0006, amendment), so a socket the disconnect misses gets nothing more.
+   * The cluster adapter does not retry a failed publish and swallows its error (only its `debug`
+   * output shows it); anything else it rejects with is logged here.
+   */
+  disconnectSession(sessionId: string): void {
+    if (!this.server) return;
+    const room = sessionRoom(sessionId);
+    try {
+      this.server.local.in(room).disconnectSockets();
+      const adapter = this.server.of('/').adapter as unknown as ClusterRoomOps;
+      const pending = adapter.disconnectSockets(
+        { rooms: new Set([room]), except: new Set(), flags: {} },
+        false,
+      );
+      void Promise.resolve(pending).catch((error: unknown) => {
+        this.logger.error(
+          `Failed to disconnect ${room} on the other replicas`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      });
+    } catch (error) {
+      this.logger.error(
+        `Failed to disconnect ${room}`,
         error instanceof Error ? error.stack : String(error),
       );
     }

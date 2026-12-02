@@ -31,6 +31,15 @@ const projectSelect = {
 export class WorkspaceRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Ids of every channel in the workspace, archived ones included. */
+  async listChannelIds(workspaceId: string): Promise<string[]> {
+    const rows = await this.prisma.channel.findMany({
+      where: { workspaceId },
+      select: { id: true },
+    });
+    return rows.map(({ id }) => id);
+  }
+
   findAllForUser(userId: string) {
     return this.prisma.workspace.findMany({
       where: { members: { some: { userId } } },

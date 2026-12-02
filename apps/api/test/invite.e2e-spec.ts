@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { expect, it, vi } from 'vitest';
 import { AccessRepository } from '../src/core/access/access.repository.js';
 import { AccessService } from '../src/core/access/access.service.js';
+import { RealtimePublisher } from '../src/core/realtime/realtime-publisher.js';
 import { InviteController } from '../src/modules/workspace/invite.controller.js';
 import { WorkspaceController } from '../src/modules/workspace/workspace.controller.js';
 import { WorkspaceRepository } from '../src/modules/workspace/workspace.repository.js';
@@ -23,6 +24,7 @@ it('rejects member creation and lets an owner create a link that can be previewe
     providers: [
       AccessService,
       WorkspaceService,
+      { provide: RealtimePublisher, useValue: { publish: vi.fn(), publishToChannel: vi.fn() } },
       { provide: AccessRepository, useValue: { findWorkspaceRole } },
       {
         provide: WorkspaceRepository,

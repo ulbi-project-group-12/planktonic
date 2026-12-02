@@ -1,7 +1,8 @@
-// UL-184: the socket handshake on two app instances (shared Postgres and Redis). The server
-// refuses a socket without a valid access token and puts an accepted one into `user:{id}` and the
-// `channel:{id}` rooms of the channels its user may read, from the database. Nothing a client
-// sends picks a room.
+// UL-184/UL-185: the socket handshake on two app instances (shared Postgres and Redis). The server
+// refuses a socket without a valid access token and puts an accepted one into `user:{id}` and
+// `session:{id}` only. Channel events go to the session rooms of the channel's readers, read when
+// the event is sent (ADR-0006), so access changes need no room changes. Nothing a client sends picks
+// a room.
 //
 // "No event" is proven with a control event, not a timer (see message-new.int-spec.ts): one
 // instance's broadcasts stay in order, so once its later ping has arrived, nothing earlier is
@@ -15,19 +16,14 @@ import { describe, expect, it } from 'vitest';
 import { MESSAGE_NEW_EVENT, MessageNewEvent } from '@app/contracts';
 import type { Env } from '../../src/core/config/env.js';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
-import { channelRoom, userRoom } from '../../src/core/realtime/rooms.js';
+import { sessionRoom, userRoom } from '../../src/core/realtime/rooms.js';
 import { RealtimeGateway } from '../../src/modules/realtime/realtime.gateway.js';
 import {
   DEBUG_EVENT,
   DEBUG_ROOM,
   RealtimeService,
 } from '../../src/modules/realtime/realtime.service.js';
-import {
-  recordEvents,
-  waitForDisconnect,
-  waitForEvent,
-  waitForReconnect,
-} from './support/events.js';
+import { recordEvents, waitForEvent } from './support/events.js';
 import { accessToken } from './support/http.js';
 import { useStand } from './support/stand.js';
 
@@ -136,9 +132,12 @@ function roomsOf(app: INestApplication, client: Socket): Set<string> {
   return rooms;
 }
 
-function rooms(userId: string, channelIds: string[]): Set<string> {
+/** The rooms an accepted socket of `userId` holds: who it is, never what it may read. */
+function rooms(app: INestApplication, client: Socket, userId: string): Set<string> {
+  const socket = app.get(RealtimeGateway).server.sockets.sockets.get(client.id ?? '');
+  const sessionId = (socket?.data as { sessionId?: string } | undefined)?.sessionId ?? '';
   // NODE_ENV=test: every socket is also in the diagnostic room.
-  return new Set([userRoom(userId), ...channelIds.map(channelRoom), DEBUG_ROOM]);
+  return new Set([userRoom(userId), sessionRoom(sessionId), DEBUG_ROOM]);
 }
 
 function socketCount(): number {
@@ -292,12 +291,12 @@ describe('socket handshake: the access token', () => {
   it('accepts a session opened on the other instance', async () => {
     const ada = await createUser('ada');
     const client = await stand.connect(two(), 'ada', { token: await accessToken(one(), ada) });
-    expect(roomsOf(two(), client)).toEqual(rooms(ada, []));
+    expect(roomsOf(two(), client)).toEqual(rooms(two(), client, ada));
   });
 });
 
-describe('socket handshake: rooms by membership', () => {
-  it('joins user:{id} and exactly the readable channel:{id} rooms, on both instances', async () => {
+describe('socket handshake: rooms by identity, channel events by readers', () => {
+  it('joins only user:{id} and session:{id}, on both instances', async () => {
     const world = await arrange();
     const { ada, bob, carol, dave } = world;
 
@@ -308,12 +307,10 @@ describe('socket handshake: rooms by membership', () => {
       dave: await stand.connect(one(), 'dave', { as: dave }),
     };
 
-    expect(roomsOf(one(), sockets.ada)).toEqual(
-      rooms(ada, [world.general, world.secret, world.dm]),
-    );
-    expect(roomsOf(two(), sockets.bob)).toEqual(rooms(bob, [world.general, world.dm]));
-    expect(roomsOf(two(), sockets.carol)).toEqual(rooms(carol, []));
-    expect(roomsOf(one(), sockets.dave)).toEqual(rooms(dave, [world.foreign, world.stale]));
+    expect(roomsOf(one(), sockets.ada)).toEqual(rooms(one(), sockets.ada, ada));
+    expect(roomsOf(two(), sockets.bob)).toEqual(rooms(two(), sockets.bob, bob));
+    expect(roomsOf(two(), sockets.carol)).toEqual(rooms(two(), sockets.carol, carol));
+    expect(roomsOf(one(), sockets.dave)).toEqual(rooms(one(), sockets.dave, dave));
   });
 
   it('ignores every room a client names in the handshake', async () => {
@@ -321,17 +318,17 @@ describe('socket handshake: rooms by membership', () => {
     const client = await stand.connect(two(), 'carol', { as: world.carol });
     // What a hostile client could try: socket.io has no client-side join, and the gateway
     // registers no event that would do it (`ClientToServerEvents` is empty).
-    client.emit('join', channelRoom(world.secret));
-    client.emit('subscribe', { room: channelRoom(world.secret) });
+    client.emit('join', userRoom(world.ada));
+    client.emit('subscribe', { room: `channel:${world.secret}` });
     // The barrier comes back through the same connection, after the two packets above.
     const barrier = waitForEvent(client, DEBUG_EVENT);
     two().get(RealtimeService).emitDebugPing();
     await barrier;
 
-    expect(roomsOf(two(), client)).toEqual(rooms(world.carol, []));
+    expect(roomsOf(two(), client)).toEqual(rooms(two(), client, world.carol));
   });
 
-  it('delivers a room event only to its members, from instance 1 to both instances', async () => {
+  it('delivers a channel event only to its readers, from instance 1 to both instances', async () => {
     const world = await arrange();
     const { ada, bob, carol, dave } = world;
     const clients = {
@@ -352,15 +349,11 @@ describe('socket handshake: rooms by membership', () => {
     const pings = names.map((name) => waitForEvent(clients[name], DEBUG_EVENT));
 
     const publisher = one().get(RealtimePublisher);
-    const sent = [
-      channelRoom(world.general),
-      channelRoom(world.secret),
-      channelRoom(world.dm),
-      channelRoom(world.foreign),
-      userRoom(bob),
-      userRoom(carol),
-    ];
-    for (const room of sent) publisher.publish(room, MESSAGE_NEW_EVENT, eventFor(room));
+    for (const name of ['general', 'secret', 'dm', 'foreign', 'stale'] as const) {
+      await publisher.publishToChannel(world[name], MESSAGE_NEW_EVENT, eventFor(name));
+    }
+    publisher.publish(userRoom(bob), MESSAGE_NEW_EVENT, eventFor('user:bob'));
+    publisher.publish(userRoom(carol), MESSAGE_NEW_EVENT, eventFor('user:carol'));
     // The control event, from the same instance to every socket: after it nothing sent above is
     // still on its way.
     one().get(RealtimeService).emitDebugPing();
@@ -368,39 +361,37 @@ describe('socket handshake: rooms by membership', () => {
 
     const got = (name: keyof typeof clients): string[] =>
       recorders[name]!.events.map((event) => event.message.body);
-    expect(got('ada')).toEqual([
-      channelRoom(world.general),
-      channelRoom(world.secret),
-      channelRoom(world.dm),
-    ]);
-    const forBob = [channelRoom(world.general), channelRoom(world.dm), userRoom(bob)];
+    expect(got('ada')).toEqual(['general', 'secret', 'dm']);
+    const forBob = ['general', 'dm', 'user:bob'];
     expect(got('bob')).toEqual(forBob);
     expect(got('bobPhone')).toEqual(forBob);
-    expect(got('carol')).toEqual([userRoom(carol)]);
-    expect(got('dave')).toEqual([channelRoom(world.foreign)]);
+    expect(got('carol')).toEqual(['user:carol']);
+    expect(got('dave')).toEqual(['foreign', 'stale']);
   });
 
-  it('reads the membership again on every reconnect', async () => {
+  it('follows access changes on an open socket without any room change', async () => {
     const world = await arrange();
     const { bob } = world;
-    const link = await stand.link(two());
-    const client = await stand.connect(two(), 'bob', { as: bob, through: link });
-    expect(roomsOf(two(), client)).toEqual(rooms(bob, [world.general, world.dm]));
+    const client = await stand.connect(two(), 'bob', { as: bob });
+    const roomsBefore = roomsOf(two(), client);
+    const events = recordEvents(client, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
 
-    const gone = waitForDisconnect(client);
-    link.drop();
-    await gone;
-    // While bob is away he is added to the private channel and loses the DM.
+    // While bob stays connected he is added to the private channel and loses the DM.
     await stand.prisma.channelMember.create({
       data: { channelId: world.secret, userId: bob, role: 'MEMBER' },
     });
     await stand.prisma.channelMember.delete({
       where: { channelId_userId: { channelId: world.dm, userId: bob } },
     });
-    const back = waitForReconnect(client);
-    link.restore();
-    await back;
+    const publisher = one().get(RealtimePublisher);
+    await publisher.publishToChannel(world.dm, MESSAGE_NEW_EVENT, eventFor('dm'));
+    await publisher.publishToChannel(world.secret, MESSAGE_NEW_EVENT, eventFor('secret'));
+    await events.waitForCount(1);
+    const ping = waitForEvent(client, DEBUG_EVENT);
+    one().get(RealtimeService).emitDebugPing();
+    await ping;
 
-    expect(roomsOf(two(), client)).toEqual(rooms(bob, [world.general, world.secret]));
+    expect(events.events.map((event) => event.message.body)).toEqual(['secret']);
+    expect(roomsOf(two(), client)).toEqual(roomsBefore);
   });
 });
