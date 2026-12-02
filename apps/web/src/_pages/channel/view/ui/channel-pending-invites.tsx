@@ -52,7 +52,9 @@ export function ChannelPendingInvites({
       <Typography as="h3" size="body-s" weight="700">
         {t('pendingInvites.title')}
       </Typography>
-      {revoke.isError ? (
+      {/* 404: the invitation is already gone (accepted, revoked or expired elsewhere), which is
+          what the admin asked for, so the row just leaves the list. */}
+      {revoke.isError && !hasApiStatus(revoke.error, 404) ? (
         <Alert
           palette="danger"
           title={t('pendingInvites.revokeFailed')}

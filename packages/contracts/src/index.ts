@@ -26,6 +26,8 @@ export {
   CreateChannelInviteRequestSchema,
   type CreateChannelRequest,
   CreateChannelRequestSchema,
+  type ChannelPendingInvite,
+  ChannelPendingInviteSchema,
   type ListChannelInvitesResponse,
   ListChannelInvitesResponseSchema,
   type ListChannelsResponse,

@@ -278,6 +278,34 @@ describe('ChannelView', () => {
     expect(await (await pending()).findByText('Ожидающих приглашений нет.')).toBeInTheDocument();
   });
 
+  it('drops an invitation that is already gone without reporting a failure', async () => {
+    const channel = await postChannel({ name: 'gone invitation', type: 'PRIVATE' });
+    const inviteId = uuidv7();
+    const channelUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}`;
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    let pending = [{ id: inviteId, recipientId: uuidv7(), recipientName: 'Борис', expiresAt }];
+    server.use(
+      http.get(`${channelUrl}/invites`, () => HttpResponse.json(pending)),
+      http.delete(`${channelUrl}/invites/${inviteId}`, () => {
+        pending = [];
+        return HttpResponse.json(
+          { statusCode: 404, code: 'invite.not_found', message: 'Invite not found' },
+          { status: 404 },
+        );
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id), { locale: 'ru' });
+    await user.click(await screen.findByRole('button', { name: 'Участники' }));
+    const list = within(await screen.findByRole('region', { name: 'Ожидающие приглашения' }));
+    await user.click(await list.findByRole('button', { name: 'Отозвать приглашение для Борис' }));
+    await user.click(list.getByRole('button', { name: 'Отозвать' }));
+
+    expect(await list.findByText('Ожидающих приглашений нет.')).toBeInTheDocument();
+    expect(list.queryByText('Не удалось отозвать приглашение')).not.toBeInTheDocument();
+  });
+
   it('reads the roster again after an invitation and keeps the link on screen', async () => {
     const channel = await postChannel({ name: 'invite refetch', type: 'PRIVATE' });
     const recipient = { userId: uuidv7(), name: 'Boris' };
