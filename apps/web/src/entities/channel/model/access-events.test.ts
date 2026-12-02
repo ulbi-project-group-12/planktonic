@@ -1,3 +1,4 @@
+import { QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { CHANNEL_REMOVED_EVENT, DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
 import {
@@ -148,6 +149,54 @@ describe('subscribeToChannelAccess', () => {
     });
     expect(queryClient.getQueryState(keys.keptDetail)?.isInvalidated).toBe(false);
     unsubscribe();
+  });
+
+  it('cancels and refetches a DM whose first load is in flight on a reconnect', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const dm = getChannelGetByIdQueryKey('team', DM);
+    const channel = getChannelGetByIdQueryKey('team', KEPT);
+    // The sidebar's DM list names the DM; the other channel is not in it.
+    queryClient.setQueryData(getChannelListDirectMessagesQueryKey('team'), [
+      { channelId: DM.toUpperCase(), peer: { userId: KEPT, name: 'Мария', active: true } },
+    ]);
+    const answers: Record<'dm' | 'other', ((value: { active: boolean }) => void)[]> = {
+      dm: [],
+      other: [],
+    };
+    const observe = (queryKey: readonly unknown[], name: 'dm' | 'other') => {
+      const observer = new QueryObserver(queryClient, {
+        queryKey,
+        queryFn: () =>
+          new Promise<{ active: boolean }>((resolve) => {
+            answers[name].push(resolve);
+          }),
+      });
+      return observer.subscribe(() => undefined);
+    };
+    const stopDm = observe(dm, 'dm');
+    const stopOther = observe(channel, 'other');
+    expect(answers.dm).toHaveLength(1);
+    expect(answers.other).toHaveLength(1);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    // The first load read the DM before the disconnect; its peer left meanwhile.
+    emit('disconnect');
+    emit('connect');
+    await vi.waitFor(() => {
+      expect(answers.dm).toHaveLength(2);
+    });
+    answers.dm[0]!({ active: true });
+    answers.dm[1]!({ active: false });
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(dm)).toEqual({ active: false });
+    });
+    // A channel the DM list does not name keeps its single first load.
+    expect(answers.other).toHaveLength(1);
+
+    unsubscribe();
+    stopDm();
+    stopOther();
   });
 
   it('refetches the channel lists on a reconnect, when a channel:removed may have been missed', async () => {
