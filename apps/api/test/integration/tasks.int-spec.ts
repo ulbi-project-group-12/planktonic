@@ -163,4 +163,73 @@ describe('project tasks', () => {
     expect((await listTasks(workspace.slug)).status).toBe(200);
     expect((await createTask(workspace.slug, 'Member task')).status).toBe(201);
   });
+
+  it('hides a project from a user outside its workspace, for listing and creating', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Private task');
+    const stranger = await stand.prisma.user.create({
+      data: { name: 'Stranger', email: 'task-stranger@users.invalid', passwordHash: '!' },
+    });
+
+    expect((await listTasks(workspace.slug, stranger.id)).status).toBe(404);
+    expect((await createTask(workspace.slug, 'Intruder task', stranger.id)).status).toBe(404);
+    expect(await stand.prisma.task.count()).toBe(1);
+    expect(await stand.prisma.project.findFirstOrThrow()).toMatchObject({ taskSeq: 1 });
+  });
+
+  it('numbers and lists tasks per project when two workspaces share a project key', async () => {
+    const first = await fixture();
+    const second = await fixture();
+
+    await createTask(first.workspace.slug, 'First workspace task');
+    await createTask(first.workspace.slug, 'Another first workspace task');
+    const response = await createTask(second.workspace.slug, 'Second workspace task');
+    expect(TaskResponseSchema.parse(await response.json()).key).toBe('WEB-1');
+
+    const firstList = ListTasksResponseSchema.parse(
+      await (await listTasks(first.workspace.slug)).json(),
+    );
+    const secondList = ListTasksResponseSchema.parse(
+      await (await listTasks(second.workspace.slug)).json(),
+    );
+    expect(firstList.map(({ key, title }) => [key, title])).toEqual([
+      ['WEB-1', 'First workspace task'],
+      ['WEB-2', 'Another first workspace task'],
+    ]);
+    expect(secondList.map(({ key, title }) => [key, title])).toEqual([
+      ['WEB-1', 'Second workspace task'],
+    ]);
+  });
+
+  it('restores the missing base columns of a project written without them', async () => {
+    const { workspace, project } = await fixture();
+    await stand.prisma.boardColumn.deleteMany({
+      where: { projectId: project.id, category: { in: ['TODO', 'DONE'] } },
+    });
+
+    const responses = await Promise.all([
+      createTask(workspace.slug, 'First after restore'),
+      createTask(workspace.slug, 'Second after restore'),
+    ]);
+    expect(responses.map(({ status }) => status)).toEqual([201, 201]);
+    const tasks = await Promise.all(
+      responses.map(async (response) => TaskResponseSchema.parse(await response.json())),
+    );
+    expect(tasks.map(({ status }) => status)).toEqual(['TODO', 'TODO']);
+
+    const columns = await stand.prisma.boardColumn.findMany({
+      where: { projectId: project.id },
+      select: { category: true },
+    });
+    expect(columns.map(({ category }) => category).sort()).toEqual(
+      BASE_BOARD_COLUMNS.map(({ category }) => category).sort(),
+    );
+    expect(
+      new Set(
+        (await stand.prisma.task.findMany({ select: { columnId: true } })).map(
+          ({ columnId }) => columnId,
+        ),
+      ).size,
+    ).toBe(1);
+  });
 });

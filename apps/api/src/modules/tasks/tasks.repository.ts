@@ -92,13 +92,22 @@ export class TasksRepository {
       `;
       if (!project) return undefined;
 
-      let [todo] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM board_columns
-        WHERE project_id = ${projectId}::uuid AND category = 'TODO'
-      `;
+      // Categories are not unique once custom columns arrive (UL-306): take the oldest TODO
+      // column (uuidv7 ids grow with creation time) so every create picks the same one.
+      const findTodoColumn = async () => {
+        const [column] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM board_columns
+          WHERE project_id = ${projectId}::uuid AND category = 'TODO'
+          ORDER BY id
+          LIMIT 1
+        `;
+        return column;
+      };
+      let todo = await findTodoColumn();
       if (!todo) {
         // Columns cannot be removed through this slice, so a missing TODO means the project was
-        // written before the invariant existed or by a partial migration. The project row lock
+        // written before the invariant existed — e.g. by an API instance that
+        // still ran the previous release during a rolling deploy, after the backfill migration. The project row lock
         // makes restoring it here deterministic. Categories are not unique: custom columns of the
         // same category arrive in UL-306, so restore exactly the missing base rows.
         const existing = await tx.boardColumn.findMany({
@@ -113,10 +122,7 @@ export class TasksRepository {
             data: missing.map((column) => ({ projectId, ...column })),
           });
         }
-        [todo] = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM board_columns
-          WHERE project_id = ${projectId}::uuid AND category = 'TODO'
-        `;
+        todo = await findTodoColumn();
       }
       if (!todo) throw new Error(`Project ${projectId} has no TODO board column`);
 
