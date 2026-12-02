@@ -121,7 +121,8 @@ The CI job is intentionally not a required merge check yet. It becomes required 
 lead has seen it run stably for about a week.
 
 To keep CI cheap the `e2e` job runs on a pull request only when the `e2e-changes` job finds a
-change it covers: `apps/`, `packages/`, `e2e/`, `scripts/e2e.mjs`, the CI workflow and setup action, or what installs
-the workspace (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `turbo.json`, `.nvmrc`). A
-docs-only pull request shows it as skipped. Every push to `main` runs it. The Chromium download is
-cached per Playwright version; a cache hit still installs the system libraries it needs.
+change it covers (`scripts/e2e-changed.mjs`, tested in `pnpm test:root`): `apps/`, `packages/`,
+`e2e/`, `scripts/e2e.mjs`, the CI workflow and setup action, or what installs the workspace
+(`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `turbo.json`, `.nvmrc`). Markdown never
+counts, and a file renamed out of a covered path counts by its old path. A docs-only pull request
+shows `e2e` as skipped. Every push to `main` runs it. The Chromium download is cached per Playwright version; a cache hit still installs the system libraries it needs.
