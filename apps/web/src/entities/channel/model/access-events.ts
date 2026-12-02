@@ -9,6 +9,7 @@ import {
 import { useStore } from 'zustand';
 import {
   type AppSocket,
+  getChannelGetByIdQueryKey,
   getChannelListDirectMessagesQueryKey,
   getSocket,
   sessionStore,
@@ -16,6 +17,7 @@ import {
 
 const DIRECT_MESSAGE_LIST_KEY = /^\/api\/workspaces\/[^/]+\/direct-messages$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
+const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/[^/]+\/channels\/[^/]+$/;
 
 function firstKey(query: { queryKey: readonly unknown[] }): string {
   const [first] = query.queryKey;
@@ -60,10 +62,49 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
     });
 }
 
+/** A cached channel detail of a DM: its peer decides whether the page shows the composer. */
+function isDirectMessageDetail(query: { queryKey: readonly unknown[]; state: { data: unknown } }) {
+  const { data } = query.state;
+  return (
+    CHANNEL_DETAIL_KEY.test(firstKey(query)) &&
+    typeof data === 'object' &&
+    data !== null &&
+    'type' in data &&
+    data.type === 'DM'
+  );
+}
+
 /**
- * Listens to `channel:removed`. A `channel:removed` sent while the socket was down is lost (at
- * most once), so the first `connect` after a `disconnect` refetches the channel lists as well; an
- * open channel the user lost refetches on its own when its feed reconnects.
+ * `direct-messages:changed` (UL-181): a DM of this workspace was created, or its peer left the
+ * workspace or came back. The workspace's DM list refetches, and so does that DM, whose peer
+ * decides whether an open page shows the composer or the read-only notice. A request already in
+ * flight may have read before the change committed, so it is cancelled and sent again.
+ */
+export function applyDirectMessagesChanged(
+  queryClient: QueryClient,
+  payload: unknown,
+): Promise<void> {
+  const parsed = DirectMessagesChangedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('direct-messages:changed: ignored an invalid payload', parsed.error);
+    return Promise.resolve();
+  }
+  const { workspaceSlug, channelId } = parsed.data;
+  const refetch = async (queryKey: readonly unknown[]) => {
+    await queryClient.cancelQueries({ queryKey });
+    await queryClient.invalidateQueries({ queryKey });
+  };
+  return Promise.all([
+    refetch(getChannelListDirectMessagesQueryKey(workspaceSlug)),
+    refetch(getChannelGetByIdQueryKey(workspaceSlug, channelId)),
+  ]).then(() => undefined);
+}
+
+/**
+ * Listens to `channel:removed` and `direct-messages:changed`. An event sent while the socket was
+ * down is lost (at most once), so the first `connect` after a `disconnect` refetches the channel
+ * lists and the cached DMs as well; an open channel the user lost refetches on its own when its
+ * feed reconnects.
  */
 export function subscribeToChannelAccess(
   queryClient: QueryClient,
@@ -74,11 +115,7 @@ export function subscribeToChannelAccess(
     void applyChannelRemoved(queryClient, payload);
   };
   const onDirectMessagesChanged = (payload: unknown) => {
-    const parsed = DirectMessagesChangedEvent.safeParse(payload);
-    if (!parsed.success) return;
-    const filter = { queryKey: getChannelListDirectMessagesQueryKey(parsed.data.workspaceSlug) };
-    // The initial request may have read the list before this DM committed.
-    void queryClient.cancelQueries(filter).then(() => queryClient.invalidateQueries(filter));
+    void applyDirectMessagesChanged(queryClient, payload);
   };
   const onDisconnect = () => {
     missedEvents = true;
@@ -91,7 +128,7 @@ export function subscribeToChannelAccess(
         const key = firstKey(query);
         return (
           DIRECT_MESSAGE_LIST_KEY.test(key) ||
-          (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key))
+          (refetchProjects && (PROJECT_CHANNEL_LIST_KEY.test(key) || isDirectMessageDetail(query)))
         );
       },
     });

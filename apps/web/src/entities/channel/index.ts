@@ -15,6 +15,7 @@ export { useChannelFieldError } from './lib/use-channel-field-error';
 export type { ChannelSummary, CreateChannelRequest } from './model/types';
 export {
   applyChannelRemoved,
+  applyDirectMessagesChanged,
   subscribeToChannelAccess,
   useChannelAccessEvents,
 } from './model/access-events';

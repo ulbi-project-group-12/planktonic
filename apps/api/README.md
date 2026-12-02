@@ -196,8 +196,12 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   (`WorkspaceService.removeMember`) send `channel:removed { channelIds }` to the user's room, so
   their open tabs drop the channels. For the workspace it lists only channels the user could read
   before the removal. It is a UI hint; access does not depend on it;
-- a new direct message sends `direct-messages:changed { workspaceSlug }` through
-  `publishToChannel` of that DM, so only its two participants get it and refetch their DM list;
+- a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
+  `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
+  and that DM. Removing a member from the workspace and their joining back (an accepted invite)
+  send the same event for each of their DMs there after the commit: it reaches the other
+  participant (and the member, once they are back), whose open DM swaps the composer for the
+  read-only notice or back without waiting for a refetch;
 - logout and refresh-token reuse revoke the session and disconnect its `session:{id}` sockets (this
   replica at once, the others through the adapter), also when a logout or refresh presents a token
   of a session already revoked for that user (an earlier cleanup may have died or failed); the

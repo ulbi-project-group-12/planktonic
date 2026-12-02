@@ -4,7 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
-import { ensureSessionHandlers, getMessagesListQueryKey, sessionStore } from '@/shared/api';
+import { DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
+import { subscribeToChannelAccess } from '@/entities/channel';
+import {
+  type AppSocket,
+  ensureSessionHandlers,
+  getMessagesListQueryKey,
+  sessionStore,
+} from '@/shared/api';
 import { CHANNEL_MESSAGES_LIMIT, FEED_RECOVERY_INTERVAL_MS } from '../model/messages';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -13,6 +20,7 @@ import { ChannelView } from './channel-view';
 const SLUG = 'chan-view';
 const KEY = 'WEB';
 const CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
+const PEER_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e60';
 
 function postWorkspace(body: unknown): Promise<Response> {
   return fetch('http://api.example.invalid/api/workspaces', {
@@ -116,6 +124,61 @@ describe('ChannelView', () => {
       expect(composer).not.toBeInTheDocument();
       expect(notice).toHaveAttribute('role', 'status');
     }
+  });
+
+  it('swaps the composer and the read-only notice live when the DM peer leaves and comes back', async () => {
+    let active = true;
+    let detailReads = 0;
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`, () => {
+        detailReads += 1;
+        return HttpResponse.json({
+          id: CHANNEL_ID,
+          name: '',
+          description: '',
+          type: 'DM',
+          archivedAt: null,
+          canManageChannel: false,
+          directMessagePeer: { userId: PEER_ID, name: 'Мария', active },
+        });
+      }),
+    );
+    const listeners = new Map<string, (payload?: unknown) => void>();
+    const socket = {
+      on: (event: string, listener: (payload?: unknown) => void) => listeners.set(event, listener),
+      off: (event: string) => listeners.delete(event),
+    } as unknown as Pick<AppSocket, 'on' | 'off'>;
+    const { queryClient } = renderWithApi(view());
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+    const changed = () => {
+      act(() => {
+        listeners.get(DIRECT_MESSAGES_CHANGED_EVENT)?.({
+          workspaceSlug: SLUG,
+          channelId: CHANNEL_ID,
+        });
+      });
+    };
+    const notice = () => screen.queryByText(/no longer active in this workspace/);
+
+    expect(await screen.findByRole('textbox')).toBeInTheDocument();
+    expect(notice()).not.toBeInTheDocument();
+    expect(detailReads).toBe(1);
+
+    // The peer was removed from the workspace: the server announces the DM after the commit.
+    active = false;
+    changed();
+    await waitFor(() => {
+      expect(notice()).toHaveAttribute('role', 'status');
+    });
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+
+    // They joined back.
+    active = true;
+    changed();
+    expect(await screen.findByRole('textbox')).toBeInTheDocument();
+    expect(notice()).not.toBeInTheDocument();
+    expect(detailReads).toBe(3);
+    unsubscribe();
   });
 
   it('loads the private channel roster when the members dialog opens', async () => {

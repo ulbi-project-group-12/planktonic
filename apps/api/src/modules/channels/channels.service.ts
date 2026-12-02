@@ -112,6 +112,7 @@ export class ChannelsService {
     if (result.created) {
       await this.realtime.publishToChannel(result.channelId, DIRECT_MESSAGES_CHANGED_EVENT, {
         workspaceSlug: slug,
+        channelId: result.channelId,
       });
     }
     return { channelId: result.channelId };

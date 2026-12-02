@@ -27,7 +27,15 @@ function setup() {
   const listAllReadableChannelIds = vi
     .fn<AccessService['listAllReadableChannelIds']>()
     .mockResolvedValue([]);
+  const listDirectMessageIds = vi
+    .fn<WorkspaceRepository['listDirectMessageIds']>()
+    .mockResolvedValue([]);
+  const findInvite = vi.fn<WorkspaceRepository['findInvite']>();
+  const acceptInvite = vi.fn<WorkspaceRepository['acceptInvite']>();
   const publish = vi.fn<RealtimePublisher['publish']>();
+  const publishToChannel = vi
+    .fn<RealtimePublisher['publishToChannel']>()
+    .mockResolvedValue(undefined);
   const service = new WorkspaceService(
     {
       createWithOwner,
@@ -40,6 +48,9 @@ function setup() {
       findInviteById,
       revokeInvite,
       listChannelIds,
+      listDirectMessageIds,
+      findInvite,
+      acceptInvite,
     } as unknown as WorkspaceRepository,
     {
       can,
@@ -47,7 +58,7 @@ function setup() {
       canRemoveWorkspaceMember,
       listAllReadableChannelIds,
     } as unknown as AccessService,
-    { publish } as unknown as RealtimePublisher,
+    { publish, publishToChannel } as unknown as RealtimePublisher,
   );
   return {
     service,
@@ -65,7 +76,11 @@ function setup() {
     getWorkspaceRole,
     listChannelIds,
     listAllReadableChannelIds,
+    listDirectMessageIds,
+    findInvite,
+    acceptInvite,
     publish,
+    publishToChannel,
   };
 }
 
@@ -272,6 +287,47 @@ describe('WorkspaceService.removeMember', () => {
     logError.mockRestore();
   });
 
+  it("tells the other participant of each of the removed member's DMs, after the removal", async () => {
+    const setupResult = setup();
+    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    removeMember.mockResolvedValue('removed');
+    setupResult.listDirectMessageIds.mockImplementation(() => {
+      expect(removeMember).toHaveBeenCalledOnce();
+      return Promise.resolve(['dm-1', 'dm-2']);
+    });
+
+    await service.removeMember(input.slug, userId, targetId);
+
+    expect(setupResult.listDirectMessageIds).toHaveBeenCalledExactlyOnceWith(
+      workspace.id,
+      targetId,
+    );
+    expect(setupResult.publishToChannel.mock.calls).toEqual([
+      ['dm-1', 'direct-messages:changed', { workspaceSlug: input.slug, channelId: 'dm-1' }],
+      ['dm-2', 'direct-messages:changed', { workspaceSlug: input.slug, channelId: 'dm-2' }],
+    ]);
+  });
+
+  it('only logs when the DMs cannot be read: sending is checked by the server', async () => {
+    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const setupResult = setup();
+    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    removeMember.mockResolvedValue('removed');
+    setupResult.listDirectMessageIds.mockRejectedValue(new Error('db down'));
+
+    await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
+
+    expect(setupResult.publishToChannel).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledOnce();
+    logError.mockRestore();
+  });
+
   it('does not touch rooms when the removal did not happen', async () => {
     const setupResult = setup();
     const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
@@ -282,6 +338,7 @@ describe('WorkspaceService.removeMember', () => {
 
     await expect(service.removeMember(input.slug, userId, targetId)).rejects.toThrow();
     expect(setupResult.publish).not.toHaveBeenCalled();
+    expect(setupResult.publishToChannel).not.toHaveBeenCalled();
   });
 
   it.each([workspace, null])(
@@ -527,5 +584,52 @@ describe('WorkspaceService.revokeInvite', () => {
       apiError(403, 'invite.revoke_forbidden'),
     );
     expect(revokeInvite).not.toHaveBeenCalled();
+  });
+});
+
+describe('WorkspaceService.acceptInvite', () => {
+  const workspaceId = '019a8f00-0000-7000-8000-000000000004';
+  const activeInvite = {
+    expiresAt: new Date(Date.now() + 60_000),
+    consumedAt: null,
+    revokedAt: null,
+  };
+
+  function accepting(outcome: 'joined' | 'already_member') {
+    const setupResult = setup();
+    setupResult.findInvite.mockResolvedValue(
+      activeInvite as Awaited<ReturnType<WorkspaceRepository['findInvite']>>,
+    );
+    setupResult.can.mockResolvedValue(true);
+    setupResult.acceptInvite.mockResolvedValue({ workspaceId, workspaceSlug: input.slug, outcome });
+    setupResult.listDirectMessageIds.mockResolvedValue(['dm-1']);
+    return setupResult;
+  }
+
+  it('tells the DMs of a member who joins back that they accept messages again', async () => {
+    const { service, listDirectMessageIds, publishToChannel } = accepting('joined');
+
+    await expect(service.acceptInvite('token', userId)).resolves.toEqual({
+      workspaceSlug: input.slug,
+      outcome: 'joined',
+    });
+
+    expect(listDirectMessageIds).toHaveBeenCalledExactlyOnceWith(workspaceId, userId);
+    expect(publishToChannel).toHaveBeenCalledExactlyOnceWith('dm-1', 'direct-messages:changed', {
+      workspaceSlug: input.slug,
+      channelId: 'dm-1',
+    });
+  });
+
+  it('announces nothing when the user already was a member', async () => {
+    const { service, listDirectMessageIds, publishToChannel } = accepting('already_member');
+
+    await expect(service.acceptInvite('token', userId)).resolves.toEqual({
+      workspaceSlug: input.slug,
+      outcome: 'already_member',
+    });
+
+    expect(listDirectMessageIds).not.toHaveBeenCalled();
+    expect(publishToChannel).not.toHaveBeenCalled();
   });
 });
