@@ -58,6 +58,18 @@ export class AccessRepository {
     return membership?.role ?? null;
   }
 
+  async hasActiveDirectMessagePeer(userId: string, channelId: string, workspaceId: string) {
+    const peer = await this.prisma.channelMember.findFirst({
+      where: {
+        channelId,
+        userId: { not: userId },
+        user: { deactivatedAt: null, workspaceMemberships: { some: { workspaceId } } },
+      },
+      select: { userId: true },
+    });
+    return peer !== null;
+  }
+
   /**
    * The reading rule of ADR-0002 §4 as SQL: a `PUBLIC` channel to members of its project, a
    * `PRIVATE` one to channel members who are also project members, a `DM` or `GROUP` to its

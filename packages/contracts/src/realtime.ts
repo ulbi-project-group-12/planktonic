@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MessageResponse } from './message.js';
+import { WorkspaceSlug } from './workspace.js';
 
 /**
  * The realtime contract: how a client opens the socket, what the server sends over it and which
@@ -100,6 +101,7 @@ export type ConnectionState = (typeof CONNECTION_STATES)[number];
 /** Socket event names the server emits (STACK §3.4). One place, so api and web never drift. */
 export const MESSAGE_NEW_EVENT = 'message:new';
 export const CHANNEL_REMOVED_EVENT = 'channel:removed';
+export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -129,12 +131,23 @@ export const ChannelRemovedEvent = z.object({
 export type ChannelRemovedEvent = z.infer<typeof ChannelRemovedEvent>;
 
 /**
+ * `direct-messages:changed`: a direct message was created in this workspace (UL-181). Sent through
+ * `publishToChannel` of the new DM after its commit, so it reaches the live sessions of its two
+ * participants only (ADR-0006). The client refetches that workspace's direct-message list; like
+ * every event it is at most once, and the client also refetches the list on every connect.
+ */
+export const DirectMessagesChangedEvent = z.object({ workspaceSlug: WorkspaceSlug });
+
+export type DirectMessagesChangedEvent = z.infer<typeof DirectMessagesChangedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
 export interface ServerToClientEvents {
   [MESSAGE_NEW_EVENT]: (event: MessageNewEvent) => void;
   [CHANNEL_REMOVED_EVENT]: (event: ChannelRemovedEvent) => void;
+  [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

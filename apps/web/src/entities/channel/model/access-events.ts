@@ -1,10 +1,21 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { CHANNEL_REMOVED_EVENT, ChannelRemovedEvent } from '@app/contracts';
+import {
+  CHANNEL_REMOVED_EVENT,
+  ChannelRemovedEvent,
+  DIRECT_MESSAGES_CHANGED_EVENT,
+  DirectMessagesChangedEvent,
+} from '@app/contracts';
 import { useStore } from 'zustand';
-import { type AppSocket, getSocket, sessionStore } from '@/shared/api';
+import {
+  type AppSocket,
+  getChannelListDirectMessagesQueryKey,
+  getSocket,
+  sessionStore,
+} from '@/shared/api';
 
-const CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
+const DIRECT_MESSAGE_LIST_KEY = /^\/api\/workspaces\/[^/]+\/direct-messages$/;
+const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
 
 function firstKey(query: { queryKey: readonly unknown[] }): string {
   const [first] = query.queryKey;
@@ -37,7 +48,11 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
     .invalidateQueries({
       predicate: (query) => {
         const key = firstKey(query);
-        return CHANNEL_LIST_KEY.test(key) || isLostChannel(key);
+        return (
+          DIRECT_MESSAGE_LIST_KEY.test(key) ||
+          PROJECT_CHANNEL_LIST_KEY.test(key) ||
+          isLostChannel(key)
+        );
       },
     })
     .then(() => {
@@ -58,21 +73,36 @@ export function subscribeToChannelAccess(
   const onRemoved = (payload: unknown) => {
     void applyChannelRemoved(queryClient, payload);
   };
+  const onDirectMessagesChanged = (payload: unknown) => {
+    const parsed = DirectMessagesChangedEvent.safeParse(payload);
+    if (!parsed.success) return;
+    const filter = { queryKey: getChannelListDirectMessagesQueryKey(parsed.data.workspaceSlug) };
+    // The initial request may have read the list before this DM committed.
+    void queryClient.cancelQueries(filter).then(() => queryClient.invalidateQueries(filter));
+  };
   const onDisconnect = () => {
     missedEvents = true;
   };
   const onConnect = () => {
-    if (!missedEvents) return;
+    const refetchProjects = missedEvents;
     missedEvents = false;
     void queryClient.invalidateQueries({
-      predicate: (query) => CHANNEL_LIST_KEY.test(firstKey(query)),
+      predicate: (query) => {
+        const key = firstKey(query);
+        return (
+          DIRECT_MESSAGE_LIST_KEY.test(key) ||
+          (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key))
+        );
+      },
     });
   };
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
+  socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
   socket.on('disconnect', onDisconnect);
   socket.on('connect', onConnect);
   return () => {
     socket.off(CHANNEL_REMOVED_EVENT, onRemoved);
+    socket.off(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
     socket.off('disconnect', onDisconnect);
     socket.off('connect', onConnect);
   };

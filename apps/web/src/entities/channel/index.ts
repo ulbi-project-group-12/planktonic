@@ -4,6 +4,8 @@ export {
   useChannelMembers,
   useChannels,
   useCreateChannel,
+  useDirectMessages,
+  useOpenDirectMessage,
   useRemoveChannelMember,
   useUpdateChannel,
 } from './api/channels';

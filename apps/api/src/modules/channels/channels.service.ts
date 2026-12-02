@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
   CHANNEL_REMOVED_EVENT,
+  DIRECT_MESSAGES_CHANGED_EVENT,
   type ChannelInviteResponse,
   type ChannelMembersResponse,
   type ChannelDetailsResponse,
@@ -12,7 +13,11 @@ import {
   type CreateChannelRequest,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
+  type ListDirectMessagesResponse,
+  ListDirectMessagesResponseSchema,
+  type OpenDirectMessageResponse,
   type UpdateChannelRequest,
+  type WorkspaceSlugParams,
   fieldConflictIssue,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
@@ -72,6 +77,44 @@ export class ChannelsService {
     const ids = await this.access.listReadableChannelIds(user, workspace.id, project.id);
     const channels = await this.repository.listByIds(ids);
     return ListChannelsResponseSchema.parse(channels.map(toResponse));
+  }
+
+  /** The caller's DMs in the workspace; 404 for anyone outside it (ADR-0002 §0). */
+  async listDirectMessages(slug: string, userId: string): Promise<ListDirectMessagesResponse> {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    if (!workspace || !(await this.access.getWorkspaceRole({ id: userId }, workspace.id))) {
+      throw apiError(404, 'workspace.not_found');
+    }
+    return ListDirectMessagesResponseSchema.parse(
+      await this.repository.listDirectMessages(workspace.id, userId),
+    );
+  }
+
+  /**
+   * Opens, or creates on first use, the DM of the caller and another active member (UL-181). A new
+   * DM is announced to both participants' live sessions after the commit (ADR-0006).
+   */
+  async openDirectMessage(
+    slug: WorkspaceSlugParams['slug'],
+    actorId: string,
+    targetId: string,
+  ): Promise<OpenDirectMessageResponse> {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    const userId = actorId.toLowerCase();
+    const peerId = targetId.toLowerCase();
+    if (!workspace) throw apiError(404, 'workspace.not_found');
+
+    const result = await this.repository.openDirectMessage(workspace.id, userId, peerId);
+    if (result === 'workspace_not_found') throw apiError(404, 'workspace.not_found');
+    if (result === 'self') throw apiError(403, 'channel.dm_self');
+    if (result === 'peer_not_found') throw apiError(404, 'workspace.member_not_found');
+    if (result === null) throw new Error('Direct message open returned no result');
+    if (result.created) {
+      await this.realtime.publishToChannel(result.channelId, DIRECT_MESSAGES_CHANGED_EVENT, {
+        workspaceSlug: slug,
+      });
+    }
+    return { channelId: result.channelId };
   }
 
   async createChannel(
@@ -192,9 +235,14 @@ export class ChannelsService {
       throw apiError(404, 'channel.not_found');
     }
     const canManageChannel = await this.access.can({ id: userId }, 'channel.manage', { channel });
+    const directMessagePeer =
+      channel.type === 'DM'
+        ? await this.repository.findDirectMessagePeer(workspace.id, channel.id, userId)
+        : undefined;
     return ChannelDetailsResponseSchema.parse({
       ...toResponse(channel),
       canManageChannel,
+      ...(directMessagePeer ? { directMessagePeer } : {}),
     });
   }
 

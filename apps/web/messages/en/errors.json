@@ -93,6 +93,7 @@
       "key_invalid": "Expected a ticket key like UL-12."
     },
     "channel": {
+      "dm_self": "You cannot open a direct message with yourself.",
       "not_found": "Channel not found.",
       "name_taken": "This name is already taken. Choose another one.",
       "create_forbidden": "Only project members can create channels.",

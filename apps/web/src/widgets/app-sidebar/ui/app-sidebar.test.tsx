@@ -44,6 +44,23 @@ afterEach(() => {
 });
 
 describe('AppSidebar', () => {
+  it('links to a direct message by the other participant’s name', async () => {
+    const channelId = '019a8f00-0000-7000-8000-000000000004';
+    params = { workspaceSlug: 'nav-team' };
+    pathname = `/workspaces/nav-team/channels/${channelId}`;
+    server.use(
+      http.get('*/api/workspaces/nav-team/direct-messages', () =>
+        HttpResponse.json([{ channelId, peer: { name: 'Maria', active: true } }]),
+      ),
+    );
+    renderRu(<AppSidebar />);
+
+    const section = screen.getByRole('region', { name: 'Личные сообщения' });
+    const link = await within(section).findByRole('link', { name: 'Maria' });
+    expect(link).toHaveAttribute('href', pathname);
+    expect(link).toHaveAttribute('aria-current', 'page');
+  });
+
   it('renders the workspace switcher and navigation', () => {
     pathname = '/workspaces';
     renderRu(<AppSidebar />);

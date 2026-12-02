@@ -86,6 +86,38 @@ describe('ChannelView', () => {
     expect(screen.getByRole('status', { name: 'Loading the channel' })).toBeInTheDocument();
   });
 
+  it.each([
+    [true, 'the composer'],
+    [false, 'a read-only notice instead of the composer'],
+  ])('titles a DM by the other participant (active %s) and shows %s', async (active) => {
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`, () =>
+        HttpResponse.json({
+          id: CHANNEL_ID,
+          name: '',
+          description: '',
+          type: 'DM',
+          archivedAt: null,
+          canManageChannel: false,
+          directMessagePeer: { userId: uuidv7(), name: 'Мария', active },
+        }),
+      ),
+    );
+    renderWithApi(view());
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Мария' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /members|settings/i })).not.toBeInTheDocument();
+    const composer = screen.queryByRole('textbox');
+    const notice = screen.queryByText(/no longer active in this workspace/);
+    if (active) {
+      expect(composer).toBeInTheDocument();
+      expect(notice).not.toBeInTheDocument();
+    } else {
+      expect(composer).not.toBeInTheDocument();
+      expect(notice).toHaveAttribute('role', 'status');
+    }
+  });
+
   it('loads the private channel roster when the members dialog opens', async () => {
     const channel = await postChannel({ name: 'релизы', type: 'PRIVATE' });
     const readRoster = vi.fn(() =>

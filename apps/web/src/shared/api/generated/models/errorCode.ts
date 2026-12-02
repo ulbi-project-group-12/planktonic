@@ -67,6 +67,7 @@ export const ErrorCode = {
   taskwrite_forbidden: 'task.write_forbidden',
   ticketkey_invalid: 'ticket.key_invalid',
   channelnot_found: 'channel.not_found',
+  channeldm_self: 'channel.dm_self',
   channelname_taken: 'channel.name_taken',
   channelcreate_forbidden: 'channel.create_forbidden',
   channelinvite_forbidden: 'channel.invite_forbidden',

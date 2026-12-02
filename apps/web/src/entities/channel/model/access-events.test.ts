@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CHANNEL_REMOVED_EVENT } from '@app/contracts';
+import { CHANNEL_REMOVED_EVENT, DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
 import {
   createQueryClient,
   getChannelGetByIdQueryKey,
+  getChannelListDirectMessagesQueryKey,
   getChannelListMembersQueryKey,
   getChannelListQueryKey,
   getMessagesListQueryKey,
@@ -17,6 +18,7 @@ function seeded() {
   const queryClient = createQueryClient({ retry: false });
   const keys = {
     list: getChannelListQueryKey('team', 'WEB'),
+    directMessages: getChannelListDirectMessagesQueryKey('team'),
     lostDetail: getChannelGetByIdQueryKey('team', LOST),
     keptDetail: getChannelGetByIdQueryKey('team', KEPT),
     lostFeed: getMessagesListQueryKey(LOST, { limit: '50' }),
@@ -35,6 +37,7 @@ describe('applyChannelRemoved', () => {
 
     const state = (key: readonly unknown[]) => queryClient.getQueryState(key);
     expect(state(keys.list)?.isInvalidated).toBe(true);
+    expect(state(keys.directMessages)?.isInvalidated).toBe(true);
     expect(state(keys.lostDetail)?.isInvalidated).toBe(true);
     expect(state(keys.lostFeed)).toBeUndefined();
     expect(state(keys.lostMembers)).toBeUndefined();
@@ -87,6 +90,23 @@ describe('subscribeToChannelAccess', () => {
     });
     unsubscribe();
     expect(count()).toBe(0);
+  });
+
+  it('refreshes only the relevant direct-message list when a conversation opens', async () => {
+    const { socket, emit } = fakeSocket();
+    const { queryClient, keys } = seeded();
+    const other = getChannelListDirectMessagesQueryKey('other-team');
+    queryClient.setQueryData(other, []);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit(DIRECT_MESSAGES_CHANGED_EVENT, { workspaceSlug: 'team' });
+
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(keys.directMessages)?.isInvalidated).toBe(true);
+    });
+    expect(queryClient.getQueryState(other)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(false);
+    unsubscribe();
   });
 
   it('refetches the channel lists on a reconnect, when a channel:removed may have been missed', async () => {

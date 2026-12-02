@@ -75,10 +75,20 @@ import type {
   ChannelList400,
   ChannelList401,
   ChannelList404,
+  ChannelListDirectMessages200Item,
+  ChannelListDirectMessages400,
+  ChannelListDirectMessages401,
+  ChannelListDirectMessages404,
   ChannelListMembers200,
   ChannelListMembers400,
   ChannelListMembers401,
   ChannelListMembers404,
+  ChannelOpenDirectMessage200,
+  ChannelOpenDirectMessage400,
+  ChannelOpenDirectMessage401,
+  ChannelOpenDirectMessage403,
+  ChannelOpenDirectMessage404,
+  ChannelOpenDirectMessageBody,
   ChannelRemoveMember400,
   ChannelRemoveMember401,
   ChannelRemoveMember403,
@@ -870,6 +880,281 @@ export const useAuthVerifyEmailLink = <
   TContext
 > => {
   return useMutation(getAuthVerifyEmailLinkMutationOptions(options), queryClient);
+};
+
+export const getChannelListDirectMessagesUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/direct-messages`;
+};
+
+/**
+ * @summary List direct messages
+ */
+export const channelListDirectMessages = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelListDirectMessages200Item[]> => {
+  return apiFetch<ChannelListDirectMessages200Item[]>(getChannelListDirectMessagesUrl(slug), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getChannelListDirectMessagesQueryKey = (slug: string) => {
+  return [`/api/workspaces/${slug}/direct-messages`] as const;
+};
+
+export const getChannelListDirectMessagesQueryOptions = <
+  TData = Awaited<ReturnType<typeof channelListDirectMessages>>,
+  TError = ErrorType<
+    ChannelListDirectMessages400 | ChannelListDirectMessages401 | ChannelListDirectMessages404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListDirectMessages>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getChannelListDirectMessagesQueryKey(slug);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof channelListDirectMessages>>> = ({
+    signal,
+  }) => channelListDirectMessages(slug, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof channelListDirectMessages>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ChannelListDirectMessagesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof channelListDirectMessages>>
+>;
+export type ChannelListDirectMessagesQueryError = ErrorType<
+  ChannelListDirectMessages400 | ChannelListDirectMessages401 | ChannelListDirectMessages404
+>;
+
+/** @summary List direct messages */
+export function useChannelListDirectMessages<
+  TData = Awaited<ReturnType<typeof channelListDirectMessages>>,
+  TError = ErrorType<
+    ChannelListDirectMessages400 | ChannelListDirectMessages401 | ChannelListDirectMessages404
+  >,
+>(
+  slug: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListDirectMessages>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelListDirectMessages>>,
+          TError,
+          Awaited<ReturnType<typeof channelListDirectMessages>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List direct messages */
+export function useChannelListDirectMessages<
+  TData = Awaited<ReturnType<typeof channelListDirectMessages>>,
+  TError = ErrorType<
+    ChannelListDirectMessages400 | ChannelListDirectMessages401 | ChannelListDirectMessages404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListDirectMessages>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelListDirectMessages>>,
+          TError,
+          Awaited<ReturnType<typeof channelListDirectMessages>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List direct messages */
+export function useChannelListDirectMessages<
+  TData = Awaited<ReturnType<typeof channelListDirectMessages>>,
+  TError = ErrorType<
+    ChannelListDirectMessages400 | ChannelListDirectMessages401 | ChannelListDirectMessages404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListDirectMessages>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List direct messages */
+export function useChannelListDirectMessages<
+  TData = Awaited<ReturnType<typeof channelListDirectMessages>>,
+  TError = ErrorType<
+    ChannelListDirectMessages400 | ChannelListDirectMessages401 | ChannelListDirectMessages404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListDirectMessages>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getChannelListDirectMessagesQueryOptions(slug, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getChannelOpenDirectMessageUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/direct-messages`;
+};
+
+/**
+ * @summary Open a direct message
+ */
+export const channelOpenDirectMessage = async (
+  slug: string,
+  channelOpenDirectMessageBody: ChannelOpenDirectMessageBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelOpenDirectMessage200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ChannelOpenDirectMessage200>(getChannelOpenDirectMessageUrl(slug), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(channelOpenDirectMessageBody),
+  });
+};
+
+export const getChannelOpenDirectMessageMutationKey = () => ['channelOpenDirectMessage'] as const;
+
+export const getChannelOpenDirectMessageMutationOptions = <
+  TError = ErrorType<
+    | ChannelOpenDirectMessage400
+    | ChannelOpenDirectMessage401
+    | ChannelOpenDirectMessage403
+    | ChannelOpenDirectMessage404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelOpenDirectMessage>>,
+    TError,
+    ChannelOpenDirectMessageMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelOpenDirectMessage>>,
+  TError,
+  ChannelOpenDirectMessageMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelOpenDirectMessageMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelOpenDirectMessage>>,
+    ChannelOpenDirectMessageMutationVariables
+  > = (props) => {
+    const { slug, data } = props ?? {};
+
+    return channelOpenDirectMessage(slug, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelOpenDirectMessageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof channelOpenDirectMessage>>
+>;
+export type ChannelOpenDirectMessageMutationBody = ChannelOpenDirectMessageBody;
+export type ChannelOpenDirectMessageMutationError = ErrorType<
+  | ChannelOpenDirectMessage400
+  | ChannelOpenDirectMessage401
+  | ChannelOpenDirectMessage403
+  | ChannelOpenDirectMessage404
+>;
+export type ChannelOpenDirectMessageMutationVariables = {
+  slug: string;
+  data: ChannelOpenDirectMessageBody;
+};
+
+/** @summary Open a direct message */
+export const useChannelOpenDirectMessage = <
+  TError = ErrorType<
+    | ChannelOpenDirectMessage400
+    | ChannelOpenDirectMessage401
+    | ChannelOpenDirectMessage403
+    | ChannelOpenDirectMessage404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelOpenDirectMessage>>,
+      TError,
+      ChannelOpenDirectMessageMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelOpenDirectMessage>>,
+  TError,
+  ChannelOpenDirectMessageMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelOpenDirectMessageMutationOptions(options), queryClient);
 };
 
 export const getChannelCreateUrl = (slug: string, key: string) => {

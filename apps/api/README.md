@@ -110,6 +110,13 @@ A database health ping goes controller → service → an indicator in `src/core
   no separate `assertCanWrite`: a write path takes this pair and passes its own error code.
 - **Manage** (rename, describe, archive, invite, remove members): `can(user, 'channel.manage')`,
   re-checked inside the transaction with `canManageChannel` the same way.
+- **Direct messages** (UL-181): a `DM` is a channel without a project whose two `channel_members`
+  are its only readers; workspace admins and owners do not see it. `dm_key` (workspace id plus the
+  two sorted user ids) is unique, so `POST /api/workspaces/:slug/direct-messages` returns the same
+  channel to both people, also when both open it at once: the loser of the insert race reads the
+  winner in a new transaction. Writing to a DM also needs the other participant to be active and
+  still in the workspace; without them the history stays readable. A DM is never manageable
+  (`PATCH` answers 403), and invites and the roster answer 404 for it.
 
 ## Environment
 
@@ -189,6 +196,8 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   (`WorkspaceService.removeMember`) send `channel:removed { channelIds }` to the user's room, so
   their open tabs drop the channels. For the workspace it lists only channels the user could read
   before the removal. It is a UI hint; access does not depend on it;
+- a new direct message sends `direct-messages:changed { workspaceSlug }` through
+  `publishToChannel` of that DM, so only its two participants get it and refetch their DM list;
 - logout and refresh-token reuse revoke the session and disconnect its `session:{id}` sockets (this
   replica at once, the others through the adapter), also when a logout or refresh presents a token
   of a session already revoked for that user (an earlier cleanup may have died or failed); the

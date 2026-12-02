@@ -18,6 +18,8 @@
     "submit": "Create channel"
   },
   "view": {
+    "directMessage": "Direct message",
+    "directMessageUnavailable": "This person is no longer active in this workspace. You can still read the conversation.",
     "loading": "Loading the channel",
     "inWorkspace": "In workspace {workspace}",
     "archived": "Archived",
