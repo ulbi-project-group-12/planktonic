@@ -193,11 +193,14 @@ describe('subscribeToChannelAccess', () => {
     await vi.waitFor(() => {
       expect(pending.answers).toHaveLength(2);
     });
-    pending.answers[0]!({ active: true });
+    // The fresh answer lands first, then the stale one: the cancelled load must not overwrite it.
     pending.answers[1]!({ active: false });
     await vi.waitFor(() => {
       expect(queryClient.getQueryData(dm)).toEqual({ active: false });
     });
+    pending.answers[0]!({ active: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queryClient.getQueryData(dm)).toEqual({ active: false });
     expect(loaded.answers).toHaveLength(0);
 
     unsubscribe();
@@ -222,11 +225,14 @@ describe('subscribeToChannelAccess', () => {
     await vi.waitFor(() => {
       expect(pending.answers).toHaveLength(2);
     });
-    pending.answers[0]!({ type: 'DM', active: true });
+    // The fresh answer lands first, then the stale one: the cancelled load must not overwrite it.
     pending.answers[1]!({ type: 'DM', active: false });
     await vi.waitFor(() => {
       expect(queryClient.getQueryData(dm)).toEqual({ type: 'DM', active: false });
     });
+    pending.answers[0]!({ type: 'DM', active: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queryClient.getQueryData(dm)).toEqual({ type: 'DM', active: false });
     // A loaded public channel detail is not refetched.
     expect(loaded.answers).toHaveLength(0);
     expect(queryClient.getQueryState(getChannelGetByIdQueryKey('team', KEPT))?.isInvalidated).toBe(
