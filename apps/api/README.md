@@ -96,6 +96,21 @@ STACK §3.1 layering, enforced by the `nest()` ESLint preset (`packages/config/R
 A database health ping goes controller → service → an indicator in `src/core/prisma`, as
 `modules/health` shows.
 
+## Access checks
+
+`AccessService` (`src/core/access`) is the one place that decides channel access (ADR-0002):
+
+- **Read**: `assertCanRead(user, channelId)` answers 404 for a channel the caller may not see, so
+  its existence does not leak. Lists filter by the same rule in SQL (`readableBy`).
+- **Write** (new messages today; edits, reactions, threads and uploads later): reading plus an
+  active channel. A write path checks it twice: `can(user, 'channel.message.send', { channel })`
+  before its transaction (403 `message.send_forbidden`), then `canSendMessageFacts` on the facts it
+  re-reads inside the transaction under row locks (channel `FOR UPDATE` first, memberships
+  `FOR SHARE`), so a removal or an archive cannot slip between the check and the write. There is
+  no separate `assertCanWrite`: a write path takes this pair and passes its own error code.
+- **Manage** (rename, describe, archive, invite, remove members): `can(user, 'channel.manage')`,
+  re-checked inside the transaction with `canManageChannel` the same way.
+
 ## Environment
 
 `src/core/config/env.ts` validates the environment with zod at startup. A failure names the

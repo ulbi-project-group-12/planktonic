@@ -366,6 +366,9 @@ One Socket.IO client per tab, owned by the session, not by a page:
   the server dropped, so `src/shared/api/socket.ts` does: after `auth.unauthorized` it refreshes
   the access token and connects again (a rejected refresh ends the session), after
   `service.unavailable` or a server-side drop it retries with a delay of 1 s doubling up to 30 s.
+- A handshake the server never answers is given up after `HANDSHAKE_TIMEOUT_MS` (20 s from the
+  moment the transport opened; Socket.IO's own `timeout` covers opening the transport only): the
+  state reads `offline` and the attempt is retried with the same backoff.
 - `<ConnectionIndicator />` (`features/connection-status`) shows the state in the app header: a
   dot and text on desktop, the dot alone on a phone. It is a plain, temporary indicator; the
   banner is UL-186.
@@ -388,6 +391,12 @@ the channel's last one leaves no `seq` gap to notice, so an open feed also refet
 tab becomes visible or focused (`refetchOnWindowFocus: 'always'`, even within `staleTime`) and
 every 60 s while visible (`FEED_RECOVERY_INTERVAL_MS`; a hidden tab does not poll; ADR-0006
 amendment). The seq-based catch-up is UL-186.
+
+The sender's own `POST` 201 goes into the same cache by the same rule, so it shows at once and
+reads nothing more unless its `seq` sits above a gap (then the page is refetched). The feed follows
+a new message to the newest end only while the reader is already there (within 48 px) or has just
+sent it; someone reading older messages keeps their place and gets a "New messages" button, which
+goes away when they reach the end.
 
 `channel:removed` (ADR-0006) is handled app-wide by `useChannelAccessEvents` (`entities/channel`,
 mounted in `ApiProviders` while somebody is signed in): channel lists and the lost channel refetch,

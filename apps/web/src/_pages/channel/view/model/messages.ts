@@ -60,9 +60,29 @@ function refetchMessages(queryClient: QueryClient, channelId: string): void {
 }
 
 /**
- * Patches the open channel's newest-page cache from one wire payload. Invalid payloads and other
- * channels are ignored. A seq above a gap means an event was lost on a live connection: the new
- * message is still shown, and the page is refetched so the hole does not stay until a reload.
+ * Puts one confirmed message (a live `message:new` or the sender's own 201) into the newest-page
+ * cache. A seq above a gap means something before it never reached this client (an event lost on
+ * a live connection, or posted while the socket was down): the message is still shown, and the
+ * page is refetched so the hole does not stay until a reload. Without a cached page there is
+ * nothing to patch, so the page is read.
+ */
+function applyMessage(queryClient: QueryClient, channelId: string, message: MessageResponse): void {
+  const queryKey = messagesQueryKey(channelId);
+  const page = queryClient.getQueryData<MessagesList200>(queryKey);
+  if (!page) {
+    refetchMessages(queryClient, channelId);
+    return;
+  }
+  const gap = isSeqGap(page.messages, message, page.messages.length === 0 ? '0' : null);
+  queryClient.setQueryData<MessagesList200>(queryKey, (current) =>
+    current ? insertMessage(current, message) : current,
+  );
+  if (gap) refetchMessages(queryClient, channelId);
+}
+
+/**
+ * Patches the open channel's newest-page cache from one wire payload (`applyMessage`). Invalid
+ * payloads and other channels are ignored.
  */
 export function applyMessageNewEvent(
   queryClient: QueryClient,
@@ -76,18 +96,7 @@ export function applyMessageNewEvent(
   }
   const { message } = parsed.data;
   if (message.channelId !== channelId) return;
-
-  const queryKey = messagesQueryKey(channelId);
-  const page = queryClient.getQueryData<MessagesList200>(queryKey);
-  if (!page) {
-    refetchMessages(queryClient, channelId);
-    return;
-  }
-  const gap = isSeqGap(page.messages, message, page.messages.length === 0 ? '0' : null);
-  queryClient.setQueryData<MessagesList200>(queryKey, (current) =>
-    current ? insertMessage(current, message) : current,
-  );
-  if (gap) refetchMessages(queryClient, channelId);
+  applyMessage(queryClient, channelId, message);
 }
 
 /**
@@ -161,21 +170,18 @@ export function useChannelMessages(channelId: string) {
 }
 
 /**
- * Sends one message and inserts the canonical 201 answer into the newest-page cache. The query is
- * invalidated as well: the optimistic-looking cache write makes the answer visible at once, while
- * the refetch reconciles it with anything another member posted meanwhile. `mergeMessages` keeps
- * this copy and the sender's own `message:new` one row.
+ * Sends one message and inserts the canonical 201 answer into the newest-page cache, so it shows
+ * at once. No extra read follows: what others posted before it either is already in the feed or
+ * shows up as a seq gap below the answer, which refetches the page (`applyMessage`); what they post
+ * after it arrives live, or with the refetch on the next `connect`. `mergeMessages` keeps this copy
+ * and the sender's own `message:new` one row.
  */
 export function useSendMessage(channelId: string) {
   const queryClient = useQueryClient();
   return useMessagesCreate({
     mutation: {
       onSuccess: (message) => {
-        const queryKey = messagesQueryKey(channelId);
-        queryClient.setQueryData<MessagesList200>(queryKey, (page) =>
-          page ? insertMessage(page, message) : page,
-        );
-        refetchMessages(queryClient, channelId);
+        applyMessage(queryClient, channelId, message);
       },
     },
   });

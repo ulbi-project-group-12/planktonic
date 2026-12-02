@@ -476,6 +476,21 @@ older line would move it backwards, so deploys always name an explicit version (
      migration back, so schema changes follow **expand/contract**: add nullable or defaulted
      columns and new tables in one release, drop or rename the old ones only in a later release,
      so the previous tag still works on the new schema.
+  4. **A failed migration blocks every later deploy.** Prisma keeps it recorded as failed, and
+     `prisma migrate deploy` then stops with `P3009` from any tag, the rollback tag included,
+     until the record is settled. Check what the failed SQL really changed and undo it by hand
+     (details in [docs/prod-compose.md](docs/prod-compose.md#when-a-migration-fails)), then mark
+     it rolled back. Run it inside the `migrate` service of the **failed** release
+     (`APP_VERSION=<failed-tag>`: only that image contains the migration), under the deploy lock
+     so no deploy runs meanwhile:
+
+     ```sh
+     ssh deploy@<server-ip>
+     cd /opt/app/prod
+     flock -w 60 ../.prod.deploy.lock env APP_VERSION=<failed-tag> docker compose -f compose.prod.yml -f compose.prod.server.yml run --rm --no-deps migrate node_modules/.bin/prisma migrate resolve --rolled-back <migration-name>
+     ```
+
+     The next deploy (the fixed release, or the rollback tag) then migrates normally.
 - **Never push images to GHCR from a laptop.** The first push must come from `release.yml`, or the
   package is not linked to the repository and the workflow loses push access.
 - **Release branches are kept.** `release/x.y` is where hotfixes land, and once the rulesets are

@@ -34,12 +34,24 @@ export function ChannelInviteForm({
   const failure = invite.isError ? (
     <Alert palette="danger" title={t('createInviteFailed')} description={errorText(invite.error)} />
   ) : null;
+  const created = invite.isSuccess ? (
+    <InvitationLink
+      key={invite.data.id}
+      path={routes.channelInvite(workspaceSlug, channelId, invite.data.id)}
+    />
+  ) : null;
+  const refetchRoster = () =>
+    queryClient.invalidateQueries({
+      queryKey: getChannelListMembersQueryKey(workspaceSlug, channelId),
+    });
 
-  // The reason stays on screen when the refetch after a refusal leaves nobody to invite.
+  // The reason of a refusal, or the link just created, stays on screen when the refetch that
+  // follows leaves nobody to invite.
   if (candidates.length === 0) {
     return (
       <div className="flex flex-col gap-2 pb-3">
         {failure}
+        {created}
         <Typography size="caption" color="text-secondary">
           {t('allJoined')}
         </Typography>
@@ -56,13 +68,16 @@ export function ChannelInviteForm({
         invite.mutate(
           { slug: workspaceSlug, channelId, data: { recipientId: selected.userId } },
           {
+            // The roster may have changed since the window opened (someone accepted an earlier
+            // invitation, left the project): read it again after every answer that says so.
+            onSuccess: () => {
+              void refetchRoster();
+            },
             onError: (error) => {
               // 404 (recipient left the project) and 409 (already a member): the roster and the
               // candidates are stale, so read them again.
               if (hasApiStatus(error, 404) || hasApiStatus(error, 409)) {
-                void queryClient.invalidateQueries({
-                  queryKey: getChannelListMembersQueryKey(workspaceSlug, channelId),
-                });
+                void refetchRoster();
               }
             },
           },
@@ -93,12 +108,7 @@ export function ChannelInviteForm({
         </Button>
       </div>
       {failure}
-      {invite.isSuccess ? (
-        <InvitationLink
-          key={invite.data.id}
-          path={routes.channelInvite(workspaceSlug, channelId, invite.data.id)}
-        />
-      ) : null}
+      {created}
     </form>
   );
 }

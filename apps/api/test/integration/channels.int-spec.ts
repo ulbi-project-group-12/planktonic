@@ -345,6 +345,113 @@ describe('DELETE /api/workspaces/:slug/channels/:channelId/members/:userId', () 
   });
 });
 
+describe('private channel boundary on the channel endpoints (ADR-0002 §4)', () => {
+  /**
+   * A PRIVATE channel created by `member` (its only channel member and ADMIN), plus every admin
+   * role that is in the project but not in the channel: the workspace OWNER (the seeded author),
+   * a workspace ADMIN added to the project, and a project ADMIN. None of them may see it.
+   */
+  async function setupAdminsOutsideChannel() {
+    const { workspace, project, member, wsAdmin } = await setupProject();
+    const projectAdmin = await createUser('project-admin');
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: projectAdmin.id, role: WsRole.MEMBER },
+    });
+    await stand.prisma.projectMember.createMany({
+      data: [
+        { projectId: project.id, userId: projectAdmin.id, role: ProjectRole.ADMIN },
+        { projectId: project.id, userId: wsAdmin.id, role: ProjectRole.MEMBER },
+      ],
+    });
+    const channel = await createChannel(member.id, { name: 'Private', type: 'PRIVATE' });
+    return {
+      member,
+      channel,
+      admins: [
+        ['workspace OWNER', DEFAULT_AUTHOR_ID],
+        ['workspace ADMIN', wsAdmin.id],
+        ['project ADMIN', projectAdmin.id],
+      ] as const,
+    };
+  }
+
+  it('answers 404 to project and workspace admins who are not channel members', async () => {
+    const { member, channel, admins } = await setupAdminsOutsideChannel();
+    const invited = await api(member.id, `${byId(channel.id)}/invites`, {
+      body: { recipientId: DEFAULT_AUTHOR_ID },
+    });
+    expect(invited.status).toBe(201);
+    const invite = ChannelInviteResponseSchema.parse(await invited.json());
+
+    for (const [label, userId] of admins) {
+      const listed = await api(userId, LIST);
+      expect(listed.status, label).toBe(200);
+      expect(ListChannelsResponseSchema.parse(await listed.json()), label).toEqual([]);
+
+      const requests = [
+        api(userId, byId(channel.id)),
+        api(userId, `${byId(channel.id)}/members`),
+        api(userId, `${byId(channel.id)}/invites`, { body: { recipientId: member.id } }),
+        api(userId, `${byId(channel.id)}/members/${member.id}`, { method: 'DELETE' }),
+        api(userId, byId(channel.id), { method: 'PATCH', body: { name: 'Taken over' } }),
+      ];
+      for (const response of await Promise.all(requests)) {
+        expect(response.status, `${label} ${response.url}`).toBe(404);
+        expect(await response.json(), label).toMatchObject({ code: 'channel.not_found' });
+      }
+    }
+    // Only the recipient may accept; the project ADMIN cannot take the owner's invitation.
+    const [, , [, projectAdminId]] = admins;
+    const accept = `${byId(channel.id)}/invites/${invite.id}/accept`;
+    expect((await api(projectAdminId, accept, { body: {} })).status).toBe(404);
+
+    expect(
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: channel.id },
+        select: { userId: true },
+      }),
+    ).toEqual([{ userId: member.id }]);
+    expect((await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } })).name).toBe(
+      'Private',
+    );
+  });
+
+  it('answers 404 on the new endpoints under a foreign workspace slug', async () => {
+    const { member, channel } = await setupAdminsOutsideChannel();
+    // Both users belong to the other workspace too, so only the slug is wrong.
+    await stand.prisma.workspace.create({
+      data: {
+        name: 'Other',
+        slug: 'other',
+        members: {
+          create: [
+            { userId: member.id, role: WsRole.OWNER },
+            { userId: DEFAULT_AUTHOR_ID, role: WsRole.MEMBER },
+          ],
+        },
+      },
+    });
+    const invited = await api(member.id, `${byId(channel.id)}/invites`, {
+      body: { recipientId: DEFAULT_AUTHOR_ID },
+    });
+    expect(invited.status).toBe(201);
+    const invite = ChannelInviteResponseSchema.parse(await invited.json());
+    const foreign = byId(channel.id, 'other');
+
+    const requests = [
+      api(member.id, `${foreign}/members`),
+      api(member.id, `${foreign}/invites`, { body: { recipientId: DEFAULT_AUTHOR_ID } }),
+      api(member.id, `${foreign}/members/${DEFAULT_AUTHOR_ID}`, { method: 'DELETE' }),
+      api(DEFAULT_AUTHOR_ID, `${foreign}/invites/${invite.id}/accept`, { body: {} }),
+    ];
+    for (const response of await Promise.all(requests)) {
+      expect(response.status, response.url).toBe(404);
+    }
+    expect(await stand.prisma.channelMember.count({ where: { channelId: channel.id } })).toBe(1);
+    expect(await stand.prisma.channelInvite.count({ where: { id: invite.id } })).toBe(1);
+  });
+});
+
 it('does not restore private channel access after a removed workspace member rejoins', async () => {
   const { member, project, channel, path } = await setupInvite();
   expect((await api(member.id, path, { body: {} })).status).toBe(200);

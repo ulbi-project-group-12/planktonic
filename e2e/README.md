@@ -13,6 +13,14 @@ pnpm --filter @app/e2e exec playwright install chromium
 pnpm e2e
 ```
 
+Playwright keeps its browsers in one cache shared by every project on the machine
+(`~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux). `playwright install`
+can delete from it browser builds it considers unused, including one another project's Playwright
+version still needs; if that project then cannot find its browser, run its own
+`playwright install` again. To keep this
+project's browsers apart, set `PLAYWRIGHT_BROWSERS_PATH` to a directory of your own for both the
+install and the run.
+
 `pnpm e2e` is safe to run beside a normal development setup. It:
 
 - starts the compose services when they are not already running (never with `-v`, so no volume is
@@ -111,3 +119,10 @@ In CI the `e2e` job uploads the report and test results as the `playwright-e2e-a
 artifact when the job fails. Download that artifact first; do not debug only by retrying the job.
 The CI job is intentionally not a required merge check yet. It becomes required only after the
 lead has seen it run stably for about a week.
+
+To keep CI cheap the `e2e` job runs on a pull request only when the `e2e-changes` job finds a
+change it covers (`scripts/e2e-changed.mjs`, tested in `pnpm test:root`): `apps/`, `packages/`,
+`e2e/`, `scripts/e2e.mjs`, the CI workflow and setup action, or what installs the workspace
+(`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `turbo.json`, `.nvmrc`). Markdown never
+counts, and a file renamed out of a covered path counts by its old path. A docs-only pull request
+shows `e2e` as skipped. Every push to `main` runs it. The Chromium download is cached per Playwright version; a cache hit still installs the system libraries it needs.

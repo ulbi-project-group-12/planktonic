@@ -8,6 +8,7 @@ import {
   CHANNEL_MESSAGES_LIMIT,
   subscribeToChannelMessages,
   useChannelMessages,
+  useSendMessage,
 } from './messages';
 import { createQueryClient, getMessagesListQueryKey, type AppSocket } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
@@ -163,6 +164,51 @@ describe('useChannelMessages', () => {
 
     const page = queryClient.getQueryData<{ messages: MessageResponse[] }>(queryKey());
     expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3']);
+  });
+});
+
+describe('useSendMessage', () => {
+  let send: ReturnType<typeof useSendMessage> | undefined;
+  function SendProbe() {
+    send = useSendMessage(CHANNEL);
+    return null;
+  }
+
+  async function sendAnswered(answer: MessageResponse, cached: MessageResponse[]) {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), { messages: cached, hasMore: false });
+    const reads = vi.fn(() => HttpResponse.json({ messages: cached, hasMore: false }));
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json(answer, { status: 201 }),
+      ),
+      http.get(`*/api/channels/${CHANNEL}/messages`, reads),
+    );
+    renderWithApi(createElement(SendProbe), { queryClient });
+    await send?.mutateAsync({
+      channelId: CHANNEL,
+      data: { clientMsgId: answer.clientMsgId, body: answer.body },
+    });
+    return { queryClient, reads };
+  }
+
+  it('shows its own message at once without reading the page again', async () => {
+    const { queryClient, reads } = await sendAnswered(msg(2), [msg(1)]);
+
+    const page = queryClient.getQueryData<{ messages: MessageResponse[] }>(queryKey());
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+    expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(false);
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it('reads the page again when its own seq shows a message it never got', async () => {
+    const { queryClient } = await sendAnswered(msg(3), [msg(1)]);
+
+    const page = queryClient.getQueryData<{ messages: MessageResponse[] }>(queryKey());
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '3']);
+    await waitFor(() => {
+      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
+    });
   });
 });
 

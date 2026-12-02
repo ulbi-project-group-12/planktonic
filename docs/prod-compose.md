@@ -168,6 +168,11 @@ previous api is still running (`scripts/deploy.sh` stopped before touching it); 
      node_modules/.bin/prisma migrate resolve --rolled-back <migration_name>   # or --applied
    ```
 
+   Run it from the **failed** release's image (prefix `APP_VERSION=<failed-tag>`): after a
+   failed deploy `.env` names the previous tag again, and that image does not contain the new
+   migration. On the server add `-f compose.prod.server.yml` and `--no-deps`, and hold the deploy
+   lock; the exact command is in the README's Rollback section.
+
 3. Fix the migration in a new release if it was rolled back, then deploy again.
 
 Take a database backup before a release that carries a risky migration.
