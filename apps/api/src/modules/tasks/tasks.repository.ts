@@ -1,0 +1,142 @@
+import { Injectable } from '@nestjs/common';
+import type { CreateTaskRequest } from '@app/contracts';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+import {
+  type ColumnCategory,
+  type ProjectRole,
+  type WsRole,
+} from '../../generated/prisma/client.js';
+
+const BASE_COLUMNS = [
+  { name: 'TODO', category: 'TODO' },
+  { name: 'In progress', category: 'IN_PROGRESS' },
+  { name: 'Review', category: 'REVIEW' },
+  { name: 'Done', category: 'DONE' },
+] as const;
+
+export interface TaskRow {
+  id: string;
+  number: number;
+  title: string;
+  description: string;
+  version: number;
+  project: { key: string };
+  author: { id: string; name: string };
+  column: { category: ColumnCategory };
+}
+
+const taskInclude = {
+  project: { select: { key: true } },
+  author: { select: { id: true, name: true } },
+  column: { select: { category: true } },
+} as const;
+
+/** Prisma access for project tasks (STACK §3.1). */
+@Injectable()
+export class TasksRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  findWorkspaceBySlug(slug: string) {
+    return this.prisma.workspace.findUnique({ where: { slug }, select: { id: true } });
+  }
+
+  findProjectByKey(workspaceId: string, key: string) {
+    return this.prisma.project.findUnique({
+      where: { workspaceId_key: { workspaceId, key } },
+      select: { id: true, key: true },
+    });
+  }
+
+  /** The project-local list, oldest first. `id` is part of the row, not part of ordering. */
+  listByProject(projectId: string): Promise<TaskRow[]> {
+    return this.prisma.task.findMany({
+      where: { projectId },
+      include: taskInclude,
+      orderBy: { number: 'asc' },
+    });
+  }
+
+  /**
+   * Creates a task in the TODO column. The membership facts are re-read under row locks, then
+   * the project row itself hands out the number (`UPDATE ... RETURNING task_seq`) in the same
+   * transaction — concurrent creators serialize on that one row and can neither reuse nor skip a
+   * number because a validation or permission failure happens before the increment.
+   *
+   * Returns `undefined` when the workspace membership is gone (404), `'forbidden'` when the
+   * project membership or task write rule no longer holds (403), and the created row otherwise.
+   */
+  createTask(
+    workspaceId: string,
+    projectId: string,
+    { title, description }: CreateTaskRequest,
+    userId: string,
+    canWrite: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean,
+  ): Promise<TaskRow | undefined | 'forbidden'> {
+    return this.prisma.$transaction(async (tx) => {
+      const workspaceMembers = await tx.$queryRaw<{ role: WsRole }[]>`
+        SELECT role FROM workspace_members
+        WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
+        FOR SHARE
+      `;
+      if (workspaceMembers.length === 0) return undefined;
+
+      const projectMembers = await tx.$queryRaw<{ role: ProjectRole }[]>`
+        SELECT pm.role FROM project_members pm
+        JOIN users u ON u.id = pm.user_id
+        WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${userId}::uuid
+          AND u.deactivated_at IS NULL
+        FOR UPDATE OF pm FOR SHARE OF u
+      `;
+      const projectRole = projectMembers[0]?.role ?? null;
+      if (!canWrite(workspaceMembers[0]?.role ?? null, projectRole)) return 'forbidden';
+
+      const [project] = await tx.$queryRaw<{ key: string; task_seq: number }[]>`
+        UPDATE projects
+        SET task_seq = task_seq + 1
+        WHERE id = ${projectId}::uuid
+        RETURNING key, task_seq
+      `;
+      if (!project) return undefined;
+
+      let [todo] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM board_columns
+        WHERE project_id = ${projectId}::uuid AND category = 'TODO'
+      `;
+      if (!todo) {
+        // Columns cannot be removed through this slice, so a missing TODO means the project was
+        // written before the invariant existed or by a partial migration. The project row lock
+        // makes restoring it here deterministic. Categories are not unique: custom columns of the
+        // same category arrive in UL-306, so restore exactly the missing base rows.
+        const existing = await tx.boardColumn.findMany({
+          where: { projectId },
+          select: { category: true },
+        });
+        const missing = BASE_COLUMNS.filter(
+          (column) => !existing.some((row) => row.category === column.category),
+        );
+        if (missing.length > 0) {
+          await tx.boardColumn.createMany({
+            data: missing.map((column) => ({ projectId, ...column })),
+          });
+        }
+        [todo] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM board_columns
+          WHERE project_id = ${projectId}::uuid AND category = 'TODO'
+        `;
+      }
+      if (!todo) throw new Error(`Project ${projectId} has no TODO board column`);
+
+      return tx.task.create({
+        data: {
+          projectId,
+          number: project.task_seq,
+          title,
+          description,
+          authorId: userId,
+          columnId: todo.id,
+        },
+        include: taskInclude,
+      });
+    });
+  }
+}

@@ -52,6 +52,21 @@ export {
   UpdateProjectRequestSchema,
 } from './project.js';
 export {
+  type CreateTaskRequest,
+  CreateTaskRequestSchema,
+  type ListTasksResponse,
+  ListTasksResponseSchema,
+  TASK_DESCRIPTION_MAX_LENGTH,
+  TASK_KEY_PATTERN,
+  TASK_TITLE_MAX_LENGTH,
+  TaskDescriptionSchema,
+  type TaskResponse,
+  TaskResponseSchema,
+  type TaskStatus,
+  TaskStatusSchema,
+  TaskTitleSchema,
+} from './task.js';
+export {
   type CreateWorkspaceRequest,
   CreateWorkspaceRequestSchema,
   type ListWorkspacesResponse,

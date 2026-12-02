@@ -60,6 +60,18 @@ describe('POST /api/workspaces/:slug/projects', () => {
     );
     expect(conflict.issues[0]?.path).toBe('key');
     expect(await stand.prisma.project.count({ where: { workspaceId: workspace.id } })).toBe(1);
+    expect(
+      await stand.prisma.boardColumn.findMany({
+        where: { projectId: project.id },
+        select: { category: true },
+        orderBy: { category: 'asc' },
+      }),
+    ).toEqual([
+      { category: 'TODO' },
+      { category: 'IN_PROGRESS' },
+      { category: 'REVIEW' },
+      { category: 'DONE' },
+    ]);
     expect(await stand.prisma.projectMember.findMany()).toEqual([
       { projectId: project.id, userId: DEFAULT_AUTHOR_ID, role: ProjectRole.ADMIN },
     ]);

@@ -34,6 +34,8 @@ export type Permission =
   | 'workspace.invite.accept'
   | 'project.read'
   | 'project.update'
+  | 'project.task.read'
+  | 'project.task.write'
   | 'channel.read'
   | 'channel.message.send'
   | 'channel.create'
@@ -125,6 +127,19 @@ export class AccessService {
           invitation.email.toLowerCase() === verifiedEmail?.toLowerCase()) &&
         (await this.repository.isActiveUser(user.id))
       );
+    }
+
+    if (permission === 'project.task.read' || permission === 'project.task.write') {
+      const { workspaceId, projectId } = scope;
+      if (!workspaceId || !projectId) return false;
+      const workspaceRole = await this.getWorkspaceRole(user, workspaceId);
+      const projectRole =
+        workspaceRole === null
+          ? null
+          : await this.repository.findProjectRole(user.id, workspaceId, projectId);
+      return permission === 'project.task.write'
+        ? this.canWriteTaskFacts(workspaceRole, projectRole)
+        : this.canReadTaskFacts(workspaceRole, projectRole);
     }
 
     if (permission === 'channel.read') {
@@ -236,6 +251,16 @@ export class AccessService {
       return channelType === 'PUBLIC' || channelRole !== null;
     }
     return false;
+  }
+
+  /** Task visibility in this slice is project membership plus active workspace membership. */
+  canReadTaskFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
+    return workspaceRole !== null && projectRole !== null;
+  }
+
+  /** Creation follows the same project-membership row as reading; writer roles arrive later. */
+  canWriteTaskFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
+    return this.canReadTaskFacts(workspaceRole, projectRole);
   }
 
   /** The `project.create` row of the matrix for a role already read under a row lock. */

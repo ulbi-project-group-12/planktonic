@@ -13,6 +13,7 @@ import enProject from '../../../../messages/en/project.json';
 import enMembers from '../../../../messages/en/members.json';
 import enChannel from '../../../../messages/en/channel.json';
 import enChat from '../../../../messages/en/chat.json';
+import enTask from '../../../../messages/en/task.json';
 import ruCommon from '../../../../messages/ru/common.json';
 import ruLayout from '../../../../messages/ru/layout.json';
 import ruUi from '../../../../messages/ru/ui.json';
@@ -26,6 +27,7 @@ import ruProject from '../../../../messages/ru/project.json';
 import ruMembers from '../../../../messages/ru/members.json';
 import ruChannel from '../../../../messages/ru/channel.json';
 import ruChat from '../../../../messages/ru/chat.json';
+import ruTask from '../../../../messages/ru/task.json';
 
 /**
  * Every UI string, typed by the English catalog (the default locale): `useTranslations` and
@@ -46,6 +48,7 @@ export const enMessages = {
   members: enMembers,
   channel: enChannel,
   chat: enChat,
+  task: enTask,
 } satisfies Record<Namespace, unknown>;
 
 export type Messages = typeof enMessages;
@@ -66,5 +69,6 @@ export const messages: Record<Locale, Messages> = {
     members: ruMembers,
     channel: ruChannel,
     chat: ruChat,
+    task: ruTask,
   },
 };

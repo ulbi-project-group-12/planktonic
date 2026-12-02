@@ -1,0 +1,43 @@
+// Tasks and the minimal board columns they start in. Column position and wip limits belong to
+// the board slice (UL-293), custom columns to UL-306; this table fixes the category the list
+// displays.
+enum ColumnCategory {
+  TODO
+  IN_PROGRESS
+  REVIEW
+  DONE
+
+  @@map("column_category")
+}
+
+model BoardColumn {
+  id        String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  projectId String         @map("project_id") @db.Uuid
+  name      String
+  category  ColumnCategory
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks   Task[]
+
+  @@map("board_columns")
+}
+
+model Task {
+  id          String @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  projectId   String @map("project_id") @db.Uuid
+  /// Project-local task number handed out from projects.task_seq, never by max(number)+1.
+  number      Int
+  title       String
+  description String @default("")
+  authorId    String @map("author_id") @db.Uuid
+  columnId    String @map("column_id") @db.Uuid
+  version     Int    @default(1)
+
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author  User        @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  column  BoardColumn @relation(fields: [columnId], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, number])
+  @@index([columnId])
+  @@map("tasks")
+}

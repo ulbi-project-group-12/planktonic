@@ -1,0 +1,172 @@
+import { randomUUID } from 'node:crypto';
+import { ListTasksResponseSchema, TaskResponseSchema } from '@app/contracts';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { authorization } from './support/http.js';
+import { useStand } from './support/stand.js';
+
+const stand = useStand({ instances: ['test-api-1'], realtime: false });
+
+async function fixture() {
+  const unique = randomUUID().replaceAll('-', '').slice(0, 12);
+  const slug = `it-${unique}`;
+  const workspace = await stand.prisma.workspace.create({
+    data: {
+      name: slug,
+      slug,
+      members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
+      projects: {
+        create: {
+          key: 'WEB',
+          name: 'Website',
+          members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
+          boardColumns: {
+            create: [
+              { name: 'TODO', category: 'TODO' },
+              { name: 'In progress', category: 'IN_PROGRESS' },
+              { name: 'Review', category: 'REVIEW' },
+              { name: 'Done', category: 'DONE' },
+            ],
+          },
+        },
+      },
+    },
+    include: { projects: { select: { id: true, key: true } } },
+  });
+  return { workspace, project: workspace.projects[0]! };
+}
+
+async function createTask(slug: string, title: string, userId = DEFAULT_AUTHOR_ID) {
+  const app = stand.apps[0]!;
+  return fetch(`${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/tasks`, {
+    method: 'POST',
+    headers: {
+      authorization: await authorization(app, userId),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ title, description: `Details of ${title}` }),
+  });
+}
+
+async function listTasks(slug: string, userId = DEFAULT_AUTHOR_ID) {
+  const app = stand.apps[0]!;
+  return fetch(`${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/tasks`, {
+    headers: { authorization: await authorization(app, userId) },
+  });
+}
+
+describe('project tasks', () => {
+  it('creates a task in TODO and lists it with its project-local key and author', async () => {
+    const { workspace } = await fixture();
+    const response = await createTask(workspace.slug, '  First task  ');
+    expect(response.status).toBe(201);
+    const task = TaskResponseSchema.parse(await response.json());
+    expect(task).toMatchObject({
+      key: 'WEB-1',
+      number: 1,
+      title: 'First task',
+      description: 'Details of   First task',
+      status: 'TODO',
+      author: { id: DEFAULT_AUTHOR_ID, name: 'test-user' },
+      version: 1,
+    });
+
+    const list = await listTasks(workspace.slug);
+    expect(list.status).toBe(200);
+    expect(ListTasksResponseSchema.parse(await list.json())).toEqual([task]);
+  });
+
+  it('hands out unique gapless numbers to twenty parallel creators', async () => {
+    const { workspace } = await fixture();
+    const responses = await Promise.all(
+      Array.from({ length: 20 }, (_, index) =>
+        createTask(workspace.slug, `Task ${String(index + 1)}`),
+      ),
+    );
+    expect(responses.map(({ status }) => status)).toEqual(Array.from({ length: 20 }, () => 201));
+    const tasks = responses.map((response) => response.json());
+    const keys = (await Promise.all(tasks)).map((body) => TaskResponseSchema.parse(body).number);
+    expect(keys.sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+    expect(await stand.prisma.task.count()).toBe(20);
+    expect(await stand.prisma.project.findFirstOrThrow()).toMatchObject({ taskSeq: 20 });
+  });
+
+  it('does not spend a number on validation failure or a forbidden attempt', async () => {
+    const { workspace } = await fixture();
+    const outsider = await stand.prisma.user.create({
+      data: { name: 'Outsider', email: 'task-outsider@users.invalid', passwordHash: '!' },
+    });
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: outsider.id, role: 'MEMBER' },
+    });
+
+    const invalid = await createTask(workspace.slug, '   ');
+    expect(invalid.status).toBe(400);
+    const forbidden = await createTask(workspace.slug, 'Forbidden task', outsider.id);
+    expect(forbidden.status).toBe(404);
+
+    const response = await createTask(workspace.slug, 'Valid task');
+    expect(response.status).toBe(201);
+    expect(TaskResponseSchema.parse(await response.json()).key).toBe('WEB-1');
+  });
+
+  it('hides tasks from a workspace member outside the project and forbids a visible non-member', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Existing task');
+    const app = stand.apps[0]!;
+
+    const member = await stand.prisma.user.create({
+      data: { name: 'Workspace member', email: 'task-member@users.invalid', passwordHash: '!' },
+    });
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
+    });
+    expect((await listTasks(workspace.slug, member.id)).status).toBe(404);
+
+    const admin = await stand.prisma.user.create({
+      data: { name: 'Workspace admin', email: 'task-admin@users.invalid', passwordHash: '!' },
+    });
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: admin.id, role: 'ADMIN' },
+    });
+    const list = await listTasks(workspace.slug, admin.id);
+    expect(list.status).toBe(403);
+    const create = await fetch(
+      `${await app.getUrl()}/api/workspaces/${workspace.slug}/projects/WEB/tasks`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: await authorization(app, admin.id),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ title: 'Admin task' }),
+      },
+    );
+    expect(create.status).toBe(403);
+    expect(await stand.prisma.project.findFirstOrThrow()).toMatchObject({ taskSeq: 1 });
+  });
+
+  it('defaults an omitted description to the empty string', async () => {
+    const { workspace } = await fixture();
+    const app = stand.apps[0]!;
+    const response = await fetch(
+      `${await app.getUrl()}/api/workspaces/${workspace.slug}/projects/WEB/tasks`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: await authorization(app, DEFAULT_AUTHOR_ID),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ title: 'Task without details' }),
+      },
+    );
+    expect(response.status).toBe(201);
+    expect(TaskResponseSchema.parse(await response.json()).description).toBe('');
+  });
+
+  it('lets a project member read and create', async () => {
+    const { workspace } = await fixture();
+    expect((await listTasks(workspace.slug)).status).toBe(200);
+    expect((await createTask(workspace.slug, 'Member task')).status).toBe(201);
+  });
+});

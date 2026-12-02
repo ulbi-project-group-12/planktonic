@@ -1,0 +1,43 @@
+{
+  "form": {
+    "title": "Title",
+    "description": "Description",
+    "validation": {
+      "titleRequired": "Enter a task title",
+      "titleTooLong": "Title must be {max} characters or fewer",
+      "descriptionTooLong": "Description must be {max} characters or fewer"
+    }
+  },
+  "create": {
+    "open": "New task",
+    "title": "New task",
+    "failed": "Couldn’t create the task",
+    "titlePlaceholder": "What needs to be done",
+    "descriptionPlaceholder": "Details, links or acceptance criteria",
+    "submit": "Create task"
+  },
+  "list": {
+    "loading": "Loading tasks",
+    "title": "Tasks",
+    "subtitle": "Project {project}",
+    "tableCaption": "Project tasks",
+    "empty": "No tasks yet",
+    "notFound": "Project not found",
+    "notFoundHint": "The project was deleted or the key in the address is wrong.",
+    "forbidden": "You can’t see the tasks of this project",
+    "loadFailed": "Couldn’t load tasks",
+    "backToProject": "Back to project"
+  },
+  "columns": {
+    "key": "Key",
+    "title": "Title",
+    "status": "Status",
+    "author": "Author"
+  },
+  "status": {
+    "todo": "To do",
+    "inProgress": "In progress",
+    "review": "Review",
+    "done": "Done"
+  }
+}

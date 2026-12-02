@@ -210,6 +210,14 @@ export class WorkspaceRepository {
             key,
             description,
             members: { create: { userId, role: ProjectRole.ADMIN } },
+            boardColumns: {
+              create: [
+                { name: 'TODO', category: 'TODO' },
+                { name: 'In progress', category: 'IN_PROGRESS' },
+                { name: 'Review', category: 'REVIEW' },
+                { name: 'Done', category: 'DONE' },
+              ],
+            },
           },
           select: projectSelect,
         });

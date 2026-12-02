@@ -15,6 +15,7 @@ model User {
   locale          String?
 
   messages               Message[]
+  tasks                  Task[]
   workspaceMemberships   WorkspaceMember[]
   createdInvites         Invite[]
   projectMemberships     ProjectMember[]

@@ -118,6 +118,21 @@ async function main(): Promise<void> {
       create: { projectId: project.id, userId: member.id, role: ProjectRole.MEMBER },
     });
 
+    for (const column of [
+      { name: 'TODO', category: 'TODO' as const },
+      { name: 'In progress', category: 'IN_PROGRESS' as const },
+      { name: 'Review', category: 'REVIEW' as const },
+      { name: 'Done', category: 'DONE' as const },
+    ]) {
+      const existing = await prisma.boardColumn.findFirst({
+        where: { projectId: project.id, category: column.category },
+        select: { id: true },
+      });
+      if (!existing) {
+        await prisma.boardColumn.create({ data: { projectId: project.id, ...column } });
+      }
+    }
+
     const channel = await prisma.channel.upsert({
       where: { id: TEST_CHANNEL_ID },
       update: {},

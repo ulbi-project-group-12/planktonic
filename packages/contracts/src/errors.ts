@@ -71,6 +71,9 @@ export const ERROR_MESSAGES = {
   'project.create_forbidden': 'Project creation forbidden',
   'project.update_forbidden': 'Project update forbidden',
 
+  'task.read_forbidden': 'Task list forbidden',
+  'task.write_forbidden': 'Task creation forbidden',
+
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
   'channel.not_found': 'Channel not found',

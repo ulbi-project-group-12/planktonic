@@ -115,6 +115,10 @@
       "list_forbidden": "You cannot see the invitations of this workspace.",
       "revoke_forbidden": "You cannot revoke this invitation.",
       "accept_forbidden": "You cannot accept this invitation."
+    },
+    "task": {
+      "read_forbidden": "You cannot see the tasks of this project.",
+      "write_forbidden": "Only project members can create tasks."
     }
   }
 }
