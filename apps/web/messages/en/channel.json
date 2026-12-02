@@ -69,6 +69,11 @@
   "member": "Member",
   "removeMember": "Remove {name}",
   "remove": "Remove",
+  "removeConfirm": {
+    "title": "Remove {name} from the channel?",
+    "description": "They will lose access to this private channel and its history. To come back, they will need a new invitation.",
+    "confirm": "Remove"
+  },
   "allJoined": "Everyone in the project is already in this channel.",
   "selectRecipient": "Invite someone",
   "selectProjectMember": "Choose a project member",
