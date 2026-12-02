@@ -131,12 +131,18 @@ export const ChannelRemovedEvent = z.object({
 export type ChannelRemovedEvent = z.infer<typeof ChannelRemovedEvent>;
 
 /**
- * `direct-messages:changed`: a direct message was created in this workspace (UL-181). Sent through
- * `publishToChannel` of the new DM after its commit, so it reaches the live sessions of its two
- * participants only (ADR-0006). The client refetches that workspace's direct-message list; like
- * every event it is at most once, and the client also refetches the list on every connect.
+ * `direct-messages:changed`: a direct message of this workspace changed for its readers (UL-181):
+ * it was created, or one participant left the workspace or came back, so the other one may or may
+ * no longer write to it. Sent through `publishToChannel` of that DM after the commit, so it reaches
+ * the live sessions of the participants who may read it at that moment only (ADR-0006). The client
+ * refetches that workspace's direct-message list and the DM itself (its peer and whether it
+ * accepts messages). Like every event it is at most once; the client also refetches the list on
+ * every connect, and an open DM after a reconnect.
  */
-export const DirectMessagesChangedEvent = z.object({ workspaceSlug: WorkspaceSlug });
+export const DirectMessagesChangedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  channelId: z.uuid(),
+});
 
 export type DirectMessagesChangedEvent = z.infer<typeof DirectMessagesChangedEvent>;
 

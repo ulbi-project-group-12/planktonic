@@ -7,7 +7,7 @@ import type {
 } from '@app/contracts';
 import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import { Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
+import { ChannelType, Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
 
 import { requireActiveInvite } from './invite-status.js';
 
@@ -36,6 +36,18 @@ export class WorkspaceRepository {
   async listChannelIds(workspaceId: string): Promise<string[]> {
     const rows = await this.prisma.channel.findMany({
       where: { workspaceId },
+      select: { id: true },
+    });
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * The DMs of this workspace the user takes part in (UL-181). Leaving the workspace keeps the
+   * DM membership, so this lists them both before a removal and after a rejoin.
+   */
+  async listDirectMessageIds(workspaceId: string, userId: string): Promise<string[]> {
+    const rows = await this.prisma.channel.findMany({
+      where: { workspaceId, type: ChannelType.DM, members: { some: { userId } } },
       select: { id: true },
     });
     return rows.map(({ id }) => id);
@@ -368,12 +380,14 @@ export class WorkspaceRepository {
       const invite = requireActiveInvite(
         await tx.invite.findUnique({ where: { tokenHash }, select: inviteSelect }),
       );
+      const { workspaceId } = invite;
       const workspaceSlug = invite.workspace.slug;
       const membership = await tx.workspaceMember.createMany({
         data: { workspaceId: invite.workspaceId, userId, role: invite.role },
         skipDuplicates: true,
       });
-      if (membership.count === 0) return { workspaceSlug, outcome: 'already_member' } as const;
+      if (membership.count === 0)
+        return { workspaceId, workspaceSlug, outcome: 'already_member' } as const;
 
       const now = new Date();
       const consumed = await tx.invite.updateMany({
@@ -387,7 +401,7 @@ export class WorkspaceRepository {
         );
         throw new Error('Active invite could not be consumed');
       }
-      return { workspaceSlug, outcome: 'joined' } as const;
+      return { workspaceId, workspaceSlug, outcome: 'joined' } as const;
     });
   }
 

@@ -26,6 +26,8 @@
     "notFoundHint": "The project was deleted or the key in the address is wrong.",
     "forbidden": "You can’t see the tasks of this project",
     "loadFailed": "Couldn’t load tasks",
+    "refreshFailed": "Couldn’t refresh the tasks",
+    "refreshFailedHint": "Showing the last loaded list. Check your connection and try again.",
     "backToProject": "Back to project"
   },
   "columns": {

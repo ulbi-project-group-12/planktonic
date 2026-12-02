@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
   CHANNEL_REMOVED_EVENT,
+  DIRECT_MESSAGES_CHANGED_EVENT,
   type AcceptInviteOutcome,
   AcceptInviteOutcomeSchema,
   type ChangeWorkspaceMemberRoleRequest,
@@ -31,6 +32,7 @@ import {
   WorkspaceMemberSchema,
   type WorkspaceResponse,
   WorkspaceResponseSchema,
+  WorkspaceSlug,
   type WorkspaceSlugConflictResponse,
   fieldConflictIssue,
 } from '@app/contracts';
@@ -145,6 +147,7 @@ export class WorkspaceService {
       });
     }
     if (readableBefore) await this.announceLostChannels(workspaceId, userId, readableBefore);
+    await this.announceDirectMessagesChanged(workspaceId, workspace.slug, userId);
   }
 
   /** Channels of this workspace the user may read now, or null (logged) when that fails. */
@@ -182,6 +185,41 @@ export class WorkspaceService {
     const channelIds = readableBefore.filter((id) => !stillReadable.has(id));
     if (channelIds.length === 0) return;
     this.realtime.publish(userRoom(userId), CHANNEL_REMOVED_EVENT, { channelIds });
+  }
+
+  /**
+   * After a committed change of the user's workspace membership (removal, joining back), tells
+   * the other participant of each of the user's DMs here that the DM changed: it no longer accepts
+   * messages, or accepts them again (UL-181). Sent through `publishToChannel`, so it reaches the
+   * DM's current readers only (ADR-0006): a removed user is no longer one of them, a user who
+   * joined back is again. Like every event it only refreshes the UI — sending is checked by the
+   * server — so a failure here is logged and costs a stale composer until the next refetch.
+   */
+  private async announceDirectMessagesChanged(
+    workspaceId: string,
+    workspaceSlug: string,
+    userId: string,
+  ): Promise<void> {
+    let channelIds: string[];
+    let slug: WorkspaceSlug;
+    try {
+      slug = WorkspaceSlug.parse(workspaceSlug);
+      channelIds = await this.repository.listDirectMessageIds(workspaceId, userId);
+    } catch (error) {
+      this.logger.error(
+        `Failed to announce the direct messages of user:${userId} in workspace:${workspaceId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return;
+    }
+    await Promise.all(
+      channelIds.map((channelId) =>
+        this.realtime.publishToChannel(channelId, DIRECT_MESSAGES_CHANGED_EVENT, {
+          workspaceSlug: slug,
+          channelId,
+        }),
+      ),
+    );
   }
 
   async changeMemberRole(
@@ -439,6 +477,15 @@ export class WorkspaceService {
     });
     if (!allowed) throw apiError(403, 'invite.accept_forbidden');
 
-    return AcceptInviteOutcomeSchema.parse(await this.repository.acceptInvite(tokenHash, userId));
+    const { workspaceId, ...accepted } = await this.repository.acceptInvite(tokenHash, userId);
+    if (accepted.outcome === 'joined') {
+      // A member who comes back can be written to again in their old DMs (UL-181).
+      await this.announceDirectMessagesChanged(
+        workspaceId,
+        accepted.workspaceSlug,
+        userId.toLowerCase(),
+      );
+    }
+    return AcceptInviteOutcomeSchema.parse(accepted);
   }
 }

@@ -9,6 +9,7 @@ import {
 import { useStore } from 'zustand';
 import {
   type AppSocket,
+  getChannelGetByIdQueryKey,
   getChannelListDirectMessagesQueryKey,
   getSocket,
   sessionStore,
@@ -16,6 +17,7 @@ import {
 
 const DIRECT_MESSAGE_LIST_KEY = /^\/api\/workspaces\/[^/]+\/direct-messages$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
+const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
 
 function firstKey(query: { queryKey: readonly unknown[] }): string {
   const [first] = query.queryKey;
@@ -61,8 +63,82 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
 }
 
 /**
- * Listens to `channel:removed`. A `channel:removed` sent while the socket was down is lost (at
- * most once), so the first `connect` after a `disconnect` refetches the channel lists as well; an
+ * A channel detail query of a DM: its peer decides whether the page shows the composer. A loaded
+ * detail says so by its `type`. A first load still in flight has no data yet, so it counts as a
+ * DM when the workspace's cached DM list names that channel (the sidebar loads the list).
+ */
+function isDirectMessageDetail(
+  queryClient: QueryClient,
+  query: { queryKey: readonly unknown[]; state: { data: unknown } },
+): boolean {
+  const match = CHANNEL_DETAIL_KEY.exec(firstKey(query));
+  if (!match) return false;
+  const [, slug = '', channelId = ''] = match;
+  const { data } = query.state;
+  if (data !== undefined) {
+    return typeof data === 'object' && data !== null && 'type' in data && data.type === 'DM';
+  }
+  const directMessages = queryClient.getQueryData(getChannelListDirectMessagesQueryKey(slug));
+  const id = channelId.toLowerCase();
+  return (
+    Array.isArray(directMessages) &&
+    directMessages.some(
+      (entry: unknown) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'channelId' in entry &&
+        typeof entry.channelId === 'string' &&
+        entry.channelId.toLowerCase() === id,
+    )
+  );
+}
+
+/**
+ * A channel detail whose first load is still in flight: no data yet, so its type is unknown.
+ * It may be a DM opened before the sidebar's DM list arrived, whose answer was read before a
+ * disconnect and a missed `direct-messages:changed`.
+ */
+function isFirstDetailLoadInFlight(query: {
+  queryKey: readonly unknown[];
+  state: { data: unknown; fetchStatus: string };
+}): boolean {
+  return (
+    CHANNEL_DETAIL_KEY.test(firstKey(query)) &&
+    query.state.data === undefined &&
+    query.state.fetchStatus === 'fetching'
+  );
+}
+
+/**
+ * `direct-messages:changed` (UL-181): a DM of this workspace was created, or its peer left the
+ * workspace or came back. The workspace's DM list refetches, and so does that DM, whose peer
+ * decides whether an open page shows the composer or the read-only notice. A request already in
+ * flight may have read before the change committed, so it is cancelled and sent again.
+ */
+export function applyDirectMessagesChanged(
+  queryClient: QueryClient,
+  payload: unknown,
+): Promise<void> {
+  const parsed = DirectMessagesChangedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('direct-messages:changed: ignored an invalid payload', parsed.error);
+    return Promise.resolve();
+  }
+  const { workspaceSlug, channelId } = parsed.data;
+  const refetch = async (queryKey: readonly unknown[]) => {
+    await queryClient.cancelQueries({ queryKey });
+    await queryClient.invalidateQueries({ queryKey });
+  };
+  return Promise.all([
+    refetch(getChannelListDirectMessagesQueryKey(workspaceSlug)),
+    refetch(getChannelGetByIdQueryKey(workspaceSlug, channelId)),
+  ]).then(() => undefined);
+}
+
+/**
+ * Listens to `channel:removed` and `direct-messages:changed`. An event sent while the socket was
+ * down is lost (at most once), so the first `connect` after a `disconnect` refetches the channel
+ * lists, the DM details and any channel detail whose first load is still in flight as well; an
  * open channel the user lost refetches on its own when its feed reconnects.
  */
 export function subscribeToChannelAccess(
@@ -74,11 +150,7 @@ export function subscribeToChannelAccess(
     void applyChannelRemoved(queryClient, payload);
   };
   const onDirectMessagesChanged = (payload: unknown) => {
-    const parsed = DirectMessagesChangedEvent.safeParse(payload);
-    if (!parsed.success) return;
-    const filter = { queryKey: getChannelListDirectMessagesQueryKey(parsed.data.workspaceSlug) };
-    // The initial request may have read the list before this DM committed.
-    void queryClient.cancelQueries(filter).then(() => queryClient.invalidateQueries(filter));
+    void applyDirectMessagesChanged(queryClient, payload);
   };
   const onDisconnect = () => {
     missedEvents = true;
@@ -86,15 +158,30 @@ export function subscribeToChannelAccess(
   const onConnect = () => {
     const refetchProjects = missedEvents;
     missedEvents = false;
-    void queryClient.invalidateQueries({
-      predicate: (query) => {
-        const key = firstKey(query);
-        return (
-          DIRECT_MESSAGE_LIST_KEY.test(key) ||
-          (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key))
-        );
-      },
+    const isListKey = (key: string) =>
+      DIRECT_MESSAGE_LIST_KEY.test(key) || (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key));
+    if (!refetchProjects) {
+      void queryClient.invalidateQueries({ predicate: (query) => isListKey(firstKey(query)) });
+      return;
+    }
+    // Decided now, while the cached DM lists still name the DMs whose first load is in flight.
+    // Such a load may have read the DM before the disconnect and a missed
+    // `direct-messages:changed`. A refetch would reuse an in-flight fetch that has no data yet
+    // (TanStack cancels only a fetch that has), so these are cancelled first, then fetched again.
+    // A first load that started before the DM list was cached cannot be told apart from a
+    // channel's, so every channel detail still in its first load is re-run too, whatever its type.
+    // That is the trade-off: usually none or one such query is pending, and repeating a request
+    // that has not answered yet costs one GET. Loaded non-DM details are left alone.
+    const directMessages = queryClient.getQueryCache().findAll({
+      predicate: (query) =>
+        isDirectMessageDetail(queryClient, query) || isFirstDetailLoadInFlight(query),
     });
+    const isDirectMessage = (query: object) => directMessages.some((dm) => dm === query);
+    void queryClient.cancelQueries({ predicate: isDirectMessage }).then(() =>
+      queryClient.invalidateQueries({
+        predicate: (query) => isListKey(firstKey(query)) || isDirectMessage(query),
+      }),
+    );
   };
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);

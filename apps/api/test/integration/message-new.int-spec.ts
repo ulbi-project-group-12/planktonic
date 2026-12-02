@@ -20,7 +20,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CHANNEL_REMOVED_EVENT,
   ChannelRemovedEvent,
+  ChannelDetailsResponseSchema,
   ChannelResponseSchema,
+  CreateInviteResponseSchema,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
   MESSAGE_NEW_EVENT,
@@ -250,7 +252,7 @@ describe('message:new after commit, across instances', () => {
     const { channelId } = OpenDirectMessageResponseSchema.parse(await opened.json());
     await authorChanges.waitForCount(1);
     await peerChanges.waitForCount(1);
-    expect(authorChanges.events).toEqual([{ workspaceSlug: workspace.slug }]);
+    expect(authorChanges.events).toEqual([{ workspaceSlug: workspace.slug, channelId }]);
     expect(peerChanges.events).toEqual(authorChanges.events);
 
     const message = await post(channelId, 'private conversation across instances');
@@ -258,12 +260,84 @@ describe('message:new after commit, across instances', () => {
     expect(peerMessages.events).toEqual([{ message }]);
     apps[0]!
       .get(RealtimePublisher)
-      .publish(userRoom(workspaceOnly.id), DIRECT_MESSAGES_CHANGED_EVENT, {
-        workspaceSlug: DirectMessagesChangedEvent.parse({ workspaceSlug: 'control' }).workspaceSlug,
-      });
+      .publish(
+        userRoom(workspaceOnly.id),
+        DIRECT_MESSAGES_CHANGED_EVENT,
+        DirectMessagesChangedEvent.parse({ workspaceSlug: 'control', channelId }),
+      );
     await otherChanges.waitForCount(1);
-    expect(otherChanges.events).toEqual([{ workspaceSlug: 'control' }]);
+    expect(otherChanges.events).toEqual([{ workspaceSlug: 'control', channelId }]);
     expect(otherMessages.events).toEqual([]);
+  });
+
+  it('tells the other participant of a DM when its peer leaves the workspace and comes back', async () => {
+    const { workspace, member, workspaceOnly } = await teamWithProject();
+    const path = `/workspaces/${workspace.slug}/direct-messages`;
+    const opened = await request(DEFAULT_AUTHOR_ID, path, { body: { userId: member.id } });
+    expect(opened.status).toBe(200);
+    const { channelId } = OpenDirectMessageResponseSchema.parse(await opened.json());
+    // A DM of the author the member is not in: it must not be announced.
+    const unrelated = await request(DEFAULT_AUTHOR_ID, path, {
+      body: { userId: workspaceOnly.id },
+    });
+    expect(unrelated.status).toBe(200);
+
+    // The author's tab is on the other replica than the requests.
+    const author = await stand.connect(apps[1]!, 'author');
+    const leaver = await stand.connect(apps[1]!, 'leaver', { as: member.id });
+    const authorChanges = recordEvents(
+      author,
+      DIRECT_MESSAGES_CHANGED_EVENT,
+      DirectMessagesChangedEvent.parse,
+    );
+    const leaverChanges = recordEvents(
+      leaver,
+      DIRECT_MESSAGES_CHANGED_EVENT,
+      DirectMessagesChangedEvent.parse,
+    );
+    const changed = { workspaceSlug: workspace.slug, channelId };
+    const peerOf = async () => {
+      const response = await request(
+        DEFAULT_AUTHOR_ID,
+        `/workspaces/${workspace.slug}/channels/${channelId}`,
+      );
+      expect(response.status).toBe(200);
+      return ChannelDetailsResponseSchema.parse(await response.json()).directMessagePeer;
+    };
+    expect(await peerOf()).toMatchObject({ userId: member.id, active: true });
+
+    const removed = await request(
+      DEFAULT_AUTHOR_ID,
+      `/workspaces/${workspace.slug}/members/${member.id}`,
+      { method: 'DELETE' },
+    );
+    expect(removed.status).toBe(204);
+    await authorChanges.waitForCount(1);
+    expect(authorChanges.events).toEqual([changed]);
+    // What the author's tab refetches on that event: the DM is read-only now.
+    expect(await peerOf()).toMatchObject({ userId: member.id, active: false });
+    // The removed member no longer reads the DM, so the event skips them; a control event from
+    // the same instance proves nothing came before it.
+    const control = DirectMessagesChangedEvent.parse({ workspaceSlug: 'control', channelId });
+    apps[0]!
+      .get(RealtimePublisher)
+      .publish(userRoom(member.id), DIRECT_MESSAGES_CHANGED_EVENT, control);
+    await leaverChanges.waitForCount(1);
+    expect(leaverChanges.events).toEqual([control]);
+
+    const invited = await request(DEFAULT_AUTHOR_ID, `/workspaces/${workspace.slug}/invites`, {
+      body: { role: 'MEMBER' },
+    });
+    expect(invited.status).toBe(201);
+    const { token } = CreateInviteResponseSchema.parse(await invited.json());
+    const accepted = await request(member.id, `/invites/${token}/accept`, { body: {} });
+    expect(accepted.status).toBe(200);
+    await authorChanges.waitForCount(2);
+    expect(authorChanges.events).toEqual([changed, changed]);
+    // Back in the workspace, the member reads the DM again and is told as well.
+    await leaverChanges.waitForCount(2);
+    expect(leaverChanges.events).toEqual([control, changed]);
+    expect(await peerOf()).toMatchObject({ userId: member.id, active: true });
   });
 
   // The UL-132 acceptance test: user A on instance 1 sends, user B on instance 2 receives.
