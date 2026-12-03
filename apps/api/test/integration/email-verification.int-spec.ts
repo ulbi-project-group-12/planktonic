@@ -48,8 +48,11 @@ beforeEach(() => {
 afterEach(() => {
   for (const line of logged) {
     expect(line).not.toMatch(/@example\.com/i);
+    // Every token a letter carries (confirmation or sign-in link) rides in a URL fragment.
     for (const letter of letters) {
-      expect(line).not.toContain(tokenOf(letter));
+      for (const [, token] of letter.text.matchAll(/#([A-Za-z0-9_-]{43})/g)) {
+        expect(line).not.toContain(token);
+      }
     }
   }
 });
@@ -443,7 +446,9 @@ it('issues tokens even when sessions come from another replica', async () => {
   const workspaces = await get('/workspaces', token, 1);
   expect(workspaces.status).toBe(403);
   expect((await post('/auth/verify-email', { token: tokenOf(letter) })).status).toBe(200);
-  expect((await get('/workspaces', token, 1)).status).toBe(401);
+  // Confirming keeps every session of the registration (UL-468), on either replica.
+  expect((await get('/workspaces', token, 1)).status).toBe(200);
+  expect((await get('/workspaces', session, 0)).status).toBe(200);
 });
 
 it('creates the account without a first token or letter when the client letter quota is spent', async () => {
