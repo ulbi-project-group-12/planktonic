@@ -79,6 +79,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces Workspace_create',
       'post /api/workspaces/{slug}/channels/{channelId}/invites Channel_createInvite',
       'post /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId}/accept Channel_acceptInvite',
+      'post /api/workspaces/{slug}/channels/{channelId}/leave Channel_leave',
       'post /api/workspaces/{slug}/direct-messages Channel_openDirectMessage',
       'post /api/workspaces/{slug}/invites Invite_create',
       'post /api/workspaces/{slug}/projects Project_create',

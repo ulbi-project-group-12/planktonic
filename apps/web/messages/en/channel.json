@@ -61,6 +61,14 @@
     }
   },
   "privateChannel": "Private channel",
+  "leave": {
+    "button": "Leave channel",
+    "title": "Are you sure you want to leave this channel?",
+    "description": "You’ll lose access to the channel and its message history.",
+    "confirm": "Leave",
+    "pending": "Leaving…",
+    "failed": "Couldn’t leave the channel. Try again."
+  },
   "members": "Members",
   "membersTitle": "Channel members",
   "loadingMembers": "Loading members",

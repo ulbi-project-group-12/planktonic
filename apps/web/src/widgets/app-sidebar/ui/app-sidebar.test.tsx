@@ -2,8 +2,10 @@ import type { ReactElement } from 'react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CHANNEL_REMOVED_EVENT } from '@app/contracts';
+import { subscribeToChannelAccess } from '@/entities/channel';
 import { server } from '@/shared/api-mocks-node';
-import { ensureSessionHandlers, sessionStore } from '@/shared/api';
+import { type AppSocket, ensureSessionHandlers, sessionStore } from '@/shared/api';
 import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AppSidebar } from './app-sidebar';
 
@@ -363,6 +365,54 @@ describe('channel section', () => {
 
     expect(await screen.findByRole('link', { name: 'Web App' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Создать канал/ })).not.toBeInTheDocument();
+  });
+
+  it('removes a private channel from the sidebar after channel:removed', async () => {
+    const slug = 'leave-team';
+    await postWorkspace({ name: 'Leave Team', slug });
+    await postProject(slug, { name: 'Web App', key: 'WEB' });
+    const general = await postChannel(slug, 'WEB', { name: 'general' });
+    const privateChannel = await postChannel(slug, 'WEB', { name: 'releases', type: 'PRIVATE' });
+    const channels = [
+      { id: general.id, name: 'general', description: '', type: 'PUBLIC', archivedAt: null },
+      {
+        id: privateChannel.id,
+        name: 'releases',
+        description: '',
+        type: 'PRIVATE',
+        archivedAt: null,
+      },
+    ];
+    let left = false;
+    server.use(
+      http.get(`*/api/workspaces/${slug}/projects/WEB/channels`, () =>
+        HttpResponse.json(left ? [channels[0]] : channels),
+      ),
+    );
+    params = { workspaceSlug: slug };
+    pathname = `/workspaces/${slug}/channels/${privateChannel.id}`;
+    const { queryClient } = renderWithApi(<AppSidebar />);
+    const listeners = new Map<string, (payload: unknown) => void>();
+    const socket = {
+      on: (event: string, listener: (payload: unknown) => void) => listeners.set(event, listener),
+      off: (event: string) => listeners.delete(event),
+    } as unknown as Pick<AppSocket, 'on' | 'off'>;
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    try {
+      const nav = within(await screen.findByRole('navigation', { name: 'Project channels' }));
+      expect(nav.getByRole('link', { name: /releases/ })).toBeInTheDocument();
+
+      left = true;
+      listeners.get(CHANNEL_REMOVED_EVENT)?.({ channelIds: [privateChannel.id] });
+
+      await waitFor(() => {
+        expect(nav.queryByRole('link', { name: /releases/ })).not.toBeInTheDocument();
+      });
+      expect(nav.getByRole('link', { name: /general/ })).toBeInTheDocument();
+    } finally {
+      unsubscribe();
+    }
   });
 
   it('shows an archive label next to an archived channel', async () => {

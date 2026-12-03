@@ -8,6 +8,7 @@ import {
   hasApiStatus,
   useChannelCreate,
   useChannelGetById,
+  useChannelLeave,
   useChannelList,
   useChannelListDirectMessages,
   useChannelListMembers,
@@ -15,6 +16,7 @@ import {
   useChannelRemoveMember,
   useChannelUpdate,
 } from '@/shared/api';
+import { applyChannelRemoved } from '../model/access-events';
 
 /** Generated query keys (UL-178), under the entity's names for cache work outside hooks. */
 export const channelKeys = {
@@ -126,6 +128,31 @@ export function useUpdateChannel(slug: string, channelId: string) {
 
 export function useChannelMembers(slug: string, channelId: string, enabled: boolean) {
   return useChannelListMembers(slug, channelId, { query: { enabled, staleTime: 0 } });
+}
+
+/**
+ * Leaves a PRIVATE channel (UL-463). A 404 means the caller is no longer in it (removed, or left
+ * in another tab), which is the outcome they asked for: it counts as left. `onLeft` runs from the
+ * mutation's own callbacks, not the per-call ones of `mutate`, so it still runs when the page
+ * unmounted first: `channel:removed` can arrive before the POST answer and turn the open channel
+ * into its "not found" state. The cache tidy-up is not awaited.
+ */
+export function useLeaveChannel({ onLeft }: { onLeft?: () => void } = {}) {
+  const queryClient = useQueryClient();
+  const left = (channelId: string) => {
+    void applyChannelRemoved(queryClient, { channelIds: [channelId] });
+    onLeft?.();
+  };
+  return useChannelLeave({
+    mutation: {
+      onSuccess: (_, { channelId }) => {
+        left(channelId);
+      },
+      onError: (error, { channelId }) => {
+        if (hasApiStatus(error, 404)) left(channelId);
+      },
+    },
+  });
 }
 
 export function useRemoveChannelMember(slug: string, channelId: string) {
