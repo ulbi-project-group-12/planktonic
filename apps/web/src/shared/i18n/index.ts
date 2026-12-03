@@ -9,6 +9,7 @@ export {
   LOCALE_COOKIE_MAX_AGE,
   LOCALE_TAGS,
   LOCALES,
+  localeName,
   NAMESPACES,
   PROFILE_LOCALE_COOKIE,
   type Locale,

@@ -18,6 +18,8 @@
     "submit": "Create channel"
   },
   "view": {
+    "directMessage": "Direct message",
+    "directMessageUnavailable": "This person is no longer active in this workspace. You can still read the conversation.",
     "loading": "Loading the channel",
     "inWorkspace": "In workspace {workspace}",
     "archived": "Archived",
@@ -57,5 +59,47 @@
       "irreversible": "This action cannot be undone from this window.",
       "confirm": "Archive"
     }
-  }
+  },
+  "privateChannel": "Private channel",
+  "members": "Members",
+  "membersTitle": "Channel members",
+  "loadingMembers": "Loading members",
+  "loadMembersFailed": "Couldn’t load channel members",
+  "retry": "Try again",
+  "removeFailed": "Couldn’t remove the member",
+  "admin": "Channel admin",
+  "member": "Member",
+  "removeMember": "Remove {name}",
+  "remove": "Remove",
+  "removeConfirm": {
+    "title": "Remove {name} from the channel?",
+    "description": "They will lose access to this private channel and its history. To come back, they will need a new invitation.",
+    "confirm": "Remove"
+  },
+  "allJoined": "Everyone in the project is already in this channel.",
+  "selectRecipient": "Invite someone",
+  "selectProjectMember": "Choose a project member",
+  "invite": "Invite",
+  "pendingInvites": {
+    "title": "Pending invitations",
+    "loading": "Loading invitations",
+    "loadFailed": "Could not load invitations",
+    "empty": "No pending invitations.",
+    "expiresAt": "Expires {date}",
+    "revoke": "Revoke",
+    "revokeFor": "Revoke invitation for {name}",
+    "confirmRevoke": "Revoke the invitation for {name}? The link will stop working.",
+    "revokeFailed": "Could not revoke the invitation"
+  },
+  "createInviteFailed": "Couldn’t create the invitation",
+  "inviteCreated": "Invitation created. The recipient can join by accepting it.",
+  "inviteLink": "Invitation link",
+  "copyLink": "Copy link",
+  "linkCopied": "Link copied.",
+  "copyFailed": "Copy the link from the field above.",
+  "inviteTitle": "Private channel invitation",
+  "inviteExpired": "This invitation has expired",
+  "inviteUnavailable": "This invitation is unavailable",
+  "acceptFailed": "Couldn’t accept the invitation",
+  "acceptInvite": "Accept invitation"
 }

@@ -7,9 +7,11 @@ import { LoggingModule } from './core/logging/logging.module.js';
 import { MetricsModule } from './core/metrics/metrics.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { ChannelsModule } from './modules/channels/channels.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
+import { TasksModule } from './modules/tasks/tasks.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { WorkspaceModule } from './modules/workspace/workspace.module.js';
 
@@ -32,9 +34,11 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     MetricsModule,
     PrismaModule,
     AuthModule,
+    ChannelsModule,
     HealthModule,
     MessagesModule,
     RealtimeModule,
+    TasksModule,
     UsersModule,
     WorkspaceModule,
   ],

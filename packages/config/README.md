@@ -9,7 +9,7 @@ Prettier config and `product.ts`. Every workspace package consumes its ESLint pr
 | Preset   | For                               | On top of `base()`                                       |
 | -------- | --------------------------------- | -------------------------------------------------------- |
 | `base()` | Node packages, scripts, contracts | `typescript-eslint` strict + stylistic (typed), Prettier |
-| `next()` | `apps/web` (Next.js App Router)   | Next core-web-vitals, `@eslint-react`, six a11y rules    |
+| `next()` | `apps/web` (Next.js App Router)   | Next core-web-vitals, `@eslint-react`, a11y, i18n rules  |
 | `nest()` | `apps/api` (NestJS, ESM)          | STACK §3.1 layering: adapters → services → repositories  |
 
 Each preset is `fn({ tsconfigRootDir })` and returns a flat config array. A package's
@@ -98,6 +98,10 @@ preset enables (`jsx-a11y-x/alt-text`, `aria-props`, `aria-proptypes`, `aria-uns
 `role-has-required-aria-props`, `role-supports-aria-props`), browser globals, async JSX event
 handlers, and the Next ignores (`.next/`, `out/`, `build/`, `next-env.d.ts`) plus the Storybook
 build output (`storybook-static/`).
+
+It also carries the local `i18n` plugin (`eslint/i18n.js`, UL-457): `i18n/no-jsx-text` reports UI
+text in JSX (text children, static string children and readable attributes such as `aria-label`)
+outside tests and stories. What it allows and how to fix a hit: `docs/i18n.md` "Guards".
 
 Not included, on purpose:
 

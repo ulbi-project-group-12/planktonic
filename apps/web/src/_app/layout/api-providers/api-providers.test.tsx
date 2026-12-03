@@ -1,9 +1,10 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { io } from 'socket.io-client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { sessionStore } from '@/shared/api';
 import { startApiMocks } from '@/shared/api-mocks';
+import { renderWithIntl as render } from '@/shared/lib/testing';
 import { ApiProviders } from './api-providers';
 
 vi.mock('@/shared/api-mocks', () => ({ startApiMocks: vi.fn() }));

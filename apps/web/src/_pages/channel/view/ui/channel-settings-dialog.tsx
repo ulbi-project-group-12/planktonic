@@ -34,6 +34,9 @@ export function ChannelSettingsDialog({
   const fieldError = useChannelFieldError();
   const [isOpen, setIsOpen] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  // True while the last save error is already shown next to a field: the general banner would
+  // only repeat it.
+  const [errorShownOnField, setErrorShownOnField] = useState(false);
   const update = useUpdateChannel(workspaceSlug, channelId);
 
   const {
@@ -51,6 +54,7 @@ export function ChannelSettingsDialog({
   const close = () => {
     setIsOpen(false);
     setConfirmArchive(false);
+    setErrorShownOnField(false);
     update.reset();
   };
 
@@ -69,6 +73,7 @@ export function ChannelSettingsDialog({
     async (values) => {
       if (update.isPending) return;
       const requestSession = dialogSessionRef.current;
+      setErrorShownOnField(false);
       try {
         await update.mutateAsync({ slug: workspaceSlug, channelId, data: values });
         // If the dialog was closed and reopened while the request was in flight, leave the new
@@ -86,11 +91,12 @@ export function ChannelSettingsDialog({
               { type: 'server', message: errorText({ code: 'channel.name_taken' }) },
               { shouldFocus: true },
             );
+            setErrorShownOnField(true);
           }
           return;
         }
         if (!isApiError(error)) return;
-        if (mapIssuesToFields(error, values, getValues, setError, errorText)) return;
+        setErrorShownOnField(mapIssuesToFields(error, values, getValues, setError, errorText));
       }
     },
     () => {
@@ -100,6 +106,7 @@ export function ChannelSettingsDialog({
 
   const handleArchive = async () => {
     if (update.isPending) return;
+    setErrorShownOnField(false);
     try {
       await update.mutateAsync({ slug: workspaceSlug, channelId, data: { archived: true } });
       close();
@@ -166,8 +173,7 @@ export function ChannelSettingsDialog({
               title={t('forbidden.title')}
               description={t('forbidden.hint')}
             />
-          ) : update.isError &&
-            !(hasApiStatus(update.error, 409) && errors.name && !confirmArchive) ? (
+          ) : update.isError && !(errorShownOnField && !confirmArchive) ? (
             <Alert palette="danger" title={t('failed.title')} description={t('failed.hint')} />
           ) : null}
 
@@ -214,8 +220,8 @@ export function ChannelSettingsDialog({
 /**
  * Maps `{ issues: [{ path, code, message }] }` from a 400 onto the matching fields, as text in
  * the interface language. An issue is about the value that was sent: when the user has changed
- * the field during the request, it is recognised but not shown. Returns false when the error
- * carries no recognisable field issues.
+ * the field during the request, it is recognised but not shown. Returns whether at least one
+ * issue is now shown on a field (then the general banner stays hidden).
  */
 function mapIssuesToFields(
   error: unknown,
@@ -224,13 +230,14 @@ function mapIssuesToFields(
   setError: UseFormSetError<ChannelFormValues>,
   errorText: (issue: { code?: string; message?: string }) => string,
 ): boolean {
-  let recognised = false;
+  let shown = false;
   for (const issue of getApiIssues(error)) {
     if (issue.path !== 'name' && issue.path !== 'description') continue;
-    recognised = true;
     const current = getValues()[issue.path]?.trim();
-    if (current === sent[issue.path])
+    if (current === sent[issue.path]) {
       setError(issue.path, { type: 'server', message: errorText(issue) });
+      shown = true;
+    }
   }
-  return recognised;
+  return shown;
 }

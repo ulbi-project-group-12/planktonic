@@ -41,6 +41,8 @@ export const routes = {
   prototype: () => '/prototype',
   /** Outside the shell, but behind the login: only a signed-in user accepts an invite. */
   invite: (token: string) => `/invite/${encodeURIComponent(token)}`,
+  channelInvite: (slug: string, channelId: string, inviteId: string) =>
+    `/channel-invite/${encodeURIComponent(slug)}/${encodeURIComponent(channelId)}/${encodeURIComponent(inviteId)}`,
   /** Without a token: the "confirm your email" screen. With a token: the link page. */
   verifyEmail: (token?: string) => withQuery('/verify-email', { token }),
 
@@ -82,6 +84,7 @@ export const routes = {
   project: (slug: string, key: string) => project(slug, key),
   projectEdit: (slug: string, key: string) => `${project(slug, key)}/edit`,
   projectMembers: (slug: string, key: string) => `${project(slug, key)}/members`,
+  projectTasks: (slug: string, key: string) => `${project(slug, key)}/tasks`,
 
   // Channels: a channel belongs to the workspace (ADR-0003), so its address has no project key.
   channelCreate: (slug: string, key: string) => `${project(slug, key)}/channels/create`,

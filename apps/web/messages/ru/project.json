@@ -38,6 +38,7 @@
     "backToWorkspace": "К пространству",
     "meta": "В пространстве {workspace} · Ключ {key}",
     "noDescription": "Описания нет",
-    "edit": "Редактировать"
+    "edit": "Редактировать",
+    "tasks": "Задачи"
   }
 }

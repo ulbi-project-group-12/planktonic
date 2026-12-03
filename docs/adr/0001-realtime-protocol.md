@@ -1,6 +1,6 @@
 # ADR-0001: Протокол realtime
 
-- **Статус:** Accepted
+- **Статус:** Accepted; §4 в части комнат `channel:{id}` заменён [ADR-0006](0006-channel-event-delivery.md) (доставка по читателям, UL-185)
 - **Дата:** 2026-11-19 (принят лидом 2026-11-19)
 - **Участники:** лид; решения приняты в тикетах фазы 2 UL-123…UL-133 и собраны здесь
 - **Тикет:** UL-134
@@ -66,6 +66,8 @@ sequenceDiagram
 - **Подтверждено.** `message-new.int-spec.ts`: «A on instance 1 sends, B on instance 2 receives message:new», «publishes nothing when the transaction rolls back after the insert», «publishes nothing for a retry with the same clientMsgId, on either instance», «publishes nothing for a channel that does not exist». `messages.service.spec.ts`: «publishes message:new to the channel room after the repository resolves». Клиент: `feed.test.ts` — «keeps one row when the POST copy is already there and the event copy arrives» и обратный порядок (UL-128 PR #20); блок «feedReducer arrival order» — ожидающая строка, ответ POST и `message:new` дают одну строку во всех порядках (UL-131 PR #24). Сервер: UL-127 PR #18.
 
 ### 4. Комнаты назначает сервер
+
+> **Заменено [ADR-0006](0006-channel-event-delivery.md) (2026-12-02) в части комнат `channel:{id}`:** комнат каналов больше нет, события канала уходят в `user:{id}` его читателей, прочитанных при отправке. Сервер по-прежнему назначает комнаты сам и до CONNECT (`user:{id}`, `session:{id}`).
 
 - **Выбрали.** Комната канала — `channel:{id}` (`channelRoom()` в [`rooms.ts`](../../apps/api/src/core/realtime/rooms.ts)). Сокет входит в комнаты в Socket.IO-middleware (`server.use`), до пакета CONNECT, поэтому клиент, увидевший `connect`, уже подписан, и догрузка после `connect` не пропустит сообщение между GET и входом в комнату. Если войти не удалось, клиент получает `connect_error`, а не соединение, которое молча теряет события. Клиент никогда не называет комнату сам.
 - **Почему.** Права проверяет сервер (STACK §4.1, §2.3); «join room X» от клиента — дыра в ACL.

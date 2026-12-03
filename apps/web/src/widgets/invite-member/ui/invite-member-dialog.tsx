@@ -14,7 +14,7 @@ interface InviteMemberDialogProps {
 }
 
 /**
- * «Пригласить» window: pick a role, get a single-use invite link, copy it in one click
+ * "Invite" window: pick a role, get a single-use invite link, copy it in one click
  * (UL-220). The panel lives inside the modal content — Radix unmounts it on close, so
  * every open starts with a fresh link and clean state.
  */

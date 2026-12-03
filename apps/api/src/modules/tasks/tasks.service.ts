@@ -1,0 +1,92 @@
+import { Injectable } from '@nestjs/common';
+import {
+  type CreateTaskRequest,
+  type ListTasksResponse,
+  ListTasksResponseSchema,
+  type TaskResponse,
+  TaskResponseSchema,
+} from '@app/contracts';
+import { AccessService } from '../../core/access/access.service.js';
+import { apiError } from '../../core/errors/api-error.js';
+import { TasksRepository, type TaskRow } from './tasks.repository.js';
+
+function toResponse(task: TaskRow): TaskResponse {
+  return {
+    id: task.id,
+    key: `${task.project.key}-${String(task.number)}`,
+    number: task.number,
+    title: task.title,
+    description: task.description,
+    status: task.column.category,
+    author: task.author,
+    version: task.version,
+  };
+}
+
+@Injectable()
+export class TasksService {
+  constructor(
+    private readonly repository: TasksRepository,
+    private readonly access: AccessService,
+  ) {}
+
+  /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
+  private async requireReadableProject(slug: string, key: string, userId: string) {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
+    const user = { id: userId };
+    if (
+      !workspace ||
+      !project ||
+      !(await this.access.can(user, 'project.read', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(404, 'project.not_found');
+    }
+    return { user, workspace, project };
+  }
+
+  async listTasks(slug: string, key: string, userId: string): Promise<ListTasksResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'project.task.read', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'task.read_forbidden');
+    }
+    return ListTasksResponseSchema.parse(
+      (await this.repository.listByProject(project.id)).map(toResponse),
+    );
+  }
+
+  async createTask(
+    slug: string,
+    key: string,
+    input: CreateTaskRequest,
+    userId: string,
+  ): Promise<TaskResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'project.task.write', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'task.write_forbidden');
+    }
+    const task = await this.repository.createTask(
+      workspace.id,
+      project.id,
+      input,
+      userId,
+      (workspaceRole, projectRole) => this.access.canWriteTaskFacts(workspaceRole, projectRole),
+    );
+    if (task === undefined) throw apiError(404, 'project.not_found');
+    if (task === 'forbidden') throw apiError(403, 'task.write_forbidden');
+    return TaskResponseSchema.parse(toResponse(task));
+  }
+}

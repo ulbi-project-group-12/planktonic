@@ -57,6 +57,7 @@ describe('configureRealtime', () => {
     expect(createClient).toHaveBeenCalledExactlyOnceWith({
       url: 'redis://127.0.0.1:6379',
       name: 'api:test-api-1',
+      disableOfflineQueue: true,
     });
     expect(client.connect).toHaveBeenCalledOnce();
     expect(createAdapter).not.toHaveBeenCalled();
@@ -106,7 +107,8 @@ describe('configureRealtime', () => {
     await configureRealtime(app);
 
     expect((client.duplicate as () => unknown)()).toBe(copy);
-    expect(originalDuplicate).toHaveBeenCalledOnce();
+    // The copies (the adapter's XREAD and sub connections) keep the offline queue.
+    expect(originalDuplicate).toHaveBeenCalledExactlyOnceWith({ disableOfflineQueue: false });
     expect(track).toHaveBeenCalledExactlyOnceWith(copy);
   });
 });

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateChannelRequest, UpdateChannelRequest } from '@app/contracts';
+import type { CreateChannelRequest, DirectMessagePeer, UpdateChannelRequest } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import {
   ChannelRole,
@@ -24,6 +24,27 @@ const channelSelect = {
   type: true,
   archivedAt: true,
 } satisfies Prisma.ChannelSelect;
+
+function directMessagePeerSelect(workspaceId: string) {
+  return {
+    id: true,
+    name: true,
+    deactivatedAt: true,
+    workspaceMemberships: { where: { workspaceId }, select: { userId: true } },
+  } satisfies Prisma.UserSelect;
+}
+
+function toDirectMessagePeer(
+  user: Prisma.UserGetPayload<{
+    select: ReturnType<typeof directMessagePeerSelect>;
+  }>,
+): DirectMessagePeer {
+  return {
+    userId: user.id,
+    name: user.name,
+    active: user.deactivatedAt === null && user.workspaceMemberships.length > 0,
+  };
+}
 
 /** Prisma's error code for a unique-constraint violation. */
 const UNIQUE_VIOLATION = 'P2002';
@@ -79,6 +100,94 @@ export class ChannelsRepository {
     });
   }
 
+  async openDirectMessage(workspaceId: string, actorId: string, peerId: string) {
+    const participants = [actorId, peerId].sort();
+    const dmKey = [workspaceId, ...participants].join(':');
+
+    const open = (afterConflict: boolean) =>
+      this.prisma.$transaction(async (tx) => {
+        const members = await tx.$queryRaw<{ user_id: string }[]>`
+          SELECT wm.user_id FROM workspace_members wm
+          JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+          WHERE wm.workspace_id = ${workspaceId}::uuid
+            AND wm.user_id IN (${actorId}::uuid, ${peerId}::uuid)
+          ORDER BY wm.user_id
+          FOR SHARE OF wm, u`;
+        if (!members.some(({ user_id }) => user_id === actorId))
+          return 'workspace_not_found' as const;
+        if (actorId === peerId) return 'self' as const;
+        if (members.length !== 2) return 'peer_not_found' as const;
+
+        const existing = await tx.channel.findUnique({
+          where: { dmKey },
+          select: { id: true },
+        });
+        if (existing) return { channelId: existing.id, created: false };
+        if (afterConflict) return null;
+
+        const channel = await tx.channel.create({
+          data: {
+            workspaceId,
+            createdById: actorId,
+            type: ChannelType.DM,
+            dmKey,
+            members: {
+              create: participants.map((userId) => ({ userId, role: ChannelRole.MEMBER })),
+            },
+          },
+          select: { id: true },
+        });
+        return { channelId: channel.id, created: true };
+      });
+
+    try {
+      return await open(false);
+    } catch (error) {
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== UNIQUE_VIOLATION
+      ) {
+        throw error;
+      }
+      // The failed transaction is aborted. Read the winner in a fresh transaction, with access
+      // checked again in case either participant left while the losing request waited.
+      const existing = await open(true);
+      if (existing === null) throw error;
+      return existing;
+    }
+  }
+
+  async listDirectMessages(workspaceId: string, userId: string) {
+    const conversations = await this.prisma.channel.findMany({
+      where: {
+        workspaceId,
+        type: ChannelType.DM,
+        members: { some: { userId } },
+        workspace: { members: { some: { userId, user: { deactivatedAt: null } } } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        members: {
+          where: { userId: { not: userId } },
+          select: { user: { select: directMessagePeerSelect(workspaceId) } },
+          take: 1,
+        },
+      },
+    });
+    return conversations.flatMap(({ id, members: [member] }) =>
+      member ? [{ channelId: id, peer: toDirectMessagePeer(member.user) }] : [],
+    );
+  }
+
+  async findDirectMessagePeer(workspaceId: string, channelId: string, userId: string) {
+    const member = await this.prisma.channelMember.findFirst({
+      where: { channelId, userId: { not: userId } },
+      select: { user: { select: directMessagePeerSelect(workspaceId) } },
+    });
+    return member ? toDirectMessagePeer(member.user) : undefined;
+  }
+
   /**
    * Update a manageable channel inside a transaction: re-read the channel and the memberships
    * under row locks, re-apply the management rule, refuse to touch an archived channel, and
@@ -121,27 +230,30 @@ export class ChannelsRepository {
       `;
         if (channel?.workspace_id !== workspaceId) return undefined;
 
-        const [workspaceMember, projectMember, channelMember] = await Promise.all([
-          tx.$queryRaw<{ role: WsRole }[]>`
+        // The roles only need to stay unchanged until the commit, so they are read `FOR SHARE`,
+        // the same strength the send transaction uses: a role change or removal waits for this
+        // transaction, while sends of the same user elsewhere in the workspace do not. Sequential
+        // on purpose: an interactive transaction runs on one connection anyway.
+        const workspaceMember = await tx.$queryRaw<{ role: WsRole }[]>`
           SELECT wm.role FROM workspace_members wm
           JOIN users u ON u.id = wm.user_id
           WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${userId}::uuid
             AND u.deactivated_at IS NULL
-          FOR UPDATE OF wm FOR SHARE OF u
-        `,
+          FOR SHARE OF wm, u
+        `;
+        const projectMember =
           channel.project_id === null
-            ? Promise.resolve([])
-            : tx.$queryRaw<{ role: ProjectRole }[]>`
+            ? []
+            : await tx.$queryRaw<{ role: ProjectRole }[]>`
               SELECT role FROM project_members
               WHERE project_id = ${channel.project_id}::uuid AND user_id = ${userId}::uuid
-              FOR UPDATE
-            `,
-          tx.$queryRaw<{ role: ChannelRole }[]>`
+              FOR SHARE
+            `;
+        const channelMember = await tx.$queryRaw<{ role: ChannelRole }[]>`
           SELECT role FROM channel_members
           WHERE channel_id = ${channelId}::uuid AND user_id = ${userId}::uuid
-          FOR UPDATE
-        `,
-        ]);
+          FOR SHARE
+        `;
 
         if (
           !canUpdate({
@@ -185,6 +297,9 @@ export class ChannelsRepository {
         RETURNING id, name, description, type, archived_at
       `;
         if (!updated) return undefined;
+        if (input.archived === true) {
+          await tx.channelInvite.deleteMany({ where: { channelId } });
+        }
         return {
           id: updated.id,
           name: updated.name,
@@ -218,23 +333,272 @@ export class ChannelsRepository {
   }
 
   /**
-   * A `PUBLIC` channel of the project and its creator as `Channel ADMIN` (ADR-0002 §1) in one
+   * The project PRIVATE channel `channelId` under `slug`, row-locked for the writes below (invite,
+   * accept, revoke, remove): they decide on its archive state and memberships, so the channel row is the
+   * first lock, like the update and send transactions. Read-only callers pass `lock: false`.
+   */
+  private async lockPrivateChannel(
+    tx: Prisma.TransactionClient,
+    slug: string,
+    channelId: string,
+    { lock = true }: { lock?: boolean } = {},
+  ) {
+    const forUpdate = lock ? Prisma.sql`FOR UPDATE OF c` : Prisma.empty;
+    const [channel] = await tx.$queryRaw<
+      {
+        workspaceId: string;
+        projectId: string;
+        archivedAt: Date | null;
+      }[]
+    >`
+      SELECT c.workspace_id AS "workspaceId", c.project_id AS "projectId",
+             c.archived_at AS "archivedAt"
+      FROM channels c JOIN workspaces w ON w.id = c.workspace_id
+      WHERE c.id = ${channelId}::uuid AND w.slug = ${slug}
+        AND c.type = 'PRIVATE' AND c.project_id IS NOT NULL
+      ${forUpdate}
+    `;
+    return channel;
+  }
+
+  private lockActiveProjectMembers(
+    tx: Prisma.TransactionClient,
+    channel: { workspaceId: string; projectId: string },
+    userIds: string[],
+  ) {
+    return tx.$queryRaw<{ id: string }[]>`
+      SELECT u.id
+      FROM users u
+      JOIN workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = ${channel.workspaceId}::uuid
+      JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = ${channel.projectId}::uuid
+      WHERE u.id IN (${Prisma.join(userIds.map((id) => Prisma.sql`${id}::uuid`))}) AND u.deactivated_at IS NULL
+      ORDER BY u.id
+      FOR SHARE OF u, wm, pm
+    `;
+  }
+
+  private async lockActiveChannelRole(
+    tx: Prisma.TransactionClient,
+    channel: { workspaceId: string; projectId: string },
+    channelId: string,
+    userId: string,
+  ) {
+    const activeMembers = await this.lockActiveProjectMembers(tx, channel, [userId]);
+    if (activeMembers.length === 0) return null;
+
+    const [member] = await tx.$queryRaw<{ role: ChannelRole }[]>`
+      SELECT role FROM channel_members
+      WHERE channel_id = ${channelId}::uuid AND user_id = ${userId}::uuid
+      FOR SHARE
+    `;
+    return member?.role ?? null;
+  }
+
+  async createInvite(
+    slug: string,
+    channelId: string,
+    userId: string,
+    recipientId: string,
+    ttlMs: number,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const channel = await this.lockPrivateChannel(tx, slug, channelId);
+      if (!channel) return 'channel_not_found';
+
+      const activeMembers = await this.lockActiveProjectMembers(tx, channel, [userId, recipientId]);
+      const memberships = await tx.$queryRaw<{ userId: string; role: ChannelRole }[]>`
+        SELECT user_id AS "userId", role FROM channel_members
+        WHERE channel_id = ${channelId}::uuid AND user_id IN (${userId}::uuid, ${recipientId}::uuid)
+        ORDER BY user_id
+        FOR SHARE
+      `;
+      const actor = memberships.find((member) => member.userId === userId);
+      if (!actor || !activeMembers.some((member) => member.id === userId))
+        return 'channel_not_found';
+      if (actor.role !== ChannelRole.ADMIN || channel.archivedAt) return 'forbidden';
+      if (!activeMembers.some((member) => member.id === recipientId)) return 'recipient_not_found';
+      if (memberships.some((member) => member.userId === recipientId)) return 'already_member';
+
+      const existing = await tx.channelInvite.findUnique({
+        where: { channelId_recipientId: { channelId, recipientId } },
+      });
+      const now = Date.now();
+      if (existing && existing.expiresAt.getTime() > now) return existing;
+      if (existing) await tx.channelInvite.delete({ where: { id: existing.id } });
+      return tx.channelInvite.create({
+        data: { channelId, recipientId, createdById: userId, expiresAt: new Date(now + ttlMs) },
+      });
+    });
+  }
+
+  async acceptInvite(slug: string, channelId: string, inviteId: string, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const channel = await this.lockPrivateChannel(tx, slug, channelId);
+      if (!channel || channel.archivedAt) return 'not_found';
+
+      const invite = await tx.channelInvite.findFirst({
+        where: { id: inviteId, channelId, recipientId: userId },
+        select: { id: true, expiresAt: true },
+      });
+      if (!invite) return 'not_found';
+
+      const activeMembers = await this.lockActiveProjectMembers(tx, channel, [userId]);
+      if (activeMembers.length === 0) return 'not_found';
+      if (invite.expiresAt.getTime() <= Date.now()) return 'expired';
+
+      await tx.channelMember.createMany({
+        data: { channelId, userId, role: ChannelRole.MEMBER },
+        skipDuplicates: true,
+      });
+      await tx.channelInvite.delete({ where: { id: invite.id } });
+      return tx.channel.findUniqueOrThrow({ where: { id: channelId }, select: channelSelect });
+    });
+  }
+
+  async revokeInvite(slug: string, channelId: string, inviteId: string, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      // Accept and revoke take the same channel lock before checking the invitation.
+      const channel = await this.lockPrivateChannel(tx, slug, channelId);
+      if (!channel) return 'channel_not_found';
+
+      const role = await this.lockActiveChannelRole(tx, channel, channelId, userId);
+      if (!role) return 'channel_not_found';
+      if (role !== ChannelRole.ADMIN) return 'forbidden';
+      if (channel.archivedAt) return 'invite_not_found';
+
+      const deleted = await tx.channelInvite.deleteMany({
+        where: { id: inviteId, channelId, expiresAt: { gt: new Date() } },
+      });
+      return deleted.count === 0 ? 'invite_not_found' : 'revoked';
+    });
+  }
+
+  private activeProjectUser({
+    workspaceId,
+    projectId,
+  }: {
+    workspaceId: string;
+    projectId: string;
+  }) {
+    return {
+      deactivatedAt: null,
+      workspaceMemberships: { some: { workspaceId } },
+      projectMemberships: { some: { projectId } },
+    } satisfies Prisma.UserWhereInput;
+  }
+
+  async listInvites(slug: string, channelId: string, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const channel = await this.lockPrivateChannel(tx, slug, channelId, { lock: false });
+      if (!channel) return 'channel_not_found';
+
+      const actor = await tx.channelMember.findFirst({
+        where: { channelId, userId, user: this.activeProjectUser(channel) },
+        select: { role: true },
+      });
+      if (!actor) return 'channel_not_found';
+      if (actor.role !== ChannelRole.ADMIN) return 'forbidden';
+      if (channel.archivedAt) return [];
+
+      return tx.channelInvite.findMany({
+        where: { channelId, expiresAt: { gt: new Date() } },
+        select: {
+          id: true,
+          recipientId: true,
+          recipient: { select: { name: true } },
+          expiresAt: true,
+        },
+        orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+      });
+    });
+  }
+
+  /**
+   * The roster of a PRIVATE channel, or `null` (404) unless the caller is an active member of it.
+   * A plain read without row locks: it decides nothing that is written, and locking the channel
+   * row would queue every message send of the channel behind each opened members window.
+   */
+  async listMembers(slug: string, channelId: string, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const channel = await this.lockPrivateChannel(tx, slug, channelId, { lock: false });
+      if (!channel) return null;
+
+      // Only active project users are listed, so the caller is found only while they are one.
+      const activeProjectUser = this.activeProjectUser(channel);
+
+      const members = await tx.channelMember.findMany({
+        where: { channelId, user: activeProjectUser },
+        select: { userId: true, role: true, user: { select: { name: true } } },
+        orderBy: [{ user: { name: 'asc' } }, { userId: 'asc' }],
+      });
+      const actor = members.find((member) => member.userId === userId);
+      if (!actor) return null;
+
+      const isAdmin = actor.role === ChannelRole.ADMIN;
+      const canInvite = isAdmin && channel.archivedAt === null;
+      const candidates = canInvite
+        ? await tx.user.findMany({
+            where: { ...activeProjectUser, channelMemberships: { none: { channelId } } },
+            select: { id: true, name: true },
+            orderBy: [{ name: 'asc' }, { id: 'asc' }],
+          })
+        : [];
+      return {
+        canInvite,
+        inviteCandidates: candidates.map(({ id, name }) => ({ userId: id, name })),
+        members: members.map((member) => ({
+          userId: member.userId,
+          name: member.user.name,
+          role: member.role,
+          canRemove: isAdmin && member.userId !== userId,
+        })),
+      };
+    });
+  }
+
+  async removeMember(slug: string, channelId: string, actorId: string, targetId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const channel = await this.lockPrivateChannel(tx, slug, channelId);
+      if (!channel) return 'channel_not_found';
+
+      const role = await this.lockActiveChannelRole(tx, channel, channelId, actorId);
+      if (!role) return 'channel_not_found';
+      if (role !== ChannelRole.ADMIN || actorId === targetId) return 'forbidden';
+
+      const removed = await tx.channelMember.deleteMany({
+        where: { channelId, userId: targetId },
+      });
+      return removed.count === 0 ? 'member_not_found' : 'removed';
+    });
+  }
+
+  /**
+   * A project channel and its creator as `Channel ADMIN` (ADR-0002 §1) in one
    * transaction. The project membership is re-read under a row lock: the creator may have been
    * removed since the service checked `channel.create`, and a row written after their removal
    * would leave them a channel they can still administrate. The user row is share-locked too, so
    * a deactivation (ADR-0002, rule P-2) waits for this transaction instead of slipping in before the insert.
+   * The workspace membership is share-locked first (the order of workspace removal): a removal
+   * either commits before (the row is gone, 404) or waits for the channel and then hands its
+   * admin role over (ADR-0002 §6) instead of leaving a PRIVATE channel with nobody in it.
    *
    * Returns `undefined` when the membership is gone (the caller answers 404), `null` when the
    * name is taken (a 409 field error), the channel row otherwise.
    */
-  async createPublicChannel(
+  async createChannel(
     workspaceId: string,
     projectId: string,
-    { name, description }: CreateChannelRequest,
+    { name, description, type }: CreateChannelRequest,
     userId: string,
   ) {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const [workspaceMember] = await tx.$queryRaw<{ role: WsRole }[]>`
+          SELECT role FROM workspace_members
+          WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
+          FOR SHARE
+        `;
+        if (!workspaceMember) return undefined;
         const [membership] = await tx.$queryRaw<{ role: ProjectRole }[]>`
           SELECT pm.role FROM project_members pm
           JOIN users u ON u.id = pm.user_id
@@ -247,7 +611,7 @@ export class ChannelsRepository {
           data: {
             workspaceId,
             projectId,
-            type: ChannelType.PUBLIC,
+            type,
             name,
             description,
             createdById: userId,

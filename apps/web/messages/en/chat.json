@@ -5,7 +5,8 @@
     "loadFailed": "Couldn't load messages.",
     "emptyTitle": "No messages in this channel yet",
     "emptyHint": "Write the first message below.",
-    "unknownAuthor": "Member"
+    "unknownAuthor": "Member",
+    "newMessages": "New messages"
   },
   "composer": {
     "form": "Send a message",

@@ -19,7 +19,7 @@ const columnClass =
 
 /**
  * Project page (UL-219): name, key and description inside the workspace shell — the
- * «Участники»/«Создать канал» actions stay with their own tickets. A 404 gets a way
+ * "Members"/"Create channel" actions stay with their own tickets. A 404 gets a way
  * back to the workspace; other failures offer a retry.
  */
 export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewProps) {
@@ -89,14 +89,22 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
       >
         {project.data.description || t('noDescription')}
       </Typography>
-      {project.data.canEditProject && (
+      <div className="flex flex-wrap gap-3">
         <Link
-          href={routes.projectEdit(workspaceSlug, projectKey)}
-          className={buttonClassName({ variant: 'secondary', className: 'w-fit' })}
+          href={routes.projectTasks(workspaceSlug, projectKey)}
+          className={buttonClassName({ variant: 'solid', className: 'w-fit' })}
         >
-          {t('edit')}
+          {t('tasks')}
         </Link>
-      )}
+        {project.data.canEditProject && (
+          <Link
+            href={routes.projectEdit(workspaceSlug, projectKey)}
+            className={buttonClassName({ variant: 'secondary', className: 'w-fit' })}
+          >
+            {t('edit')}
+          </Link>
+        )}
+      </div>
     </main>
   );
 }

@@ -66,7 +66,8 @@
       "email_link_invalid": "This link or code is wrong, used or expired. Request a new email.",
       "too_many_email_link_requests": "Too many emails requested. Try again later.",
       "too_many_email_link_attempts": "Too many sign-in attempts. Try again later.",
-      "email_link_unavailable": "Signing in by email isn’t available right now. Use your password."
+      "email_link_unavailable": "Signing in by email isn’t available right now. Use your password.",
+      "session_not_found": "This session has already ended or doesn’t exist."
     },
     "user": {
       "time_zone_invalid": "Choose a time zone from the list."
@@ -92,9 +93,15 @@
       "key_invalid": "Expected a ticket key like UL-12."
     },
     "channel": {
+      "dm_self": "You cannot open a direct message with yourself.",
       "not_found": "Channel not found.",
       "name_taken": "This name is already taken. Choose another one.",
       "create_forbidden": "Only project members can create channels.",
+      "invite_forbidden": "Only a channel admin can invite people to an active private channel.",
+      "invite_recipient_not_found": "This person is no longer an active member of the project.",
+      "invite_already_member": "This person already belongs to the channel.",
+      "member_not_found": "This person is no longer a channel member.",
+      "member_remove_forbidden": "Only a channel admin can remove another member.",
       "update_forbidden": "You cannot manage this channel."
     },
     "message": {
@@ -110,6 +117,10 @@
       "list_forbidden": "You cannot see the invitations of this workspace.",
       "revoke_forbidden": "You cannot revoke this invitation.",
       "accept_forbidden": "You cannot accept this invitation."
+    },
+    "task": {
+      "read_forbidden": "You cannot see the tasks of this project.",
+      "write_forbidden": "Only project members can create tasks."
     }
   }
 }

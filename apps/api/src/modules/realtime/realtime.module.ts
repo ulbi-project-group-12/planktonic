@@ -1,21 +1,28 @@
-import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
+import { AccessModule } from '../../core/access/access.module.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { SessionSockets } from '../../core/realtime/session-sockets.js';
 import { RedisConnectionLifecycle } from '../../core/realtime/redis-connection.lifecycle.js';
 import { AuthModule } from '../auth/auth.module.js';
-import { ChannelsModule } from '../channels/channels.module.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
 import { RealtimeGateway } from './realtime.gateway.js';
 import { RealtimeService } from './realtime.service.js';
 
+/**
+ * Global so that AuthModule, which this module imports for the token verifier, can inject
+ * `SessionSockets` without an import cycle.
+ */
+@Global()
 @Module({
-  imports: [AuthModule, ChannelsModule],
+  imports: [AccessModule, AuthModule],
   controllers: [RealtimeDebugController],
   providers: [
     RealtimeGateway,
     RealtimeService,
     { provide: RealtimePublisher, useExisting: RealtimeService },
+    { provide: SessionSockets, useExisting: RealtimeService },
     RedisConnectionLifecycle,
   ],
-  exports: [RealtimeService, RealtimePublisher, RedisConnectionLifecycle],
+  exports: [RealtimeService, RealtimePublisher, SessionSockets, RedisConnectionLifecycle],
 })
 export class RealtimeModule {}

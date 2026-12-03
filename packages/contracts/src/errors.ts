@@ -53,6 +53,7 @@ export const ERROR_MESSAGES = {
   'auth.too_many_email_link_requests': 'Too many sign-in letters requested',
   'auth.too_many_email_link_attempts': 'Too many sign-in attempts',
   'auth.email_link_unavailable': 'Sign-in by email is unavailable',
+  'auth.session_not_found': 'Session not found',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 
@@ -71,11 +72,20 @@ export const ERROR_MESSAGES = {
   'project.create_forbidden': 'Project creation forbidden',
   'project.update_forbidden': 'Project update forbidden',
 
+  'task.read_forbidden': 'Task list forbidden',
+  'task.write_forbidden': 'Task creation forbidden',
+
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
   'channel.not_found': 'Channel not found',
+  'channel.dm_self': 'You cannot open a direct message with yourself',
   'channel.name_taken': 'This name is already taken',
   'channel.create_forbidden': 'Channel creation forbidden',
+  'channel.invite_forbidden': 'Channel invitation forbidden',
+  'channel.invite_recipient_not_found': 'Active project member not found',
+  'channel.invite_already_member': 'User already belongs to the channel',
+  'channel.member_not_found': 'Channel member not found',
+  'channel.member_remove_forbidden': 'Removing this channel member is forbidden',
   'channel.update_forbidden': 'Channel update forbidden',
 
   'message.client_msg_id_reused': 'clientMsgId was already used in another channel',

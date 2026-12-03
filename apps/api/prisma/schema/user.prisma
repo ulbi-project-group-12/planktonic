@@ -14,14 +14,17 @@ model User {
   /// UL-451 until its next sign-in fills it.
   locale          String?
 
-  messages             Message[]
-  workspaceMemberships WorkspaceMember[]
-  createdInvites       Invite[]
-  projectMemberships   ProjectMember[]
-  sessions             Session[]
-  signInLinks          SignInLink[]
-  createdChannels      Channel[]
-  channelMemberships   ChannelMember[]
+  messages               Message[]
+  tasks                  Task[]
+  workspaceMemberships   WorkspaceMember[]
+  createdInvites         Invite[]
+  projectMemberships     ProjectMember[]
+  sessions               Session[]
+  signInLinks            SignInLink[]
+  createdChannels        Channel[]
+  channelMemberships     ChannelMember[]
+  receivedChannelInvites ChannelInvite[]   @relation("ChannelInviteRecipient")
+  createdChannelInvites  ChannelInvite[]   @relation("ChannelInviteCreator")
 
   @@map("users")
 }

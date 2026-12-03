@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MessageResponse } from './message.js';
+import { WorkspaceSlug } from './workspace.js';
 
 /**
  * The realtime contract: how a client opens the socket, what the server sends over it and which
@@ -20,8 +21,9 @@ import { MessageResponse } from './message.js';
  *
  * The server checks the token before the connection completes, exactly as it checks a REST
  * request: signature and expiry, a live session, an active account. Then it puts the socket into
- * its rooms itself — `user:{id}` and one `channel:{id}` per channel the user may read. A client
- * that sees `connect` is signed in and already subscribed; a client never names a room.
+ * its rooms itself — `user:{id}` and `session:{id}`. Channel events are addressed to the session
+ * rooms of the channel's readers when they are sent (ADR-0006), so a client that sees `connect` is
+ * signed in and already subscribed to every channel it may read; a client never names a room.
  *
  * A refused handshake reaches the client as `connect_error` whose `data` is
  * {@link SocketConnectErrorData}:
@@ -98,12 +100,17 @@ export type ConnectionState = (typeof CONNECTION_STATES)[number];
 
 /** Socket event names the server emits (STACK §3.4). One place, so api and web never drift. */
 export const MESSAGE_NEW_EVENT = 'message:new';
+export const CHANNEL_REMOVED_EVENT = 'channel:removed';
+export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 
 /**
- * `message:new`: a message was committed in a channel the socket's room covers (`channel:{id}`).
- * It carries the full message, the same object the `POST` returns (STACK §4.3), so a client needs
- * no follow-up request. Every member of the room gets it, the sender's own sockets included: the
- * client merges it with the `POST` response by `id` (UL-128).
+ * `message:new`: a message was committed in a channel the user may read. The server reads the
+ * live sessions of the channel's readers after the commit and sends the event to their
+ * `session:{id}` rooms (ADR-0006 and its amendment), so neither a user who lost access nor a
+ * revoked session gets a later message. It carries the full message,
+ * the same object the `POST` returns (STACK §4.3), so a client needs no follow-up request. The
+ * sender's own sockets get it too: the client merges it with the `POST` response by `id` and
+ * `clientMsgId` (UL-128, UL-185).
  */
 export const MessageNewEvent = z.object({
   message: MessageResponse,
@@ -112,11 +119,41 @@ export const MessageNewEvent = z.object({
 export type MessageNewEvent = z.infer<typeof MessageNewEvent>;
 
 /**
+ * `channel:removed`: the user lost read access to these channels (removed from a private channel
+ * or from the workspace), sent to `user:{id}` after the change commits (ADR-0006). The client
+ * drops their cached feeds and refetches the channel lists and the open channel, which then answers
+ * 404. Delivery is at most once and only tidies the UI: access itself is enforced by the server.
+ */
+export const ChannelRemovedEvent = z.object({
+  channelIds: z.array(z.uuid()).min(1),
+});
+
+export type ChannelRemovedEvent = z.infer<typeof ChannelRemovedEvent>;
+
+/**
+ * `direct-messages:changed`: a direct message of this workspace changed for its readers (UL-181):
+ * it was created, or one participant left the workspace or came back, so the other one may or may
+ * no longer write to it. Sent through `publishToChannel` of that DM after the commit, so it reaches
+ * the live sessions of the participants who may read it at that moment only (ADR-0006). The client
+ * refetches that workspace's direct-message list and the DM itself (its peer and whether it
+ * accepts messages). Like every event it is at most once; the client also refetches the list on
+ * every connect, and an open DM after a reconnect.
+ */
+export const DirectMessagesChangedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  channelId: z.uuid(),
+});
+
+export type DirectMessagesChangedEvent = z.infer<typeof DirectMessagesChangedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
 export interface ServerToClientEvents {
   [MESSAGE_NEW_EVENT]: (event: MessageNewEvent) => void;
+  [CHANNEL_REMOVED_EVENT]: (event: ChannelRemovedEvent) => void;
+  [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

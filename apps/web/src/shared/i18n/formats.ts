@@ -8,13 +8,13 @@ import type { Formats } from 'next-intl';
  */
 export const formats = {
   dateTime: {
-    /** 30 Nov 2026 / 30 нояб. 2026 г. */
+    /** 30 Nov 2026 (en); day, short month, year in ru */
     date: { day: 'numeric', month: 'short', year: 'numeric' },
-    /** 30 November 2026 / 30 ноября 2026 г. */
+    /** 30 November 2026 (en); day, full month, year in ru */
     dateLong: { day: 'numeric', month: 'long', year: 'numeric' },
     /** 2:05 PM / 14:05 */
     time: { hour: 'numeric', minute: '2-digit' },
-    /** 30 Nov 2026, 2:05 PM / 30 нояб. 2026 г., 14:05 */
+    /** 30 Nov 2026, 2:05 PM (en); the same with a 24-hour clock in ru */
     dateTime: {
       day: 'numeric',
       month: 'short',
@@ -26,7 +26,7 @@ export const formats = {
   number: {
     /** 1,234 / 1 234 */
     integer: { maximumFractionDigits: 0 },
-    /** 1.2K / 1,2 тыс. */
+    /** 1.2K (en); a decimal comma and an abbreviated word in ru */
     compact: { notation: 'compact', maximumFractionDigits: 1 },
     /** 42% / 42 % */
     percent: { style: 'percent', maximumFractionDigits: 0 },

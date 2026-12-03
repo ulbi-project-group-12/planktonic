@@ -1,4 +1,7 @@
 import type { MailLocale } from '../mail-locale.js';
+import { signInLinkEn } from '../messages/en/sign-in-link.js';
+import { signInLinkRu } from '../messages/ru/sign-in-link.js';
+import type { SignInLinkCopy } from '../messages/sign-in-link.copy.js';
 import { escapeHtml, layout } from './html.js';
 
 export interface SignInLinkLetter {
@@ -11,47 +14,9 @@ export interface SignInLinkLetter {
   productName: string;
 }
 
-interface Copy {
-  subject: (code: string) => string;
-  intro: string;
-  button: string;
-  codeIntro: string;
-  expiry: (minutes: number) => string;
-  ignore: string;
-  manual: string;
-}
-
-function minutesRu(minutes: number): string {
-  const mod10 = minutes % 10;
-  const mod100 = minutes % 100;
-  if (mod10 === 1 && mod100 !== 11) return `${String(minutes)} минуту`;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${String(minutes)} минуты`;
-  return `${String(minutes)} минут`;
-}
-
-const copyFor = (product: string): Record<MailLocale, Copy> => ({
-  en: {
-    subject: (code) => `${code} is your ${product} sign-in code`,
-    intro: `Someone asked to sign in to ${product} with this email address.`,
-    button: `Sign in to ${product}`,
-    codeIntro: 'Or enter this code on the sign-in page:',
-    expiry: (minutes) =>
-      `The link and the code work once and expire in ${String(minutes)} minutes. ` +
-      'Requesting a new letter cancels this one.',
-    ignore: 'If it was not you, ignore this letter: nobody can sign in without it.',
-    manual: 'If the button does not work, copy this address into your browser:',
-  },
-  ru: {
-    subject: (code) => `${code} — код для входа в ${product}`,
-    intro: `Кто-то попросил войти в ${product} с этим адресом почты.`,
-    button: `Войти в ${product}`,
-    codeIntro: 'Или введите этот код на странице входа:',
-    expiry: (minutes) =>
-      `Ссылка и код срабатывают один раз и действуют ${minutesRu(minutes)}. ` +
-      'Новое письмо отменяет это.',
-    ignore: 'Если это были не вы, просто удалите письмо: без него войти нельзя.',
-    manual: 'Если кнопка не работает, скопируйте адрес в браузер:',
-  },
+const copyFor = (product: string): Record<MailLocale, SignInLinkCopy> => ({
+  en: signInLinkEn(product),
+  ru: signInLinkRu(product),
 });
 
 /** The sign-in letter in `locale`: subject, plain text and HTML with the same content. */

@@ -39,6 +39,8 @@ describe('pnpm openapi:export', () => {
       ),
     );
     expect(operations.sort()).toEqual([
+      'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
+      'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
       'get /api/auth/me Auth_me',
       'get /api/channels/{channelId}/messages Messages_list',
@@ -48,11 +50,15 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces Workspace_list',
       'get /api/workspaces/{slug} Workspace_getBySlug',
       'get /api/workspaces/{slug}/channels/{channelId} Channel_getById',
+      'get /api/workspaces/{slug}/channels/{channelId}/invites Channel_listInvites',
+      'get /api/workspaces/{slug}/channels/{channelId}/members Channel_listMembers',
+      'get /api/workspaces/{slug}/direct-messages Channel_listDirectMessages',
       'get /api/workspaces/{slug}/invites Invite_list',
       'get /api/workspaces/{slug}/members Workspace_listMembers',
       'get /api/workspaces/{slug}/projects Project_list',
       'get /api/workspaces/{slug}/projects/{key} Project_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
+      'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
       'patch /api/users/me Users_updateMe',
       'patch /api/workspaces/{slug}/channels/{channelId} Channel_update',
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',
@@ -67,9 +73,13 @@ describe('pnpm openapi:export', () => {
       'post /api/invites/{inviteId}/revoke Invite_revoke',
       'post /api/invites/{token}/accept Invite_accept',
       'post /api/workspaces Workspace_create',
+      'post /api/workspaces/{slug}/channels/{channelId}/invites Channel_createInvite',
+      'post /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId}/accept Channel_acceptInvite',
+      'post /api/workspaces/{slug}/direct-messages Channel_openDirectMessage',
       'post /api/workspaces/{slug}/invites Invite_create',
       'post /api/workspaces/{slug}/projects Project_create',
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
+      'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
     ]);
   });
 

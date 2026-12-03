@@ -2,11 +2,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { ChannelDetailsResponse, ChannelResponse } from '@app/contracts';
 import {
   getChannelGetByIdQueryKey,
+  getChannelListDirectMessagesQueryKey,
   getChannelListQueryKey,
+  getChannelListMembersQueryKey,
   hasApiStatus,
   useChannelCreate,
   useChannelGetById,
   useChannelList,
+  useChannelListDirectMessages,
+  useChannelListMembers,
+  useChannelOpenDirectMessage,
+  useChannelRemoveMember,
   useChannelUpdate,
 } from '@/shared/api';
 
@@ -18,6 +24,23 @@ export const channelKeys = {
 
 export function useChannels(slug: string, key: string) {
   return useChannelList(slug, key);
+}
+
+export function useDirectMessages(slug: string) {
+  return useChannelListDirectMessages(slug);
+}
+
+export function useOpenDirectMessage(slug: string) {
+  const queryClient = useQueryClient();
+  return useChannelOpenDirectMessage({
+    mutation: {
+      onSuccess: () => {
+        void queryClient.invalidateQueries({
+          queryKey: getChannelListDirectMessagesQueryKey(slug),
+        });
+      },
+    },
+  });
 }
 
 export function useChannel(slug: string, channelId: string) {
@@ -97,6 +120,23 @@ export function useUpdateChannel(slug: string, channelId: string) {
       onError: async (error) => {
         if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) await refresh();
       },
+    },
+  });
+}
+
+export function useChannelMembers(slug: string, channelId: string, enabled: boolean) {
+  return useChannelListMembers(slug, channelId, { query: { enabled, staleTime: 0 } });
+}
+
+export function useRemoveChannelMember(slug: string, channelId: string) {
+  const queryClient = useQueryClient();
+  const refetchRoster = () =>
+    queryClient.invalidateQueries({ queryKey: getChannelListMembersQueryKey(slug, channelId) });
+  return useChannelRemoveMember({
+    mutation: {
+      onSuccess: refetchRoster,
+      // 404: the member is already gone (or the caller lost the channel) — the roster is stale.
+      onError: (error) => (hasApiStatus(error, 404) ? refetchRoster() : undefined),
     },
   });
 }

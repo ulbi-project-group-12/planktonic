@@ -64,7 +64,12 @@ const GENERAL_CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e01';
 
 const webChannels: ChannelStub[] = [
   { id: GENERAL_CHANNEL_ID, name: 'general', description: '', type: 'PUBLIC' },
-  { id: '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e02', name: 'releases', description: '', type: 'PUBLIC' },
+  {
+    id: '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e02',
+    name: 'releases',
+    description: '',
+    type: 'PRIVATE',
+  },
 ];
 
 /** A channel list per story project: WEB has two channels, MOB none. */

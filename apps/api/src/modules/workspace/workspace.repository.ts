@@ -5,8 +5,9 @@ import type {
   InviteRole,
   UpdateProjectRequest,
 } from '@app/contracts';
+import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import { Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
+import { ChannelType, Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
 
 import { requireActiveInvite } from './invite-status.js';
 
@@ -30,6 +31,27 @@ const projectSelect = {
 @Injectable()
 export class WorkspaceRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** Ids of every channel in the workspace, archived ones included. */
+  async listChannelIds(workspaceId: string): Promise<string[]> {
+    const rows = await this.prisma.channel.findMany({
+      where: { workspaceId },
+      select: { id: true },
+    });
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * The DMs of this workspace the user takes part in (UL-181). Leaving the workspace keeps the
+   * DM membership, so this lists them both before a removal and after a rejoin.
+   */
+  async listDirectMessageIds(workspaceId: string, userId: string): Promise<string[]> {
+    const rows = await this.prisma.channel.findMany({
+      where: { workspaceId, type: ChannelType.DM, members: { some: { userId } } },
+      select: { id: true },
+    });
+    return rows.map(({ id }) => id);
+  }
 
   findAllForUser(userId: string) {
     return this.prisma.workspace.findMany({
@@ -62,6 +84,19 @@ export class WorkspaceRepository {
     canRemove: (actorRole: WsRole | null) => boolean,
   ): Promise<'removed' | 'forbidden' | 'conflict'> {
     return this.prisma.$transaction(async (tx) => {
+      // The PRIVATE channels the removed user administrates, locked before the memberships: every
+      // channel transaction (invite, accept, update, send) locks the channel row first, so taking
+      // them in the same order cannot deadlock with those. Read again below, once the membership
+      // is locked, for a channel created in between.
+      const lockAdminChannels = () => tx.$queryRaw<{ id: string; archived_at: Date | null }[]>`
+        SELECT c.id, c.archived_at FROM channels c
+        JOIN channel_members cm ON cm.channel_id = c.id
+        WHERE c.workspace_id = ${workspaceId}::uuid AND c.type = 'PRIVATE'
+          AND cm.user_id = ${userId}::uuid AND cm.role = 'ADMIN'
+        ORDER BY c.id
+        FOR UPDATE OF c
+      `;
+      await lockAdminChannels();
       const memberships = await tx.$queryRaw<{ user_id: string; role: WsRole }[]>`
         SELECT wm.user_id, wm.role FROM workspace_members wm
         JOIN users u ON u.id = wm.user_id
@@ -85,7 +120,21 @@ export class WorkspaceRepository {
       });
       if (membership.count === 0) return 'conflict';
 
+      // createChannel share-locks the creator's workspace membership, so with it locked here no
+      // new channel of theirs can appear any more; one committed after the first read (its
+      // creator waited on nothing then) is caught now. Re-locking the early ones is a no-op.
+      const adminChannels = await lockAdminChannels();
+
       await tx.projectMember.deleteMany({ where: { userId, project: { workspaceId } } });
+      await tx.channelMember.deleteMany({
+        where: { userId, channel: { workspaceId, type: 'PRIVATE' } },
+      });
+      for (const channel of adminChannels) {
+        await this.handOverPrivateChannel(tx, workspaceId, channel);
+      }
+      await tx.channelInvite.deleteMany({
+        where: { channel: { workspaceId }, OR: [{ recipientId: userId }, { createdById: userId }] },
+      });
       // Links the removed member created stop working with them: otherwise a removed admin
       // comes straight back through their own unused invite.
       await tx.invite.updateMany({
@@ -94,6 +143,45 @@ export class WorkspaceRepository {
       });
       return 'removed';
     });
+  }
+
+  /**
+   * ADR-0002 §6: a PRIVATE channel (active or archived) that has just lost its last admin with a
+   * parent membership gives `ADMIN` to the active member who joined first — an active account
+   * with workspace and project membership, by `channel_members.created_at`, then `user_id`. With
+   * no such member an active channel is archived (its pending invitations go with it, §5) and an
+   * archived one stays without an admin: nobody is left to read it. Runs after the removed
+   * user's own rows are gone, inside the removal transaction, with the channel row locked.
+   */
+  private async handOverPrivateChannel(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    channel: { id: string; archived_at: Date | null },
+  ) {
+    const remaining = await tx.$queryRaw<{ user_id: string; role: string }[]>`
+      SELECT cm.user_id, cm.role FROM channel_members cm
+      JOIN channels c ON c.id = cm.channel_id
+      JOIN users u ON u.id = cm.user_id AND u.deactivated_at IS NULL
+      JOIN workspace_members wm ON wm.user_id = cm.user_id AND wm.workspace_id = ${workspaceId}::uuid
+      JOIN project_members pm ON pm.user_id = cm.user_id AND pm.project_id = c.project_id
+      WHERE cm.channel_id = ${channel.id}::uuid
+      ORDER BY cm.created_at, cm.user_id
+      FOR UPDATE OF cm
+    `;
+    if (remaining.some(({ role }) => role === 'ADMIN')) return;
+    const [successor] = remaining;
+    if (successor) {
+      await tx.channelMember.update({
+        where: { channelId_userId: { channelId: channel.id, userId: successor.user_id } },
+        data: { role: 'ADMIN' },
+      });
+      return;
+    }
+    if (channel.archived_at === null) {
+      // The database clock, like the archive of UL-180.
+      await tx.$executeRaw`UPDATE channels SET archived_at = now() WHERE id = ${channel.id}::uuid`;
+      await tx.channelInvite.deleteMany({ where: { channelId: channel.id } });
+    }
   }
 
   async changeMemberRole(
@@ -135,6 +223,7 @@ export class WorkspaceRepository {
             key,
             description,
             members: { create: { userId, role: ProjectRole.ADMIN } },
+            boardColumns: { create: [...BASE_BOARD_COLUMNS] },
           },
           select: projectSelect,
         });
@@ -291,12 +380,14 @@ export class WorkspaceRepository {
       const invite = requireActiveInvite(
         await tx.invite.findUnique({ where: { tokenHash }, select: inviteSelect }),
       );
+      const { workspaceId } = invite;
       const workspaceSlug = invite.workspace.slug;
       const membership = await tx.workspaceMember.createMany({
         data: { workspaceId: invite.workspaceId, userId, role: invite.role },
         skipDuplicates: true,
       });
-      if (membership.count === 0) return { workspaceSlug, outcome: 'already_member' } as const;
+      if (membership.count === 0)
+        return { workspaceId, workspaceSlug, outcome: 'already_member' } as const;
 
       const now = new Date();
       const consumed = await tx.invite.updateMany({
@@ -310,7 +401,7 @@ export class WorkspaceRepository {
         );
         throw new Error('Active invite could not be consumed');
       }
-      return { workspaceSlug, outcome: 'joined' } as const;
+      return { workspaceId, workspaceSlug, outcome: 'joined' } as const;
     });
   }
 

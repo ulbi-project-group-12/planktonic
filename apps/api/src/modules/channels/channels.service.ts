@@ -1,5 +1,9 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
+  CHANNEL_REMOVED_EVENT,
+  DIRECT_MESSAGES_CHANGED_EVENT,
+  type ChannelInviteResponse,
+  type ChannelMembersResponse,
   type ChannelDetailsResponse,
   ChannelDetailsResponseSchema,
   type ChannelNameConflictResponse,
@@ -7,14 +11,24 @@ import {
   ChannelResponseSchema,
   type ChannelType,
   type CreateChannelRequest,
+  type ListChannelInvitesResponse,
+  ListChannelInvitesResponseSchema,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
+  type ListDirectMessagesResponse,
+  ListDirectMessagesResponseSchema,
+  type OpenDirectMessageResponse,
   type UpdateChannelRequest,
+  type WorkspaceSlugParams,
   fieldConflictIssue,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { userRoom } from '../../core/realtime/rooms.js';
 import { ChannelsRepository } from './channels.repository.js';
 import { apiError } from '../../core/errors/api-error.js';
+
+const CHANNEL_INVITE_TTL_MS = 24 * 60 * 60 * 1_000;
 
 interface ChannelRow {
   id: string;
@@ -39,15 +53,8 @@ export class ChannelsService {
   constructor(
     private readonly repository: ChannelsRepository,
     private readonly access: AccessService,
+    private readonly realtime: RealtimePublisher,
   ) {}
-
-  /**
-   * Channels whose events a user's socket receives: the ones they may read, by the same rule as
-   * the channel lists (ADR-0002 §4).
-   */
-  channelIdsForSocket(userId: string): Promise<string[]> {
-    return this.access.listAllReadableChannelIds({ id: userId });
-  }
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
   private async requireReadableProject(slug: string, key: string, userId: string) {
@@ -74,6 +81,45 @@ export class ChannelsService {
     return ListChannelsResponseSchema.parse(channels.map(toResponse));
   }
 
+  /** The caller's DMs in the workspace; 404 for anyone outside it (ADR-0002 §0). */
+  async listDirectMessages(slug: string, userId: string): Promise<ListDirectMessagesResponse> {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    if (!workspace || !(await this.access.getWorkspaceRole({ id: userId }, workspace.id))) {
+      throw apiError(404, 'workspace.not_found');
+    }
+    return ListDirectMessagesResponseSchema.parse(
+      await this.repository.listDirectMessages(workspace.id, userId),
+    );
+  }
+
+  /**
+   * Opens, or creates on first use, the DM of the caller and another active member (UL-181). A new
+   * DM is announced to both participants' live sessions after the commit (ADR-0006).
+   */
+  async openDirectMessage(
+    slug: WorkspaceSlugParams['slug'],
+    actorId: string,
+    targetId: string,
+  ): Promise<OpenDirectMessageResponse> {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    const userId = actorId.toLowerCase();
+    const peerId = targetId.toLowerCase();
+    if (!workspace) throw apiError(404, 'workspace.not_found');
+
+    const result = await this.repository.openDirectMessage(workspace.id, userId, peerId);
+    if (result === 'workspace_not_found') throw apiError(404, 'workspace.not_found');
+    if (result === 'self') throw apiError(403, 'channel.dm_self');
+    if (result === 'peer_not_found') throw apiError(404, 'workspace.member_not_found');
+    if (result === null) throw new Error('Direct message open returned no result');
+    if (result.created) {
+      await this.realtime.publishToChannel(result.channelId, DIRECT_MESSAGES_CHANGED_EVENT, {
+        workspaceSlug: slug,
+        channelId: result.channelId,
+      });
+    }
+    return { channelId: result.channelId };
+  }
+
   async createChannel(
     slug: string,
     key: string,
@@ -90,12 +136,7 @@ export class ChannelsService {
       throw apiError(403, 'channel.create_forbidden');
     }
 
-    const channel = await this.repository.createPublicChannel(
-      workspace.id,
-      project.id,
-      input,
-      userId,
-    );
+    const channel = await this.repository.createChannel(workspace.id, project.id, input, userId);
     if (channel === undefined) throw apiError(404, 'project.not_found');
     if (channel === null) {
       const response: ChannelNameConflictResponse = {
@@ -110,6 +151,112 @@ export class ChannelsService {
     return ChannelResponseSchema.parse(toResponse(channel));
   }
 
+  async listInvites(
+    slug: string,
+    channelId: string,
+    userId: string,
+  ): Promise<ListChannelInvitesResponse> {
+    const invites = await this.repository.listInvites(slug, channelId, userId);
+    if (invites === 'channel_not_found') throw apiError(404, 'channel.not_found');
+    if (invites === 'forbidden') throw apiError(403, 'channel.invite_forbidden');
+
+    return ListChannelInvitesResponseSchema.parse(
+      invites.map(({ id, recipientId, recipient, expiresAt }) => ({
+        id,
+        recipientId,
+        recipientName: recipient.name,
+        expiresAt: expiresAt.toISOString(),
+      })),
+    );
+  }
+
+  async createInvite(
+    slug: string,
+    channelId: string,
+    recipientId: string,
+    userId: string,
+  ): Promise<ChannelInviteResponse> {
+    const invite = await this.repository.createInvite(
+      slug,
+      channelId,
+      userId,
+      recipientId.toLowerCase(),
+      CHANNEL_INVITE_TTL_MS,
+    );
+    switch (invite) {
+      case 'channel_not_found':
+        throw apiError(404, 'channel.not_found');
+      case 'forbidden':
+        throw apiError(403, 'channel.invite_forbidden');
+      case 'recipient_not_found':
+        throw apiError(404, 'channel.invite_recipient_not_found');
+      case 'already_member':
+        throw apiError(409, 'channel.invite_already_member');
+      default:
+        return {
+          id: invite.id,
+          recipientId: invite.recipientId,
+          expiresAt: invite.expiresAt.toISOString(),
+        };
+    }
+  }
+
+  async revokeInvite(
+    slug: string,
+    channelId: string,
+    inviteId: string,
+    userId: string,
+  ): Promise<void> {
+    const result = await this.repository.revokeInvite(slug, channelId, inviteId, userId);
+    if (result === 'channel_not_found') throw apiError(404, 'channel.not_found');
+    if (result === 'forbidden') throw apiError(403, 'channel.invite_forbidden');
+    if (result === 'invite_not_found') throw apiError(404, 'invite.not_found');
+  }
+
+  async acceptInvite(
+    slug: string,
+    channelId: string,
+    inviteId: string,
+    userId: string,
+  ): Promise<ChannelResponse> {
+    const channel = await this.repository.acceptInvite(slug, channelId, inviteId, userId);
+    if (channel === 'not_found') throw apiError(404, 'invite.not_found');
+    if (channel === 'expired') throw apiError(410, 'invite.expired');
+    return ChannelResponseSchema.parse(toResponse(channel));
+  }
+
+  async listMembers(
+    slug: string,
+    channelId: string,
+    userId: string,
+  ): Promise<ChannelMembersResponse> {
+    const result = await this.repository.listMembers(slug, channelId, userId);
+    if (!result) throw apiError(404, 'channel.not_found');
+    return result;
+  }
+
+  async removeMember(
+    slug: string,
+    channelId: string,
+    actorId: string,
+    targetId: string,
+  ): Promise<void> {
+    const result = await this.repository.removeMember(
+      slug,
+      channelId,
+      actorId,
+      targetId.toLowerCase(),
+    );
+    if (result === 'channel_not_found') throw apiError(404, 'channel.not_found');
+    if (result === 'forbidden') throw apiError(403, 'channel.member_remove_forbidden');
+    if (result === 'member_not_found') throw apiError(404, 'channel.member_not_found');
+    // Committed: the user gets no later message of this channel whatever this event does (the
+    // readers are read per message, ADR-0006). The event only lets their open tabs tidy up.
+    this.realtime.publish(userRoom(targetId), CHANNEL_REMOVED_EVENT, {
+      channelIds: [channelId.toLowerCase()],
+    });
+  }
+
   async getChannel(
     slug: string,
     channelId: string,
@@ -122,9 +269,14 @@ export class ChannelsService {
       throw apiError(404, 'channel.not_found');
     }
     const canManageChannel = await this.access.can({ id: userId }, 'channel.manage', { channel });
+    const directMessagePeer =
+      channel.type === 'DM'
+        ? await this.repository.findDirectMessagePeer(workspace.id, channel.id, userId)
+        : undefined;
     return ChannelDetailsResponseSchema.parse({
       ...toResponse(channel),
       canManageChannel,
+      ...(directMessagePeer ? { directMessagePeer } : {}),
     });
   }
 

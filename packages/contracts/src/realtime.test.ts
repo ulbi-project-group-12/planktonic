@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ERROR_MESSAGES } from './errors.js';
 import {
   CONNECTION_STATES,
+  DIRECT_MESSAGES_CHANGED_EVENT,
+  DirectMessagesChangedEvent,
   MESSAGE_NEW_EVENT,
   MessageNewEvent,
   SOCKET_CONNECT_ERROR_CODES,
@@ -70,5 +72,27 @@ describe('connection states', () => {
       'reconnecting',
       'offline',
     ]);
+  });
+});
+
+describe('DirectMessagesChangedEvent', () => {
+  const channelId = '0193b3a0-7c1e-7000-8000-000000000001';
+
+  it('is named direct-messages:changed and names the workspace and the DM', () => {
+    expect(DIRECT_MESSAGES_CHANGED_EVENT).toBe('direct-messages:changed');
+    expect(DirectMessagesChangedEvent.parse({ workspaceSlug: 'team', channelId })).toEqual({
+      workspaceSlug: 'team',
+      channelId,
+    });
+    expect(
+      DirectMessagesChangedEvent.safeParse({ workspaceSlug: 'Not A Slug', channelId }).success,
+    ).toBe(false);
+  });
+
+  it('requires the DM id', () => {
+    expect(DirectMessagesChangedEvent.safeParse({ workspaceSlug: 'team' }).success).toBe(false);
+    expect(
+      DirectMessagesChangedEvent.safeParse({ workspaceSlug: 'team', channelId: 'nope' }).success,
+    ).toBe(false);
   });
 });

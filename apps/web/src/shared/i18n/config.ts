@@ -40,6 +40,7 @@ export const NAMESPACES = [
   'members',
   'channel',
   'chat',
+  'task',
 ] as const;
 
 export type Namespace = (typeof NAMESPACES)[number];
@@ -49,6 +50,18 @@ export const LOCALE_TAGS: Record<Locale, { lang: string; ogLocale: string }> = {
   en: { lang: 'en', ogLocale: 'en_US' },
   ru: { lang: 'ru', ogLocale: 'ru_RU' },
 };
+
+/**
+ * A language's own name, written in that language and capitalised: `English` for `en`, the
+ * Russian word for Russian for `ru`. The language switcher and the profile show each option
+ * this way whatever the UI language is, so a reader always finds their own. It comes from the
+ * runtime's CLDR data (Node and every supported browser ship it), so no dictionary holds a
+ * second copy of it (UL-457: Cyrillic lives in messages/ru only).
+ */
+export function localeName(locale: Locale): string {
+  const name = new Intl.DisplayNames([locale], { type: 'language' }).of(locale) ?? locale;
+  return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
+}
 
 export function isLocale(value: unknown): value is Locale {
   return typeof value === 'string' && (LOCALES as readonly string[]).includes(value);

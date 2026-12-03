@@ -7,10 +7,6 @@ export const ChannelId = z.uuid().brand<'ChannelId'>();
 
 export type ChannelId = z.infer<typeof ChannelId>;
 
-/**
- * `PRIVATE`, `DM` and `GROUP` are reserved for later tickets; UL-178 creates `PUBLIC` only. The
- * enum ships now so the database type and the wire format never change.
- */
 export const ChannelType = z.enum(['PUBLIC', 'PRIVATE', 'DM', 'GROUP']);
 
 export type ChannelType = z.infer<typeof ChannelType>;
@@ -42,10 +38,11 @@ export const ChannelDescriptionSchema = z
   });
 
 /**
- * Body of `POST` a channel. UL-178 opens only public channels of a project, so the type is not
- * asked for: a channel created here is `PUBLIC`.
+ * Body of `POST` a channel of a project: `PUBLIC` (the default) or `PRIVATE` (UL-179). `DM` and
+ * `GROUP` are not project channels and are never created here.
  */
 export const CreateChannelRequestSchema = z.object({
+  type: z.enum(['PUBLIC', 'PRIVATE']).default('PUBLIC'),
   name: ChannelNameSchema,
   description: ChannelDescriptionSchema.default(''),
 });
@@ -62,8 +59,42 @@ export const ChannelResponseSchema = z.object({
 
 export type ChannelResponse = z.infer<typeof ChannelResponseSchema>;
 
+/**
+ * The other participant of a direct message (UL-181), as each participant sees it. `active` is
+ * false once that person is deactivated or no longer in the workspace: the conversation stays
+ * readable, but nobody can post in it until they are back.
+ */
+export const DirectMessagePeerSchema = z.object({
+  userId: z.uuid(),
+  name: z.string(),
+  active: z.boolean(),
+});
+
+export type DirectMessagePeer = z.infer<typeof DirectMessagePeerSchema>;
+
+/**
+ * `POST /api/workspaces/:slug/direct-messages`: open the caller's DM with another active member of
+ * the workspace, creating it on first use. One DM per pair of people per workspace (ADR-0003
+ * `dm_key`), so both participants, even opening it at the same moment, get the same channel.
+ */
+export const OpenDirectMessageRequestSchema = z.object({ userId: z.uuid() });
+
+export type OpenDirectMessageRequest = z.infer<typeof OpenDirectMessageRequestSchema>;
+
+export const OpenDirectMessageResponseSchema = z.object({ channelId: z.uuidv7() });
+
+export type OpenDirectMessageResponse = z.infer<typeof OpenDirectMessageResponseSchema>;
+
+/** `GET /api/workspaces/:slug/direct-messages`: the caller's DMs in the workspace, newest first. */
+export const ListDirectMessagesResponseSchema = z.array(
+  OpenDirectMessageResponseSchema.extend({ peer: DirectMessagePeerSchema }),
+);
+
+export type ListDirectMessagesResponse = z.infer<typeof ListDirectMessagesResponseSchema>;
+
 export const ChannelDetailsResponseSchema = ChannelResponseSchema.extend({
   canManageChannel: z.boolean(),
+  directMessagePeer: DirectMessagePeerSchema.optional(),
 });
 
 export type ChannelDetailsResponse = z.infer<typeof ChannelDetailsResponseSchema>;
@@ -96,6 +127,54 @@ export type UpdateChannelRequest = z.infer<typeof UpdateChannelRequestSchema>;
 export const ChannelIdParamsSchema = WorkspaceSlugParamsSchema.extend({ channelId: z.uuid() });
 
 export type ChannelIdParams = z.infer<typeof ChannelIdParamsSchema>;
+
+export const ChannelMembersResponseSchema = z.object({
+  canInvite: z.boolean(),
+  inviteCandidates: z.array(z.object({ userId: z.uuid(), name: z.string() })),
+  members: z.array(
+    z.object({
+      userId: z.uuid(),
+      name: z.string(),
+      role: z.enum(['ADMIN', 'MEMBER']),
+      canRemove: z.boolean(),
+    }),
+  ),
+});
+
+export type ChannelMembersResponse = z.infer<typeof ChannelMembersResponseSchema>;
+
+export const ChannelMemberParamsSchema = ChannelIdParamsSchema.extend({ userId: z.uuid() });
+
+export type ChannelMemberParams = z.infer<typeof ChannelMemberParamsSchema>;
+
+export const ChannelInviteParamsSchema = ChannelIdParamsSchema.extend({ inviteId: z.uuid() });
+
+export type ChannelInviteParams = z.infer<typeof ChannelInviteParamsSchema>;
+
+export const CreateChannelInviteRequestSchema = z.object({
+  recipientId: z.uuid(),
+});
+
+export type CreateChannelInviteRequest = z.infer<typeof CreateChannelInviteRequestSchema>;
+
+export const ChannelInviteResponseSchema = z.object({
+  id: z.uuidv7(),
+  recipientId: z.uuid(),
+  expiresAt: z.iso.datetime(),
+});
+
+export type ChannelInviteResponse = z.infer<typeof ChannelInviteResponseSchema>;
+
+/** A pending (unaccepted, unexpired) invitation, as channel admins see it (UL-462). */
+export const ChannelPendingInviteSchema = ChannelInviteResponseSchema.extend({
+  recipientName: z.string(),
+});
+
+export type ChannelPendingInvite = z.infer<typeof ChannelPendingInviteSchema>;
+
+export const ListChannelInvitesResponseSchema = z.array(ChannelPendingInviteSchema);
+
+export type ListChannelInvitesResponse = z.infer<typeof ListChannelInvitesResponseSchema>;
 
 export const ChannelNameConflictResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(409),

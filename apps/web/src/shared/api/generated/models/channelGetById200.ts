@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ChannelGetById200DirectMessagePeer } from './channelGetById200DirectMessagePeer';
 import type { ChannelGetById200Type } from './channelGetById200Type';
 
 export type ChannelGetById200 = {
@@ -18,4 +19,5 @@ export type ChannelGetById200 = {
    */
   archivedAt: string | null;
   canManageChannel: boolean;
+  directMessagePeer?: ChannelGetById200DirectMessagePeer;
 };

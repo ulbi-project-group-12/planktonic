@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm, type UseFormGetValues, type UseFormSetError } from 'react-hook-form';
+import { Controller, useForm, type UseFormGetValues, type UseFormSetError } from 'react-hook-form';
 import { useCreateChannel, useChannelFieldError } from '@/entities/channel';
 import { useProject } from '@/entities/project';
 import {
@@ -15,7 +15,7 @@ import {
   useApiErrorText,
 } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Alert, Button, Field, Input, Textarea, Typography } from '@/shared/ui';
+import { Alert, Button, Field, Input, Switch, Textarea, Typography } from '@/shared/ui';
 import { channelFormSchema, type ChannelFormValues } from '../model/form-schema';
 
 interface CreateChannelFormProps {
@@ -24,7 +24,7 @@ interface CreateChannelFormProps {
 }
 
 /**
- * Create-channel form (UL-178): name + description for a public channel of the project.
+ * Create-channel form for a public or private channel of the project.
  * The create right is known upfront from the project details (`canCreateChannel`): without
  * it the submit is blocked — and the server 403 is still handled, since rights can change
  * between load and submit. Mirrors the create-project form's request bookkeeping.
@@ -39,6 +39,7 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
   const [submitError, setSubmitError] = useState<string>();
   const [forbidden, setForbidden] = useState<string>();
   const {
+    control,
     register,
     handleSubmit,
     setError,
@@ -46,7 +47,7 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
     formState: { errors },
   } = useForm<ChannelFormValues>({
     resolver: zodResolver(channelFormSchema),
-    defaultValues: { name: '', description: '' },
+    defaultValues: { name: '', description: '', type: 'PUBLIC' },
   });
 
   // Cancel during a create request: the channel may still be created, but the user has
@@ -161,6 +162,20 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
             {...register('description')}
           />
         </Field>
+        <Controller
+          name="type"
+          control={control}
+          render={({ field }) => (
+            <Switch
+              label={t('privateChannel')}
+              checked={field.value === 'PRIVATE'}
+              onCheckedChange={(checked) => {
+                field.onChange(checked ? 'PRIVATE' : 'PUBLIC');
+              }}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
         <div className="flex justify-end gap-3 pt-1">
           <Button
             type="button"

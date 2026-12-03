@@ -38,6 +38,7 @@
     "backToWorkspace": "Back to workspace",
     "meta": "In workspace {workspace} · Key {key}",
     "noDescription": "No description",
-    "edit": "Edit"
+    "edit": "Edit",
+    "tasks": "Tasks"
   }
 }

@@ -1,0 +1,265 @@
+import { QueryObserver } from '@tanstack/react-query';
+import { describe, expect, it, vi } from 'vitest';
+import { CHANNEL_REMOVED_EVENT, DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
+import {
+  createQueryClient,
+  getChannelGetByIdQueryKey,
+  getChannelListDirectMessagesQueryKey,
+  getChannelListMembersQueryKey,
+  getChannelListQueryKey,
+  getMessagesListQueryKey,
+  type AppSocket,
+} from '@/shared/api';
+import {
+  applyChannelRemoved,
+  applyDirectMessagesChanged,
+  subscribeToChannelAccess,
+} from './access-events';
+
+const LOST = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
+const KEPT = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e60';
+const DM = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e61';
+
+function seeded() {
+  const queryClient = createQueryClient({ retry: false });
+  const keys = {
+    list: getChannelListQueryKey('team', 'WEB'),
+    directMessages: getChannelListDirectMessagesQueryKey('team'),
+    lostDetail: getChannelGetByIdQueryKey('team', LOST),
+    keptDetail: getChannelGetByIdQueryKey('team', KEPT),
+    lostFeed: getMessagesListQueryKey(LOST, { limit: '50' }),
+    keptFeed: getMessagesListQueryKey(KEPT, { limit: '50' }),
+    lostMembers: getChannelListMembersQueryKey('team', LOST),
+  };
+  for (const key of Object.values(keys)) queryClient.setQueryData(key, { cached: true });
+  return { queryClient, keys };
+}
+
+describe('applyChannelRemoved', () => {
+  it('refetches channel lists and the lost channel, and drops its feed and roster', async () => {
+    const { queryClient, keys } = seeded();
+
+    await applyChannelRemoved(queryClient, { channelIds: [LOST.toUpperCase()] });
+
+    const state = (key: readonly unknown[]) => queryClient.getQueryState(key);
+    expect(state(keys.list)?.isInvalidated).toBe(true);
+    expect(state(keys.directMessages)?.isInvalidated).toBe(true);
+    expect(state(keys.lostDetail)?.isInvalidated).toBe(true);
+    expect(state(keys.lostFeed)).toBeUndefined();
+    expect(state(keys.lostMembers)).toBeUndefined();
+    // Other channels keep their cache.
+    expect(state(keys.keptDetail)?.isInvalidated).toBe(false);
+    expect(state(keys.keptFeed)?.isInvalidated).toBe(false);
+  });
+
+  it('ignores an invalid payload', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { queryClient, keys } = seeded();
+
+    await applyChannelRemoved(queryClient, { channelIds: [] });
+
+    expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryData(keys.lostFeed)).toEqual({ cached: true });
+    warn.mockRestore();
+  });
+});
+
+describe('subscribeToChannelAccess', () => {
+  function fakeSocket() {
+    const listeners = new Map<string, Set<(payload?: unknown) => void>>();
+    const socket = {
+      on: vi.fn((event: string, listener: (payload?: unknown) => void) => {
+        const set = listeners.get(event) ?? new Set();
+        set.add(listener);
+        listeners.set(event, set);
+      }),
+      off: vi.fn((event: string, listener: (payload?: unknown) => void) => {
+        listeners.get(event)?.delete(listener);
+      }),
+    } as unknown as Pick<AppSocket, 'on' | 'off'>;
+    const emit = (event: string, payload?: unknown) => {
+      for (const listener of [...(listeners.get(event) ?? [])]) listener(payload);
+    };
+    const count = () => [...listeners.values()].reduce((sum, set) => sum + set.size, 0);
+    return { socket, emit, count };
+  }
+
+  it('listens to channel:removed until unsubscribed', async () => {
+    const { socket, emit, count } = fakeSocket();
+    const { queryClient, keys } = seeded();
+
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+    expect(socket.on).toHaveBeenCalledWith(CHANNEL_REMOVED_EVENT, expect.any(Function));
+    emit(CHANNEL_REMOVED_EVENT, { channelIds: [LOST] });
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(keys.lostFeed)).toBeUndefined();
+    });
+    unsubscribe();
+    expect(count()).toBe(0);
+  });
+
+  it('refreshes the direct-message list and that DM when a conversation changes', async () => {
+    const { socket, emit } = fakeSocket();
+    const { queryClient, keys } = seeded();
+    const other = getChannelListDirectMessagesQueryKey('other-team');
+    queryClient.setQueryData(other, []);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit(DIRECT_MESSAGES_CHANGED_EVENT, { workspaceSlug: 'team', channelId: LOST });
+
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(keys.directMessages)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(keys.lostDetail)?.isInvalidated).toBe(true);
+    });
+    expect(queryClient.getQueryState(other)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.keptDetail)?.isInvalidated).toBe(false);
+    // The feed of the DM stays: only who may write changed.
+    expect(queryClient.getQueryState(keys.lostFeed)?.isInvalidated).toBe(false);
+    unsubscribe();
+  });
+
+  it('ignores an invalid direct-messages:changed payload', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { queryClient, keys } = seeded();
+
+    await applyDirectMessagesChanged(queryClient, { workspaceSlug: 'team' });
+
+    expect(queryClient.getQueryState(keys.directMessages)?.isInvalidated).toBe(false);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it('refetches a cached DM, but not other channels, on a reconnect', async () => {
+    const { socket, emit } = fakeSocket();
+    const { queryClient, keys } = seeded();
+    const dm = getChannelGetByIdQueryKey('team', DM);
+    queryClient.setQueryData(dm, { id: DM, type: 'DM' });
+    queryClient.setQueryData(keys.keptDetail, { id: KEPT, type: 'PUBLIC' });
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit('connect');
+    await Promise.resolve();
+    expect(queryClient.getQueryState(dm)?.isInvalidated).toBe(false);
+
+    emit('disconnect');
+    emit('connect');
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(dm)?.isInvalidated).toBe(true);
+    });
+    expect(queryClient.getQueryState(keys.keptDetail)?.isInvalidated).toBe(false);
+    unsubscribe();
+  });
+
+  /** Observes a detail whose fetches the test answers by hand, as a mounted page would. */
+  function observeDetail(
+    queryClient: ReturnType<typeof createQueryClient>,
+    queryKey: readonly unknown[],
+    initialData?: unknown,
+  ) {
+    const answers: ((value: unknown) => void)[] = [];
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: () =>
+        new Promise<unknown>((resolve) => {
+          answers.push(resolve);
+        }),
+      ...(initialData === undefined ? {} : { initialData, staleTime: Infinity }),
+    });
+    return { answers, stop: observer.subscribe(() => undefined) };
+  }
+
+  it('cancels and refetches a DM whose first load is in flight on a reconnect', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const dm = getChannelGetByIdQueryKey('team', DM);
+    // The sidebar's DM list names the DM.
+    queryClient.setQueryData(getChannelListDirectMessagesQueryKey('team'), [
+      { channelId: DM.toUpperCase(), peer: { userId: KEPT, name: 'Мария', active: true } },
+    ]);
+    const pending = observeDetail(queryClient, dm);
+    // A loaded public channel: nothing about it can have been missed.
+    const loaded = observeDetail(queryClient, getChannelGetByIdQueryKey('team', KEPT), {
+      id: KEPT,
+      type: 'PUBLIC',
+    });
+    expect(pending.answers).toHaveLength(1);
+    expect(loaded.answers).toHaveLength(0);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    // The first load read the DM before the disconnect; its peer left meanwhile.
+    emit('disconnect');
+    emit('connect');
+    await vi.waitFor(() => {
+      expect(pending.answers).toHaveLength(2);
+    });
+    // The fresh answer lands first, then the stale one: the cancelled load must not overwrite it.
+    pending.answers[1]!({ active: false });
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(dm)).toEqual({ active: false });
+    });
+    pending.answers[0]!({ active: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queryClient.getQueryData(dm)).toEqual({ active: false });
+    expect(loaded.answers).toHaveLength(0);
+
+    unsubscribe();
+    pending.stop();
+    loaded.stop();
+  });
+
+  it('cancels and refetches a detail in its first load on a reconnect also with no cached DM list', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const dm = getChannelGetByIdQueryKey('team', DM);
+    // The DM page opened before the sidebar's DM list arrived: nothing says it is a DM yet.
+    const pending = observeDetail(queryClient, dm);
+    const loaded = observeDetail(queryClient, getChannelGetByIdQueryKey('team', KEPT), {
+      id: KEPT,
+      type: 'PUBLIC',
+    });
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit('disconnect');
+    emit('connect');
+    await vi.waitFor(() => {
+      expect(pending.answers).toHaveLength(2);
+    });
+    // The fresh answer lands first, then the stale one: the cancelled load must not overwrite it.
+    pending.answers[1]!({ type: 'DM', active: false });
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(dm)).toEqual({ type: 'DM', active: false });
+    });
+    pending.answers[0]!({ type: 'DM', active: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queryClient.getQueryData(dm)).toEqual({ type: 'DM', active: false });
+    // A loaded public channel detail is not refetched.
+    expect(loaded.answers).toHaveLength(0);
+    expect(queryClient.getQueryState(getChannelGetByIdQueryKey('team', KEPT))?.isInvalidated).toBe(
+      false,
+    );
+
+    unsubscribe();
+    pending.stop();
+    loaded.stop();
+  });
+
+  it('refetches the channel lists on a reconnect, when a channel:removed may have been missed', async () => {
+    const { socket, emit } = fakeSocket();
+    const { queryClient, keys } = seeded();
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit('connect');
+    await Promise.resolve();
+    expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(false);
+
+    emit('disconnect');
+    emit('connect');
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(true);
+    });
+    // Only the lists: the feeds refetch on their own connect.
+    expect(queryClient.getQueryState(keys.keptFeed)?.isInvalidated).toBe(false);
+    unsubscribe();
+  });
+});

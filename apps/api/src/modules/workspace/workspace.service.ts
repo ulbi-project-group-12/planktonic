@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
+  CHANNEL_REMOVED_EVENT,
+  DIRECT_MESSAGES_CHANGED_EVENT,
   type AcceptInviteOutcome,
   AcceptInviteOutcomeSchema,
   type ChangeWorkspaceMemberRoleRequest,
@@ -30,9 +32,12 @@ import {
   WorkspaceMemberSchema,
   type WorkspaceResponse,
   WorkspaceResponseSchema,
+  WorkspaceSlug,
   type WorkspaceSlugConflictResponse,
   fieldConflictIssue,
 } from '@app/contracts';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { userRoom } from '../../core/realtime/rooms.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
@@ -46,9 +51,12 @@ function hashInviteToken(token: string): string {
 
 @Injectable()
 export class WorkspaceService {
+  private readonly logger = new Logger(WorkspaceService.name);
+
   constructor(
     private readonly repository: WorkspaceRepository,
     private readonly access: AccessService,
+    private readonly realtime: RealtimePublisher,
   ) {}
 
   async listForUser(userId: string): Promise<ListWorkspacesResponse> {
@@ -121,6 +129,10 @@ export class WorkspaceService {
       throw apiError(403, 'workspace.member_remove_forbidden');
     }
 
+    const userId = targetUserId.toLowerCase();
+    // What the user may read here before the removal: `channel:removed` lists only channels from
+    // this set, so it never names (or reveals) a private channel they never had.
+    const readableBefore = await this.readableChannelsIn(workspaceId, userId);
     const outcome = await this.repository.removeMember(
       workspaceId,
       targetUserId,
@@ -134,6 +146,80 @@ export class WorkspaceService {
         message: 'Workspace membership changed concurrently',
       });
     }
+    if (readableBefore) await this.announceLostChannels(workspaceId, userId, readableBefore);
+    await this.announceDirectMessagesChanged(workspaceId, workspace.slug, userId);
+  }
+
+  /** Channels of this workspace the user may read now, or null (logged) when that fails. */
+  private async readableChannelsIn(workspaceId: string, userId: string): Promise<string[] | null> {
+    try {
+      const [inWorkspace, readable] = await Promise.all([
+        this.repository.listChannelIds(workspaceId),
+        this.access.listAllReadableChannelIds({ id: userId }),
+      ]);
+      const readableIds = new Set(readable);
+      return inWorkspace.filter((id) => readableIds.has(id));
+    } catch (error) {
+      this.logger.error(
+        `Failed to read the channels of user:${userId} in workspace:${workspaceId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return null;
+    }
+  }
+
+  /**
+   * After a committed removal, tells the user's open tabs which of the channels they could read
+   * before it they can no longer read (`channel:removed`), so the sidebar and an open feed tidy
+   * up. Access does not depend on it: channel events go to the readers' live sessions read per
+   * message (ADR-0006), so a failure here is logged and costs only a stale sidebar.
+   */
+  private async announceLostChannels(
+    workspaceId: string,
+    userId: string,
+    readableBefore: readonly string[],
+  ): Promise<void> {
+    const after = await this.readableChannelsIn(workspaceId, userId);
+    if (!after) return;
+    const stillReadable = new Set(after);
+    const channelIds = readableBefore.filter((id) => !stillReadable.has(id));
+    if (channelIds.length === 0) return;
+    this.realtime.publish(userRoom(userId), CHANNEL_REMOVED_EVENT, { channelIds });
+  }
+
+  /**
+   * After a committed change of the user's workspace membership (removal, joining back), tells
+   * the other participant of each of the user's DMs here that the DM changed: it no longer accepts
+   * messages, or accepts them again (UL-181). Sent through `publishToChannel`, so it reaches the
+   * DM's current readers only (ADR-0006): a removed user is no longer one of them, a user who
+   * joined back is again. Like every event it only refreshes the UI — sending is checked by the
+   * server — so a failure here is logged and costs a stale composer until the next refetch.
+   */
+  private async announceDirectMessagesChanged(
+    workspaceId: string,
+    workspaceSlug: string,
+    userId: string,
+  ): Promise<void> {
+    let channelIds: string[];
+    let slug: WorkspaceSlug;
+    try {
+      slug = WorkspaceSlug.parse(workspaceSlug);
+      channelIds = await this.repository.listDirectMessageIds(workspaceId, userId);
+    } catch (error) {
+      this.logger.error(
+        `Failed to announce the direct messages of user:${userId} in workspace:${workspaceId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return;
+    }
+    await Promise.all(
+      channelIds.map((channelId) =>
+        this.realtime.publishToChannel(channelId, DIRECT_MESSAGES_CHANGED_EVENT, {
+          workspaceSlug: slug,
+          channelId,
+        }),
+      ),
+    );
   }
 
   async changeMemberRole(
@@ -391,6 +477,15 @@ export class WorkspaceService {
     });
     if (!allowed) throw apiError(403, 'invite.accept_forbidden');
 
-    return AcceptInviteOutcomeSchema.parse(await this.repository.acceptInvite(tokenHash, userId));
+    const { workspaceId, ...accepted } = await this.repository.acceptInvite(tokenHash, userId);
+    if (accepted.outcome === 'joined') {
+      // A member who comes back can be written to again in their old DMs (UL-181).
+      await this.announceDirectMessagesChanged(
+        workspaceId,
+        accepted.workspaceSlug,
+        userId.toLowerCase(),
+      );
+    }
+    return AcceptInviteOutcomeSchema.parse(accepted);
   }
 }

@@ -49,6 +49,7 @@ interface LockedUserRow {
   deactivated_at: Date | null;
 }
 interface WorkspaceRoleRow {
+  user_id: string;
   role: WsRole;
 }
 interface ProjectRoleRow {
@@ -143,13 +144,16 @@ export class MessagesRepository {
         if (!canSend(facts)) {
           return { status: 'forbidden' };
         }
+        // The channel row is locked `FOR UPDATE` in `readSendFacts` and `canSend` has seen it
+        // active, so it still exists and is not archived: the archive rule lives in `canSend`
+        // alone, and an empty result here would be a broken invariant, not a 404.
         const rows = await tx.$queryRaw<{ last_seq: bigint }[]>`
           UPDATE channels SET last_seq = last_seq + 1
-          WHERE id = ${channelId}::uuid AND archived_at IS NULL
+          WHERE id = ${channelId}::uuid
           RETURNING last_seq`;
         const seq = rows[0]?.last_seq;
         if (seq === undefined) {
-          return { status: 'missing' };
+          throw new Error(`Channel ${channelId} vanished under its row lock`);
         }
         const row = await tx.message.create({
           // Until Markdown rendering exists, the stored plain text is the message body itself.
@@ -212,12 +216,23 @@ export class MessagesRepository {
       };
     }
 
+    const directMessageMembers =
+      channel.type === 'DM'
+        ? Prisma.sql`OR EXISTS (
+            SELECT 1 FROM channel_members cm
+            WHERE cm.channel_id = ${channel.id}::uuid AND cm.user_id = wm.user_id
+          )`
+        : Prisma.empty;
+    // Match workspace removal's lock order. Lock both DM memberships before inspecting the peer.
     const workspaceRows = await tx.$queryRaw<WorkspaceRoleRow[]>`
-      SELECT role
-      FROM workspace_members
-      WHERE user_id = ${authorId}::uuid AND workspace_id = ${channel.workspace_id}::uuid
-      FOR SHARE`;
-    const workspaceRole = workspaceRows[0]?.role ?? null;
+      SELECT wm.user_id, wm.role
+      FROM workspace_members wm
+      WHERE wm.workspace_id = ${channel.workspace_id}::uuid
+        AND (wm.user_id = ${authorId}::uuid ${directMessageMembers})
+      ORDER BY wm.user_id
+      FOR SHARE OF wm`;
+    const workspaceRole =
+      workspaceRows.find(({ user_id }) => user_id === authorId.toLowerCase())?.role ?? null;
 
     let projectRole: ProjectRole | null = null;
     if (workspaceRole !== null && channel.project_id !== null) {
@@ -242,6 +257,18 @@ export class MessagesRepository {
       channelRole = channelRows[0]?.role ?? null;
     }
 
+    let directMessagePeerActive: boolean | undefined;
+    if (channel.type === 'DM' && channelRole !== null) {
+      const peers = await tx.$queryRaw<{ user_id: string }[]>`
+        SELECT cm.user_id FROM channel_members cm
+        JOIN users u ON u.id = cm.user_id AND u.deactivated_at IS NULL
+        WHERE cm.channel_id = ${channel.id}::uuid AND cm.user_id <> ${authorId}::uuid
+        FOR SHARE OF cm, u`;
+      directMessagePeerActive =
+        peers.filter((peer) => workspaceRows.some(({ user_id }) => user_id === peer.user_id))
+          .length === 1;
+    }
+
     return {
       channel: {
         id: channel.id,
@@ -253,6 +280,7 @@ export class MessagesRepository {
       workspaceRole,
       projectRole,
       channelRole,
+      directMessagePeerActive,
     };
   }
 

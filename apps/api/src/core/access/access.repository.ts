@@ -58,27 +58,41 @@ export class AccessRepository {
     return membership?.role ?? null;
   }
 
+  async hasActiveDirectMessagePeer(userId: string, channelId: string, workspaceId: string) {
+    const peer = await this.prisma.channelMember.findFirst({
+      where: {
+        channelId,
+        userId: { not: userId },
+        user: { deactivatedAt: null, workspaceMemberships: { some: { workspaceId } } },
+      },
+      select: { userId: true },
+    });
+    return peer !== null;
+  }
+
   /**
    * The reading rule of ADR-0002 §4 as SQL: a `PUBLIC` channel to members of its project, a
    * `PRIVATE` one to channel members who are also project members, a `DM` or `GROUP` to its
-   * channel members. Both lists below filter by it, so a list and a socket room cannot disagree.
+   * channel members. Every list below filters by it, so a channel list and the recipients of the
+   * channel's realtime events (ADR-0006) cannot disagree.
    */
-  private readableBy(userId: string) {
+  private readableBy(userId: string | Prisma.Sql) {
+    const id = typeof userId === 'string' ? Prisma.sql`${userId}::uuid` : userId;
     return Prisma.sql`(
       (c.type = 'PUBLIC' AND EXISTS (
         SELECT 1 FROM project_members pm
-        WHERE pm.project_id = c.project_id AND pm.user_id = ${userId}::uuid
+        WHERE pm.project_id = c.project_id AND pm.user_id = ${id}
       ))
       OR (c.type = 'PRIVATE' AND EXISTS (
         SELECT 1 FROM channel_members cm
-        WHERE cm.channel_id = c.id AND cm.user_id = ${userId}::uuid
+        WHERE cm.channel_id = c.id AND cm.user_id = ${id}
       ) AND EXISTS (
         SELECT 1 FROM project_members pm
-        WHERE pm.project_id = c.project_id AND pm.user_id = ${userId}::uuid
+        WHERE pm.project_id = c.project_id AND pm.user_id = ${id}
       ))
       OR (c.type IN ('DM', 'GROUP') AND EXISTS (
         SELECT 1 FROM channel_members cm
-        WHERE cm.channel_id = c.id AND cm.user_id = ${userId}::uuid
+        WHERE cm.channel_id = c.id AND cm.user_id = ${id}
       ))
     )`;
   }
@@ -105,6 +119,21 @@ export class AccessRepository {
         ON wm.workspace_id = c.workspace_id AND wm.user_id = ${userId}::uuid
       JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
       WHERE ${this.readableBy(userId)}
+    `;
+  }
+
+  /**
+   * The live sessions of the active workspace members who may read the channel, by the same SQL
+   * rule as the channel lists: a session neither revoked nor expired (`sessions` index on
+   * `user_id, revoked_at, expires_at`).
+   */
+  async listReaderSessionIds(channelId: string) {
+    return this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT s.id FROM channels c
+      JOIN workspace_members wm ON wm.workspace_id = c.workspace_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
+      WHERE c.id = ${channelId}::uuid AND ${this.readableBy(Prisma.raw('wm.user_id'))}
     `;
   }
 }

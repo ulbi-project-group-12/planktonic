@@ -1,7 +1,8 @@
 import { transliterate } from '@/shared/lib/transliterate';
 
 /**
- * Suggests a workspace slug from the name: "Команда маркетинга!" → "komanda-marketinga".
+ * Suggests a workspace slug from the name: Cyrillic is transliterated, then everything but
+ * letters and digits becomes a hyphen: "Marketing team!" → "marketing-team".
  * Matches the contract pattern: latin letters, digits and inner hyphens, ≤ 40 chars.
  */
 export function slugify(name: string): string {

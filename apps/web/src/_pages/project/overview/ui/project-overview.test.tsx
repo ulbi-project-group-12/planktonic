@@ -82,6 +82,10 @@ describe('ProjectOverview', () => {
     renderWithApi(overview(), { locale: 'ru' });
 
     expect(await screen.findByRole('heading', { name: 'Веб приложение' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Задачи' })).toHaveAttribute(
+      'href',
+      `/workspaces/${SLUG}/projects/${KEY}/tasks`,
+    );
     expect(screen.getByRole('link', { name: 'Редактировать' })).toHaveAttribute(
       'href',
       `/workspaces/${SLUG}/projects/${KEY}/edit`,

@@ -75,9 +75,46 @@ run every check the required CI jobs run:
 pnpm check:all
 ```
 
-It runs, in order: `pnpm format:check`, `pnpm check:pins`, `pnpm lint:root`,
+It runs, in order: `pnpm format:check`, `pnpm check:pins`, `pnpm check:cyrillic`, `pnpm lint:root`,
 `pnpm turbo run lint typecheck test build`, `pnpm check:name`, `pnpm test:root`,
 `pnpm --filter @app/web lint:fsd` and `pnpm --filter @app/web build-storybook`.
+
+## When GitHub Actions is down
+
+If Actions is down for hours and a merge cannot wait, the lead may admin-merge a PR on the strength
+of a local CI run. The rules:
+
+1. Run the required checks on the exact PR head, merged onto the current `main`:
+
+   ```sh
+   scripts/local-ci.sh <PR> <full head sha>
+   ```
+
+   It merges the head into a throwaway worktree of `origin/main` and runs
+   `pnpm install --frozen-lockfile`, `check:all`, `check:cyrillic`, `check:api`, name-guard with
+   the image prefix CI uses, and the integration tests against throwaway Postgres and Redis
+   containers (the images `ci.yml` pins).
+   It needs Docker. `scripts/local-ci.sh main` checks `main` by itself.
+
+2. Admin-merge only after it prints `ALL GREEN #<PR> <sha> on main <main sha>` for that exact
+   head. `--match-head-commit` pins the head, but the squash lands on whatever `main` is at merge
+   time, so first check that `main` has not moved since the run, and re-run the script if it has:
+
+   ```sh
+   git fetch origin main && git rev-parse origin/main   # must equal <main sha> from ALL GREEN
+   gh pr merge <PR> --squash --admin --match-head-commit <full head sha>
+   ```
+
+3. When Actions is back, check that `ci` ran on the merge commit on `main`. If the staging deploy
+   did not follow (the `workflow_run` event was lost), redeploy that commit by hand. The dispatch
+   checks that the commit is on `main` and green before it deploys:
+
+   ```sh
+   gh workflow run staging.yml --ref main -f sha=<full merge commit sha>
+   ```
+
+   `main-push-guard` may still raise a false alarm if GitHub's own records lag; close the issue
+   once the merge commit's PR is confirmed.
 
 ## Dependencies
 
