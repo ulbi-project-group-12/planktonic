@@ -7,7 +7,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { useStore } from 'zustand';
 import { ProfileLocaleSync } from '@/features/locale-switch';
 import { restoreSession, sessionStore, useAuthMe } from '@/shared/api';
-import { routes } from '@/shared/config';
+import { routes, saveVerificationContinuation } from '@/shared/config';
 import { Alert, Spinner } from '@/shared/ui';
 
 /**
@@ -37,6 +37,14 @@ export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
     }
   }, [accessToken, restoreStatus]);
 
+  const unverified = me.isSuccess && !me.data.emailVerified;
+
+  useEffect(() => {
+    if (!unverified) return;
+    saveVerificationContinuation(`${pathname}${window.location.search}${window.location.hash}`);
+    router.replace(routes.verifyEmail());
+  }, [unverified, pathname, router]);
+
   useEffect(() => {
     if (!guest || restoreStatus !== 'done' || redirectedRef.current) return;
     redirectedRef.current = true;
@@ -65,7 +73,7 @@ export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
     );
   }
 
-  if (restoreStatus === 'pending' || guest || me.isPending) {
+  if (restoreStatus === 'pending' || guest || me.isPending || unverified) {
     return (
       <main className="flex min-h-svh items-center justify-center">
         <Spinner size="l" />

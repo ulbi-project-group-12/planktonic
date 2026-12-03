@@ -138,7 +138,13 @@ it('signs in a registered user across API instances with a case-insensitive emai
     headers: { authorization: `Bearer ${accessToken}` },
   });
   expect(me.status).toBe(200);
-  expect(await me.json()).toEqual({ ...user, tz: 'Europe/Moscow', locale: 'en' });
+  // A fresh registration is unconfirmed (UL-158); the letter's token never reaches this test.
+  expect(await me.json()).toEqual({
+    ...user,
+    tz: 'Europe/Moscow',
+    locale: 'en',
+    emailVerified: false,
+  });
 });
 
 describe('the saved language (UL-451)', () => {
@@ -207,7 +213,7 @@ it('returns the authenticated profile and rejects the token after account deacti
   });
   expect(me.status).toBe(200);
   const profile: unknown = await me.json();
-  const expected = { ...user, tz: 'Europe/Moscow', locale: 'en' };
+  const expected = { ...user, tz: 'Europe/Moscow', locale: 'en', emailVerified: false };
   expect(MeResponseSchema.parse(profile)).toEqual(expected);
   expect(profile).toEqual(expected);
 

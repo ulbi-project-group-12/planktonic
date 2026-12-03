@@ -43,8 +43,11 @@ export const routes = {
   invite: (token: string) => `/invite/${encodeURIComponent(token)}`,
   channelInvite: (slug: string, channelId: string, inviteId: string) =>
     `/channel-invite/${encodeURIComponent(slug)}/${encodeURIComponent(channelId)}/${encodeURIComponent(inviteId)}`,
-  /** Without a token: the "confirm your email" screen. With a token: the link page. */
-  verifyEmail: (token?: string) => withQuery('/verify-email', { token }),
+  /**
+   * The "confirm your email" screen. The letter's link is this address with the token in the
+   * fragment — it never appears in the query, so nothing here builds it.
+   */
+  verifyEmail: () => '/verify-email',
 
   // Auth
   /** `next`: the in-app address to return to after signing in (see `afterLogin`). */

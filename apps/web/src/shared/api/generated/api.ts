@@ -21,6 +21,11 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AuthConfirmEmailVerification200,
+  AuthConfirmEmailVerification400,
+  AuthConfirmEmailVerification409,
+  AuthConfirmEmailVerification410,
+  AuthConfirmEmailVerificationBody,
   AuthListSessions200Item,
   AuthListSessions401,
   AuthLogin200,
@@ -45,6 +50,10 @@ import type {
   AuthRequestEmailLink429,
   AuthRequestEmailLink503,
   AuthRequestEmailLinkBody,
+  AuthResendEmailVerification202,
+  AuthResendEmailVerification401,
+  AuthResendEmailVerification429,
+  AuthResendEmailVerification503,
   AuthRevokeOtherSessions200,
   AuthRevokeOtherSessions401,
   AuthRevokeSession200,
@@ -905,6 +914,225 @@ export const useAuthVerifyEmailLink = <
   TContext
 > => {
   return useMutation(getAuthVerifyEmailLinkMutationOptions(options), queryClient);
+};
+
+export const getAuthConfirmEmailVerificationUrl = () => {
+  return `/api/auth/verify-email`;
+};
+
+/**
+ * Spends the token: it works once, for its TTL, and a resend cancels it. A used token is a 409 (the address is already confirmed), an expired, superseded or unknown one a 410.
+ * @summary Confirm the address with the token of the letter
+ */
+export const authConfirmEmailVerification = async (
+  authConfirmEmailVerificationBody: AuthConfirmEmailVerificationBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthConfirmEmailVerification200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthConfirmEmailVerification200>(getAuthConfirmEmailVerificationUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authConfirmEmailVerificationBody),
+  });
+};
+
+export const getAuthConfirmEmailVerificationMutationKey = () =>
+  ['authConfirmEmailVerification'] as const;
+
+export const getAuthConfirmEmailVerificationMutationOptions = <
+  TError = ErrorType<
+    | AuthConfirmEmailVerification400
+    | AuthConfirmEmailVerification409
+    | AuthConfirmEmailVerification410
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authConfirmEmailVerification>>,
+    TError,
+    AuthConfirmEmailVerificationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authConfirmEmailVerification>>,
+  TError,
+  AuthConfirmEmailVerificationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthConfirmEmailVerificationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authConfirmEmailVerification>>,
+    AuthConfirmEmailVerificationMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authConfirmEmailVerification(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthConfirmEmailVerificationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authConfirmEmailVerification>>
+>;
+export type AuthConfirmEmailVerificationMutationBody = AuthConfirmEmailVerificationBody;
+export type AuthConfirmEmailVerificationMutationError = ErrorType<
+  | AuthConfirmEmailVerification400
+  | AuthConfirmEmailVerification409
+  | AuthConfirmEmailVerification410
+>;
+export type AuthConfirmEmailVerificationMutationVariables = {
+  data: AuthConfirmEmailVerificationBody;
+};
+
+/**
+ * Spends the token: it works once, for its TTL, and a resend cancels it. A used token is a 409 (the address is already confirmed), an expired, superseded or unknown one a 410.
+ * @summary Confirm the address with the token of the letter
+ */
+export const useAuthConfirmEmailVerification = <
+  TError = ErrorType<
+    | AuthConfirmEmailVerification400
+    | AuthConfirmEmailVerification409
+    | AuthConfirmEmailVerification410
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authConfirmEmailVerification>>,
+      TError,
+      AuthConfirmEmailVerificationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authConfirmEmailVerification>>,
+  TError,
+  AuthConfirmEmailVerificationMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthConfirmEmailVerificationMutationOptions(options), queryClient);
+};
+
+export const getAuthResendEmailVerificationUrl = () => {
+  return `/api/auth/verify-email/resend`;
+};
+
+/**
+ * The letter goes to the session account’s own address, so the answer tells nothing a stranger could use. A new letter cancels the previous one.
+ * @summary Send a new confirmation letter
+ */
+export const authResendEmailVerification = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthResendEmailVerification202> => {
+  return apiFetch<AuthResendEmailVerification202>(getAuthResendEmailVerificationUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthResendEmailVerificationMutationKey = () =>
+  ['authResendEmailVerification'] as const;
+
+export const getAuthResendEmailVerificationMutationOptions = <
+  TError = ErrorType<
+    AuthResendEmailVerification401 | AuthResendEmailVerification429 | AuthResendEmailVerification503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authResendEmailVerification>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authResendEmailVerification>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = getAuthResendEmailVerificationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authResendEmailVerification>>,
+    void
+  > = () => {
+    return authResendEmailVerification(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthResendEmailVerificationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authResendEmailVerification>>
+>;
+
+export type AuthResendEmailVerificationMutationError = ErrorType<
+  AuthResendEmailVerification401 | AuthResendEmailVerification429 | AuthResendEmailVerification503
+>;
+
+/**
+ * The letter goes to the session account’s own address, so the answer tells nothing a stranger could use. A new letter cancels the previous one.
+ * @summary Send a new confirmation letter
+ */
+export const useAuthResendEmailVerification = <
+  TError = ErrorType<
+    AuthResendEmailVerification401 | AuthResendEmailVerification429 | AuthResendEmailVerification503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authResendEmailVerification>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authResendEmailVerification>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getAuthResendEmailVerificationMutationOptions(options), queryClient);
 };
 
 export const getAuthListSessionsUrl = () => {

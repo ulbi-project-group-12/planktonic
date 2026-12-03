@@ -42,12 +42,16 @@ async function upsertUser(prisma: PrismaClient, user: SeedUser) {
       email: user.email,
       passwordHash,
       deactivatedAt: null,
+      // The seed addresses cannot receive letters, so the users are confirmed here: UL-158's
+      // gate would otherwise lock every development database out of the app.
+      emailVerifiedAt: new Date(),
     },
     create: {
       id: user.id,
       name: user.name,
       email: user.email,
       passwordHash,
+      emailVerifiedAt: new Date(),
     },
   });
 }

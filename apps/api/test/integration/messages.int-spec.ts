@@ -249,6 +249,7 @@ describe('idempotent send (UL-126)', () => {
         name: 'it-other-author',
         email: 'it-other-author@users.invalid',
         passwordHash: '!',
+        emailVerifiedAt: new Date(),
       },
     });
     const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });

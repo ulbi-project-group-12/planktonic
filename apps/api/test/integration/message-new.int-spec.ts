@@ -84,11 +84,21 @@ async function expectEvents(listener: Listener, expected: MessageResponse[]): Pr
 async function teamWithProject() {
   const unique = randomUUID().slice(0, 8);
   const member = await stand.prisma.user.create({
-    data: { name: 'member', email: `member-${unique}@users.invalid`, passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'member',
+      email: `member-${unique}@users.invalid`,
+      passwordHash: '!',
+    },
     select: { id: true },
   });
   const workspaceOnly = await stand.prisma.user.create({
-    data: { name: 'workspace-only', email: `ws-${unique}@users.invalid`, passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'workspace-only',
+      email: `ws-${unique}@users.invalid`,
+      passwordHash: '!',
+    },
     select: { id: true },
   });
   const workspace = await stand.prisma.workspace.create({

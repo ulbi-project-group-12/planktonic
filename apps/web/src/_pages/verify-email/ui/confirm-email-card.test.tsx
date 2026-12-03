@@ -1,17 +1,40 @@
+import { StrictMode } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sessionStore, setAccessTokenProvider } from '@/shared/api';
+import {
+  ensureSessionHandlers,
+  sessionStore,
+  setAccessTokenProvider,
+  setRefreshHandler,
+} from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
+import { VERIFICATION_CONTINUATION_KEY } from '@/shared/config';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ConfirmEmailCard } from './confirm-email-card';
 
 const push = vi.fn();
+const replace = vi.fn();
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace }),
 }));
+
+/** The profile this screen exists for: signed in, address not confirmed yet. */
+const unconfirmed = {
+  id: '019a8f00-0000-7000-8000-000000000004',
+  name: 'Ada',
+  email: 'ada@example.com',
+  tz: 'UTC',
+  locale: null,
+  emailVerified: false,
+};
+
+/** Answers the profile with `unconfirmed`, or with what `override` returns at request time. */
+function profileHandler(override: () => Partial<typeof unconfirmed> = () => ({})) {
+  return http.get('*/api/auth/me', () => HttpResponse.json({ ...unconfirmed, ...override() }));
+}
 
 const resendButton = () => screen.getByRole('button', { name: 'Отправить ещё раз' });
 
@@ -23,10 +46,16 @@ function signInAs(accessToken: string) {
       sessionStore.setState({ accessToken: undefined });
     },
   );
-  sessionStore.setState({ accessToken });
+  sessionStore.setState({ accessToken, restoreStatus: 'done' });
+}
+
+/** A visitor whose silent restore already ran and found no session. */
+function asGuest() {
+  sessionStore.setState({ accessToken: undefined, restoreStatus: 'done' });
 }
 
 async function renderSignedIn() {
+  server.use(profileHandler());
   signInAs('test-access-token');
   renderWithApi(<ConfirmEmailCard />, { locale: 'ru' });
   // The resend UI appears once the profile answers with the address.
@@ -36,11 +65,14 @@ async function renderSignedIn() {
 describe('ConfirmEmailCard', () => {
   beforeEach(() => {
     push.mockClear();
+    replace.mockClear();
+    localStorage.removeItem(VERIFICATION_CONTINUATION_KEY);
   });
 
   afterEach(() => {
-    sessionStore.setState({ accessToken: undefined, signedOut: false });
+    sessionStore.setState({ accessToken: undefined, signedOut: false, restoreStatus: 'done' });
     setAccessTokenProvider(undefined);
+    setRefreshHandler(undefined);
   });
 
   it('shows the email the account is registered with', async () => {
@@ -57,7 +89,7 @@ describe('ConfirmEmailCard', () => {
     server.use(
       http.post('*/api/auth/verify-email/resend', () => {
         calls += 1;
-        return HttpResponse.json({ resendAfterSec: 30 });
+        return HttpResponse.json({ resendAfterSeconds: 30 });
       }),
     );
     const user = userEvent.setup();
@@ -77,7 +109,7 @@ describe('ConfirmEmailCard', () => {
     server.use(
       http.post('*/api/auth/verify-email/resend', () =>
         HttpResponse.json(
-          { statusCode: 429, message: 'Too many requests', retryAfterSec: 45 },
+          { statusCode: 429, message: 'Too many requests', retryAfterSeconds: 45 },
           { status: 429 },
         ),
       ),
@@ -95,7 +127,9 @@ describe('ConfirmEmailCard', () => {
     // A one-second pause keeps the check on real timers: the countdown chains timeouts through
     // an effect, and a tick scheduled before useFakeTimers() would stay out of fake time anyway.
     server.use(
-      http.post('*/api/auth/verify-email/resend', () => HttpResponse.json({ resendAfterSec: 1 })),
+      http.post('*/api/auth/verify-email/resend', () =>
+        HttpResponse.json({ resendAfterSeconds: 1 }),
+      ),
     );
     const user = userEvent.setup();
     await renderSignedIn();
@@ -116,7 +150,9 @@ describe('ConfirmEmailCard', () => {
 
   it('unlocks at once when the tab comes back after the pause has ended', async () => {
     server.use(
-      http.post('*/api/auth/verify-email/resend', () => HttpResponse.json({ resendAfterSec: 30 })),
+      http.post('*/api/auth/verify-email/resend', () =>
+        HttpResponse.json({ resendAfterSeconds: 30 }),
+      ),
     );
     const user = userEvent.setup();
     await renderSignedIn();
@@ -174,13 +210,14 @@ describe('ConfirmEmailCard', () => {
         return HttpResponse.json({ id: 'u', name: 'Ada', email: 'ada@example.com' });
       }),
     );
+    asGuest();
     renderWithApi(<ConfirmEmailCard />, { locale: 'ru' });
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Войти' }));
 
     // Signing in leads back to this screen, where the resend button is.
-    expect(push).toHaveBeenCalledWith('/login?next=%2Fverify-email');
+    expect(push).toHaveBeenCalledWith('/login');
     expect(screen.queryByRole('button', { name: 'Отправить ещё раз' })).not.toBeInTheDocument();
     expect(screen.queryByText('ada@example.com')).not.toBeInTheDocument();
     expect(asked).toBe(false);
@@ -197,6 +234,67 @@ describe('ConfirmEmailCard', () => {
 
     expect(await screen.findByRole('button', { name: 'Войти' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Отправить ещё раз' })).not.toBeInTheDocument();
+  });
+
+  it('restores the session silently after a reload instead of asking to sign in', async () => {
+    ensureSessionHandlers();
+    sessionStore.setState({ accessToken: undefined, restoreStatus: 'idle' });
+    let authorization: string | null = null;
+    server.use(
+      http.post('*/api/auth/refresh', () => HttpResponse.json({ accessToken: 'restored-token' })),
+      http.get('*/api/auth/me', ({ request }) => {
+        authorization = request.headers.get('authorization');
+        return HttpResponse.json(unconfirmed);
+      }),
+    );
+    renderWithApi(<ConfirmEmailCard />, { locale: 'ru' });
+
+    expect(await screen.findByText('ada@example.com')).toBeVisible();
+    expect(authorization).toBe('Bearer restored-token');
+    expect(screen.queryByRole('button', { name: 'Войти' })).not.toBeInTheDocument();
+  });
+
+  it('carries the saved continuation through sign-in', async () => {
+    asGuest();
+    localStorage.setItem(VERIFICATION_CONTINUATION_KEY, '/invite/example-token');
+    renderWithApi(<ConfirmEmailCard />, { locale: 'ru' });
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Войти' }));
+
+    expect(push).toHaveBeenCalledWith('/login?next=%2Finvite%2Fexample-token');
+  });
+
+  it('continues where the account was going once the profile reports a confirmed address', async () => {
+    localStorage.setItem(VERIFICATION_CONTINUATION_KEY, '/invite/example-token');
+    server.use(profileHandler(() => ({ emailVerified: true })));
+    signInAs('fresh-access-token');
+    renderWithApi(<ConfirmEmailCard />, { locale: 'ru' });
+
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith('/invite/example-token');
+    });
+    expect(localStorage.getItem(VERIFICATION_CONTINUATION_KEY)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Отправить ещё раз' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the continuation destination when StrictMode replays the mount effect', async () => {
+    localStorage.setItem(VERIFICATION_CONTINUATION_KEY, '/invite/example-token');
+    server.use(profileHandler(() => ({ emailVerified: true })));
+    signInAs('fresh-access-token');
+    renderWithApi(
+      <StrictMode>
+        <ConfirmEmailCard />
+      </StrictMode>,
+      { locale: 'ru' },
+    );
+
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalled();
+    });
+    // The first effect pass consumes the continuation; a replayed pass must not reroute to the
+    // default landing.
+    expect(replace).not.toHaveBeenCalledWith('/workspaces');
+    expect(replace).toHaveBeenCalledWith('/invite/example-token');
   });
 
   it('offers a retry when the profile fails to load', async () => {
@@ -216,11 +314,12 @@ describe('ConfirmEmailCard', () => {
 
 describe('ConfirmEmailCard in English', () => {
   afterEach(() => {
-    sessionStore.setState({ accessToken: undefined, signedOut: false });
+    sessionStore.setState({ accessToken: undefined, signedOut: false, restoreStatus: 'done' });
     setAccessTokenProvider(undefined);
   });
 
   it('shows the address, the resend button and the spam hint in English', async () => {
+    server.use(profileHandler());
     signInAs('test-access-token');
     renderWithApi(<ConfirmEmailCard />, { locale: 'en' });
 
@@ -231,13 +330,16 @@ describe('ConfirmEmailCard in English', () => {
     expect(screen.getByRole('link', { name: 'Sign in' })).toBeVisible();
 
     server.use(
-      http.post('*/api/auth/verify-email/resend', () => HttpResponse.json({ resendAfterSec: 30 })),
+      http.post('*/api/auth/verify-email/resend', () =>
+        HttpResponse.json({ resendAfterSeconds: 30 }),
+      ),
     );
     await userEvent.setup().click(screen.getByRole('button', { name: 'Resend email' }));
     expect(await screen.findByText('You can resend in 30 s')).toBeVisible();
   });
 
   it('asks a guest to sign in, in English', () => {
+    asGuest();
     renderWithApi(<ConfirmEmailCard />, { locale: 'en' });
     expect(screen.getByText('Sign in to resend the email')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();

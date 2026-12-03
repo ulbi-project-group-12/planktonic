@@ -117,4 +117,67 @@ user and link ids, never the token, the code or the address.
   Above a limit: `429` with `retryAfterSeconds` and `Retry-After`.
 - Accepted risk (as in the tracker's ADR 0021): anyone who knows an address can spend its letter
   limit, so its owner may get no letter for up to a day, and each request cancels the owner's live
-  link. The password login still works.
+  link. The first email-link sign-in into an account whose address was never confirmed makes it
+  passwordless (see the sweep under email confirmation); a confirmed account keeps its password.
+
+## Email confirmation (UL-158)
+
+- Registration issues the first token in the account's own transaction and sends the letter after
+  the commit when the client still has first-letter budget. That budget is the same per-IP quota
+  as resends (10 / 15 min and 50 / day): above it the account is still created, but no first token
+  or letter is made; the owner can sign in and resend when the window moves on. A mail failure
+  never breaks the signup, because the user can resend. The letter has
+  a link `APP_PUBLIC_URL/verify-email#<token>` — the fragment again, so the token reaches no
+  access log — and the page spends it only when the user presses **Confirm**, against scanners.
+  Unlike the sign-in link the token opens no session, so it lives longer: 24 hours.
+- `POST /api/auth/verify-email {token}` spends it once: `200` on the first use, `409` when the
+  link was used before (the address is already confirmed, so the client sends the person to sign
+  in), `410` when it expired, was superseded by a resend or never existed. The route is not rate
+  limited: the token has 256 bits and the lookup is an indexed read. Concurrent spends are
+  serialised on the user row, so the loser is the documented `409`, not a misleading `410`.
+  Confirming marks `users.email_verified_at` (the column of UL-458, which email sign-in also
+  sets) in the same transaction.
+- `POST /api/auth/verify-email/resend` needs a session but not a confirmed address — it is the
+  way out for the very person the gate holds. The letter goes to the account's own address, so
+  the answer tells nothing a stranger could use and no padding is needed. A resend supersedes the
+  previous token (partial unique index, one live token per user) and drops tokens expired for
+  over a day. `202 {resendAfterSeconds: 60}`.
+- Limits (Redis, shared by all replicas): per account 3 letters / 15 min and 10 / day; per IP
+  10 / 15 min and 50 / day. Registration's first letter spends the same per-IP windows. Above a
+  limit: `429` with `retryAfterSeconds` and `Retry-After`.
+- Until the address is confirmed the api answers `403 auth.email_not_verified` on every
+  authenticated route but the profile and the resend, and the realtime handshake is refused the
+  same way — without this the confirmation would be cosmetic, one curl away. The check reads the
+  user row fresh on every request.
+
+  Confirming from the registration letter only verifies the address: the password and the
+  existing sessions stay (decision UL-468). That letter reaches only the mailbox owner and says to
+  ignore it if they did not register, so pressing **Confirm** affirms this very registration.
+  The pre-hijacking sweep belongs to the other proof: the first email-link sign-in (UL-458) into
+  an account whose address was never confirmed. There the owner proves the mailbox without having
+  confirmed the registration, so access that may have been planted by whoever registered the
+  address ends in the same transaction: the password is replaced by the unusable sentinel hash
+  and all existing sessions are revoked; the fresh passwordless session is created after the
+  sweep. An email-link sign-in into an already confirmed account sweeps nothing. A password login
+  that verified the old hash just before that sweep is refused rather than allowed to add a
+  session after it (the session is written only while the hash is unchanged, under the user-row
+  lock), and the access-token check reads the session and its user in one statement, so a swept
+  session never passes with the freshly verified profile.
+
+  The web's session gate sends unverified accounts to `/verify-email` and saves the in-app path
+  they were going to (for example an invite) in local storage. That continuation is never put
+  into the emailed URL or logs; after confirmation the sign-in button passes it as the validated
+  `next` of the login page (password or email link), and it is removed once a sign-in uses it.
+  The confirmation screen restores an unverified session after a reload and asks the profile
+  again when the tab regains focus; once the profile reports the address confirmed, the screen
+  continues to the saved destination on the same session.
+
+- Accounts that existed before UL-158 are confirmed by its migration
+  (`20261202183000_email_verifications` sets `email_verified_at` to the migration time where it
+  was empty): nobody had been asked to confirm, and the gate must not lock them out on deploy.
+- The gate needs a working mail transport: with `MAIL_TRANSPORT=disabled` a new account can
+  register but never confirm by that route (the resend answers `503`). Production must run
+  `resend` before this ships.
+- Storage: `email_verifications` mirrors `sign_in_links` — the sha256 of the token, never the raw
+  value; `request_ip` for support. The token needs no HMAC: it is high-entropy, unlike the
+  6-digit code.

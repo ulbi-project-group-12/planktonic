@@ -194,6 +194,38 @@ it('signs in by the link once, on either replica, and confirms the address', asy
   );
 });
 
+it('drops access planted before the first proof and still starts the owner’s session', async () => {
+  const userId = await createUser();
+  await stand.prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash: '$argon2id$planted-before-proof' },
+  });
+  const plantedSession = await stand.prisma.session.create({
+    data: {
+      id: randomUUID(),
+      userId,
+      refreshTokenHash: 'planted',
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+  const letter = await requestLetter();
+
+  await expectSession(await post('/auth/email-link/verify', { token: tokenOf(letter) }));
+
+  const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  expect(user.emailVerifiedAt).toBeInstanceOf(Date);
+  expect(user.passwordHash).toBe('!');
+  const oldSession = await stand.prisma.session.findUniqueOrThrow({
+    where: { id: plantedSession.id },
+  });
+  expect(oldSession.revokedAt).toBeInstanceOf(Date);
+  const active = await stand.prisma.session.findMany({
+    where: { userId, revokedAt: null },
+  });
+  expect(active).toHaveLength(1);
+  expect(active[0]!.id).not.toBe(plantedSession.id);
+});
+
 it('spends a link once when its token and code arrive at the same time on two replicas', async () => {
   const userId = await createUser();
   const letter = await requestLetter();

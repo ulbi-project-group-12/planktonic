@@ -14,7 +14,7 @@ import {
   useAuthRegister,
   useApiErrorText,
 } from '@/shared/api';
-import { routes } from '@/shared/config';
+import { routes, saveVerificationContinuation } from '@/shared/config';
 import { Alert, Button, Checkbox, Field, Input } from '@/shared/ui';
 import { validationMessage, type RegisterField } from '../model/messages';
 
@@ -93,6 +93,7 @@ export function RegisterForm({ next }: { next?: string } = {}) {
       if (!termsAccepted) return;
       try {
         await registerUser.mutateAsync({ data: values });
+        saveVerificationContinuation(next);
         router.push(routes.login(next));
       } catch (error) {
         if (hasApiStatus(error, 409)) {
