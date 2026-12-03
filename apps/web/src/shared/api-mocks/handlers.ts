@@ -59,7 +59,7 @@ const VerifyEmailRequest = z.object({
   token: z.string().min(1),
 });
 
-const RESEND_AFTER_SEC = 60;
+const RESEND_AFTER_SECONDS = 60;
 
 /**
  * POST /api/auth/verify-email + POST /api/auth/verify-email/resend over in-memory state (per
@@ -110,21 +110,23 @@ function createEmailVerificationHandlers() {
       const key = request.headers.get('authorization') ?? 'anonymous';
       const lastSent = lastResendAt.get(key);
       const now = Date.now();
-      if (lastSent !== undefined && now - lastSent < RESEND_AFTER_SEC * 1000) {
-        const retryAfterSec = Math.ceil((RESEND_AFTER_SEC * 1000 - (now - lastSent)) / 1000);
+      if (lastSent !== undefined && now - lastSent < RESEND_AFTER_SECONDS * 1000) {
+        const retryAfterSeconds = Math.ceil(
+          (RESEND_AFTER_SECONDS * 1000 - (now - lastSent)) / 1000,
+        );
         return HttpResponse.json(
           {
             statusCode: 429,
-            code: 'request.too_many',
-            message: 'Too many requests',
+            code: 'auth.too_many_email_verification_requests',
+            message: 'Too many confirmation letters requested',
             error: 'Too Many Requests',
-            retryAfterSec,
+            retryAfterSeconds,
           },
           { status: 429 },
         );
       }
       lastResendAt.set(key, now);
-      return HttpResponse.json({ resendAfterSec: RESEND_AFTER_SEC });
+      return HttpResponse.json({ resendAfterSeconds: RESEND_AFTER_SECONDS }, { status: 202 });
     }),
   ];
 }
@@ -137,6 +139,8 @@ const currentUser = {
   // No saved language (an account from before UL-451), so stories and tests keep the language
   // they render in; a PATCH saves one.
   locale: null as 'en' | 'ru' | null,
+  // The default mock user confirmed the address (UL-158): screens behind the gate assume it.
+  emailVerified: true,
 };
 
 /** Workspace routes share an in-memory list per handler set. */

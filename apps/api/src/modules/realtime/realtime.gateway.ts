@@ -110,6 +110,9 @@ export class RealtimeGateway implements OnGatewayInit {
     if (!auth.success) return 'auth.unauthorized';
     const access = await this.verifier.verify(auth.data.token);
     if (!access) return 'auth.unauthorized';
+    // Same gate as the REST guard (UL-158): an unconfirmed account must not receive the feed
+    // either. The web client treats the code as a non-auth refusal, so it keeps the session.
+    if (!access.user.emailVerified) return 'auth.email_not_verified';
 
     socket.data.userId = access.user.id;
     socket.data.sessionId = access.sessionId;

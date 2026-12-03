@@ -95,7 +95,12 @@ describe('project tasks', () => {
   it('does not spend a number on validation failure or a forbidden attempt', async () => {
     const { workspace } = await fixture();
     const outsider = await stand.prisma.user.create({
-      data: { name: 'Outsider', email: 'task-outsider@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Outsider',
+        email: 'task-outsider@users.invalid',
+        passwordHash: '!',
+      },
     });
     await stand.prisma.workspaceMember.create({
       data: { workspaceId: workspace.id, userId: outsider.id, role: 'MEMBER' },
@@ -117,7 +122,12 @@ describe('project tasks', () => {
     const app = stand.apps[0]!;
 
     const member = await stand.prisma.user.create({
-      data: { name: 'Workspace member', email: 'task-member@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Workspace member',
+        email: 'task-member@users.invalid',
+        passwordHash: '!',
+      },
     });
     await stand.prisma.workspaceMember.create({
       data: { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
@@ -125,7 +135,12 @@ describe('project tasks', () => {
     expect((await listTasks(workspace.slug, member.id)).status).toBe(404);
 
     const admin = await stand.prisma.user.create({
-      data: { name: 'Workspace admin', email: 'task-admin@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Workspace admin',
+        email: 'task-admin@users.invalid',
+        passwordHash: '!',
+      },
     });
     await stand.prisma.workspaceMember.create({
       data: { workspaceId: workspace.id, userId: admin.id, role: 'ADMIN' },
@@ -175,7 +190,12 @@ describe('project tasks', () => {
     const { workspace } = await fixture();
     await createTask(workspace.slug, 'Private task');
     const stranger = await stand.prisma.user.create({
-      data: { name: 'Stranger', email: 'task-stranger@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Stranger',
+        email: 'task-stranger@users.invalid',
+        passwordHash: '!',
+      },
     });
 
     expect((await listTasks(workspace.slug, stranger.id)).status).toBe(404);
@@ -299,13 +319,19 @@ describe('GET …/tasks/:taskKey (UL-276)', () => {
 
     const member = await stand.prisma.user.create({
       data: {
+        emailVerifiedAt: new Date(),
         name: 'Member',
         email: `taskenum-m-${randomUUID()}@users.invalid`,
         passwordHash: '!',
       },
     });
     const admin = await stand.prisma.user.create({
-      data: { name: 'Admin', email: `taskenum-a-${randomUUID()}@users.invalid`, passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Admin',
+        email: `taskenum-a-${randomUUID()}@users.invalid`,
+        passwordHash: '!',
+      },
     });
     await stand.prisma.workspaceMember.createMany({
       data: [
@@ -349,7 +375,12 @@ describe('GET …/tasks/:taskKey (UL-276)', () => {
     await createTask(workspace.slug, 'Restricted task');
 
     const member = await stand.prisma.user.create({
-      data: { name: 'Member', email: 'taskget-member@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Member',
+        email: 'taskget-member@users.invalid',
+        passwordHash: '!',
+      },
     });
     await stand.prisma.workspaceMember.create({
       data: { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
@@ -359,7 +390,12 @@ describe('GET …/tasks/:taskKey (UL-276)', () => {
     // A workspace admin sees the project itself, so the missing project membership is a
     // visible-resource 403, not a hidden 404 — the same answer the task list gives (UL-275).
     const admin = await stand.prisma.user.create({
-      data: { name: 'Admin', email: 'taskget-admin@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Admin',
+        email: 'taskget-admin@users.invalid',
+        passwordHash: '!',
+      },
     });
     await stand.prisma.workspaceMember.create({
       data: { workspaceId: workspace.id, userId: admin.id, role: 'ADMIN' },
@@ -371,7 +407,12 @@ describe('GET …/tasks/:taskKey (UL-276)', () => {
     const { workspace } = await fixture();
     await createTask(workspace.slug, 'Hidden task');
     const stranger = await stand.prisma.user.create({
-      data: { name: 'Stranger', email: 'taskget-stranger@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Stranger',
+        email: 'taskget-stranger@users.invalid',
+        passwordHash: '!',
+      },
     });
     expect((await getTask(workspace.slug, 'WEB-1', stranger.id)).status).toBe(404);
 

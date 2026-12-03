@@ -13,6 +13,7 @@ import {
   signOut,
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
+import { VERIFICATION_CONTINUATION_KEY } from '@/shared/config';
 import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { SessionGate } from './session-gate';
 
@@ -31,6 +32,7 @@ const profile = {
   id: '019a8f00-0000-7000-8000-000000000004',
   name: 'Ада Лавлейс',
   email: 'ada@example.com',
+  emailVerified: true,
 };
 
 // The wiring signIn sets up, with a token the test chooses.
@@ -66,6 +68,7 @@ describe('SessionGate', () => {
     ensureSessionHandlers();
     sessionStore.setState({ accessToken: undefined, signedOut: false, restoreStatus: 'done' });
     window.history.replaceState(null, '', '/workspaces/my-team?tab=members');
+    localStorage.removeItem(VERIFICATION_CONTINUATION_KEY);
   });
 
   afterEach(() => {
@@ -93,6 +96,35 @@ describe('SessionGate', () => {
       expect(screen.getByText('Закрытая страница')).toBeInTheDocument();
     });
     expect(authorization).toBe('Bearer restored-token');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('sends an account with an unconfirmed email to the confirmation screen', async () => {
+    signInAs('test-access-token');
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json({ ...profile, emailVerified: false })),
+    );
+
+    renderGate();
+
+    // The shell never renders: the api would refuse its routes with auth.email_not_verified.
+    // The address it was going to waits in this browser, not in a query a server log can keep.
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith('/verify-email');
+    });
+    expect(localStorage.getItem(VERIFICATION_CONTINUATION_KEY)).toBe(
+      '/workspaces/my-team?tab=members',
+    );
+    expect(screen.queryByText('Закрытая страница')).toBeNull();
+  });
+
+  it('keeps a confirmed account on the page', async () => {
+    signInAs('test-access-token');
+    server.use(http.get('/api/auth/me', () => HttpResponse.json(profile)));
+
+    renderGate();
+
+    expect(await screen.findByText('Закрытая страница')).toBeInTheDocument();
     expect(replace).not.toHaveBeenCalled();
   });
 

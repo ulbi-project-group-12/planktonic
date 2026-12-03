@@ -14,6 +14,7 @@ import { configureApp } from '../../src/app.setup.js';
 import { AuthModule } from '../../src/modules/auth/auth.module.js';
 import { AuthRepository } from '../../src/modules/auth/auth.repository.js';
 import { EmailLinkRepository } from '../../src/modules/auth/email-link/email-link.repository.js';
+import { EmailVerificationRepository } from '../../src/modules/auth/email-verification/email-verification.repository.js';
 import { LoginAttemptsConnection } from '../../src/modules/auth/login/login-attempts.connection.js';
 import { LoginRepository } from '../../src/modules/auth/login/login.repository.js';
 import { RegisterRepository } from '../../src/modules/auth/register/register.repository.js';
@@ -31,6 +32,7 @@ const profile = {
   email: 'ada@example.com',
   tz: 'Europe/Berlin',
   locale: 'en',
+  emailVerifiedAt: new Date('2026-12-01T09:00:00.000Z'),
 };
 
 const activeCurrentSession = {
@@ -46,7 +48,8 @@ const activeCurrentSession = {
 };
 
 const findActiveUser = vi.fn<AuthRepository['findActiveById']>();
-const findActiveSession = vi.fn<SessionRepository['findActiveById']>();
+// The verifier reads the session and its owner in one statement (UL-158).
+const findActiveSession = vi.fn<SessionRepository['findActiveByIdWithUser']>();
 const findActiveByUserId = vi.fn<SessionRepository['findActiveByUserId']>();
 const revokeOwned = vi.fn<SessionRepository['revokeOwned']>();
 const revokeOtherOwned = vi.fn<SessionRepository['revokeOtherOwned']>();
@@ -71,13 +74,15 @@ beforeAll(async () => {
     .useValue({})
     .overrideProvider(EmailLinkRepository)
     .useValue({})
+    .overrideProvider(EmailVerificationRepository)
+    .useValue({})
     .overrideProvider(RegisterRepository)
     .useValue({})
     .overrideProvider(AuthRepository)
     .useValue({ findActiveById: findActiveUser })
     .overrideProvider(SessionRepository)
     .useValue({
-      findActiveById: findActiveSession,
+      findActiveByIdWithUser: findActiveSession,
       findActiveByUserId,
       revokeOwned,
       revokeOtherOwned,
@@ -93,7 +98,14 @@ beforeAll(async () => {
 
 beforeEach(() => {
   findActiveUser.mockReset().mockResolvedValue(profile);
-  findActiveSession.mockReset().mockResolvedValue(activeCurrentSession);
+  findActiveSession.mockReset().mockResolvedValue({
+    ...activeCurrentSession,
+    user: {
+      ...profile,
+      passwordHash: '$argon2id$test',
+      deactivatedAt: null,
+    },
+  });
   findActiveByUserId.mockReset();
   revokeOwned.mockReset();
   revokeOtherOwned.mockReset();

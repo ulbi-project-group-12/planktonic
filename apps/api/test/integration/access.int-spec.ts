@@ -9,7 +9,7 @@ const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
 async function createUser(name: string) {
   return stand.prisma.user.create({
-    data: { name, email: `${name}@users.invalid`, passwordHash: '!' },
+    data: { emailVerifiedAt: new Date(), name, email: `${name}@users.invalid`, passwordHash: '!' },
     select: { id: true },
   });
 }

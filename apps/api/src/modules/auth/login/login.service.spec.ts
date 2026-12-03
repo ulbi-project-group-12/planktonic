@@ -25,7 +25,9 @@ async function setup(
   options: { accessSecret?: string | null; refreshSecret?: string | null } = {},
 ) {
   const findActiveByEmail = vi.fn<LoginRepository['findActiveByEmail']>();
-  const createSession = vi.fn<SessionRepository['create']>();
+  const createSession = vi
+    .fn<SessionRepository['createIfPasswordUnchanged']>()
+    .mockResolvedValue(true);
   const signAsync = vi.fn();
   const store = {
     begin: vi.fn().mockResolvedValue({ id: 'reservation' }),
@@ -52,7 +54,10 @@ async function setup(
         },
       },
       { provide: LoginRepository, useValue: { findActiveByEmail } },
-      { provide: SessionRepository, useValue: { create: createSession } },
+      {
+        provide: SessionRepository,
+        useValue: { createIfPasswordUnchanged: createSession },
+      },
       { provide: JwtService, useValue: { signAsync } },
       { provide: ConfigService, useValue: { get: config.get } },
     ],
@@ -145,7 +150,26 @@ describe('LoginService.login', () => {
     // With the session, in one write: a sign-in that fails to start saves no language.
     expect(createSession).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ userId }),
+      passwordHash,
       'ru',
+    );
+  });
+
+  it('refuses the login when the password was dropped after it was verified (UL-158)', async () => {
+    const { service, findActiveByEmail, createSession, signAsync } = await setup();
+    findActiveByEmail.mockResolvedValue({
+      id: '019a8f00-0000-7000-8000-000000000004',
+      passwordHash,
+    });
+    signAsync.mockResolvedValue('signed-token');
+    // The first email-link sign-in replaced the hash between the check and the insert.
+    createSession.mockResolvedValue(false);
+
+    await expect(service.login(request, '127.0.0.1')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(createSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ userId: '019a8f00-0000-7000-8000-000000000004' }),
+      passwordHash,
+      'en',
     );
   });
 
@@ -202,6 +226,7 @@ describe('LoginService browser detection', () => {
 
     expect(createSession).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ browser }),
+      passwordHash,
       'en',
     );
   });

@@ -14,6 +14,7 @@ import { LoginRepository } from '../../src/modules/auth/login/login.repository.j
 import { RegisterRepository } from '../../src/modules/auth/register/register.repository.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { EmailLinkRepository } from '../../src/modules/auth/email-link/email-link.repository.js';
+import { EmailVerificationRepository } from '../../src/modules/auth/email-verification/email-verification.repository.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const refreshSecret = 'test-only-refresh-token-signing-secret';
@@ -25,7 +26,7 @@ const attempts = {
   begin: vi.fn<LoginAttemptsStore['begin']>(),
   finish: vi.fn<LoginAttemptsStore['finish']>(),
 };
-const createSession = vi.fn<() => Promise<{ id: string }>>();
+const createSession = vi.fn<() => Promise<boolean>>();
 let app: INestApplication | undefined;
 let baseUrl: string;
 let passwordHash: string;
@@ -45,8 +46,10 @@ beforeAll(async () => {
     .overrideProvider(LoginRepository)
     .useValue({ findActiveByEmail })
     .overrideProvider(SessionRepository)
-    .useValue({ create: createSession })
+    .useValue({ createIfPasswordUnchanged: createSession })
     .overrideProvider(EmailLinkRepository)
+    .useValue({})
+    .overrideProvider(EmailVerificationRepository)
     .useValue({})
     .overrideProvider(RegisterRepository)
     .useValue({})
@@ -60,7 +63,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   findActiveByEmail.mockReset();
-  createSession.mockReset().mockResolvedValue({ id: '019a8f00-0000-7000-8000-000000000005' });
+  createSession.mockReset().mockResolvedValue(true);
   attempts.begin.mockReset().mockResolvedValue({ id: 'reservation' });
   attempts.finish.mockReset().mockResolvedValue(undefined);
 });
@@ -114,7 +117,11 @@ describe('POST /api/auth/login', () => {
     expect(claims.exp - claims.iat).toBe(15 * 60);
     expect(findActiveByEmail).toHaveBeenCalledWith(request.email);
     // No Accept-Language: an account without a saved language gets the default with the session.
-    expect(createSession).toHaveBeenCalledWith(expect.objectContaining({ userId }), 'en');
+    expect(createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ userId }),
+      expect.stringMatching(/^\$argon2id\$/),
+      'en',
+    );
 
     const setCookie = response.headers.get('set-cookie');
     expect(setCookie).toBeTruthy();

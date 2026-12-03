@@ -16,4 +16,5 @@ export type AuthMe200 = {
   tz: string;
   /** @nullable */
   locale: AuthMe200Locale;
+  emailVerified: boolean;
 };

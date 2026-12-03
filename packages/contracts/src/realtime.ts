@@ -57,9 +57,10 @@ export const SocketHandshakeAuth = z.object({
 
 export type SocketHandshakeAuth = z.infer<typeof SocketHandshakeAuth>;
 
-/** Why the server refused a handshake. Both codes are ordinary {@link ErrorCode}s. */
+/** Why the server refused a handshake. Every code is an ordinary {@link ErrorCode}. */
 export const SOCKET_CONNECT_ERROR_CODES = [
   'auth.unauthorized',
+  'auth.email_not_verified',
   'service.unavailable',
 ] as const satisfies readonly ErrorCode[];
 
