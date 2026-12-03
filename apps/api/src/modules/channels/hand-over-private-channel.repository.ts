@@ -13,6 +13,23 @@ export async function handOverPrivateChannel(
   workspaceId: string,
   channel: { id: string; archived_at: Date | null },
 ) {
+  // The candidates' parent memberships first, in a query of their own. A concurrent workspace
+  // removal holds the removed user's `workspace_members` row FOR UPDATE and deletes it before it
+  // deletes their `channel_members` rows: reading that row without a lock would pick a successor
+  // whose channel membership is deleted right after, leaving the channel without an admin. The
+  // share lock waits for such a removal, and a row it deleted drops out of the result. Taken
+  // before any `channel_members` lock, so this side never waits on parents while holding a
+  // member row the removal is about to delete.
+  await tx.$queryRaw`
+    SELECT 1 FROM channel_members cm
+    JOIN channels c ON c.id = cm.channel_id
+    JOIN users u ON u.id = cm.user_id AND u.deactivated_at IS NULL
+    JOIN workspace_members wm ON wm.user_id = cm.user_id AND wm.workspace_id = ${workspaceId}::uuid
+    JOIN project_members pm ON pm.user_id = cm.user_id AND pm.project_id = c.project_id
+    WHERE cm.channel_id = ${channel.id}::uuid
+    ORDER BY cm.user_id
+    FOR SHARE OF u, wm, pm
+  `;
   const remaining = await tx.$queryRaw<{ user_id: string; role: string }[]>`
     SELECT cm.user_id, cm.role FROM channel_members cm
     JOIN channels c ON c.id = cm.channel_id

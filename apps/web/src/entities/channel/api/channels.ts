@@ -132,21 +132,24 @@ export function useChannelMembers(slug: string, channelId: string, enabled: bool
 
 /**
  * Leaves a PRIVATE channel (UL-463). A 404 means the caller is no longer in it (removed, or left
- * in another tab), which is the outcome they asked for: the caches are tidied as after a success.
- * The tidy-up is not awaited, so the caller's own callbacks run while its page is still mounted.
+ * in another tab), which is the outcome they asked for: it counts as left. `onLeft` runs from the
+ * mutation's own callbacks, not the per-call ones of `mutate`, so it still runs when the page
+ * unmounted first: `channel:removed` can arrive before the POST answer and turn the open channel
+ * into its "not found" state. The cache tidy-up is not awaited.
  */
-export function useLeaveChannel() {
+export function useLeaveChannel({ onLeft }: { onLeft?: () => void } = {}) {
   const queryClient = useQueryClient();
-  const tidy = (channelId: string) => {
+  const left = (channelId: string) => {
     void applyChannelRemoved(queryClient, { channelIds: [channelId] });
+    onLeft?.();
   };
   return useChannelLeave({
     mutation: {
       onSuccess: (_, { channelId }) => {
-        tidy(channelId);
+        left(channelId);
       },
       onError: (error, { channelId }) => {
-        if (hasApiStatus(error, 404)) tidy(channelId);
+        if (hasApiStatus(error, 404)) left(channelId);
       },
     },
   });

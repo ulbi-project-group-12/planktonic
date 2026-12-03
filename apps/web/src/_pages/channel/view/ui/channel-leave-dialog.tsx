@@ -17,15 +17,15 @@ export function ChannelLeaveDialog({ workspaceSlug, channelId }: ChannelLeaveDia
   const t = useTranslations('channel.leave');
   const tCommon = useTranslations('common.actions');
   const [open, setOpen] = useState(false);
-  const leave = useLeaveChannel();
   const router = useRouter();
+  const leave = useLeaveChannel({
+    onLeft: () => {
+      setOpen(false);
+      router.replace(routes.workspace(workspaceSlug));
+    },
+  });
   // A 404 means the user is already out of the channel: no failure to report.
   const failed = leave.isError && !hasApiStatus(leave.error, 404);
-
-  function left() {
-    setOpen(false);
-    router.replace(routes.workspace(workspaceSlug));
-  }
 
   function close() {
     if (leave.isPending) return;
@@ -54,15 +54,7 @@ export function ChannelLeaveDialog({ workspaceSlug, channelId }: ChannelLeaveDia
           disabled: leave.isPending,
           onClick: () => {
             if (leave.isPending) return;
-            leave.mutate(
-              { slug: workspaceSlug, channelId },
-              {
-                onSuccess: left,
-                onError: (error) => {
-                  if (hasApiStatus(error, 404)) left();
-                },
-              },
-            );
+            leave.mutate({ slug: workspaceSlug, channelId });
           },
         }}
         secondaryAction={{ label: tCommon('cancel'), disabled: leave.isPending, onClick: close }}

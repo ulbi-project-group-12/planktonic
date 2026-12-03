@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
-import { DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
+import { CHANNEL_REMOVED_EVENT, DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import {
   type AppSocket,
@@ -556,6 +556,66 @@ describe('ChannelView', () => {
     });
     expect(replace).toHaveBeenCalledTimes(1);
     expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('still goes to the workspace when channel:removed unmounts the page before the leave answers', async () => {
+    const channelUrl = `*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`;
+    let releaseResponse = () => {};
+    const responseHeld = new Promise<void>((resolve) => {
+      releaseResponse = resolve;
+    });
+    let removed = false;
+    server.use(
+      http.get(channelUrl, () =>
+        removed
+          ? new HttpResponse(null, { status: 404 })
+          : HttpResponse.json({
+              id: CHANNEL_ID,
+              name: 'Private discussion',
+              description: '',
+              type: 'PRIVATE',
+              archivedAt: null,
+              canManageChannel: false,
+            }),
+      ),
+      http.post(`${channelUrl}/leave`, async () => {
+        removed = true;
+        await responseHeld;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const listeners = new Map<string, (payload?: unknown) => void>();
+    const socket = {
+      on: (event: string, listener: (payload?: unknown) => void) => listeners.set(event, listener),
+      off: (event: string) => listeners.delete(event),
+    } as unknown as Pick<AppSocket, 'on' | 'off'>;
+
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(view());
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+    try {
+      await user.click(await screen.findByRole('button', { name: 'Leave channel' }));
+      const dialog = within(
+        screen.getByRole('dialog', { name: 'Are you sure you want to leave this channel?' }),
+      );
+      await user.click(dialog.getByRole('button', { name: 'Leave' }));
+      await waitFor(() => {
+        expect(removed).toBe(true);
+      });
+
+      // The server committed and its event beat the POST answer: the page drops the dialog.
+      listeners.get(CHANNEL_REMOVED_EVENT)?.({ channelIds: [CHANNEL_ID] });
+      expect(
+        await screen.findByRole('heading', { name: 'Channel not found or no access' }),
+      ).toBeInTheDocument();
+      expect(replace).not.toHaveBeenCalled();
+    } finally {
+      releaseResponse();
+      unsubscribe();
+    }
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith(`/workspaces/${SLUG}`);
+    });
   });
 
   it('treats a 404 on leave as already left, without a failure alert', async () => {

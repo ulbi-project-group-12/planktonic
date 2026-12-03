@@ -903,6 +903,80 @@ describe('POST /api/workspaces/:slug/channels/:channelId/leave', () => {
     expect(await stand.prisma.channelInvite.count({ where: { channelId: channel.id } })).toBe(0);
   });
 
+  it('does not hand the admin role to a member whose workspace removal is in progress', async () => {
+    const { workspace, member, project, wsMember } = await setupProject();
+    const channel = await createChannel(DEFAULT_AUTHOR_ID, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: wsMember.id, role: ProjectRole.MEMBER },
+    });
+    // `member` joined first and would be the successor; `wsMember` is next.
+    await stand.prisma.channelMember.createMany({
+      data: [
+        {
+          channelId: channel.id,
+          userId: member.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(1_000),
+        },
+        {
+          channelId: channel.id,
+          userId: wsMember.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(2_000),
+        },
+      ],
+    });
+
+    let leaving: Promise<Response> | undefined;
+    let settled = false;
+    try {
+      await stand.prisma.$transaction(
+        async (tx) => {
+          // A workspace removal of `member`, paused where WorkspaceRepository.removeMember has
+          // deleted the parent memberships but not yet the channel membership.
+          const [removal] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pg_backend_pid() AS pid FROM workspace_members
+            WHERE workspace_id = ${workspace.id}::uuid AND user_id = ${member.id}::uuid
+            FOR UPDATE
+          `;
+          await tx.projectMember.deleteMany({ where: { userId: member.id } });
+          await tx.workspaceMember.delete({
+            where: { workspaceId_userId: { workspaceId: workspace.id, userId: member.id } },
+          });
+
+          leaving = api(DEFAULT_AUTHOR_ID, `${byId(channel.id)}/leave`, { method: 'POST' });
+          void leaving.finally(() => {
+            settled = true;
+          });
+          await vi.waitFor(async () => {
+            const [row] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                WHERE ${removal!.pid}::int = ANY(pg_blocking_pids(pid))
+              ) AS waiting
+            `;
+            expect(settled || row?.waiting).toBe(true);
+          });
+          // A hand-over that reads the parent memberships unlocked has already committed here.
+          expect(settled).toBe(false);
+
+          await tx.channelMember.deleteMany({ where: { userId: member.id } });
+        },
+        { timeout: 10_000 },
+      );
+
+      expect((await leaving)?.status).toBe(204);
+      expect(
+        await stand.prisma.channelMember.findMany({
+          where: { channelId: channel.id },
+          select: { userId: true, role: true },
+        }),
+      ).toEqual([{ userId: wsMember.id, role: ChannelRole.ADMIN }]);
+    } finally {
+      await leaving?.catch(() => {});
+    }
+  });
+
   it('leaves only a private project channel of this workspace that the caller is in', async () => {
     const { member, wsMember, channel, path } = await setupInvite();
     const outsider = await createUser('stranger');
