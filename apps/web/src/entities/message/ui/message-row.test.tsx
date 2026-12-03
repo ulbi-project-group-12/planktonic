@@ -1,0 +1,123 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { renderWithIntl } from '@/shared/lib/testing';
+import { MessageRow, type MessageRowAction } from './message-row';
+
+const message = {
+  id: '019a8f00-0000-7000-8000-000000000301',
+  seq: '42',
+  body: 'A **markdown** message',
+  createdAt: '2026-11-30T10:02:00.000Z',
+};
+
+function row(props: Partial<Parameters<typeof MessageRow>[0]> = {}) {
+  return <MessageRow message={message} authorName="Мария Соколова" {...props} />;
+}
+
+describe('MessageRow', () => {
+  it('renders author, time and Markdown text with stable message handles', () => {
+    const { container } = renderWithIntl(row());
+
+    expect(screen.getByText('Мария Соколова')).toBeInTheDocument();
+    expect(container.querySelector('time')).toHaveAttribute('dateTime', message.createdAt);
+    expect(screen.getByText('markdown').tagName).toBe('STRONG');
+    expect(container.querySelector('[data-message-id]')).toHaveAttribute(
+      'data-message-seq',
+      message.seq,
+    );
+  });
+
+  it('renders slots for time marks and blocks below the text', () => {
+    renderWithIntl(
+      row({
+        timeAccessories: <span>Edited</span>,
+        children: <div>Reactions and attachments</div>,
+      }),
+    );
+
+    expect(screen.getByText('Edited')).toBeInTheDocument();
+    expect(screen.getByText('Reactions and attachments')).toBeInTheDocument();
+  });
+
+  it('builds the menu from data and applies own-message and permission conditions', async () => {
+    const onEdit = vi.fn();
+    const onPin = vi.fn();
+    const onDelete = vi.fn();
+    const actions: MessageRowAction[] = [
+      {
+        id: 'edit',
+        label: 'Edit',
+        visible: ({ isOwnMessage }) => isOwnMessage,
+        onSelect: onEdit,
+      },
+      {
+        id: 'pin',
+        label: 'Pin',
+        visible: ({ permissions }) => permissions.canPin === true,
+        onSelect: onPin,
+      },
+      { id: 'delete', label: 'Delete', visible: false, onSelect: onDelete },
+    ];
+    const user = userEvent.setup();
+    renderWithIntl(row({ isOwnMessage: true, permissions: { canPin: true }, actions }));
+
+    await user.click(screen.getByRole('button', { name: 'Message actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Pin' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    expect(onEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message,
+        isOwnMessage: true,
+        permissions: { canPin: true },
+      }),
+    );
+    expect(onPin).not.toHaveBeenCalled();
+  });
+
+  it('hides actions that do not match the message context', () => {
+    const actions: MessageRowAction[] = [
+      {
+        id: 'edit',
+        label: 'Edit',
+        visible: ({ isOwnMessage }) => isOwnMessage,
+        onSelect: vi.fn(),
+      },
+      {
+        id: 'pin',
+        label: 'Pin',
+        visible: ({ permissions }) => permissions.canPin === true,
+        onSelect: vi.fn(),
+      },
+    ];
+    renderWithIntl(row({ isOwnMessage: false, permissions: { canPin: false }, actions }));
+
+    expect(screen.queryByRole('button', { name: 'Message actions' })).not.toBeInTheDocument();
+  });
+
+  it('adds a new action as one data entry without row-specific branching', async () => {
+    const baseActions: MessageRowAction[] = [
+      { id: 'reply', label: 'Reply in thread', onSelect: vi.fn() },
+    ];
+    const user = userEvent.setup();
+    renderWithIntl(
+      row({
+        actions: [...baseActions, { id: 'copy-link', label: 'Copy link', onSelect: vi.fn() }],
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Message actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Reply in thread' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Copy link' })).toBeInTheDocument();
+  });
+
+  it('keeps the row usable with an empty menu', () => {
+    renderWithIntl(row({ actions: [] }));
+
+    expect(screen.getByText('Мария Соколова')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Message actions' })).not.toBeInTheDocument();
+  });
+});

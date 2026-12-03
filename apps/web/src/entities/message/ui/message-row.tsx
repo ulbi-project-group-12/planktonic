@@ -1,0 +1,135 @@
+import type { ReactNode } from 'react';
+import { useFormatter, useTranslations } from 'next-intl';
+import { MoreHorizontal } from 'lucide-react';
+import type { MessageResponse } from '@app/contracts';
+import { cn } from '@/shared/lib';
+import {
+  Avatar,
+  Button,
+  Dropdown,
+  DropdownContent,
+  DropdownItem,
+  DropdownTrigger,
+  Markdown,
+  Typography,
+} from '@/shared/ui';
+
+type MessageRowMessage = Pick<MessageResponse, 'id' | 'seq' | 'body' | 'createdAt'>;
+
+interface MessageActionContext {
+  message: MessageRowMessage;
+  isOwnMessage: boolean;
+  permissions: Readonly<Record<string, unknown>>;
+}
+
+interface MessageRowAction {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+  visible?: boolean | ((context: MessageActionContext) => boolean);
+  onSelect: (context: MessageActionContext) => void;
+}
+
+interface MessageRowProps {
+  message: MessageRowMessage;
+  authorName: string;
+  authorAvatarUrl?: string;
+  isOwnMessage?: boolean;
+  permissions?: Readonly<Record<string, unknown>>;
+  actions?: readonly MessageRowAction[];
+  timeAccessories?: ReactNode;
+  children?: ReactNode;
+  className?: string;
+}
+
+function actionIsVisible(action: MessageRowAction, context: MessageActionContext): boolean {
+  if (typeof action.visible === 'function') return action.visible(context);
+  return action.visible ?? true;
+}
+
+function MessageRow({
+  message,
+  authorName,
+  authorAvatarUrl,
+  isOwnMessage = false,
+  permissions = {},
+  actions = [],
+  timeAccessories,
+  children,
+  className,
+}: MessageRowProps) {
+  const t = useTranslations('chat.feed');
+  const format = useFormatter();
+  const actionContext: MessageActionContext = { message, isOwnMessage, permissions };
+  const visibleActions = actions.filter((action) => actionIsVisible(action, actionContext));
+
+  return (
+    <article
+      data-message-id={message.id}
+      data-message-seq={message.seq}
+      className={cn(
+        'group relative flex gap-3 rounded-button px-3 py-2 hover:bg-sunken focus-within:bg-sunken',
+        className,
+      )}
+    >
+      <Avatar name={authorName} src={authorAvatarUrl} size="m" className="mt-0.5" />
+      <div className={cn('min-w-0 flex-1', visibleActions.length > 0 && 'pr-9')}>
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <Typography size="body-s" weight="700" className="wrap-anywhere">
+            {authorName}
+          </Typography>
+          <Typography as="span" size="caption" color="text-muted">
+            <time dateTime={message.createdAt}>
+              {format.dateTime(new Date(message.createdAt), 'dateTime')}
+            </time>
+          </Typography>
+          {timeAccessories}
+        </div>
+        <Markdown content={message.body} className="mt-0.5" />
+        {children ? <div className="mt-1 flex flex-col gap-1">{children}</div> : null}
+      </div>
+      {visibleActions.length > 0 ? (
+        <div className="pointer-events-none absolute top-1 right-2 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 max-desktop-s:pointer-events-auto max-desktop-s:opacity-100">
+          <Dropdown>
+            <DropdownTrigger>
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                className="size-7 bg-surface shadow-sm desktop-s:size-8"
+                aria-label={t('messageActions')}
+              >
+                <MoreHorizontal className="size-4" aria-hidden />
+              </Button>
+            </DropdownTrigger>
+            <DropdownContent align="end">
+              {visibleActions.map((action) => (
+                <DropdownItem
+                  key={action.id}
+                  danger={action.danger}
+                  disabled={action.disabled}
+                  onSelect={() => {
+                    action.onSelect(actionContext);
+                  }}
+                >
+                  {action.icon}
+                  {action.label}
+                </DropdownItem>
+              ))}
+            </DropdownContent>
+          </Dropdown>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+export {
+  MessageRow,
+  type MessageActionContext,
+  type MessageRowAction,
+  type MessageRowMessage,
+  type MessageRowProps,
+};

@@ -6,7 +6,8 @@
     "emptyTitle": "В канале пока нет сообщений",
     "emptyHint": "Напишите первое сообщение ниже.",
     "unknownAuthor": "Участник",
-    "newMessages": "Новые сообщения"
+    "newMessages": "Новые сообщения",
+    "messageActions": "Действия сообщения"
   },
   "composer": {
     "form": "Отправить сообщение",

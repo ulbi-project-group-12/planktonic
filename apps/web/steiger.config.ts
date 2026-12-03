@@ -8,6 +8,10 @@ const recommended = fsd.configs.recommended as unknown as Parameters<typeof defi
 export default defineConfig([
   ...recommended,
   {
+    files: ['./src/entities/message/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The FSD Next.js guide renames app/pages to _app/_pages so they cannot clash with Next's
     // routing folders (D-17); @feature-sliced/filesystem maps them, but this rule compares raw names.
     files: ['./src/_app/**', './src/_pages/**'],

@@ -6,7 +6,8 @@
     "emptyTitle": "No messages in this channel yet",
     "emptyHint": "Write the first message below.",
     "unknownAuthor": "Member",
-    "newMessages": "New messages"
+    "newMessages": "New messages",
+    "messageActions": "Message actions"
   },
   "composer": {
     "form": "Send a message",
