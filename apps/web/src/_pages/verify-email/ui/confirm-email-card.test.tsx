@@ -217,7 +217,7 @@ describe('ConfirmEmailCard', () => {
     await user.click(screen.getByRole('button', { name: 'Войти' }));
 
     // Signing in leads back to this screen, where the resend button is.
-    expect(push).toHaveBeenCalledWith('/login/email');
+    expect(push).toHaveBeenCalledWith('/login');
     expect(screen.queryByRole('button', { name: 'Отправить ещё раз' })).not.toBeInTheDocument();
     expect(screen.queryByText('ada@example.com')).not.toBeInTheDocument();
     expect(asked).toBe(false);
@@ -254,14 +254,14 @@ describe('ConfirmEmailCard', () => {
     expect(screen.queryByRole('button', { name: 'Войти' })).not.toBeInTheDocument();
   });
 
-  it('carries the saved continuation through passwordless sign-in', async () => {
+  it('carries the saved continuation through sign-in', async () => {
     asGuest();
     localStorage.setItem(VERIFICATION_CONTINUATION_KEY, '/invite/example-token');
     renderWithApi(<ConfirmEmailCard />, { locale: 'ru' });
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Войти' }));
 
-    expect(push).toHaveBeenCalledWith('/login/email?next=%2Finvite%2Fexample-token');
+    expect(push).toHaveBeenCalledWith('/login?next=%2Finvite%2Fexample-token');
   });
 
   it('continues where the account was going once the profile reports a confirmed address', async () => {

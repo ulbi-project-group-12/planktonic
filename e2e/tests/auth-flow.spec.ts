@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { submitPasswordLogin, userMenu } from '../support/login.js';
-import { signInLinkOf, verificationLinkOf } from '../support/mailpit.js';
+import { verificationLinkOf } from '../support/mailpit.js';
 import { t } from '../support/messages.js';
 
 // This test is the explicit check of the login form itself, so it intentionally starts as a
@@ -47,14 +47,11 @@ test('registration, sign-in, protected page and sign-out', async ({ page }) => {
     page.getByRole('heading', { name: t('auth.verifyEmail.link.confirmedTitle'), level: 1 }),
   ).toBeVisible();
 
-  // Confirmation is the first proof of mailbox ownership: access planted before it is revoked.
-  // The owner therefore continues by the passwordless email sign-in rather than the old password.
+  // Confirming the registration letter affirms this registration (UL-468): the password the
+  // account registered with still signs in.
   await page.getByRole('button', { name: t('auth.verifyEmail.signIn'), exact: true }).click();
-  await expect(page).toHaveURL(/\/login\/email/);
-  await page.getByLabel(t('auth.fields.email'), { exact: true }).fill(user.email);
-  await page.getByRole('button', { name: t('auth.emailLink.request.submit'), exact: true }).click();
-  await page.goto(await signInLinkOf(user.email));
-  await page.getByRole('button', { name: t('auth.emailLink.landing.submit'), exact: true }).click();
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await submitPasswordLogin(page, user);
 
   // Confirmed now: the gate lets the fresh session through, and a fresh account lands on workspace
   // creation, as before.

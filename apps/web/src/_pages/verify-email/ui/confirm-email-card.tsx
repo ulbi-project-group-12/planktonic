@@ -30,9 +30,9 @@ import { VerifyEmailCard } from './verify-email-card';
  * the pause the api reports (success carries `resendAfterSec`, a 429 carries `retryAfterSec`),
  * and a spam hint, so there is little reason to press again. Like the session gate it restores a
  * session silently after a reload; a guest (no session, or one the api no longer accepts) is asked
- * to sign in passwordlessly: the first mailbox proof revokes the access that existed before it.
- * The link is usually opened in another tab, so the profile is asked again whenever this tab
- * regains focus; after the proof the old session is a 401 and the sign-in button appears.
+ * to sign in — with the password or by email link, the login page offers both. The link is
+ * usually opened in another tab, so the profile is asked again whenever this tab regains focus;
+ * confirming keeps the session (UL-468), so the confirmed profile then continues on its own.
  */
 export function ConfirmEmailCard() {
   const t = useTranslations('auth.verifyEmail');
@@ -130,10 +130,7 @@ export function ConfirmEmailCard() {
         me.isSuccess && !guest ? (
           <>
             {t('confirm.alreadyConfirmed')}{' '}
-            <Link
-              href={routes.emailLinkSignIn(readVerificationContinuation())}
-              className="font-bold"
-            >
+            <Link href={routes.login(readVerificationContinuation())} className="font-bold">
               {t('signIn')}
             </Link>
           </>
@@ -146,7 +143,7 @@ export function ConfirmEmailCard() {
           size="l"
           fullWidth
           onClick={() => {
-            router.push(routes.emailLinkSignIn(readVerificationContinuation()));
+            router.push(routes.login(readVerificationContinuation()));
           }}
         >
           {t('signIn')}

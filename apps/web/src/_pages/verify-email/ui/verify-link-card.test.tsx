@@ -63,10 +63,10 @@ describe('VerifyLinkCard', () => {
     expect(posted).toEqual({ token: 'link-token' });
 
     await user.click(screen.getByRole('button', { name: 'Войти' }));
-    expect(push).toHaveBeenCalledWith('/login/email');
+    expect(push).toHaveBeenCalledWith('/login');
   });
 
-  it('passes the saved continuation to passwordless sign-in', async () => {
+  it('passes the saved continuation to sign-in', async () => {
     server.use(
       http.post('*/api/auth/verify-email', () => HttpResponse.json({ status: 'confirmed' })),
     );
@@ -79,7 +79,7 @@ describe('VerifyLinkCard', () => {
     await pressConfirm(user);
     await user.click(await screen.findByRole('button', { name: 'Войти' }));
 
-    expect(push).toHaveBeenCalledWith('/login/email?next=%2Finvite%2Fexample-token');
+    expect(push).toHaveBeenCalledWith('/login?next=%2Finvite%2Fexample-token');
   });
 
   it('reads a second open of the same link as already used', async () => {

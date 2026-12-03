@@ -41,7 +41,8 @@ export function VerifyLinkCard({
   const goTo = (path: string) => () => {
     router.push(path);
   };
-  const signIn = goTo(routes.emailLinkSignIn(readVerificationContinuation()));
+  // Confirming keeps the password (UL-468): the login page offers it and the email link.
+  const signIn = goTo(routes.login(readVerificationContinuation()));
 
   const onConfirm = async () => {
     setError(undefined);
