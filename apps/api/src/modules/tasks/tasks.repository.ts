@@ -14,6 +14,7 @@ export interface TaskRow {
   title: string;
   description: string;
   version: number;
+  createdAt: Date;
   project: { key: string };
   author: { id: string; name: string };
   column: { category: ColumnCategory };
@@ -47,6 +48,14 @@ export class TasksRepository {
       where: { projectId },
       include: taskInclude,
       orderBy: { number: 'asc' },
+    });
+  }
+
+  /** One task of the project by its project-local number, or null (UL-276). */
+  findByNumber(projectId: string, number: number): Promise<TaskRow | null> {
+    return this.prisma.task.findUnique({
+      where: { projectId_number: { projectId, number } },
+      include: taskInclude,
     });
   }
 

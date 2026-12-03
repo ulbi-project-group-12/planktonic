@@ -75,7 +75,11 @@ describe('ProjectTasks', () => {
 
     renderWithApi(<ProjectTasks workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
 
-    expect(await screen.findByText('WEB-12')).toBeInTheDocument();
+    // UL-276: the key is the way into the task card.
+    expect(await screen.findByRole('link', { name: 'WEB-12' })).toHaveAttribute(
+      'href',
+      `/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`,
+    );
     expect(screen.getByText('Сделать список задач')).toBeInTheDocument();
     expect(screen.getByText('Сделать')).toBeInTheDocument();
     expect(screen.getByText('Анна')).toBeInTheDocument();

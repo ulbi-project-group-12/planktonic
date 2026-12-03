@@ -49,6 +49,13 @@ async function listTasks(slug: string, userId = DEFAULT_AUTHOR_ID) {
   });
 }
 
+async function getTask(slug: string, taskKey: string, userId = DEFAULT_AUTHOR_ID) {
+  const app = stand.apps[0]!;
+  return fetch(`${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/tasks/${taskKey}`, {
+    headers: { authorization: await authorization(app, userId) },
+  });
+}
+
 describe('project tasks', () => {
   it('creates a task in TODO and lists it with its project-local key and author', async () => {
     const { workspace } = await fixture();
@@ -231,5 +238,147 @@ describe('project tasks', () => {
         ),
       ).size,
     ).toBe(1);
+  });
+});
+
+describe('GET …/tasks/:taskKey (UL-276)', () => {
+  it('reads a task by its project key with every field of the card', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Card task');
+
+    const response = await getTask(workspace.slug, 'WEB-1');
+    expect(response.status).toBe(200);
+    const task = TaskResponseSchema.parse(await response.json());
+    expect(task).toMatchObject({
+      key: 'WEB-1',
+      number: 1,
+      title: 'Card task',
+      status: 'TODO',
+      author: { id: DEFAULT_AUTHOR_ID, name: 'test-user' },
+      version: 1,
+    });
+    // The card shows the creation date, so the contract carries it (UL-276).
+    expect(Date.parse(task.createdAt)).not.toBeNaN();
+  });
+
+  it('answers 404 for a number nobody took and for a foreign project key', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Existing task');
+
+    expect((await getTask(workspace.slug, 'WEB-2')).status).toBe(404);
+    // A number outside Postgres int4 cannot belong to any task, so it is the same missing task
+    // rather than a Prisma validation error.
+    expect((await getTask(workspace.slug, 'WEB-2147483648')).status).toBe(404);
+    // PL-12 is a well-formed key, but no task of project WEB carries it — even while WEB-12
+    // exists, the composite key is the address, not the bare number.
+    expect((await getTask(workspace.slug, 'PL-1')).status).toBe(404);
+  });
+
+  it('reads a task only through the workspace that owns it when two workspaces share a key', async () => {
+    const first = await fixture();
+    const second = await fixture();
+    await createTask(first.workspace.slug, 'First workspace task');
+    await createTask(first.workspace.slug, 'Second first-workspace task');
+    await createTask(second.workspace.slug, 'Second workspace task');
+
+    // WEB-2 exists only in the first workspace: the second workspace's WEB project has no such
+    // number, so the same key under the other slug is missing rather than the foreign task.
+    const missing = await getTask(second.workspace.slug, 'WEB-2');
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ code: 'task.not_found' });
+
+    const own = TaskResponseSchema.parse(
+      await (await getTask(second.workspace.slug, 'WEB-1')).json(),
+    );
+    expect(own.title).toBe('Second workspace task');
+  });
+
+  it('gives an outsider the same answer for an existing and a missing task number', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Existing task');
+
+    const member = await stand.prisma.user.create({
+      data: {
+        name: 'Member',
+        email: `taskenum-m-${randomUUID()}@users.invalid`,
+        passwordHash: '!',
+      },
+    });
+    const admin = await stand.prisma.user.create({
+      data: { name: 'Admin', email: `taskenum-a-${randomUUID()}@users.invalid`, passwordHash: '!' },
+    });
+    await stand.prisma.workspaceMember.createMany({
+      data: [
+        { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
+        { workspaceId: workspace.id, userId: admin.id, role: 'ADMIN' },
+      ],
+    });
+
+    // The access checks run before the lookup, so neither status nor body tells WEB-1 (exists)
+    // from WEB-999 (does not): no task-number enumeration through 403/404 differences.
+    for (const [userId, status] of [
+      [member.id, 404],
+      [admin.id, 403],
+    ] as const) {
+      const existing = await getTask(workspace.slug, 'WEB-1', userId);
+      const absent = await getTask(workspace.slug, 'WEB-999', userId);
+      expect([existing.status, absent.status]).toEqual([status, status]);
+      expect(await existing.json()).toEqual(await absent.json());
+    }
+  });
+
+  it('answers 400 for a malformed task key', async () => {
+    const { workspace } = await fixture();
+    expect((await getTask(workspace.slug, 'web-1')).status).toBe(400);
+    expect((await getTask(workspace.slug, 'WEB-0')).status).toBe(400);
+    expect((await getTask(workspace.slug, 'WEB-01')).status).toBe(400);
+    expect((await getTask(workspace.slug, 'WEB-1%20')).status).toBe(400);
+  });
+
+  it('decodes a percent-encoded task key before validating it', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Encoded task');
+    // `%2D` is `-`: the router decodes path params, so this is the canonical WEB-1.
+    const response = await getTask(workspace.slug, 'WEB%2D1');
+    expect(response.status).toBe(200);
+    expect(TaskResponseSchema.parse(await response.json()).key).toBe('WEB-1');
+  });
+
+  it('answers 403 to a workspace admin outside the project and 404 to a workspace member', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Restricted task');
+
+    const member = await stand.prisma.user.create({
+      data: { name: 'Member', email: 'taskget-member@users.invalid', passwordHash: '!' },
+    });
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
+    });
+    expect((await getTask(workspace.slug, 'WEB-1', member.id)).status).toBe(404);
+
+    // A workspace admin sees the project itself, so the missing project membership is a
+    // visible-resource 403, not a hidden 404 — the same answer the task list gives (UL-275).
+    const admin = await stand.prisma.user.create({
+      data: { name: 'Admin', email: 'taskget-admin@users.invalid', passwordHash: '!' },
+    });
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: admin.id, role: 'ADMIN' },
+    });
+    expect((await getTask(workspace.slug, 'WEB-1', admin.id)).status).toBe(403);
+  });
+
+  it('answers 404 to a user outside the workspace and 401 without authentication', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Hidden task');
+    const stranger = await stand.prisma.user.create({
+      data: { name: 'Stranger', email: 'taskget-stranger@users.invalid', passwordHash: '!' },
+    });
+    expect((await getTask(workspace.slug, 'WEB-1', stranger.id)).status).toBe(404);
+
+    const app = stand.apps[0]!;
+    const anonymous = await fetch(
+      `${await app.getUrl()}/api/workspaces/${workspace.slug}/projects/WEB/tasks/WEB-1`,
+    );
+    expect(anonymous.status).toBe(401);
   });
 });
