@@ -10,6 +10,8 @@ import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { TasksRepository, type TaskRow } from './tasks.repository.js';
 
+const POSTGRES_INT4_MAX = 2_147_483_647;
+
 function toResponse(task: TaskRow): TaskResponse {
   return {
     id: task.id,
@@ -83,6 +85,7 @@ export class TasksService {
       throw apiError(404, 'task.not_found');
     }
     const number = Number.parseInt(taskKey.slice(taskKey.indexOf('-') + 1), 10);
+    if (number > POSTGRES_INT4_MAX) throw apiError(404, 'task.not_found');
     const task = await this.repository.findByNumber(project.id, number);
     if (!task) throw apiError(404, 'task.not_found');
     return TaskResponseSchema.parse(toResponse(task));

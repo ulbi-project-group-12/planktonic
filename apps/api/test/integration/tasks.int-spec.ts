@@ -266,6 +266,9 @@ describe('GET …/tasks/:taskKey (UL-276)', () => {
     await createTask(workspace.slug, 'Existing task');
 
     expect((await getTask(workspace.slug, 'WEB-2')).status).toBe(404);
+    // A number outside Postgres int4 cannot belong to any task, so it is the same missing task
+    // rather than a Prisma validation error.
+    expect((await getTask(workspace.slug, 'WEB-2147483648')).status).toBe(404);
     // PL-12 is a well-formed key, but no task of project WEB carries it — even while WEB-12
     // exists, the composite key is the address, not the bare number.
     expect((await getTask(workspace.slug, 'PL-1')).status).toBe(404);
