@@ -79,10 +79,11 @@ export class TasksService {
     ) {
       throw apiError(403, 'task.read_forbidden');
     }
+    if (!taskKey.startsWith(`${project.key}-`)) {
+      throw apiError(404, 'task.not_found');
+    }
     const number = Number.parseInt(taskKey.slice(taskKey.indexOf('-') + 1), 10);
-    const task =
-      taskKey.startsWith(`${project.key}-`) &&
-      (await this.repository.findByNumber(project.id, number));
+    const task = await this.repository.findByNumber(project.id, number);
     if (!task) throw apiError(404, 'task.not_found');
     return TaskResponseSchema.parse(toResponse(task));
   }
