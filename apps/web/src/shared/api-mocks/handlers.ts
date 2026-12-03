@@ -11,6 +11,8 @@ import {
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
   type InviteRole,
+  type DirectMessagePeer,
+  OpenDirectMessageRequestSchema,
   ChangeWorkspaceMemberRoleRequestSchema,
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
@@ -191,21 +193,24 @@ const MEMBERS_KEY = 'api-mocks.members';
 const CHANNEL_ROSTERS_KEY = 'api-mocks.channel-rosters';
 const CHANNEL_INVITES_KEY = 'api-mocks.channel-invites';
 
-function loadMap<V>(key: string): Map<string, V> {
-  if (typeof localStorage === 'undefined') return new Map();
+function loadMap<V>(key: string, fallback = new Map<string, V>()): Map<string, V> {
+  if (typeof localStorage === 'undefined') return fallback;
   try {
     return new Map(JSON.parse(localStorage.getItem(key) ?? '[]') as [string, V][]);
   } catch {
-    return new Map();
+    return fallback;
   }
 }
 
-function saveMap<V>(key: string, map: Map<string, V>): void {
-  if (typeof localStorage === 'undefined') return;
+/** Whether `map` reached localStorage; when not, the in-memory map still serves this page. */
+function saveMap<V>(key: string, map: Map<string, V>): boolean {
+  if (typeof localStorage === 'undefined') return false;
   try {
     localStorage.setItem(key, JSON.stringify([...map.entries()]));
+    return true;
   } catch {
-    // Storage full or blocked: the in-memory map still serves this page.
+    // Storage full or blocked.
+    return false;
   }
 }
 
@@ -676,10 +681,11 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
 interface MockChannel {
   id: string;
   workspaceSlug: string;
-  projectKey: string;
+  projectKey: string | null;
   name: string;
   description: string;
-  type: 'PUBLIC' | 'PRIVATE';
+  type: 'PUBLIC' | 'PRIVATE' | 'DM';
+  directMessagePeer?: DirectMessagePeer;
   /** Legacy persisted rows may lack this field; normalize to `null` after loading. */
   archivedAt?: string | null;
 }
@@ -761,6 +767,60 @@ function createChannelHandlers(
   });
 
   return [
+    http.get<{ slug: string }>('*/api/workspaces/:slug/direct-messages', ({ params }) => {
+      if (!workspaces.has(params.slug)) return workspaceNotFound();
+      const conversations = [...channels.values()].flatMap((channel) =>
+        channel.workspaceSlug === params.slug && channel.directMessagePeer
+          ? [{ channelId: channel.id, peer: channel.directMessagePeer }]
+          : [],
+      );
+      return HttpResponse.json(conversations.reverse());
+    }),
+    http.post<{ slug: string }>(
+      '*/api/workspaces/:slug/direct-messages',
+      async ({ params, request }) => {
+        const parsed = OpenDirectMessageRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        if (!workspaces.has(params.slug)) return workspaceNotFound();
+
+        const userId = parsed.data.userId.toLowerCase();
+        if (userId === currentUser.id) {
+          return HttpResponse.json({ statusCode: 403, code: 'channel.dm_self' }, { status: 403 });
+        }
+        const roster = loadMap<WorkspaceMember[]>(MEMBERS_KEY).get(params.slug) ?? [
+          SEED_MEMBER_MARIA,
+          SEED_MEMBER_DMITRY,
+        ];
+        const peer = roster.find((member) => member.userId === userId);
+        if (!peer) {
+          return HttpResponse.json(
+            { statusCode: 404, code: 'workspace.member_not_found' },
+            { status: 404 },
+          );
+        }
+
+        const existing = [...channels.values()].find(
+          (channel) =>
+            channel.workspaceSlug === params.slug && channel.directMessagePeer?.userId === userId,
+        );
+        if (existing) return HttpResponse.json({ channelId: existing.id });
+        const channel: MockChannel = {
+          id: uuidv7(),
+          workspaceSlug: params.slug,
+          projectKey: null,
+          name: '',
+          description: '',
+          type: 'DM',
+          archivedAt: null,
+          directMessagePeer: { userId, name: peer.name, active: true },
+        };
+        channels.set(channel.id, channel);
+        saveMap(CHANNELS_KEY, channels);
+        return HttpResponse.json({ channelId: channel.id });
+      },
+    ),
     http.get<{ slug: string; key: string }>(
       '*/api/workspaces/:slug/projects/:key/channels',
       ({ params }) => {
@@ -811,7 +871,9 @@ function createChannelHandlers(
         if (channel?.workspaceSlug !== params.slug) return channelNotFound();
         return HttpResponse.json({
           ...toChannelResponse(channel),
-          canManageChannel: !isMember(request) && channel.archivedAt === null,
+          canManageChannel:
+            channel.type !== 'DM' && !isMember(request) && channel.archivedAt === null,
+          directMessagePeer: channel.directMessagePeer,
         });
       },
     ),
@@ -827,7 +889,7 @@ function createChannelHandlers(
         if (!workspaces.get(params.slug)) return workspaceNotFound();
         const channel = channels.get(params.channelId);
         if (channel?.workspaceSlug !== params.slug) return channelNotFound();
-        if (isMember(request) || channel.archivedAt !== null) {
+        if (channel.type === 'DM' || isMember(request) || channel.archivedAt !== null) {
           return HttpResponse.json(
             {
               statusCode: 403,
@@ -895,12 +957,18 @@ function createChannelMemberHandlers(
   channels: Map<string, MockChannel>,
 ) {
   const rosters = loadMap<MockChannelMember[]>(CHANNEL_ROSTERS_KEY);
-  const invites = loadMap<MockChannelInvite>(CHANNEL_INVITES_KEY);
+  // Invitations are read from storage on every request so another tab's changes show up; once a
+  // write fails, storage is stale and the in-memory copy is the truth until a write succeeds.
+  let cachedInvites = new Map<string, MockChannelInvite>();
+  let invitesStored = true;
+  const readInvites = () =>
+    invitesStored ? loadMap(CHANNEL_INVITES_KEY, cachedInvites) : cachedInvites;
   const saveRosters = () => {
     saveMap(CHANNEL_ROSTERS_KEY, rosters);
   };
-  const saveInvites = () => {
-    saveMap(CHANNEL_INVITES_KEY, invites);
+  const saveInvites = (invites: Map<string, MockChannelInvite>) => {
+    cachedInvites = invites;
+    invitesStored = saveMap(CHANNEL_INVITES_KEY, invites);
   };
   const people = [
     { userId: currentUser.id, name: currentUser.name },
@@ -949,6 +1017,35 @@ function createChannelMemberHandlers(
         });
       },
     ),
+    http.get<{ slug: string; channelId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId/invites',
+      ({ params, request }) => {
+        const channel = privateChannel(params.slug, params.channelId);
+        if (!channel) return channelNotFound();
+        if (isMember(request)) {
+          return channelError(403, 'channel.invite_forbidden', 'Channel invitation forbidden');
+        }
+        if (channel.archivedAt) return HttpResponse.json([]);
+
+        const now = Date.now();
+        return HttpResponse.json(
+          [...readInvites().values()]
+            .filter(
+              ({ channelId, expiresAt }) => channelId === channel.id && Date.parse(expiresAt) > now,
+            )
+            .sort(
+              (left, right) =>
+                left.expiresAt.localeCompare(right.expiresAt) || left.id.localeCompare(right.id),
+            )
+            .flatMap(({ id, recipientId, expiresAt }) => {
+              const recipient = people.find(({ userId }) => userId === recipientId);
+              return recipient
+                ? [{ id, recipientId, recipientName: recipient.name, expiresAt }]
+                : [];
+            }),
+        );
+      },
+    ),
     http.post<{ slug: string; channelId: string }>(
       '*/api/workspaces/:slug/channels/:channelId/invites',
       async ({ params, request }) => {
@@ -977,6 +1074,7 @@ function createChannelMemberHandlers(
           );
         }
         // A pending, unexpired invitation is returned again, like the api.
+        const invites = readInvites();
         let invite = [...invites.values()].find(
           (entry) =>
             entry.channelId === channel.id &&
@@ -991,16 +1089,40 @@ function createChannelMemberHandlers(
             expiresAt: new Date(Date.now() + CHANNEL_INVITE_TTL_MS).toISOString(),
           };
           invites.set(invite.id, invite);
-          saveInvites();
+          saveInvites(invites);
         }
         const { id, expiresAt } = invite;
         return HttpResponse.json({ id, recipientId, expiresAt }, { status: 201 });
+      },
+    ),
+    http.delete<{ slug: string; channelId: string; inviteId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId',
+      ({ params, request }) => {
+        const channel = privateChannel(params.slug, params.channelId);
+        if (!channel) return channelNotFound();
+        if (isMember(request)) {
+          return channelError(403, 'channel.invite_forbidden', 'Channel invitation forbidden');
+        }
+        const invites = readInvites();
+        const invite = invites.get(params.inviteId);
+        if (
+          channel.archivedAt ||
+          invite?.channelId !== channel.id ||
+          Date.parse(invite.expiresAt) <= Date.now()
+        ) {
+          return channelError(404, 'invite.not_found', 'Invite not found');
+        }
+
+        invites.delete(invite.id);
+        saveInvites(invites);
+        return new HttpResponse(null, { status: 204 });
       },
     ),
     http.post<{ slug: string; channelId: string; inviteId: string }>(
       '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId/accept',
       ({ params }) => {
         const channel = privateChannel(params.slug, params.channelId);
+        const invites = readInvites();
         const invite = invites.get(params.inviteId);
         if (!channel || channel.archivedAt || invite?.channelId !== channel.id) {
           return channelError(404, 'invite.not_found', 'Invite not found');
@@ -1023,7 +1145,7 @@ function createChannelMemberHandlers(
         }
         invites.delete(invite.id);
         saveRosters();
-        saveInvites();
+        saveInvites(invites);
         return HttpResponse.json({
           id: channel.id,
           name: channel.name,

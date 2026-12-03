@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AuthSessionNotFoundResponseSchema,
   AuthSessionParamsSchema,
   AuthSessionSchema,
   AuthSessionsResponseSchema,
@@ -59,5 +60,28 @@ describe('RevokeAuthSessionResponseSchema & RevokeOtherAuthSessionsResponseSchem
     expect(RevokeOtherAuthSessionsResponseSchema.safeParse({ revokedCount: -1 }).success).toBe(
       false,
     );
+  });
+});
+
+describe('AuthSessionNotFoundResponseSchema', () => {
+  const notFound = {
+    statusCode: 404,
+    code: 'auth.session_not_found',
+    message: 'Session not found',
+    error: 'Not Found',
+  };
+
+  it('accepts the 404 body', () => {
+    expect(AuthSessionNotFoundResponseSchema.parse(notFound)).toEqual(notFound);
+  });
+
+  it('rejects another code or status', () => {
+    expect(
+      AuthSessionNotFoundResponseSchema.safeParse({ ...notFound, code: 'auth.unauthorized' })
+        .success,
+    ).toBe(false);
+    expect(
+      AuthSessionNotFoundResponseSchema.safeParse({ ...notFound, statusCode: 403 }).success,
+    ).toBe(false);
   });
 });

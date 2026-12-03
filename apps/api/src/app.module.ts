@@ -11,6 +11,7 @@ import { ChannelsModule } from './modules/channels/channels.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
+import { TasksModule } from './modules/tasks/tasks.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { WorkspaceModule } from './modules/workspace/workspace.module.js';
 
@@ -37,6 +38,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     HealthModule,
     MessagesModule,
     RealtimeModule,
+    TasksModule,
     UsersModule,
     WorkspaceModule,
   ],

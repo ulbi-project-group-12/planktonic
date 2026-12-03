@@ -26,8 +26,20 @@ export {
   CreateChannelInviteRequestSchema,
   type CreateChannelRequest,
   CreateChannelRequestSchema,
+  type ChannelPendingInvite,
+  ChannelPendingInviteSchema,
+  type ListChannelInvitesResponse,
+  ListChannelInvitesResponseSchema,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
+  type DirectMessagePeer,
+  DirectMessagePeerSchema,
+  type ListDirectMessagesResponse,
+  ListDirectMessagesResponseSchema,
+  type OpenDirectMessageRequest,
+  OpenDirectMessageRequestSchema,
+  type OpenDirectMessageResponse,
+  OpenDirectMessageResponseSchema,
   type UpdateChannelRequest,
   UpdateChannelRequestSchema,
 } from './channel.js';
@@ -51,6 +63,21 @@ export {
   type UpdateProjectRequest,
   UpdateProjectRequestSchema,
 } from './project.js';
+export {
+  type CreateTaskRequest,
+  CreateTaskRequestSchema,
+  type ListTasksResponse,
+  ListTasksResponseSchema,
+  TASK_DESCRIPTION_MAX_LENGTH,
+  TASK_KEY_PATTERN,
+  TASK_TITLE_MAX_LENGTH,
+  TaskDescriptionSchema,
+  type TaskResponse,
+  TaskResponseSchema,
+  type TaskStatus,
+  TaskStatusSchema,
+  TaskTitleSchema,
+} from './task.js';
 export {
   type CreateWorkspaceRequest,
   CreateWorkspaceRequestSchema,
@@ -134,6 +161,8 @@ export {
 } from './feed-sync.js';
 export {
   CHANNEL_REMOVED_EVENT,
+  DIRECT_MESSAGES_CHANGED_EVENT,
+  DirectMessagesChangedEvent,
   ChannelRemovedEvent,
   type ClientToServerEvents,
   CONNECTION_STATES,

@@ -5,6 +5,7 @@ import { FolderKanban, Inbox, Layers, Mail, MessageSquare } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
 import { NavItem } from './nav-item';
+import { DirectMessages } from './direct-messages';
 import { ProjectNavList } from './project-nav-list';
 import { WorkspaceSwitcher } from './workspace-switcher';
 import { routes } from '@/shared/config';
@@ -118,10 +119,7 @@ export function AppSidebar({
               <MessageSquare className="size-4" />
               {t('channels')}
             </NavItem>
-            <NavItem disabled>
-              <Mail className="size-4" />
-              {t('directMessages')}
-            </NavItem>
+            <DirectMessages workspaceSlug={workspaceSlug} />
           </>
         ) : (
           <>

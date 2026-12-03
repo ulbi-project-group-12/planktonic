@@ -2,13 +2,17 @@
 
 import type { WorkspaceRole } from '@app/contracts';
 import { useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
+import { useOpenDirectMessage } from '@/entities/channel';
 import {
   hasApiStatus,
   isApiError,
+  useAuthMe,
   useApiErrorText,
   type WorkspaceListMembers200Item,
 } from '@/shared/api';
-import { Avatar, Chip, Table, type TableColumn } from '@/shared/ui';
+import { routes } from '@/shared/config';
+import { Alert, Avatar, Button, Chip, Table, type TableColumn } from '@/shared/ui';
 import { useChangeMemberRole } from '../api/change-member-role';
 import { canChangeMemberRole, type AssignableRole } from '../model/permissions';
 import { MemberRoleSelect } from './member-role-select';
@@ -52,6 +56,11 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
   const t = useTranslations('members');
   const roleChangeErrorMessage = useRoleChangeErrorMessage();
   const changeRole = useChangeMemberRole(workspaceSlug);
+  const me = useAuthMe();
+  const router = useRouter();
+  const openDirectMessage = useOpenDirectMessage(workspaceSlug);
+  const errorText = useApiErrorText();
+  const tCommon = useTranslations('common');
 
   const selectRole = (member: MemberRow, role: AssignableRole) => {
     if (changeRole.isPending) return;
@@ -79,7 +88,7 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
       id: 'role',
       header: t('roster.columnRole'),
       width: 132,
-      align: 'right',
+      align: 'center',
       accessor: (member) => member.role,
       cell: (member) => {
         if (canChangeMemberRole(viewerRole, member.role)) {
@@ -103,17 +112,62 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
         );
       },
     },
+    {
+      id: 'message',
+      header: t('roster.columnActions'),
+      width: 128,
+      align: 'right',
+      cell: (member) =>
+        me.data && member.userId !== me.data.id ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="s"
+            aria-label={t('roster.writeTo', { name: member.name })}
+            disabled={openDirectMessage.isPending}
+            loading={
+              openDirectMessage.isPending &&
+              openDirectMessage.variables.data.userId === member.userId
+            }
+            onClick={() => {
+              openDirectMessage.mutate(
+                { slug: workspaceSlug, data: { userId: member.userId } },
+                {
+                  onSuccess: ({ channelId }) => {
+                    router.push(routes.channel(workspaceSlug, channelId));
+                  },
+                },
+              );
+            }}
+          >
+            {t('roster.write')}
+          </Button>
+        ) : null,
+    },
   ];
 
   return (
-    <Table
-      data={members}
-      columns={columns}
-      rowKey={(member) => member.userId}
-      caption={t('roster.caption')}
-      empty={
-        <div className="px-3 py-8 text-center text-body-s text-fg-muted">{t('roster.empty')}</div>
-      }
-    />
+    <>
+      {openDirectMessage.isError ? (
+        <Alert
+          palette="danger"
+          title={t('roster.openDirectMessageFailed')}
+          description={
+            isApiError(openDirectMessage.error)
+              ? errorText(openDirectMessage.error)
+              : tCommon('errors.network')
+          }
+        />
+      ) : null}
+      <Table
+        data={members}
+        columns={columns}
+        rowKey={(member) => member.userId}
+        caption={t('roster.caption')}
+        empty={
+          <div className="px-3 py-8 text-center text-body-s text-fg-muted">{t('roster.empty')}</div>
+        }
+      />
+    </>
   );
 }

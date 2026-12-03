@@ -12,6 +12,7 @@ describe('routes', () => {
     expect(routes.projectMembers('my-team', 'WEB')).toBe(
       '/workspaces/my-team/projects/WEB/members',
     );
+    expect(routes.projectTasks('my-team', 'WEB')).toBe('/workspaces/my-team/projects/WEB/tasks');
     expect(routes.channelCreate('my-team', 'WEB')).toBe(
       '/workspaces/my-team/projects/WEB/channels/create',
     );

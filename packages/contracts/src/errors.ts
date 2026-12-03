@@ -72,9 +72,13 @@ export const ERROR_MESSAGES = {
   'project.create_forbidden': 'Project creation forbidden',
   'project.update_forbidden': 'Project update forbidden',
 
+  'task.read_forbidden': 'Task list forbidden',
+  'task.write_forbidden': 'Task creation forbidden',
+
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
   'channel.not_found': 'Channel not found',
+  'channel.dm_self': 'You cannot open a direct message with yourself',
   'channel.name_taken': 'This name is already taken',
   'channel.create_forbidden': 'Channel creation forbidden',
   'channel.invite_forbidden': 'Channel invitation forbidden',

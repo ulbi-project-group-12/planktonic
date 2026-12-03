@@ -59,8 +59,42 @@ export const ChannelResponseSchema = z.object({
 
 export type ChannelResponse = z.infer<typeof ChannelResponseSchema>;
 
+/**
+ * The other participant of a direct message (UL-181), as each participant sees it. `active` is
+ * false once that person is deactivated or no longer in the workspace: the conversation stays
+ * readable, but nobody can post in it until they are back.
+ */
+export const DirectMessagePeerSchema = z.object({
+  userId: z.uuid(),
+  name: z.string(),
+  active: z.boolean(),
+});
+
+export type DirectMessagePeer = z.infer<typeof DirectMessagePeerSchema>;
+
+/**
+ * `POST /api/workspaces/:slug/direct-messages`: open the caller's DM with another active member of
+ * the workspace, creating it on first use. One DM per pair of people per workspace (ADR-0003
+ * `dm_key`), so both participants, even opening it at the same moment, get the same channel.
+ */
+export const OpenDirectMessageRequestSchema = z.object({ userId: z.uuid() });
+
+export type OpenDirectMessageRequest = z.infer<typeof OpenDirectMessageRequestSchema>;
+
+export const OpenDirectMessageResponseSchema = z.object({ channelId: z.uuidv7() });
+
+export type OpenDirectMessageResponse = z.infer<typeof OpenDirectMessageResponseSchema>;
+
+/** `GET /api/workspaces/:slug/direct-messages`: the caller's DMs in the workspace, newest first. */
+export const ListDirectMessagesResponseSchema = z.array(
+  OpenDirectMessageResponseSchema.extend({ peer: DirectMessagePeerSchema }),
+);
+
+export type ListDirectMessagesResponse = z.infer<typeof ListDirectMessagesResponseSchema>;
+
 export const ChannelDetailsResponseSchema = ChannelResponseSchema.extend({
   canManageChannel: z.boolean(),
+  directMessagePeer: DirectMessagePeerSchema.optional(),
 });
 
 export type ChannelDetailsResponse = z.infer<typeof ChannelDetailsResponseSchema>;
@@ -130,6 +164,17 @@ export const ChannelInviteResponseSchema = z.object({
 });
 
 export type ChannelInviteResponse = z.infer<typeof ChannelInviteResponseSchema>;
+
+/** A pending (unaccepted, unexpired) invitation, as channel admins see it (UL-462). */
+export const ChannelPendingInviteSchema = ChannelInviteResponseSchema.extend({
+  recipientName: z.string(),
+});
+
+export type ChannelPendingInvite = z.infer<typeof ChannelPendingInviteSchema>;
+
+export const ListChannelInvitesResponseSchema = z.array(ChannelPendingInviteSchema);
+
+export type ListChannelInvitesResponse = z.infer<typeof ListChannelInvitesResponseSchema>;
 
 export const ChannelNameConflictResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(409),

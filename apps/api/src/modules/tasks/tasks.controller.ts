@@ -1,0 +1,69 @@
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import {
+  type CreateTaskRequest,
+  CreateTaskRequestSchema,
+  HttpErrorResponse,
+  type ListTasksResponse,
+  ListTasksResponseSchema,
+  type ProjectKeyParams,
+  ProjectKeyParamsSchema,
+  type TaskResponse,
+  TaskResponseSchema,
+  ValidationErrorResponse,
+} from '@app/contracts';
+import { RequireAccess } from '../../core/access/access.decorator.js';
+import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
+import type { AuthenticatedUser } from '../auth/auth.request.js';
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { TasksService } from './tasks.service.js';
+
+/** HTTP adapter only (STACK §3.1): validation here, rules in TasksService and AccessService. */
+@Controller('workspaces/:slug')
+@ApiBearerAuth()
+export class TasksController {
+  constructor(private readonly tasksService: TasksService) {}
+
+  @Post('projects/:key/tasks')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Create a task in a project', operationId: 'Task_create' })
+  @ApiZodResponse(201, 'Task created', TaskResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid task fields, workspace slug or project key',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Task creation forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  createTask(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @Body({ schema: CreateTaskRequestSchema }) body: CreateTaskRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<TaskResponse> {
+    return this.tasksService.createTask(slug, key, body, user.id);
+  }
+
+  @Get('projects/:key/tasks')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'List the tasks of a project', operationId: 'Task_list' })
+  @ApiZodResponse(200, 'Tasks', ListTasksResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Task list forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  listTasks(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListTasksResponse> {
+    return this.tasksService.listTasks(slug, key, user.id);
+  }
+}

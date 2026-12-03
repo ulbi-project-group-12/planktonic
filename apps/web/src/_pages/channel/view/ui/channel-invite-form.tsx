@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getChannelListMembersQueryKey,
+  getChannelListInvitesQueryKey,
   hasApiStatus,
   useApiErrorText,
   useChannelCreateInvite,
@@ -17,12 +18,14 @@ interface ChannelInviteFormProps {
   workspaceSlug: string;
   channelId: string;
   candidates: { userId: string; name: string }[];
+  revokedInviteIds: string[];
 }
 
 export function ChannelInviteForm({
   workspaceSlug,
   channelId,
   candidates,
+  revokedInviteIds,
 }: ChannelInviteFormProps) {
   const t = useTranslations('channel');
   const selectId = useId();
@@ -34,12 +37,13 @@ export function ChannelInviteForm({
   const failure = invite.isError ? (
     <Alert palette="danger" title={t('createInviteFailed')} description={errorText(invite.error)} />
   ) : null;
-  const created = invite.isSuccess ? (
-    <InvitationLink
-      key={invite.data.id}
-      path={routes.channelInvite(workspaceSlug, channelId, invite.data.id)}
-    />
-  ) : null;
+  const created =
+    invite.isSuccess && !revokedInviteIds.includes(invite.data.id) ? (
+      <InvitationLink
+        key={invite.data.id}
+        path={routes.channelInvite(workspaceSlug, channelId, invite.data.id)}
+      />
+    ) : null;
   const refetchRoster = () =>
     queryClient.invalidateQueries({
       queryKey: getChannelListMembersQueryKey(workspaceSlug, channelId),
@@ -72,6 +76,9 @@ export function ChannelInviteForm({
             // invitation, left the project): read it again after every answer that says so.
             onSuccess: () => {
               void refetchRoster();
+              void queryClient.invalidateQueries({
+                queryKey: getChannelListInvitesQueryKey(workspaceSlug, channelId),
+              });
             },
             onError: (error) => {
               // 404 (recipient left the project) and 409 (already a member): the roster and the

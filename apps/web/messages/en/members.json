@@ -9,6 +9,10 @@
     "subtitle": "Roles, invitations and access to the workspace"
   },
   "roster": {
+    "columnActions": "Actions",
+    "write": "Message",
+    "writeTo": "Message {name}",
+    "openDirectMessageFailed": "Could not open the conversation",
     "heading": "Members",
     "loading": "Loading members",
     "noAccess": "No access to members",

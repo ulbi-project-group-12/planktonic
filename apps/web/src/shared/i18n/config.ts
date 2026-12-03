@@ -40,6 +40,7 @@ export const NAMESPACES = [
   'members',
   'channel',
   'chat',
+  'task',
 ] as const;
 
 export type Namespace = (typeof NAMESPACES)[number];

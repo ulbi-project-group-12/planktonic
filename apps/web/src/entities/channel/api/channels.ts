@@ -2,13 +2,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { ChannelDetailsResponse, ChannelResponse } from '@app/contracts';
 import {
   getChannelGetByIdQueryKey,
+  getChannelListDirectMessagesQueryKey,
   getChannelListQueryKey,
   getChannelListMembersQueryKey,
   hasApiStatus,
   useChannelCreate,
   useChannelGetById,
   useChannelList,
+  useChannelListDirectMessages,
   useChannelListMembers,
+  useChannelOpenDirectMessage,
   useChannelRemoveMember,
   useChannelUpdate,
 } from '@/shared/api';
@@ -21,6 +24,23 @@ export const channelKeys = {
 
 export function useChannels(slug: string, key: string) {
   return useChannelList(slug, key);
+}
+
+export function useDirectMessages(slug: string) {
+  return useChannelListDirectMessages(slug);
+}
+
+export function useOpenDirectMessage(slug: string) {
+  const queryClient = useQueryClient();
+  return useChannelOpenDirectMessage({
+    mutation: {
+      onSuccess: () => {
+        void queryClient.invalidateQueries({
+          queryKey: getChannelListDirectMessagesQueryKey(slug),
+        });
+      },
+    },
+  });
 }
 
 export function useChannel(slug: string, channelId: string) {
@@ -105,7 +125,7 @@ export function useUpdateChannel(slug: string, channelId: string) {
 }
 
 export function useChannelMembers(slug: string, channelId: string, enabled: boolean) {
-  return useChannelListMembers(slug, channelId, { query: { enabled } });
+  return useChannelListMembers(slug, channelId, { query: { enabled, staleTime: 0 } });
 }
 
 export function useRemoveChannelMember(slug: string, channelId: string) {
