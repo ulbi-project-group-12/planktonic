@@ -54,6 +54,17 @@
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
+    },
+    "virtualization": {
+      "badge": "EXPERIMENT UL-188",
+      "subtitle": "virtualization spike — channel long-history, 5000 messages, pages of 100 — react-virtuoso",
+      "scrollTest": "Scroll test 3s",
+      "resetMetrics": "Reset metrics",
+      "loadFailed": "Failed to load messages (see console).",
+      "olderFailed": "history load failed — scroll up to retry",
+      "startOfChannel": "— start of channel —",
+      "metricsLabel": "Spike metrics",
+      "metricsTitle": "EXPERIMENT metrics"
     }
   },
   "apiDemo": {

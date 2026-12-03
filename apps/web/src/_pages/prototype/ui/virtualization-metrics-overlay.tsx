@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useReducer } from 'react';
+import { useTranslations } from 'next-intl';
 import type { SpikeMetrics } from '../model/virtualization-metrics';
 
 // EXPERIMENTAL (UL-188 spike): the numbers panel. Metrics live outside React (mutation during
@@ -18,6 +19,7 @@ export function VirtualizationMetricsOverlay({
   metrics,
   scrollTestRunning,
 }: Readonly<{ metrics: SpikeMetrics; scrollTestRunning: boolean }>) {
+  const t = useTranslations('chat.prototype.virtualization');
   const [, rerender] = useReducer((tick: number) => tick + 1, 0);
 
   useEffect(() => {
@@ -36,10 +38,10 @@ export function VirtualizationMetricsOverlay({
 
   return (
     <aside
-      aria-label="Spike metrics"
+      aria-label={t('metricsLabel')}
       className="bg-sunken text-caption pointer-events-none absolute right-3 top-3 z-10 w-72 rounded-button border border-line p-3 font-mono leading-relaxed opacity-90"
     >
-      <div className="font-bold">EXPERIMENT metrics</div>
+      <div className="font-bold">{t('metricsTitle')}</div>
       <div>{row('open (mount→paint)', ms(metrics.openMs))}</div>
       <div>{row('visible seq', visible)}</div>
       <div>{row('DOM rows', String(metrics.domRows))}</div>

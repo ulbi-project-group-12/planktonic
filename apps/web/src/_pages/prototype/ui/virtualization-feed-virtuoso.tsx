@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useRef } from 'react';
+import { useTranslations } from 'next-intl';
 import { Virtuoso } from 'react-virtuoso';
 import { Spinner, Typography } from '@/shared/ui';
 import { useSpikeFeed } from '../model/virtualization-feed';
@@ -21,6 +22,7 @@ interface FeedProps {
 }
 
 export function VirtuosoSpikeFeed({ metrics, onScroller }: FeedProps) {
+  const t = useTranslations('chat.prototype.virtualization');
   const scrollerRef = useRef<HTMLElement | null>(null);
   const getScroller = useCallback(() => scrollerRef.current, []);
   const { messages, status, hasMore, loadingOlder, olderFailed, loadOlder } = useSpikeFeed(
@@ -44,7 +46,7 @@ export function VirtuosoSpikeFeed({ metrics, onScroller }: FeedProps) {
   if (status === 'error') {
     return (
       <div className="flex h-full items-center justify-center">
-        <Typography color="text-secondary">Failed to load messages (see console).</Typography>
+        <Typography color="text-secondary">{t('loadFailed')}</Typography>
       </div>
     );
   }
@@ -64,11 +66,11 @@ export function VirtuosoSpikeFeed({ metrics, onScroller }: FeedProps) {
           <Spinner />
         ) : olderFailed ? (
           <Typography as="span" size="caption" color="text-secondary">
-            history load failed — scroll up to retry
+            {t('olderFailed')}
           </Typography>
         ) : hasMore ? null : (
           <Typography as="span" size="caption" color="text-muted">
-            — start of channel —
+            {t('startOfChannel')}
           </Typography>
         )}
       </div>

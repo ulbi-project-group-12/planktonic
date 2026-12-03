@@ -70,30 +70,30 @@ function mulberry32(seed: number): () => number {
 }
 
 const BODY_TEMPLATES = [
-  (i: number) => `Короткое сообщение №${String(i)}: синхронизация стенда.`,
+  (i: number) => `Short note #${String(i)}: staging sync is done.`,
   (i: number) =>
-    `Сообщение №${String(i)}: раскатили миграцию на стенд, проверили откат на копии базы. ` +
-    'Прогон e2e зелёный, можно мержить.',
+    `Message #${String(i)}: rolled the migration out to staging, verified rollback on a ` +
+    'database copy. The e2e run is green, good to merge.',
   (i: number) =>
-    `Длинный отчёт №${String(i)}.\n\nЗа спринт закрыли ${String((i % 7) + 3)} тикета: два по realtime, ` +
-    'один по дизайну и остальные по мелочи. Блокеров нет, следующий шаг — нагрузочный прогон ' +
-    'на канале подольше, чтобы поймать деградацию ленты до релиза.',
+    `Long report #${String(i)}.\n\nThis sprint closed ${String((i % 7) + 3)} tickets: two on ` +
+    'realtime, one on design and the rest minor fixes. No blockers; the next step is a load ' +
+    'run on a longer channel to catch feed degradation before the release.',
   (i: number) =>
     '```ts\nconst page = await fetchMessages(channelId, { beforeSeq: String(cursor), limit: 100 });\n' +
-    `// страница ${String(i)}: hasMore = ${String(i % 2 === 0)}\n` +
+    `// page ${String(i)}: hasMore = ${String(i % 2 === 0)}\n` +
     'const rows = page.messages.map(toRow);\n```',
   (i: number) =>
-    `Ссылка на обсуждение №${String(i)}: https://tracker.planktonic.app/tickets/UL-${String(180 + (i % 40))} ` +
-    '— там же приложены скриншоты и замеры до/после.',
+    `Discussion link #${String(i)}: https://tracker.example.invalid/tickets/UL-${String(180 + (i % 40))} ` +
+    '— screenshots and before/after measurements are attached there too.',
   (i: number) =>
-    `Вопрос №${String(i)}: а у кого-нибудь воспроизводится задержка на мобильном при открытии ` +
-    'длинного канала? У меня первый скролл фризит секунд на пять.',
+    `Question #${String(i)}: does anyone else see a delay opening a long channel on mobile? ` +
+    'My first scroll freezes for about five seconds.',
   (i: number) =>
-    `Ответ №${String(i)}: да, видел то же. Если в списке не виртуализация, DOM раздувается ` +
-    'до тысяч узлов — это и есть фриз. Смотри UL-188/UL-189.',
+    `Reply #${String(i)}: yes, saw the same. Without list virtualization the DOM balloons ` +
+    'to thousands of nodes — that is the freeze. See UL-188/UL-189.',
   (i: number) =>
-    `Многострочное сообщение №${String(i)}:\n- пункт первый\n- пункт второй с переносом\n` +
-    '- пункт третий, довольно длинный, чтобы строка точно перенеслась на следующую',
+    `Multiline message #${String(i)}:\n- first point\n- second point, wrapped\n` +
+    '- third point, long enough that the line definitely wraps to the next one',
 ] as const;
 
 const [firstTemplate] = BODY_TEMPLATES;

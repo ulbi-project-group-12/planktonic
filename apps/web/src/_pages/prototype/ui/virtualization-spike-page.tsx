@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/shared/ui';
 import {
   createSpikeMetrics,
@@ -21,6 +22,7 @@ const SCROLL_TEST_PX = 4000;
 const SCROLL_TEST_MS = 3000;
 
 export function VirtualizationSpikePage() {
+  const t = useTranslations('chat.prototype.virtualization');
   const [metrics, setMetrics] = useState(createSpikeMetrics);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const [scrollTestRunning, setScrollTestRunning] = useState(false);
@@ -79,17 +81,15 @@ export function VirtualizationSpikePage() {
     <main className="flex h-full min-h-0 flex-col overflow-hidden">
       <header className="border-line flex shrink-0 flex-wrap items-center gap-3 border-b px-4 py-2">
         <span className="rounded-button bg-warning-fill px-2 py-0.5 text-caption font-bold">
-          EXPERIMENT UL-188
+          {t('badge')}
         </span>
-        <span className="text-body-s text-muted">
-          virtualization spike — channel long-history, 5000 messages, pages of 100 — react-virtuoso
-        </span>
+        <span className="text-body-s text-muted">{t('subtitle')}</span>
         <nav className="ml-auto flex items-center gap-2">
           <Button type="button" variant="secondary" size="s" onClick={runScrollTest}>
-            Scroll test 3s
+            {t('scrollTest')}
           </Button>
           <Button type="button" variant="secondary" size="s" onClick={reset}>
-            Reset metrics
+            {t('resetMetrics')}
           </Button>
         </nav>
       </header>
