@@ -162,7 +162,9 @@ export {
   syncedSeq,
 } from './feed-sync.js';
 export {
+  CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
+  ChannelChangedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
   ChannelRemovedEvent,

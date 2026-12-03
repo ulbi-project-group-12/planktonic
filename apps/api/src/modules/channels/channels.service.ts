@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
+  CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
   DIRECT_MESSAGES_CHANGED_EVENT,
   type ChannelInviteResponse,
@@ -259,7 +260,7 @@ export class ChannelsService {
   }
 
   async updateMemberRole(
-    slug: string,
+    slug: WorkspaceSlugParams['slug'],
     channelId: string,
     actorId: string,
     targetId: string,
@@ -270,6 +271,13 @@ export class ChannelsService {
     if (result === 'member_not_found') throw apiError(404, 'channel.member_not_found');
     if (result === 'forbidden') throw apiError(403, 'channel.member_role_change_forbidden');
     if (result === 'last_admin') throw apiError(409, 'channel.last_admin');
+    if (result === 'unchanged') return;
+    // Committed: the target's open tabs refetch the channel and its roster, so the admin controls
+    // follow the new role without a reload (ADR-0006). Only a UI hint, like `channel:removed`.
+    this.realtime.publish(userRoom(targetId), CHANNEL_CHANGED_EVENT, {
+      workspaceSlug: slug,
+      channelId: channelId.toLowerCase(),
+    });
   }
 
   async getChannel(

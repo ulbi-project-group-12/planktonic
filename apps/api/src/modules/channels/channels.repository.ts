@@ -660,7 +660,7 @@ export class ChannelsRepository {
       const targetMember = members.find(({ userId }) => userId === target?.id);
       if (!target || (isPrivate && !targetMember)) return 'member_not_found';
       const currentRole = targetMember?.role ?? ChannelRole.MEMBER;
-      if (currentRole === role) return 'updated';
+      if (currentRole === role) return 'unchanged';
 
       if (currentRole === ChannelRole.ADMIN) {
         const [otherAdmin] = await tx.$queryRaw<{ id: string }[]>`

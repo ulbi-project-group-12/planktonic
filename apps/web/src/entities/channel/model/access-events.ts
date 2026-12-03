@@ -1,7 +1,9 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import {
+  CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
+  ChannelChangedEvent,
   ChannelRemovedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
@@ -11,6 +13,7 @@ import {
   type AppSocket,
   getChannelGetByIdQueryKey,
   getChannelListDirectMessagesQueryKey,
+  getChannelListMembersQueryKey,
   getSocket,
   sessionStore,
 } from '@/shared/api';
@@ -136,7 +139,30 @@ export function applyDirectMessagesChanged(
 }
 
 /**
- * Listens to `channel:removed` and `direct-messages:changed`. An event sent while the socket was
+ * `channel:changed` (UL-464): the user's role in this channel changed. The channel refetches, so
+ * its manage controls follow `canManageChannel`, and so does a cached roster, whose role menus and
+ * invite form follow the new role. A request already in flight may have read before the change
+ * committed, so it is cancelled and sent again.
+ */
+export function applyChannelChanged(queryClient: QueryClient, payload: unknown): Promise<void> {
+  const parsed = ChannelChangedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('channel:changed: ignored an invalid payload', parsed.error);
+    return Promise.resolve();
+  }
+  const { workspaceSlug, channelId } = parsed.data;
+  const refetch = async (queryKey: readonly unknown[]) => {
+    await queryClient.cancelQueries({ queryKey });
+    await queryClient.invalidateQueries({ queryKey });
+  };
+  return Promise.all([
+    refetch(getChannelGetByIdQueryKey(workspaceSlug, channelId)),
+    refetch(getChannelListMembersQueryKey(workspaceSlug, channelId)),
+  ]).then(() => undefined);
+}
+
+/**
+ * Listens to `channel:removed`, `direct-messages:changed` and `channel:changed`. An event sent while the socket was
  * down is lost (at most once), so the first `connect` after a `disconnect` refetches the channel
  * lists, the DM details and any channel detail whose first load is still in flight as well; an
  * open channel the user lost refetches on its own when its feed reconnects.
@@ -151,6 +177,9 @@ export function subscribeToChannelAccess(
   };
   const onDirectMessagesChanged = (payload: unknown) => {
     void applyDirectMessagesChanged(queryClient, payload);
+  };
+  const onChannelChanged = (payload: unknown) => {
+    void applyChannelChanged(queryClient, payload);
   };
   const onDisconnect = () => {
     missedEvents = true;
@@ -185,11 +214,13 @@ export function subscribeToChannelAccess(
   };
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
+  socket.on(CHANNEL_CHANGED_EVENT, onChannelChanged);
   socket.on('disconnect', onDisconnect);
   socket.on('connect', onConnect);
   return () => {
     socket.off(CHANNEL_REMOVED_EVENT, onRemoved);
     socket.off(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
+    socket.off(CHANNEL_CHANGED_EVENT, onChannelChanged);
     socket.off('disconnect', onDisconnect);
     socket.off('connect', onConnect);
   };
