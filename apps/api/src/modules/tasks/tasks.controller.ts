@@ -8,6 +8,8 @@ import {
   ListTasksResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
+  type TaskKeyParams,
+  TaskKeyParamsSchema,
   type TaskResponse,
   TaskResponseSchema,
   ValidationErrorResponse,
@@ -46,6 +48,25 @@ export class TasksController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<TaskResponse> {
     return this.tasksService.createTask(slug, key, body, user.id);
+  }
+
+  @Get('projects/:key/tasks/:taskKey')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Get a task by its project key', operationId: 'Task_getByKey' })
+  @ApiZodResponse(200, 'The task', TaskResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug, project key or task key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Task read forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project or task not found', HttpErrorResponse)
+  getTask(
+    @Param({ schema: TaskKeyParamsSchema }) { slug, key, taskKey }: TaskKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<TaskResponse> {
+    return this.tasksService.getTask(slug, key, taskKey, user.id);
   }
 
   @Get('projects/:key/tasks')

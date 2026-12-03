@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ProjectKeyParamsSchema } from './project.js';
 
 export const TASK_TITLE_MAX_LENGTH = 80;
 export const TASK_DESCRIPTION_MAX_LENGTH = 1_000;
@@ -54,6 +55,7 @@ export const TaskResponseSchema = z.object({
   status: TaskStatusSchema,
   author: z.object({ id: z.uuid(), name: z.string() }),
   version: z.number().int().positive(),
+  createdAt: z.iso.datetime(),
 });
 
 export type TaskResponse = z.infer<typeof TaskResponseSchema>;
@@ -61,3 +63,16 @@ export type TaskResponse = z.infer<typeof TaskResponseSchema>;
 export const ListTasksResponseSchema = z.array(TaskResponseSchema);
 
 export type ListTasksResponse = z.infer<typeof ListTasksResponseSchema>;
+
+/**
+ * Path params of `GET /workspaces/:slug/projects/:key/tasks/:taskKey` (UL-276). The task key
+ * carries its own copy of the project key (`WEB-12`): the service checks it matches the project
+ * of the route, so `/projects/WEB/tasks/PL-12` is a 404, not another project's task.
+ */
+export const TaskKeySchema = z.string().regex(TASK_KEY_PATTERN, {
+  error: 'Expected a task key like WEB-12',
+});
+
+export const TaskKeyParamsSchema = ProjectKeyParamsSchema.extend({ taskKey: TaskKeySchema });
+
+export type TaskKeyParams = z.infer<typeof TaskKeyParamsSchema>;

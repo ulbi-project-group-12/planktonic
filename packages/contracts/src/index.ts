@@ -72,6 +72,8 @@ export {
   TASK_KEY_PATTERN,
   TASK_TITLE_MAX_LENGTH,
   TaskDescriptionSchema,
+  type TaskKeyParams,
+  TaskKeyParamsSchema,
   type TaskResponse,
   TaskResponseSchema,
   type TaskStatus,

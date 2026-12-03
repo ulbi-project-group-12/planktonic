@@ -103,44 +103,77 @@ export const Default: Story = {
   ),
 };
 
-export const PrivateChannel: Story = {
-  loaders: withApiMocks(
-    workspaceDetailsHandler,
-    membersHandler,
-    messagesHandler,
-    http.get(channelUrl, () =>
-      HttpResponse.json({
-        id: CHANNEL_ID,
-        name: 'релизы',
-        description: 'Подготовка релизов команды.',
-        type: 'PRIVATE',
-        archivedAt: null,
-        canManageChannel: true,
-      }),
-    ),
-    http.post(`${channelUrl}/invites`, async ({ request }) => {
-      const { recipientId } = (await request.json()) as { recipientId: string };
-      return HttpResponse.json(
-        {
-          id: '019a8f00-0000-7000-8000-000000000401',
-          recipientId,
-          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-        },
-        { status: 201 },
-      );
-    }),
-    http.get(`${channelUrl}/members`, () =>
-      HttpResponse.json({
-        canInvite: true,
-        inviteCandidates: [{ userId: '019a8f00-0000-7000-8000-000000000202', name: 'Борис' }],
-        members: [
-          { userId: ADA_ID, name: 'Ada', role: 'ADMIN', canRemove: false },
-          { userId: MARIA_ID, name: 'Мария Соколова', role: 'MEMBER', canRemove: true },
-        ],
-      }),
-    ),
-  ),
-};
+function privateChannelStory(canManageChannel: boolean): Story {
+  return {
+    loaders: [
+      async () => {
+        let left = false;
+        await startApiMocks({
+          workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+          handlers: [
+            workspaceDetailsHandler,
+            membersHandler,
+            messagesHandler,
+            http.get(channelUrl, () =>
+              left
+                ? new HttpResponse(null, { status: 404 })
+                : HttpResponse.json({
+                    id: CHANNEL_ID,
+                    name: 'релизы',
+                    description: 'Подготовка релизов команды.',
+                    type: 'PRIVATE',
+                    archivedAt: null,
+                    canManageChannel,
+                  }),
+            ),
+            http.post(`${channelUrl}/leave`, async () => {
+              await delay(800);
+              left = true;
+              return new HttpResponse(null, { status: 204 });
+            }),
+            http.post(`${channelUrl}/invites`, async ({ request }) => {
+              const { recipientId } = (await request.json()) as { recipientId: string };
+              return HttpResponse.json(
+                {
+                  id: '019a8f00-0000-7000-8000-000000000401',
+                  recipientId,
+                  expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+                },
+                { status: 201 },
+              );
+            }),
+            http.get(`${channelUrl}/members`, () =>
+              HttpResponse.json({
+                canInvite: canManageChannel,
+                inviteCandidates: canManageChannel
+                  ? [{ userId: '019a8f00-0000-7000-8000-000000000202', name: 'Борис' }]
+                  : [],
+                members: [
+                  {
+                    userId: ADA_ID,
+                    name: 'Ada',
+                    role: canManageChannel ? 'ADMIN' : 'MEMBER',
+                    canRemove: false,
+                  },
+                  {
+                    userId: MARIA_ID,
+                    name: 'Мария Соколова',
+                    role: canManageChannel ? 'MEMBER' : 'ADMIN',
+                    canRemove: canManageChannel,
+                  },
+                ],
+              }),
+            ),
+          ],
+        });
+        return {};
+      },
+    ],
+  };
+}
+
+export const PrivateChannel: Story = privateChannelStory(true);
+export const LeavePrivateChannel: Story = privateChannelStory(false);
 
 export const Loading: Story = {
   loaders: withApiMocks(
