@@ -257,6 +257,15 @@ export class ChannelsService {
     });
   }
 
+  async leaveChannel(slug: string, channelId: string, userId: string): Promise<void> {
+    const result = await this.repository.leaveChannel(slug, channelId, userId);
+    if (result === 'channel_not_found') throw apiError(404, 'channel.not_found');
+
+    this.realtime.publish(userRoom(userId), CHANNEL_REMOVED_EVENT, {
+      channelIds: [channelId.toLowerCase()],
+    });
+  }
+
   async getChannel(
     slug: string,
     channelId: string,

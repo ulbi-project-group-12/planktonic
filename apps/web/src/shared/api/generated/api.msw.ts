@@ -61,6 +61,9 @@ import type {
   ChannelGetById400,
   ChannelGetById401,
   ChannelGetById404,
+  ChannelLeave400,
+  ChannelLeave401,
+  ChannelLeave404,
   ChannelList200Item,
   ChannelList400,
   ChannelList401,
@@ -1578,6 +1581,63 @@ export const getChannelRemoveMemberResponseMock403 = (
 export const getChannelRemoveMemberResponseMock404 = (
   overrideResponse: Partial<Extract<ChannelRemoveMember404, object>> = {},
 ): ChannelRemoveMember404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelLeaveResponseMock400 = (
+  overrideResponse: Partial<Extract<ChannelLeave400, object>> = {},
+): ChannelLeave400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getChannelLeaveResponseMock401 = (
+  overrideResponse: Partial<Extract<ChannelLeave401, object>> = {},
+): ChannelLeave401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelLeaveResponseMock404 = (
+  overrideResponse: Partial<Extract<ChannelLeave404, object>> = {},
+): ChannelLeave404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -6083,6 +6143,120 @@ export const getChannelRemoveMemberMockHandler404 = (
   );
 };
 
+export const getChannelLeaveMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/leave',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getChannelLeaveMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/leave',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getChannelLeaveMockHandler400 = (
+  overrideResponse?:
+    | ChannelLeave400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<ChannelLeave400> | ChannelLeave400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/leave',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelLeaveResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelLeaveMockHandler401 = (
+  overrideResponse?:
+    | ChannelLeave401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<ChannelLeave401> | ChannelLeave401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/leave',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelLeaveResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelLeaveMockHandler404 = (
+  overrideResponse?:
+    | ChannelLeave404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<ChannelLeave404> | ChannelLeave404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/leave',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelLeaveResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getChannelGetByIdMockHandler = (
   overrideResponse?:
     | ChannelGetById200
@@ -9264,6 +9438,7 @@ export const getApiMock = () => [
   getChannelAcceptInviteMockHandler(),
   getChannelListMembersMockHandler(),
   getChannelRemoveMemberMockHandler(),
+  getChannelLeaveMockHandler(),
   getChannelGetByIdMockHandler(),
   getChannelUpdateMockHandler(),
   getHealthLiveMockHandler(),

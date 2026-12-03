@@ -71,6 +71,9 @@ import type {
   ChannelGetById400,
   ChannelGetById401,
   ChannelGetById404,
+  ChannelLeave400,
+  ChannelLeave401,
+  ChannelLeave404,
   ChannelList200Item,
   ChannelList400,
   ChannelList401,
@@ -2132,6 +2135,93 @@ export const useChannelRemoveMember = <
   TContext
 > => {
   return useMutation(getChannelRemoveMemberMutationOptions(options), queryClient);
+};
+
+export const getChannelLeaveUrl = (slug: string, channelId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/leave`;
+};
+
+/**
+ * @summary Leave a private channel
+ */
+export const channelLeave = async (
+  slug: string,
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getChannelLeaveUrl(slug, channelId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getChannelLeaveMutationKey = () => ['channelLeave'] as const;
+
+export const getChannelLeaveMutationOptions = <
+  TError = ErrorType<ChannelLeave400 | ChannelLeave401 | ChannelLeave404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelLeave>>,
+    TError,
+    ChannelLeaveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelLeave>>,
+  TError,
+  ChannelLeaveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelLeaveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelLeave>>,
+    ChannelLeaveMutationVariables
+  > = (props) => {
+    const { slug, channelId } = props ?? {};
+
+    return channelLeave(slug, channelId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelLeaveMutationResult = NonNullable<Awaited<ReturnType<typeof channelLeave>>>;
+
+export type ChannelLeaveMutationError = ErrorType<
+  ChannelLeave400 | ChannelLeave401 | ChannelLeave404
+>;
+export type ChannelLeaveMutationVariables = { slug: string; channelId: string };
+
+/** @summary Leave a private channel */
+export const useChannelLeave = <
+  TError = ErrorType<ChannelLeave400 | ChannelLeave401 | ChannelLeave404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelLeave>>,
+      TError,
+      ChannelLeaveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelLeave>>,
+  TError,
+  ChannelLeaveMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelLeaveMutationOptions(options), queryClient);
 };
 
 export const getChannelGetByIdUrl = (slug: string, channelId: string) => {

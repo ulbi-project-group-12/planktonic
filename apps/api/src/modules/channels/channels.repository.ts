@@ -8,6 +8,7 @@ import {
   type ProjectRole,
   type WsRole,
 } from '../../generated/prisma/client.js';
+import { handOverPrivateChannel } from './hand-over-private-channel.repository.js';
 
 export interface ChannelRow {
   id: string;
@@ -569,6 +570,26 @@ export class ChannelsRepository {
         where: { channelId, userId: targetId },
       });
       return removed.count === 0 ? 'member_not_found' : 'removed';
+    });
+  }
+
+  async leaveChannel(slug: string, channelId: string, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const channel = await this.lockPrivateChannel(tx, slug, channelId);
+      if (!channel) return 'channel_not_found';
+
+      const role = await this.lockActiveChannelRole(tx, channel, channelId, userId);
+      if (!role) return 'channel_not_found';
+
+      await tx.channelMember.delete({ where: { channelId_userId: { channelId, userId } } });
+      if (role === ChannelRole.ADMIN) {
+        await handOverPrivateChannel(tx, channel.workspaceId, {
+          id: channelId,
+          archived_at: channel.archivedAt,
+        });
+      }
+
+      return 'removed';
     });
   }
 

@@ -830,6 +830,80 @@ describe('DELETE /api/workspaces/:slug/channels/:channelId/members/:userId', () 
   });
 });
 
+describe('POST /api/workspaces/:slug/channels/:channelId/leave', () => {
+  it('lets a private channel member leave and immediately revokes their HTTP access', async () => {
+    const { member, channel, path } = await setupInvite();
+    expect((await api(member.id, path, { body: {} })).status).toBe(200);
+    expect((await api(member.id, byId(channel.id))).status).toBe(200);
+
+    const leave = () => api(member.id, `${byId(channel.id)}/leave`, { method: 'POST' });
+    expect((await leave()).status).toBe(204);
+
+    const listed = await api(member.id, LIST);
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual([]);
+    expect((await api(member.id, byId(channel.id))).status).toBe(404);
+    expect((await api(DEFAULT_AUTHOR_ID, byId(channel.id))).status).toBe(200);
+
+    const retry = await leave();
+    expect(retry.status).toBe(404);
+    expect(await retry.json()).toMatchObject({ code: 'channel.not_found' });
+  });
+
+  it('promotes the earliest remaining member when the last admin leaves', async () => {
+    const { member, project, wsMember } = await setupProject();
+    const channel = await createChannel(DEFAULT_AUTHOR_ID, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: wsMember.id, role: ProjectRole.MEMBER },
+    });
+    await stand.prisma.channelMember.createMany({
+      data: [
+        {
+          channelId: channel.id,
+          userId: member.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(2_000),
+        },
+        {
+          channelId: channel.id,
+          userId: wsMember.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(1_000),
+        },
+      ],
+    });
+
+    const response = await api(DEFAULT_AUTHOR_ID, `${byId(channel.id)}/leave`, { method: 'POST' });
+    expect(response.status).toBe(204);
+
+    expect(
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: channel.id },
+        select: { userId: true, role: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ).toEqual([
+      { userId: wsMember.id, role: ChannelRole.ADMIN },
+      { userId: member.id, role: ChannelRole.MEMBER },
+    ]);
+    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(stored.archivedAt).toBeNull();
+  });
+
+  it('archives the channel and clears pending invites when its only member leaves', async () => {
+    const { channel } = await setupInvite();
+    expect(await stand.prisma.channelInvite.count({ where: { channelId: channel.id } })).toBe(1);
+
+    const response = await api(DEFAULT_AUTHOR_ID, `${byId(channel.id)}/leave`, { method: 'POST' });
+    expect(response.status).toBe(204);
+
+    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(stored.archivedAt).not.toBeNull();
+    expect(await stand.prisma.channelMember.count({ where: { channelId: channel.id } })).toBe(0);
+    expect(await stand.prisma.channelInvite.count({ where: { channelId: channel.id } })).toBe(0);
+  });
+});
+
 describe('private channel boundary on the channel endpoints (ADR-0002 §4)', () => {
   /**
    * A PRIVATE channel created by `member` (its only channel member and ADMIN), plus every admin

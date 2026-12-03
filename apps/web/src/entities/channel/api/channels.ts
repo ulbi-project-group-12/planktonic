@@ -8,6 +8,7 @@ import {
   hasApiStatus,
   useChannelCreate,
   useChannelGetById,
+  useChannelLeave,
   useChannelList,
   useChannelListDirectMessages,
   useChannelListMembers,
@@ -15,6 +16,7 @@ import {
   useChannelRemoveMember,
   useChannelUpdate,
 } from '@/shared/api';
+import { applyChannelRemoved } from '../model/access-events';
 
 /** Generated query keys (UL-178), under the entity's names for cache work outside hooks. */
 export const channelKeys = {
@@ -126,6 +128,16 @@ export function useUpdateChannel(slug: string, channelId: string) {
 
 export function useChannelMembers(slug: string, channelId: string, enabled: boolean) {
   return useChannelListMembers(slug, channelId, { query: { enabled, staleTime: 0 } });
+}
+
+export function useLeaveChannel() {
+  const queryClient = useQueryClient();
+  return useChannelLeave({
+    mutation: {
+      onSuccess: (_, { channelId }) =>
+        applyChannelRemoved(queryClient, { channelIds: [channelId] }),
+    },
+  });
 }
 
 export function useRemoveChannelMember(slug: string, channelId: string) {

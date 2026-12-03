@@ -500,6 +500,59 @@ describe('ChannelView', () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
+  it('leaves a private channel only after confirmation', async () => {
+    const channelUrl = `*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`;
+    let releaseResponse = () => {};
+    const responseHeld = new Promise<void>((resolve) => {
+      releaseResponse = resolve;
+    });
+    const leave = vi.fn(async () => {
+      await responseHeld;
+      return new HttpResponse(null, { status: 204 });
+    });
+    server.use(
+      http.get(channelUrl, () =>
+        leave.mock.calls.length
+          ? new HttpResponse(null, { status: 404 })
+          : HttpResponse.json({
+              id: CHANNEL_ID,
+              name: 'Private discussion',
+              description: '',
+              type: 'PRIVATE',
+              archivedAt: null,
+              canManageChannel: false,
+            }),
+      ),
+      http.post(`${channelUrl}/leave`, leave),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view());
+    const button = await screen.findByRole('button', { name: 'Leave channel' });
+    const title = 'Are you sure you want to leave this channel?';
+
+    await user.click(button);
+    const dialog = within(screen.getByRole('dialog', { name: title }));
+    expect(leave).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: title })).not.toBeInTheDocument();
+    expect(leave).not.toHaveBeenCalled();
+
+    await user.click(button);
+    const confirming = within(screen.getByRole('dialog', { name: title }));
+    try {
+      await user.click(confirming.getByRole('button', { name: 'Leave' }));
+      expect(await confirming.findByRole('button', { name: 'Leaving…' })).toBeDisabled();
+      expect(confirming.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    } finally {
+      releaseResponse();
+    }
+    expect(
+      await screen.findByRole('heading', { name: 'Channel not found or no access' }),
+    ).toBeInTheDocument();
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the channel name, workspace caption and description', async () => {
     const channel = await postChannel({ name: 'general', description: 'Team discussions' });
     renderWithApi(view(channel.id));
