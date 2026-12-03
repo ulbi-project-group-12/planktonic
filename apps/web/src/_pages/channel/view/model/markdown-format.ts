@@ -36,8 +36,10 @@ export function applyMarkdownFormat(
     }
     case 'code': {
       if (selected.includes('\n')) {
-        const open = '```\n';
-        const close = '\n```';
+        const needsLeadingNewline = before !== '' && !before.endsWith('\n');
+        const needsTrailingNewline = after !== '' && !after.startsWith('\n');
+        const open = `${needsLeadingNewline ? '\n' : ''}\`\`\`\n`;
+        const close = `${selected.endsWith('\n') ? '' : '\n'}\`\`\`${needsTrailingNewline ? '\n' : ''}`;
         const nextValue = `${before}${open}${selected}${close}${after}`;
         return {
           value: nextValue,
@@ -62,7 +64,7 @@ export function applyMarkdownFormat(
       }
       // Expand the range to the boundaries of the first and last touched lines
       // so partial line selections are formatted as a list of whole lines.
-      const lineStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
+      const lineStart = selectionStart === 0 ? 0 : value.lastIndexOf('\n', selectionStart - 1) + 1;
       const lineEnd = value.indexOf('\n', selectionEnd - 1);
       const segmentEnd = lineEnd === -1 ? value.length : lineEnd;
       const segment = value.slice(lineStart, segmentEnd);

@@ -7,7 +7,13 @@ import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { getApiErrorCode, useApiErrorText } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
 import { Button } from '@/shared/ui';
-import { clearChannelDraft, setChannelDraft, useComposerDraft } from '../model/composer-drafts';
+import {
+  clearChannelClientMsgId,
+  setChannelClientMsgId,
+  setChannelDraft,
+  useChannelClientMsgId,
+  useComposerDraft,
+} from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
 import { useSendMessage } from '../model/messages';
 import { ComposerToolbar } from './composer-toolbar';
@@ -37,9 +43,9 @@ export function MessageComposer({
   const t = useTranslations('chat.composer');
   const errorText = useApiErrorText();
   const draft = useComposerDraft(channelId);
+  const storedClientMsgId = useChannelClientMsgId(channelId);
   const send = useSendMessage(channelId);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const clientMsgIdsRef = useRef<Map<string, string>>(new Map());
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const [focused, setFocused] = useState(false);
   const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
@@ -87,13 +93,9 @@ export function MessageComposer({
     pendingSelectionRef.current = null;
   }, [draft]);
 
-  const resetIdempotencyKey = () => {
-    clientMsgIdsRef.current.delete(channelId);
-  };
-
   const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = event.target.value;
-    if (next !== draft) resetIdempotencyKey();
+    if (next !== draft) clearChannelClientMsgId(channelId);
     setChannelDraft(channelId, next);
     setActiveFormat(null);
     if (send.isError) send.reset();
@@ -102,14 +104,14 @@ export function MessageComposer({
   const handleSubmit = (event?: SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
     if (sendDisabled) return;
-    const clientMsgId = clientMsgIdsRef.current.get(channelId) ?? uuidv7();
-    clientMsgIdsRef.current.set(channelId, clientMsgId);
+    const clientMsgId = storedClientMsgId ?? uuidv7();
+    if (storedClientMsgId === undefined) {
+      setChannelClientMsgId(channelId, clientMsgId);
+    }
     send.mutate(
       { channelId, data: { clientMsgId, body: draft } },
       {
         onSuccess: () => {
-          clientMsgIdsRef.current.delete(channelId);
-          clearChannelDraft(channelId);
           onSent?.();
         },
       },
@@ -153,7 +155,7 @@ export function MessageComposer({
       format,
     );
     if (result.value !== draft) {
-      resetIdempotencyKey();
+      clearChannelClientMsgId(channelId);
       setChannelDraft(channelId, result.value);
       setActiveFormat(format);
       if (send.isError) send.reset();

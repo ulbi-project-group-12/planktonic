@@ -54,6 +54,21 @@ describe('applyMarkdownFormat', () => {
     expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('line1\nline2');
   });
 
+  it('separates a fenced code block from surrounding text with newlines', () => {
+    const result = applyMarkdownFormat('intro\nline1\nline2\noutro', 6, 17, 'code');
+    expect(result.value).toBe('intro\n```\nline1\nline2\n```\noutro');
+    expect(result.selectionStart).toBe(10);
+    expect(result.selectionEnd).toBe(21);
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('line1\nline2');
+  });
+
+  it('adds a trailing newline to a fenced code block when text follows on the same line', () => {
+    const result = applyMarkdownFormat('a\nb', 0, 3, 'code');
+    expect(result.value).toBe('```\na\nb\n```');
+    expect(result.selectionStart).toBe(4);
+    expect(result.selectionEnd).toBe(7);
+  });
+
   it('adds list markers to each selected line', () => {
     const result = applyMarkdownFormat('one\ntwo\nthree', 0, 13, 'list');
     expect(result.value).toBe('- one\n- two\n- three');

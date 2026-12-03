@@ -1,9 +1,13 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { sessionStore } from '@/shared/api';
 import {
+  clearChannelClientMsgId,
   clearChannelDraft,
   resetComposerDrafts,
+  setChannelClientMsgId,
   setChannelDraft,
+  useChannelClientMsgId,
   useComposerDraft,
 } from './composer-drafts';
 
@@ -73,5 +77,46 @@ describe('composer-drafts store', () => {
 
     expect(draftA.current).toBe('');
     expect(draftB.current).toBe('');
+  });
+
+  it('stores and returns a client message id per channel', () => {
+    const { result: idA } = renderHook(() => useChannelClientMsgId(CHANNEL_A));
+    const { result: idB } = renderHook(() => useChannelClientMsgId(CHANNEL_B));
+
+    act(() => {
+      setChannelClientMsgId(CHANNEL_A, 'id-a');
+      setChannelClientMsgId(CHANNEL_B, 'id-b');
+    });
+
+    expect(idA.current).toBe('id-a');
+    expect(idB.current).toBe('id-b');
+  });
+
+  it('clears only the requested channel client message id', () => {
+    const { result: idA } = renderHook(() => useChannelClientMsgId(CHANNEL_A));
+    const { result: idB } = renderHook(() => useChannelClientMsgId(CHANNEL_B));
+
+    act(() => {
+      setChannelClientMsgId(CHANNEL_A, 'id-a');
+      setChannelClientMsgId(CHANNEL_B, 'id-b');
+      clearChannelClientMsgId(CHANNEL_A);
+    });
+
+    expect(idA.current).toBeUndefined();
+    expect(idB.current).toBe('id-b');
+  });
+
+  it('clears drafts and client message ids when the access token changes', () => {
+    const { result: draft } = renderHook(() => useComposerDraft(CHANNEL_A));
+    const { result: id } = renderHook(() => useChannelClientMsgId(CHANNEL_A));
+
+    act(() => {
+      setChannelDraft(CHANNEL_A, 'draft A');
+      setChannelClientMsgId(CHANNEL_A, 'id-a');
+      sessionStore.setState({ accessToken: 'token-1' });
+    });
+
+    expect(draft.current).toBe('');
+    expect(id.current).toBeUndefined();
   });
 });

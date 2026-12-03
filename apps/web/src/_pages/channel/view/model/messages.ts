@@ -17,6 +17,7 @@ import {
   useMessagesCreate,
   useMessagesList,
 } from '@/shared/api';
+import { clearChannelClientMsgId, clearChannelDraft } from './composer-drafts';
 
 /** The simple channel page of UL-183 shows the newest fifty messages. */
 export const CHANNEL_MESSAGES_LIMIT = 50;
@@ -182,6 +183,8 @@ export function useSendMessage(channelId: string) {
     mutation: {
       onSuccess: (message) => {
         applyMessage(queryClient, channelId, message);
+        clearChannelDraft(channelId);
+        clearChannelClientMsgId(channelId);
       },
     },
   });

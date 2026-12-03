@@ -105,10 +105,10 @@ describe('MessageComposer', () => {
 
     await waitFor(() => {
       expect(posts).toHaveLength(1);
+      expect(posts[0]).toBe('Hello');
+      expect(textarea).toHaveValue('');
+      expect(onSent).toHaveBeenCalledTimes(1);
     });
-    expect(posts[0]).toBe('Hello');
-    expect(textarea).toHaveValue('');
-    expect(onSent).toHaveBeenCalledTimes(1);
   });
 
   it('inserts a newline on Shift+Enter instead of sending', async () => {
@@ -287,8 +287,9 @@ describe('MessageComposer', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => {
       expect(keys).toHaveLength(2);
+      expect(keys[1]).toBe(keys[0]);
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
     });
-    expect(keys[1]).toBe(keys[0]);
 
     fireEvent.change(textarea, { target: { value: 'Once more' } });
     await user.click(screen.getByRole('button', { name: 'Send' }));
