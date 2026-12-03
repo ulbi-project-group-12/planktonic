@@ -74,6 +74,10 @@ export class RegisterService {
       },
     );
     if (user === null) {
+      // The conflict wrote nothing and sends no letter, so the slot consumed for it goes back:
+      // otherwise repeated attempts at a taken address would burn the shared IP quota of every
+      // honest registration behind the same client.
+      if (maySendFirstLetter) await this.verification.refundInitialLetter(context.ip);
       const response: RegisterConflictResponse = {
         statusCode: 409,
         code: 'auth.email_taken',

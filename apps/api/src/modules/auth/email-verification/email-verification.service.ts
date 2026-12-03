@@ -144,6 +144,21 @@ export class EmailVerificationService {
   }
 
   /**
+   * Returns the slot of a first letter whose registration hit a taken address: no account, no
+   * token, no letter — so the hit must not cost the shared client quota anything. Best effort:
+   * a Redis failure only means the window moves on a little later.
+   */
+  async refundInitialLetter(ip: string): Promise<void> {
+    try {
+      await this.limiter.refund(
+        buckets('email-verification:letters:ip', ip, EMAIL_VERIFICATION_LIMITS.resendPerIp),
+      );
+    } catch {
+      this.logger.warn('Initial letter quota refund failed');
+    }
+  }
+
+  /**
    * The resend route: rate limited per account and per client before anything else, then a new
    * token replaces the live one and its letter goes out after the answer. An account that is
    * already confirmed (a second tab won the race) gets the same answer but no letter.

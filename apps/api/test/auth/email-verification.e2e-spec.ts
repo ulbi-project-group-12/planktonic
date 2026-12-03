@@ -27,8 +27,7 @@ const token = 'A'.repeat(42) + '_';
 const spend = vi.fn<EmailVerificationRepository['spend']>();
 const replaceLiveToken = vi.fn<EmailVerificationRepository['replaceLiveToken']>();
 const consume = vi.fn<() => Promise<RateLimitDecision>>();
-const findUser = vi.fn<AuthRepository['findActiveById']>();
-const findSession = vi.fn<SessionRepository['findActiveById']>();
+const findSession = vi.fn<SessionRepository['findActiveByIdWithUser']>();
 
 let app: INestApplication | undefined;
 let baseUrl: string;
@@ -59,9 +58,9 @@ beforeAll(async () => {
     .overrideProvider(EmailLinkRepository)
     .useValue({})
     .overrideProvider(AuthRepository)
-    .useValue({ findActiveById: findUser })
+    .useValue({})
     .overrideProvider(SessionRepository)
-    .useValue({ findActiveById: findSession })
+    .useValue({ findActiveByIdWithUser: findSession })
     .compile();
   app = configureApp(moduleRef.createNestApplication({ logger: false }));
   await app.listen(0, '127.0.0.1');
@@ -76,14 +75,6 @@ beforeEach(() => {
   });
   replaceLiveToken.mockReset().mockResolvedValue();
   consume.mockReset().mockResolvedValue({ allowed: true });
-  findUser.mockReset().mockResolvedValue({
-    id: userId,
-    name: 'Ada',
-    email: 'ada@example.com',
-    tz: 'Europe/Berlin',
-    locale: 'en',
-    emailVerifiedAt: null,
-  });
   findSession.mockReset().mockResolvedValue({
     id: sessionId,
     userId,
@@ -94,8 +85,23 @@ beforeEach(() => {
     createdAt: new Date(),
     lastUsedAt: new Date(),
     revokedAt: null,
+    user: userRow(null),
   });
 });
+
+/** The user row the session join carries; `emailVerifiedAt` is the state the test needs. */
+function userRow(emailVerifiedAt: Date | null) {
+  return {
+    id: userId,
+    name: 'Ada',
+    email: 'ada@example.com',
+    tz: 'Europe/Berlin',
+    locale: 'en',
+    emailVerifiedAt,
+    deactivatedAt: null,
+    passwordHash: 'hash',
+  };
+}
 
 afterAll(async () => {
   await app?.close();
@@ -183,13 +189,17 @@ describe('POST /api/auth/verify-email/resend', () => {
   });
 
   it('answers 202 but writes nothing for an account that is already confirmed', async () => {
-    findUser.mockResolvedValue({
-      id: userId,
-      name: 'Ada',
-      email: 'ada@example.com',
-      tz: 'Europe/Berlin',
-      locale: 'en',
-      emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+    findSession.mockResolvedValue({
+      id: sessionId,
+      userId,
+      browser: null,
+      os: null,
+      refreshTokenHash: 'hash',
+      expiresAt: new Date(Date.now() + 60_000),
+      createdAt: new Date(),
+      lastUsedAt: new Date(),
+      revokedAt: null,
+      user: userRow(new Date('2026-01-01T00:00:00Z')),
     });
 
     const response = await resend();

@@ -33,6 +33,15 @@ const CONSUME = `
   return 0
 `;
 
+// Returns one hit to every bucket, never below zero: the mirror of a successful consume for a
+// caller whose spend turned out to be wasted (e.g. a registration that hit a taken address).
+const REFUND = `
+  for i, key in ipairs(KEYS) do
+    if tonumber(redis.call('GET', key) or '0') > 0 then redis.call('DECR', key) end
+  end
+  return 0
+`;
+
 export function bucketKey(bucket: Pick<RateLimitBucket, 'scope' | 'subject'>): string {
   const digest = createHash('sha256').update(bucket.subject).digest('hex');
   return `ratelimit:${bucket.scope}:${digest}`;
@@ -48,5 +57,10 @@ export class RateLimitStore {
     });
     if (typeof retry !== 'number' || retry < 0) throw new Error('Invalid rate-limit result');
     return retry === 0 ? { allowed: true } : { allowed: false, retryAfterMs: retry };
+  }
+
+  /** Gives back one hit per bucket. Only meaningful for buckets a successful consume counted. */
+  async refund(buckets: readonly RateLimitBucket[]): Promise<void> {
+    await this.redis.eval(REFUND, { keys: buckets.map(bucketKey), arguments: [] });
   }
 }

@@ -63,8 +63,13 @@ export function ConfirmEmailCard() {
   // A session that already sees a confirmed address (an email-link sign-in in another tab gave this
   // browser a new one) has nothing to confirm here: continue where the account was going.
   const confirmed = me.isSuccess && me.data.emailVerified;
+  // StrictMode runs the mount effect twice: the first pass consumes the continuation, so without
+  // the guard the second pass would read an empty one and replace the destination with the
+  // default landing.
+  const redirectRef = useRef(false);
   useEffect(() => {
-    if (!confirmed) return;
+    if (!confirmed || redirectRef.current) return;
+    redirectRef.current = true;
     const destination = routes.afterLogin(readVerificationContinuation());
     consumeVerificationContinuation(destination);
     router.replace(destination);

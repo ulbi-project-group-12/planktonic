@@ -22,7 +22,7 @@ const user = {
 
 type VerificationMock = Pick<
   EmailVerificationService,
-  'mailEnabled' | 'prepare' | 'sendLetter' | 'consumeInitialLetter'
+  'mailEnabled' | 'prepare' | 'sendLetter' | 'consumeInitialLetter' | 'refundInitialLetter'
 >;
 
 async function setup(verification: Partial<VerificationMock> = {}) {
@@ -32,6 +32,9 @@ async function setup(verification: Partial<VerificationMock> = {}) {
   const consumeInitialLetter = vi
     .fn<EmailVerificationService['consumeInitialLetter']>()
     .mockResolvedValue(true);
+  const refundInitialLetter = vi
+    .fn<EmailVerificationService['refundInitialLetter']>()
+    .mockResolvedValue();
   const prepare = vi.fn<EmailVerificationService['prepare']>().mockReturnValue({
     id: '019a8f00-0000-7000-8000-000000000006',
     token: 'token',
@@ -43,6 +46,7 @@ async function setup(verification: Partial<VerificationMock> = {}) {
     prepare,
     sendLetter,
     consumeInitialLetter,
+    refundInitialLetter,
     ...verification,
   };
   const moduleRef = await Test.createTestingModule({
@@ -60,6 +64,7 @@ async function setup(verification: Partial<VerificationMock> = {}) {
     prepare,
     sendLetter,
     consumeInitialLetter,
+    refundInitialLetter,
   };
 }
 
@@ -113,6 +118,32 @@ describe('RegisterService.register', () => {
     expect(RegisterConflictResponseSchema.parse(error.getResponse()).issues).toEqual([
       { path: 'email', code: 'auth.email_taken', message: 'Email is already in use' },
     ]);
+  });
+
+  it('refunds the first letter quota of a conflicted registration', async () => {
+    const { service, create, consumeInitialLetter, refundInitialLetter } = await setup({
+      mailEnabled: true,
+    });
+    create.mockResolvedValue(null);
+
+    await expect(service.register(request, 'en', { ip: '127.0.0.1' })).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(consumeInitialLetter).toHaveBeenCalledWith('127.0.0.1');
+    expect(refundInitialLetter).toHaveBeenCalledExactlyOnceWith('127.0.0.1');
+  });
+
+  it('refunds nothing when the conflicted registration never got a quota slot', async () => {
+    const { service, create, consumeInitialLetter, refundInitialLetter } = await setup({
+      mailEnabled: true,
+    });
+    consumeInitialLetter.mockResolvedValue(false);
+    create.mockResolvedValue(null);
+
+    await expect(service.register(request, 'en', { ip: '127.0.0.1' })).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(refundInitialLetter).not.toHaveBeenCalled();
   });
 
   it('stores the first confirmation token with the account and sends its letter', async () => {

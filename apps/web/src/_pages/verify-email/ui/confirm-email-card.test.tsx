@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
@@ -274,6 +275,26 @@ describe('ConfirmEmailCard', () => {
     });
     expect(localStorage.getItem(VERIFICATION_CONTINUATION_KEY)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Отправить ещё раз' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the continuation destination when StrictMode replays the mount effect', async () => {
+    localStorage.setItem(VERIFICATION_CONTINUATION_KEY, '/invite/example-token');
+    server.use(profileHandler(() => ({ emailVerified: true })));
+    signInAs('fresh-access-token');
+    renderWithApi(
+      <StrictMode>
+        <ConfirmEmailCard />
+      </StrictMode>,
+      { locale: 'ru' },
+    );
+
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalled();
+    });
+    // The first effect pass consumes the continuation; a replayed pass must not reroute to the
+    // default landing.
+    expect(replace).not.toHaveBeenCalledWith('/workspaces');
+    expect(replace).toHaveBeenCalledWith('/invite/example-token');
   });
 
   it('offers a retry when the profile fails to load', async () => {
