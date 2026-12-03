@@ -250,12 +250,9 @@ it('limits resends per account across both replicas, with the wait in body and h
 
 it('sends no letter on resend once the address is confirmed, but still answers 202', async () => {
   const letter = await registerUser();
-  const stale = await login();
+  const session = await login();
   expect((await post('/auth/verify-email', { token: tokenOf(letter) })).status).toBe(200);
-  // The first proof revoked the pre-proof session and dropped the password (see the sweep
-  // tests below); the owner comes back with a fresh session, as an email-link sign-in gives.
-  expect((await get('/auth/me', stale)).status).toBe(401);
-  const session = await accessToken(stand.apps[0]!, (await userRow()).id);
+  // Confirming keeps the session (UL-468), so the same tab asks for another letter.
 
   const before = letters.length;
   const response = await post('/auth/verify-email/resend', undefined, { token: session });
@@ -289,39 +286,88 @@ it('gates an unconfirmed account on REST and the socket, and the same token pass
   });
   expect(refusal.data).toEqual({ code: 'auth.email_not_verified' });
 
-  // Spending the letter is the first proof of mailbox ownership. Sessions and the password
-  // created before it may have been planted by whoever registered the address, so they end here.
+  // Confirming the registration letter affirms this registration (UL-468): the same session now
+  // passes the gate on REST and the socket, on either replica.
   expect((await post('/auth/verify-email', { token: tokenOf(letter) })).status).toBe(200);
-  const workspaces = await get('/workspaces', session);
-  expect(workspaces.status).toBe(401);
-  const refusalAfter = await stand.refused(stand.apps[0]!, 'revoked-by-verification', {
-    token: session,
-  });
-  expect(refusalAfter.data).toEqual({ code: 'auth.unauthorized' });
+  for (const instance of [0, 1]) {
+    expect((await get('/workspaces', session, instance)).status).toBe(200);
+  }
+  const socket = await stand.connect(stand.apps[0]!, 'verified', { token: session });
+  expect(socket.connected).toBe(true);
 });
 
-it('drops the password and sessions created before the first proof of mailbox ownership', async () => {
+it('keeps the password and sessions when the registration letter is confirmed (UL-468)', async () => {
   const letter = await registerUser();
   const session = await login();
 
   expect((await post('/auth/verify-email', { token: tokenOf(letter) })).status).toBe(200);
 
   const user = await userRow();
-  expect(user.passwordHash).toBe('!');
-  const sessions = await stand.prisma.session.findMany({ where: { userId: user.id } });
-  expect(sessions).toHaveLength(1);
-  expect(sessions[0]!.revokedAt).toBeInstanceOf(Date);
-  expect((await get('/auth/me', session)).status).toBe(401);
-  expect((await post('/auth/login', { email: EMAIL, password: PASSWORD })).status).toBe(401);
+  expect(user.emailVerifiedAt).toBeInstanceOf(Date);
+  expect(user.passwordHash).toMatch(/^\$argon2id\$/);
+  expect(await stand.prisma.session.count({ where: { userId: user.id, revokedAt: null } })).toBe(1);
+  const me = await get('/auth/me', session);
+  expect(me.status).toBe(200);
+  expect(await me.json()).toMatchObject({ emailVerified: true });
+  // The password still signs in, and the new session passes the gate.
+  const fresh = await login();
+  expect((await get('/workspaces', fresh)).status).toBe(200);
 });
 
-it('refuses a password login whose session would land after the first proof dropped the password', async () => {
+/** Requests a sign-in letter (UL-458) for EMAIL and returns its link token. */
+async function emailLinkToken(): Promise<string> {
+  const before = letters.length;
+  expect((await post('/auth/email-link', { email: EMAIL })).status).toBe(202);
+  await vi.waitFor(() => {
+    expect(letters.length).toBe(before + 1);
+  });
+  const token = /\/login\/link#([A-Za-z0-9_-]{43})/.exec(letters.at(-1)!.text)?.[1];
+  expect(token).toBeDefined();
+  return token!;
+}
+
+it('drops a registrant’s password and sessions at the owner’s first email-link sign-in', async () => {
+  // Someone registers the owner's address with their own password; the registration letter
+  // reaches the owner, who never confirms it, and signs in by email link instead.
+  await registerUser();
+  const planted = await login();
+
+  const response = await post('/auth/email-link/verify', { token: await emailLinkToken() });
+  expect(response.status).toBe(200);
+  const { accessToken: owner } = (await response.json()) as { accessToken: string };
+
+  const user = await userRow();
+  expect(user.emailVerifiedAt).toBeInstanceOf(Date);
+  expect(user.passwordHash).toBe('!');
+  expect((await get('/auth/me', planted)).status).toBe(401);
+  expect((await post('/auth/login', { email: EMAIL, password: PASSWORD })).status).toBe(401);
+  expect((await get('/workspaces', owner)).status).toBe(200);
+  expect(await stand.prisma.session.count({ where: { userId: user.id, revokedAt: null } })).toBe(1);
+});
+
+it('sweeps nothing at an email-link sign-in after the registration letter was confirmed', async () => {
+  const letter = await registerUser();
+  const session = await login();
+  expect((await post('/auth/verify-email', { token: tokenOf(letter) })).status).toBe(200);
+
+  const response = await post('/auth/email-link/verify', { token: await emailLinkToken() });
+  expect(response.status).toBe(200);
+
+  const user = await userRow();
+  expect(user.passwordHash).toMatch(/^\$argon2id\$/);
+  expect((await get('/workspaces', session)).status).toBe(200);
+  expect(await stand.prisma.session.count({ where: { userId: user.id, revokedAt: null } })).toBe(2);
+  expect((await post('/auth/login', { email: EMAIL, password: PASSWORD })).status).toBe(200);
+});
+
+it('refuses a password login whose session would land after the first email-link sign-in dropped the password', async () => {
   await registerUser();
   const { id: userId } = await userRow();
 
   // Hold the user row, start a login (its argon2 check passes against the old hash, then its
-  // session insert queues on the lock), and commit the sweep of the first proof meanwhile: the
-  // deterministic version of a confirmation landing between the password check and the insert.
+  // session insert queues on the lock), and commit the sweep of the first email-link sign-in
+  // meanwhile (UL-468): the deterministic version of that sign-in landing between the password
+  // check and the insert.
   const login = await stand.prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
