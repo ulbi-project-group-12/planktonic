@@ -8,8 +8,10 @@
 # It makes a throwaway worktree of origin/main, merges the PR head into it (the head must still
 # be <full-sha>), then runs what the required ci.yml jobs run: pnpm install --frozen-lockfile,
 # check:all, check:cyrillic, check:api, and the integration job against throwaway Postgres and
-# Redis containers (the images ci.yml pins, on random localhost ports). The containers and the
-# worktree are removed on every exit. It prints "ALL GREEN #<PR> <sha>" only if every step passed.
+# Redis containers (the images ci.yml pins, on random localhost ports), plus name-guard with the
+# image prefix CI passes. The containers, their volumes and the worktree are removed on every exit.
+# It prints "ALL GREEN #<PR> <sha> on main <main sha>" only if every step passed. A squash merge
+# lands on the current main, so the result holds only while origin/main is still that sha.
 # Needs git, pnpm, docker, and network access to GitHub for the fetch.
 set -euo pipefail
 
@@ -39,7 +41,7 @@ rd="local-ci-redis-$suffix"
 ok=""
 
 cleanup() {
-  docker rm -f "$pg" "$rd" >/dev/null 2>&1 || true
+  docker rm -fv "$pg" "$rd" >/dev/null 2>&1 || true
   git -C "$repo" worktree remove --force "$wt" >/dev/null 2>&1 || true
   git -C "$repo" worktree prune >/dev/null 2>&1 || true
   if [ -n "$ok" ]; then
@@ -70,7 +72,7 @@ cd "$wt"
 if [ -n "$pr" ]; then
   git -c user.name=local-ci -c user.email=local-ci@localhost merge -q --no-edit "$sha" \
     || fail "PR #$pr does not merge cleanly onto main ${main:0:7}"
-  echo "tested tree: main ${main:0:7} + PR #$pr $sha"
+  echo "tested tree: main $main + PR #$pr $sha"
 else
   sha=$main
   echo "tested tree: main $sha"
@@ -97,6 +99,13 @@ step pnpm install --frozen-lockfile
 step pnpm check:all
 step pnpm check:cyrillic
 step pnpm check:api
+# name-guard runs check-product-name with the image prefix CI derives from
+# `vars.PRODUCT_SLUG || repository name`; check:all runs it without one.
+remote=$(git -C "$repo" remote get-url origin)
+remote=${remote%.git}
+image_prefix=$(gh variable get PRODUCT_SLUG 2>/dev/null || true)
+image_prefix=${image_prefix:-${remote##*/}}
+step node scripts/check-product-name.mjs --expect-image-prefix "$image_prefix"
 
 # The integration job, on throwaway containers. The credentials are the throwaway literals ci.yml
 # uses; the ports are random and bound to localhost only.
@@ -125,4 +134,4 @@ step pnpm --filter @app/api test:integration
 grep -E "Tests|passed|failed" "$log" | tail -3 || true
 
 ok=1
-echo "ALL GREEN #${pr:-main} $sha"
+echo "ALL GREEN #${pr:-main} $sha on main $main"

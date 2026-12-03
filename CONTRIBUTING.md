@@ -91,14 +91,17 @@ of a local CI run. The rules:
    ```
 
    It merges the head into a throwaway worktree of `origin/main` and runs
-   `pnpm install --frozen-lockfile`, `check:all`, `check:cyrillic`, `check:api` and the
-   integration tests against throwaway Postgres and Redis containers (the images `ci.yml` pins).
+   `pnpm install --frozen-lockfile`, `check:all`, `check:cyrillic`, `check:api`, name-guard with
+   the image prefix CI uses, and the integration tests against throwaway Postgres and Redis
+   containers (the images `ci.yml` pins).
    It needs Docker. `scripts/local-ci.sh main` checks `main` by itself.
 
-2. Admin-merge only after it prints `ALL GREEN #<PR> <sha>` for that exact sha, and pin the merge
-   to it so a later push cannot slip in:
+2. Admin-merge only after it prints `ALL GREEN #<PR> <sha> on main <main sha>` for that exact
+   head. `--match-head-commit` pins the head, but the squash lands on whatever `main` is at merge
+   time, so first check that `main` has not moved since the run, and re-run the script if it has:
 
    ```sh
+   git fetch origin main && git rev-parse origin/main   # must equal <main sha> from ALL GREEN
    gh pr merge <PR> --squash --admin --match-head-commit <full head sha>
    ```
 

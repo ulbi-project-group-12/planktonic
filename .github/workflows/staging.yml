@@ -82,26 +82,36 @@ jobs:
             *) fail "commit $sha is not on main (main is '$status' of it)" ;;
           esac
 
-          # Green: a successful ci run on that commit, or else every required check passed.
+          # Green: a successful ci run on that commit, or else every required check passed. An
+          # error from the Actions API falls through to the check-runs, which may still answer.
           ci=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&status=success&per_page=1" \
-            --jq '.workflow_runs[0].html_url // empty')
+            --jq '.workflow_runs[0].html_url // empty') \
+            || { echo "::warning::could not list ci runs; checking the required checks instead"; ci=""; }
           if [ -n "$ci" ]; then
             echo "OK: ci passed on $sha: $ci"
           else
             echo "No successful ci run for $sha; checking the required checks of the main ruleset."
+            # "<context> <integration_id>", the id empty when the ruleset accepts any app.
             mapfile -t required < <(gh api "repos/$REPO/rules/branches/main" \
-              --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' \
-              | sort -u)
+              --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]
+                    | "\(.context)\t\(.integration_id // "")"' | sort -u)
             [ "${#required[@]}" -gt 0 ] || fail "could not read the required checks of main"
+            # "<name> <app id>" of every successful check-run on the commit.
             passed=$(gh api --paginate "repos/$REPO/commits/$sha/check-runs?per_page=100" \
-              --jq '.check_runs[] | select(.conclusion == "success") | .name' | sort -u)
+              --jq '.check_runs[] | select(.conclusion == "success") | "\(.name)\t\(.app.id)"' | sort -u)
             missing=()
-            for check in "${required[@]}"; do
-              grep -qxF "$check" <<< "$passed" || missing+=("$check")
+            for entry in "${required[@]}"; do
+              context=${entry%%$'\t'*}
+              app=${entry#*$'\t'}
+              if [ -n "$app" ]; then
+                grep -qxF "$context"$'\t'"$app" <<< "$passed" || missing+=("$context (app $app)")
+              else
+                cut -f1 <<< "$passed" | grep -qxF "$context" || missing+=("$context")
+              fi
             done
             [ "${#missing[@]}" -eq 0 ] \
               || fail "commit $sha is not green: no ci success and these required checks did not pass: ${missing[*]}"
-            echo "OK: every required check passed on $sha: ${required[*]}"
+            echo "OK: every required check passed on $sha: ${required[*]//$'\t'/@}"
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 

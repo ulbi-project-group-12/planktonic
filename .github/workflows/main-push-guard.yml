@@ -56,12 +56,30 @@ jobs:
               claimed=${BASH_REMATCH[1]}
             fi
 
+            # api <args...>: runs gh api, leaving its output in $out. Returns 0 on success, 2 on
+            # HTTP 404 (a definite "no such thing"), 1 on any other error (outage, rate limit, 5xx).
+            api() {
+              local err
+              err=$(mktemp)
+              if out=$(gh api "$@" 2>"$err"); then rm -f "$err"; return 0; fi
+              out=""
+              if grep -q 'HTTP 404' "$err"; then rm -f "$err"; return 2; fi
+              echo "::warning::gh api $1 failed: $(head -c 300 "$err")"
+              rm -f "$err"
+              return 1
+            }
+            # The proof could not be checked: the last attempt of a lookup errored.
+            unverified=""
+
             # 1. The PR the subject names, if its merge commit is exactly this push.
             if [ -n "$claimed" ]; then
               merge_sha=""
+              rc=0
               for delay in 5 10 20; do
-                merge_sha=$(gh api "repos/$REPO/pulls/$claimed" \
-                  --jq 'if .merged == true then .merge_commit_sha else "" end' 2>/dev/null || true)
+                rc=0
+                api "repos/$REPO/pulls/$claimed" \
+                  --jq 'if .merged == true then .merge_commit_sha else "" end' || rc=$?
+                merge_sha=$out
                 [ "$merge_sha" = "$SHA" ] && break
                 sleep "$delay"
               done
@@ -69,6 +87,7 @@ jobs:
                 echo "OK: $SHA is the merge commit of PR #$claimed (named in the subject)."
                 exit 0
               fi
+              [ "$rc" -eq 1 ] && unverified="the GitHub API failed while reading PR #$claimed"
               note="The subject names PR #$claimed, but its merge commit is '${merge_sha:-none}', not $SHA."
               echo "::warning::$note Falling back to the commit -> PR association."
             fi
@@ -76,16 +95,26 @@ jobs:
             # 2. The commit -> PR association; it can lag behind the merge, so poll with backoff
             # (about 5 minutes in all).
             found=""
+            rc=0
             for delay in 10 15 20 30 45 60 60 60 0; do
-              found=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+              rc=0
+              api "repos/$REPO/commits/$SHA/pulls" \
                 --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$SHA\")] | .[0].number // empty" \
-                2>/dev/null || true)
+                || rc=$?
+              found=$out
               [ -n "$found" ] && break
               sleep "$delay"
             done
             if [ -n "$found" ]; then
               echo "OK: $SHA is the merge of PR #$found."
               exit 0
+            fi
+            [ "$rc" -eq 1 ] && unverified="${unverified:+$unverified; }the GitHub API failed while reading the PRs of $SHA"
+
+            # An API failure is not evidence of a direct push: fail the run for a re-run, no issue.
+            if [ -n "$unverified" ]; then
+              echo "::error::Could not verify that $SHA came from a merged PR: $unverified. Re-run this job once the API recovers; no issue was opened."
+              exit 1
             fi
             reason="direct push (no merged PR produced this commit)"
           fi
