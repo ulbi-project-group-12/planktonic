@@ -6,10 +6,12 @@
  */
 import type { AuthRevokeSession404Code } from './authRevokeSession404Code';
 import type { AuthRevokeSession404StatusCode } from './authRevokeSession404StatusCode';
+import type { ErrorParams } from './errorParams';
 
 export type AuthRevokeSession404 = {
   statusCode: AuthRevokeSession404StatusCode;
   code: AuthRevokeSession404Code;
+  params?: ErrorParams;
   message: string;
   error: string;
 };

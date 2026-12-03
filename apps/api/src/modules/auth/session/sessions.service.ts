@@ -7,13 +7,20 @@ import type {
 import { apiError } from '../../../core/errors/api-error.js';
 import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import { SessionRepository } from './session.repository.js';
-import { SessionRevocationStore } from './session-revocation.store.js';
 
+/**
+ * The "Devices" screen: list and end the caller's own sessions (UL-157).
+ *
+ * A revoke needs nothing beyond the `revoked_at` write: `AccessTokenVerifier` reads the session
+ * row on every request and socket handshake, and refresh rotation only matches a live row, so the
+ * ended session is refused on every replica from the commit on. Its open sockets are then
+ * disconnected through the adapter, on every replica (ADR-0006).
+ */
 @Injectable()
 export class SessionsService {
   constructor(
     private readonly sessions: SessionRepository,
-    @Optional() private readonly revocationStore?: SessionRevocationStore,
+    // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
     @Optional() private readonly sockets?: SessionSockets,
   ) {}
 
@@ -41,13 +48,18 @@ export class SessionsService {
     }
 
     const revoked = await this.sessions.revokeOwned(targetSessionId, userId, new Date());
-    if (revoked.count === 0) {
-      throw apiError(404, 'auth.session_not_found');
+    if (revoked.count > 0) {
+      this.sockets?.disconnectSession(targetSessionId);
+      return {};
     }
 
-    await this.revocationStore?.markRevoked([targetSessionId]);
-    this.sockets?.disconnectSession(targetSessionId);
-    return {};
+    // Already ended: a repeated request (the answer to the first one was lost, or it died between
+    // the revoke and the disconnect) must still drop the sockets. A foreign or unknown id gets the
+    // same 404 and touches nothing.
+    if (await this.sessions.isRevokedOwned(targetSessionId, userId)) {
+      this.sockets?.disconnectSession(targetSessionId);
+    }
+    throw apiError(404, 'auth.session_not_found');
   }
 
   async revokeOthers(
@@ -55,11 +67,8 @@ export class SessionsService {
     currentSessionId: string,
   ): Promise<RevokeOtherAuthSessionsResponse> {
     const revokedIds = await this.sessions.revokeOtherOwned(userId, currentSessionId, new Date());
-    if (revokedIds.length > 0) {
-      await this.revocationStore?.markRevoked(revokedIds);
-      for (const sid of revokedIds) {
-        this.sockets?.disconnectSession(sid);
-      }
+    for (const sid of revokedIds) {
+      this.sockets?.disconnectSession(sid);
     }
     return { revokedCount: revokedIds.length };
   }

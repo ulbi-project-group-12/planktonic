@@ -1,5 +1,6 @@
 import { Controller, Delete, Get, HttpCode, Param } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { z } from 'zod';
 import {
   type AuthSessionParams,
   AuthSessionParamsSchema,
@@ -26,6 +27,12 @@ const unauthorizedSchema = HttpErrorResponse.pick({
   message: true,
 });
 
+/** A malformed id fails validation; the caller's own session is refused with `request.invalid`. */
+const revokeBadRequestSchema = z.union([
+  ValidationErrorResponse,
+  HttpErrorResponse.extend({ statusCode: z.literal(400), code: z.literal('request.invalid') }),
+]);
+
 /** HTTP adapter only: validation here, rules in SessionsService and SessionRepository. */
 @Controller('auth/sessions')
 @ApiBearerAuth()
@@ -49,7 +56,7 @@ export class SessionsController {
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Revoke a specific session', operationId: 'Auth_revokeSession' })
   @ApiZodResponse(200, 'Session revoked', RevokeAuthSessionResponseSchema)
-  @ApiZodResponse(400, 'Invalid session id or current session', ValidationErrorResponse)
+  @ApiZodResponse(400, 'Invalid session id, or the current session', revokeBadRequestSchema)
   @ApiZodResponse(401, 'Authentication required', unauthorizedSchema)
   @ApiZodResponse(404, 'Session not found', AuthSessionNotFoundResponseSchema)
   revokeOne(

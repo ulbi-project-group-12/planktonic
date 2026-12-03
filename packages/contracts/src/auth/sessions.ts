@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HttpErrorResponse } from '../errors.js';
 
 /**
  * One signed-in device of the account, as the "Devices" settings screen shows it.
@@ -51,12 +52,13 @@ export const RevokeOtherAuthSessionsResponseSchema = z.object({
 
 export type RevokeOtherAuthSessionsResponse = z.infer<typeof RevokeOtherAuthSessionsResponseSchema>;
 
-/** `404` when the target session does not exist or belongs to another account. */
-export const AuthSessionNotFoundResponseSchema = z.object({
+/**
+ * `404` from `DELETE /api/auth/sessions/:sessionId` when the session does not exist, has already
+ * ended or belongs to another account: the same answer for all three, so a stranger learns nothing.
+ */
+export const AuthSessionNotFoundResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(404),
   code: z.literal('auth.session_not_found'),
-  message: z.string(),
-  error: z.string(),
 });
 
 export type AuthSessionNotFoundResponse = z.infer<typeof AuthSessionNotFoundResponseSchema>;

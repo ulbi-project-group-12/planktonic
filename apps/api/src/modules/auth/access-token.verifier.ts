@@ -1,5 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
-import { SessionRevocationStore } from './session/session-revocation.store.js';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { z } from 'zod';
@@ -33,9 +32,12 @@ export class AccessTokenVerifier {
     private readonly config: ConfigService<Env>,
     private readonly repository: AuthRepository,
     private readonly sessionRepository: SessionRepository,
-    @Optional() private readonly revocationStore?: SessionRevocationStore,
   ) {}
 
+  /**
+   * `null` when the token is missing or not acceptable. A database failure is not a verdict on
+   * the token: it rejects, so a caller never mistakes an outage for a signed-out user.
+   */
   async verify(token: string | undefined): Promise<VerifiedAccess | null> {
     const secret = this.config.get('JWT_ACCESS_SECRET', { infer: true });
     if (!token || !secret) return null;
@@ -49,10 +51,6 @@ export class AccessTokenVerifier {
 
     const claims = accessTokenClaims.safeParse(payload);
     if (!claims.success) return null;
-
-    if (this.revocationStore && (await this.revocationStore.isRevoked(claims.data.sid))) {
-      return null;
-    }
 
     const session = await this.sessionRepository.findActiveById(claims.data.sid);
     if (session?.userId !== claims.data.sub) return null;

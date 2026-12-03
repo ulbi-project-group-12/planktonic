@@ -4,13 +4,25 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
-import type { AuthRevokeSession400Code } from './authRevokeSession400Code';
-import type { AuthRevokeSession400IssuesItem } from './authRevokeSession400IssuesItem';
-import type { AuthRevokeSession400StatusCode } from './authRevokeSession400StatusCode';
+import type { ErrorCode } from './errorCode';
+import type { ErrorParams } from './errorParams';
 
-export type AuthRevokeSession400 = {
-  statusCode: AuthRevokeSession400StatusCode;
-  code: AuthRevokeSession400Code;
-  message: string;
-  issues: AuthRevokeSession400IssuesItem[];
-};
+export type AuthRevokeSession400 =
+  | {
+      statusCode: 400;
+      code: 'validation.failed';
+      message: string;
+      issues: {
+        path: string;
+        code: ErrorCode;
+        params?: ErrorParams;
+        message: string;
+      }[];
+    }
+  | {
+      statusCode: 400;
+      code: 'request.invalid';
+      params?: ErrorParams;
+      message: string;
+      error: string;
+    };

@@ -70,31 +70,22 @@ export class SessionRepository {
     });
   }
 
-  /** Revokes every active session of the user except `keepSessionId` and returns their ids. */
+  /**
+   * Revokes every active session of the user except `keepSessionId` in one statement and returns
+   * the ids it ended: a session ended concurrently (or already expired) is not counted.
+   */
   async revokeOtherOwned(userId: string, keepSessionId: string, now: Date): Promise<string[]> {
-    return this.prisma.$transaction(async (tx) => {
-      const others = await tx.session.findMany({
-        where: {
-          userId,
-          id: { not: keepSessionId },
-          revokedAt: null,
-          expiresAt: { gt: now },
-        },
-        select: { id: true },
-      });
-      if (others.length === 0) return [];
-
-      const ids = others.map((session) => session.id);
-      await tx.session.updateMany({
-        where: {
-          id: { in: ids },
-          userId,
-          revokedAt: null,
-        },
-        data: { revokedAt: now },
-      });
-      return ids;
+    const ended = await this.prisma.session.updateManyAndReturn({
+      where: {
+        userId,
+        id: { not: keepSessionId },
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { revokedAt: now },
+      select: { id: true },
     });
+    return ended.map((session) => session.id);
   }
 
   async rotateRefreshToken(

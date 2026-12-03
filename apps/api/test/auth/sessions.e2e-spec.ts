@@ -18,7 +18,6 @@ import { LoginAttemptsConnection } from '../../src/modules/auth/login/login-atte
 import { LoginRepository } from '../../src/modules/auth/login/login.repository.js';
 import { RegisterRepository } from '../../src/modules/auth/register/register.repository.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
-import { SessionRevocationStore } from '../../src/modules/auth/session/session-revocation.store.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000001';
@@ -51,15 +50,7 @@ const findActiveSession = vi.fn<SessionRepository['findActiveById']>();
 const findActiveByUserId = vi.fn<SessionRepository['findActiveByUserId']>();
 const revokeOwned = vi.fn<SessionRepository['revokeOwned']>();
 const revokeOtherOwned = vi.fn<SessionRepository['revokeOtherOwned']>();
-
-const revokedDenylist = new Set<string>();
-const markRevoked = vi.fn<SessionRevocationStore['markRevoked']>((ids) => {
-  for (const id of ids) revokedDenylist.add(id);
-  return Promise.resolve();
-});
-const isRevoked = vi.fn<SessionRevocationStore['isRevoked']>((id) =>
-  Promise.resolve(revokedDenylist.has(id)),
-);
+const isRevokedOwned = vi.fn<SessionRepository['isRevokedOwned']>();
 
 let app: INestApplication | undefined;
 let baseUrl: string;
@@ -89,9 +80,8 @@ beforeAll(async () => {
       findActiveByUserId,
       revokeOwned,
       revokeOtherOwned,
+      isRevokedOwned,
     })
-    .overrideProvider(SessionRevocationStore)
-    .useValue({ markRevoked, isRevoked })
     .compile();
 
   app = configureApp(moduleRef.createNestApplication({ logger: false }));
@@ -100,14 +90,12 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  revokedDenylist.clear();
   findActiveUser.mockReset().mockResolvedValue(profile);
   findActiveSession.mockReset().mockResolvedValue(activeCurrentSession);
   findActiveByUserId.mockReset();
   revokeOwned.mockReset();
   revokeOtherOwned.mockReset();
-  markRevoked.mockClear();
-  isRevoked.mockClear();
+  isRevokedOwned.mockReset().mockResolvedValue(false);
 });
 
 afterAll(async () => {
@@ -166,7 +154,7 @@ describe('Account sessions endpoints (/api/auth/sessions)', () => {
     ]);
   });
 
-  it('revokes another session and immediately rejects its access token via denylist', async () => {
+  it('revokes another session of the caller', async () => {
     revokeOwned.mockResolvedValue({ count: 1 });
 
     const revokeRes = await fetch(`${baseUrl}/api/auth/sessions/${otherSessionId}`, {
@@ -177,15 +165,7 @@ describe('Account sessions endpoints (/api/auth/sessions)', () => {
     expect(revokeRes.status).toBe(200);
     const body: unknown = await revokeRes.json();
     expect(body).toEqual(RevokeAuthSessionResponseSchema.parse(body));
-    expect(markRevoked).toHaveBeenCalledExactlyOnceWith([otherSessionId]);
-
-    // Subsequent request using the revoked session's access token must fail immediately without DB lookup.
-    findActiveSession.mockClear();
-    const afterRevokeRes = await fetch(`${baseUrl}/api/auth/sessions`, {
-      headers: { authorization: `Bearer ${signAccess(otherSessionId)}` },
-    });
-    expect(afterRevokeRes.status).toBe(401);
-    expect(findActiveSession).not.toHaveBeenCalled();
+    expect(revokeOwned).toHaveBeenCalledExactlyOnceWith(otherSessionId, userId, expect.any(Date));
   });
 
   it('returns 404 auth.session_not_found when revoking a non-existent or foreign session', async () => {
@@ -200,7 +180,6 @@ describe('Account sessions endpoints (/api/auth/sessions)', () => {
     const body: unknown = await response.json();
     const parsed = AuthSessionNotFoundResponseSchema.parse(body);
     expect(parsed.code).toBe('auth.session_not_found');
-    expect(markRevoked).not.toHaveBeenCalled();
   });
 
   it('refuses revoking the current session and validates UUID params', async () => {
@@ -209,6 +188,8 @@ describe('Account sessions endpoints (/api/auth/sessions)', () => {
       headers: { authorization: `Bearer ${signAccess(currentSessionId)}` },
     });
     expect(currentRes.status).toBe(400);
+    expect(await currentRes.json()).toMatchObject({ statusCode: 400, code: 'request.invalid' });
+    expect(revokeOwned).not.toHaveBeenCalled();
 
     const invalidUuidRes = await fetch(`${baseUrl}/api/auth/sessions/not-a-uuid`, {
       method: 'DELETE',
@@ -230,7 +211,11 @@ describe('Account sessions endpoints (/api/auth/sessions)', () => {
     const body: unknown = await response.json();
     expect(body).toEqual(RevokeOtherAuthSessionsResponseSchema.parse(body));
     expect(body).toEqual({ revokedCount: 2 });
-    expect(markRevoked).toHaveBeenCalledExactlyOnceWith([otherSessionId, thirdSessionId]);
+    expect(revokeOtherOwned).toHaveBeenCalledExactlyOnceWith(
+      userId,
+      currentSessionId,
+      expect.any(Date),
+    );
 
     // Current session still works
     findActiveByUserId.mockResolvedValue([]);
