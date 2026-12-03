@@ -39,10 +39,13 @@ describe('pnpm openapi:export', () => {
       ),
     );
     expect(operations.sort()).toEqual([
+      'delete /api/auth/sessions Auth_revokeOtherSessions',
+      'delete /api/auth/sessions/{sessionId} Auth_revokeSession',
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
       'get /api/auth/me Auth_me',
+      'get /api/auth/sessions Auth_listSessions',
       'get /api/channels/{channelId}/messages Messages_list',
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
