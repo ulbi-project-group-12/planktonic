@@ -713,6 +713,49 @@ it('opens channels in a project created while localStorage refuses writes', asyn
   }
 });
 
+it('serves channel invitations from memory while localStorage refuses writes (UL-462)', async () => {
+  await postWorkspace({ name: 'Invite Storage Team', slug: 'invite-storage' });
+  await postProject('invite-storage', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/invite-storage';
+  const created = await fetch(`${base}/projects/WEB/channels`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'secret', type: 'PRIVATE' }),
+  });
+  const channel = ChannelResponseSchema.parse(await created.json());
+  const invites = `${base}/channels/${channel.id}/invites`;
+  const roster = ChannelMembersResponseSchema.parse(
+    await (await fetch(`${base}/channels/${channel.id}/members`)).json(),
+  );
+  const [first, second] = roster.inviteCandidates;
+  const invite = async (recipientId: string) => {
+    const response = await fetch(invites, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ recipientId }),
+    });
+    expect(response.status).toBe(201);
+    return ChannelInviteResponseSchema.parse(await response.json());
+  };
+  // Stored while storage still works: storage keeps it after the revocation below fails to save.
+  const revoked = await invite(first!.userId);
+
+  const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Quota exceeded', 'QuotaExceededError');
+  });
+  try {
+    expect((await fetch(`${invites}/${revoked.id}`, { method: 'DELETE' })).status).toBe(204);
+    expect((await fetch(`${invites}/${revoked.id}/accept`, { method: 'POST' })).status).toBe(404);
+
+    const unsaved = await invite(second!.userId);
+    const listed = (await (await fetch(invites)).json()) as { id: string }[];
+    expect(listed.map(({ id }) => id)).toEqual([unsaved.id]);
+    expect((await fetch(`${invites}/${unsaved.id}/accept`, { method: 'POST' })).status).toBe(200);
+  } finally {
+    setItem.mockRestore();
+  }
+});
+
 const MARIA_ID = '019a8f00-0000-7000-8000-000000000201';
 const DMITRY_ID = '019a8f00-0000-7000-8000-000000000202';
 const ADA_ID = '019a8f00-0000-7000-8000-000000000004';

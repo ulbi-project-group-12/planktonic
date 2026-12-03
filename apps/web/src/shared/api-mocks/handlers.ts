@@ -202,12 +202,15 @@ function loadMap<V>(key: string, fallback = new Map<string, V>()): Map<string, V
   }
 }
 
-function saveMap<V>(key: string, map: Map<string, V>): void {
-  if (typeof localStorage === 'undefined') return;
+/** Whether `map` reached localStorage; when not, the in-memory map still serves this page. */
+function saveMap<V>(key: string, map: Map<string, V>): boolean {
+  if (typeof localStorage === 'undefined') return false;
   try {
     localStorage.setItem(key, JSON.stringify([...map.entries()]));
+    return true;
   } catch {
-    // Storage full or blocked: the in-memory map still serves this page.
+    // Storage full or blocked.
+    return false;
   }
 }
 
@@ -954,14 +957,18 @@ function createChannelMemberHandlers(
   channels: Map<string, MockChannel>,
 ) {
   const rosters = loadMap<MockChannelMember[]>(CHANNEL_ROSTERS_KEY);
+  // Invitations are read from storage on every request so another tab's changes show up; once a
+  // write fails, storage is stale and the in-memory copy is the truth until a write succeeds.
   let cachedInvites = new Map<string, MockChannelInvite>();
-  const readInvites = () => loadMap(CHANNEL_INVITES_KEY, cachedInvites);
+  let invitesStored = true;
+  const readInvites = () =>
+    invitesStored ? loadMap(CHANNEL_INVITES_KEY, cachedInvites) : cachedInvites;
   const saveRosters = () => {
     saveMap(CHANNEL_ROSTERS_KEY, rosters);
   };
   const saveInvites = (invites: Map<string, MockChannelInvite>) => {
     cachedInvites = invites;
-    saveMap(CHANNEL_INVITES_KEY, invites);
+    invitesStored = saveMap(CHANNEL_INVITES_KEY, invites);
   };
   const people = [
     { userId: currentUser.id, name: currentUser.name },
