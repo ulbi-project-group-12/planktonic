@@ -83,7 +83,7 @@ export class WorkspaceRepository {
     currentRole: WsRole,
     actorId: string,
     canRemove: (actorRole: WsRole | null) => boolean,
-  ): Promise<'removed' | 'forbidden' | 'conflict'> {
+  ): Promise<{ handedOver: { channelId: string; userId: string }[] } | 'forbidden' | 'conflict'> {
     return this.prisma.$transaction(async (tx) => {
       // The PRIVATE channels the removed user administrates, locked before the memberships: every
       // channel transaction (invite, accept, update, send) locks the channel row first, so taking
@@ -130,8 +130,12 @@ export class WorkspaceRepository {
       await tx.channelMember.deleteMany({
         where: { userId, channel: { workspaceId, type: 'PRIVATE' } },
       });
+      // The members who became admin of a channel the removed user administrated (ADR-0002 §6),
+      // for the caller to tell after the commit.
+      const handedOver: { channelId: string; userId: string }[] = [];
       for (const channel of adminChannels) {
-        await handOverPrivateChannel(tx, workspaceId, channel);
+        const successorId = await handOverPrivateChannel(tx, workspaceId, channel);
+        if (successorId) handedOver.push({ channelId: channel.id, userId: successorId });
       }
       await tx.channelInvite.deleteMany({
         where: { channel: { workspaceId }, OR: [{ recipientId: userId }, { createdById: userId }] },
@@ -142,7 +146,7 @@ export class WorkspaceRepository {
         where: { workspaceId, createdById: userId, revokedAt: null, consumedAt: null },
         data: { revokedAt: new Date() },
       });
-      return 'removed';
+      return { handedOver };
     });
   }
 

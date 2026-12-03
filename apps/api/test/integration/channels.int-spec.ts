@@ -1689,7 +1689,27 @@ describe('removing the last admin of a private channel from the workspace (ADR-0
       ],
     });
 
-    expect((await removeFromWorkspace(member.id)).status).toBe(204);
+    // A second private channel of `member` where another admin stays: nothing is handed over.
+    const shared = await createChannel(member.id, { name: 'Shared', type: 'PRIVATE' });
+    await stand.prisma.channelMember.create({
+      data: { channelId: shared.id, userId: DEFAULT_AUTHOR_ID, role: ChannelRole.ADMIN },
+    });
+
+    const publish = vi.spyOn(stand.apps[0]!.get(RealtimeService), 'publish');
+    try {
+      expect((await removeFromWorkspace(member.id)).status).toBe(204);
+      // Only the new admin hears that the channel changed (their tabs refetch it), after the
+      // commit, like a promotion through the roster.
+      expect(publish.mock.calls.filter(([, event]) => event === 'channel:changed')).toEqual([
+        [
+          `user:${wsMember.id}`,
+          'channel:changed',
+          { workspaceSlug: 'team', channelId: channel.id },
+        ],
+      ]);
+    } finally {
+      publish.mockRestore();
+    }
 
     expect(
       await stand.prisma.channelMember.findMany({

@@ -218,7 +218,7 @@ describe('WorkspaceService.removeMember', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('ADMIN');
-    removeMember.mockResolvedValue('removed');
+    removeMember.mockResolvedValue({ handedOver: [] });
 
     await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
     expect(getWorkspaceRole).toHaveBeenCalledExactlyOnceWith({ id: targetId }, workspace.id);
@@ -247,7 +247,7 @@ describe('WorkspaceService.removeMember', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue('removed');
+    removeMember.mockResolvedValue({ handedOver: [] });
     // `channel-never` is a private channel of the workspace the member never could read: it must
     // not appear in the event.
     setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-dm', 'channel-never']);
@@ -257,7 +257,7 @@ describe('WorkspaceService.removeMember', () => {
     removeMember.mockImplementation(() => {
       // The before-set is read before the removal runs.
       expect(setupResult.listAllReadableChannelIds).toHaveBeenCalledOnce();
-      return Promise.resolve('removed');
+      return Promise.resolve({ handedOver: [] });
     });
 
     await service.removeMember(input.slug, userId, targetId);
@@ -270,6 +270,38 @@ describe('WorkspaceService.removeMember', () => {
     );
   });
 
+  it("tells each member who got a removed admin's channel role, after the removal", async () => {
+    const setupResult = setup();
+    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    removeMember.mockImplementation(() => {
+      expect(setupResult.publish).not.toHaveBeenCalled();
+      return Promise.resolve({
+        handedOver: [
+          { channelId: 'channel-a', userId: 'successor-a' },
+          { channelId: 'channel-b', userId: 'successor-b' },
+        ],
+      });
+    });
+
+    await service.removeMember(input.slug, userId, targetId);
+
+    expect(setupResult.publish.mock.calls).toEqual([
+      [
+        'user:successor-a',
+        'channel:changed',
+        { workspaceSlug: input.slug, channelId: 'channel-a' },
+      ],
+      [
+        'user:successor-b',
+        'channel:changed',
+        { workspaceSlug: input.slug, channelId: 'channel-b' },
+      ],
+    ]);
+  });
+
   it('only logs when the lost channels cannot be worked out: access does not depend on it', async () => {
     const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const setupResult = setup();
@@ -277,7 +309,7 @@ describe('WorkspaceService.removeMember', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue('removed');
+    removeMember.mockResolvedValue({ handedOver: [] });
     setupResult.listChannelIds.mockRejectedValue(new Error('db down'));
 
     await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
@@ -293,7 +325,7 @@ describe('WorkspaceService.removeMember', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue('removed');
+    removeMember.mockResolvedValue({ handedOver: [] });
     setupResult.listDirectMessageIds.mockImplementation(() => {
       expect(removeMember).toHaveBeenCalledOnce();
       return Promise.resolve(['dm-1', 'dm-2']);
@@ -318,7 +350,7 @@ describe('WorkspaceService.removeMember', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue('removed');
+    removeMember.mockResolvedValue({ handedOver: [] });
     setupResult.listDirectMessageIds.mockRejectedValue(new Error('db down'));
 
     await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
