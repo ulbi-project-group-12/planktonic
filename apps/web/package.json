@@ -30,6 +30,7 @@
     "react-dom": "catalog:",
     "react-hook-form": "catalog:",
     "react-markdown": "catalog:",
+    "react-virtuoso": "catalog:",
     "rehype-sanitize": "catalog:",
     "remark-gfm": "catalog:",
     "socket.io-client": "catalog:",

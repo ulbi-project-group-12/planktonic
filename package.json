@@ -29,6 +29,7 @@
     "db:migrate": "pnpm --filter @app/api db:migrate",
     "db:migrate:dev": "pnpm --filter @app/api db:migrate:dev",
     "db:seed": "pnpm --filter @app/api db:seed",
+    "db:seed:long-history": "pnpm --filter @app/api db:seed:long-history",
     "demo:walk": "node tools/demo-walk/walk.mjs",
     "check:all": "pnpm format:check && pnpm check:pins && pnpm lint:root && pnpm check:api && turbo run lint typecheck test build && pnpm check:name && pnpm test:root && pnpm --filter @app/web lint:fsd && pnpm --filter @app/web build-storybook"
   },

@@ -1,0 +1,74 @@
+{
+  "lib": "virtuoso",
+  "run": 1,
+  "open": {
+    "openMs": 144,
+    "visibleFirstSeq": "4986",
+    "visibleLastSeq": "5000",
+    "domRows": 15,
+    "pagesLoaded": 1,
+    "prependDriftsPx": [],
+    "longTaskCount": 1,
+    "longTaskTotalMs": 87,
+    "framesTotal": 0,
+    "framesOver32ms": 0,
+    "frameMaxMs": 0
+  },
+  "prepends": [
+    {
+      "ok": true,
+      "driftPx": [0],
+      "loadedSeqCount": 200,
+      "visibleFirstSeq": "4895"
+    },
+    {
+      "ok": true,
+      "driftPx": [0],
+      "loadedSeqCount": 300,
+      "visibleFirstSeq": "4794"
+    },
+    {
+      "ok": true,
+      "driftPx": [0],
+      "loadedSeqCount": 400,
+      "visibleFirstSeq": "4694"
+    },
+    {
+      "ok": true,
+      "driftPx": [0],
+      "loadedSeqCount": 500,
+      "visibleFirstSeq": "4596"
+    },
+    {
+      "ok": true,
+      "driftPx": [0],
+      "loadedSeqCount": 600,
+      "visibleFirstSeq": "4495"
+    }
+  ],
+  "afterTest": {
+    "openMs": 144,
+    "visibleFirstSeq": "4522",
+    "visibleLastSeq": "4539",
+    "domRows": 18,
+    "pagesLoaded": 6,
+    "prependDriftsPx": [0, 0, 0, 0, 0],
+    "longTaskCount": 1,
+    "longTaskTotalMs": 87,
+    "framesTotal": 174,
+    "framesOver32ms": 7,
+    "frameMaxMs": 33.5
+  },
+  "historyWalk": {
+    "reachedStart": true,
+    "steps": 44,
+    "stalledAt": null,
+    "duplicates": false,
+    "minSeq": 1,
+    "maxSeq": 5000,
+    "count": 5000,
+    "gapless": true
+  },
+  "consoleErrors": [],
+  "finishedAt": "2026-12-03T17:25:36.704Z"
+}
