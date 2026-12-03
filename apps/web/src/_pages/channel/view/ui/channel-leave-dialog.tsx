@@ -13,6 +13,11 @@ interface ChannelLeaveDialogProps {
   channelId: string;
 }
 
+function isOnChannel(workspaceSlug: string, channelId: string): boolean {
+  const current = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  return current === routes.channel(workspaceSlug, channelId).toLowerCase();
+}
+
 export function ChannelLeaveDialog({ workspaceSlug, channelId }: ChannelLeaveDialogProps) {
   const t = useTranslations('channel.leave');
   const tCommon = useTranslations('common.actions');
@@ -21,7 +26,10 @@ export function ChannelLeaveDialog({ workspaceSlug, channelId }: ChannelLeaveDia
   const leave = useLeaveChannel({
     onLeft: () => {
       setOpen(false);
-      router.replace(routes.workspace(workspaceSlug));
+      // Runs even after this page unmounted: redirect only while the browser is still on the
+      // channel that was left, read now rather than from a render, so a user who went elsewhere
+      // during a slow request stays where they are.
+      if (isOnChannel(workspaceSlug, channelId)) router.replace(routes.workspace(workspaceSlug));
     },
   });
   // A 404 means the user is already out of the channel: no failure to report.

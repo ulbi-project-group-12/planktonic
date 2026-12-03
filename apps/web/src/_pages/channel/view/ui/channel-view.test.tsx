@@ -75,6 +75,8 @@ const view = (channelId = CHANNEL_ID) => <ChannelView workspaceSlug={SLUG} chann
 describe('ChannelView', () => {
   beforeEach(async () => {
     replace.mockClear();
+    // The leave redirect checks that the browser is still on the channel that was left.
+    window.history.replaceState(null, '', `/workspaces/${SLUG}/channels/${CHANNEL_ID}`);
     sessionStore.setState({ accessToken: undefined });
     await postWorkspace({ name: 'Alpha Team', slug: SLUG });
     await postProject({ name: 'Web Project', key: KEY });
@@ -616,6 +618,55 @@ describe('ChannelView', () => {
     await waitFor(() => {
       expect(replace).toHaveBeenCalledWith(`/workspaces/${SLUG}`);
     });
+  });
+
+  it('does not redirect a user who navigated away while the leave was in flight', async () => {
+    const channelUrl = `*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`;
+    let releaseResponse = () => {};
+    const responseHeld = new Promise<void>((resolve) => {
+      releaseResponse = resolve;
+    });
+    const leave = vi.fn(async () => {
+      await responseHeld;
+      return new HttpResponse(null, { status: 204 });
+    });
+    server.use(
+      http.get(channelUrl, () =>
+        leave.mock.calls.length
+          ? new HttpResponse(null, { status: 404 })
+          : HttpResponse.json({
+              id: CHANNEL_ID,
+              name: 'Private discussion',
+              description: '',
+              type: 'PRIVATE',
+              archivedAt: null,
+              canManageChannel: false,
+            }),
+      ),
+      http.post(`${channelUrl}/leave`, leave),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view());
+    await user.click(await screen.findByRole('button', { name: 'Leave channel' }));
+    const dialog = within(
+      screen.getByRole('dialog', { name: 'Are you sure you want to leave this channel?' }),
+    );
+    try {
+      await user.click(dialog.getByRole('button', { name: 'Leave' }));
+      await waitFor(() => {
+        expect(leave).toHaveBeenCalledTimes(1);
+      });
+      // The user opened another page of the workspace before the answer came.
+      window.history.pushState(null, '', `/workspaces/${SLUG}/members`);
+    } finally {
+      releaseResponse();
+    }
+
+    expect(
+      await screen.findByRole('heading', { name: 'Channel not found or no access' }),
+    ).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('treats a 404 on leave as already left, without a failure alert', async () => {
