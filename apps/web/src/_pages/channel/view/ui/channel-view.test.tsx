@@ -17,6 +17,9 @@ import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
 
+const replace = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
+
 const SLUG = 'chan-view';
 const KEY = 'WEB';
 const CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
@@ -71,6 +74,7 @@ const view = (channelId = CHANNEL_ID) => <ChannelView workspaceSlug={SLUG} chann
 
 describe('ChannelView', () => {
   beforeEach(async () => {
+    replace.mockClear();
     sessionStore.setState({ accessToken: undefined });
     await postWorkspace({ name: 'Alpha Team', slug: SLUG });
     await postProject({ name: 'Web Project', key: KEY });
@@ -547,10 +551,78 @@ describe('ChannelView', () => {
     } finally {
       releaseResponse();
     }
-    expect(
-      await screen.findByRole('heading', { name: 'Channel not found or no access' }),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith(`/workspaces/${SLUG}`);
+    });
+    expect(replace).toHaveBeenCalledTimes(1);
     expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a 404 on leave as already left, without a failure alert', async () => {
+    const channelUrl = `*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`;
+    server.use(
+      http.get(channelUrl, () =>
+        HttpResponse.json({
+          id: CHANNEL_ID,
+          name: 'Private discussion',
+          description: '',
+          type: 'PRIVATE',
+          archivedAt: null,
+          canManageChannel: false,
+        }),
+      ),
+      http.post(`${channelUrl}/leave`, () =>
+        HttpResponse.json(
+          { statusCode: 404, code: 'channel.not_found', message: 'Channel not found' },
+          { status: 404 },
+        ),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view());
+    await user.click(await screen.findByRole('button', { name: 'Leave channel' }));
+    const dialog = within(
+      screen.getByRole('dialog', { name: 'Are you sure you want to leave this channel?' }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Leave' }));
+
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith(`/workspaces/${SLUG}`);
+    });
+    expect(screen.queryByText('Couldn’t leave the channel. Try again.')).not.toBeInTheDocument();
+  });
+
+  it('reports a failed leave and stays on the channel', async () => {
+    const channelUrl = `*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`;
+    server.use(
+      http.get(channelUrl, () =>
+        HttpResponse.json({
+          id: CHANNEL_ID,
+          name: 'Private discussion',
+          description: '',
+          type: 'PRIVATE',
+          archivedAt: null,
+          canManageChannel: false,
+        }),
+      ),
+      http.post(`${channelUrl}/leave`, () => new HttpResponse(null, { status: 500 })),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view());
+    await user.click(await screen.findByRole('button', { name: 'Leave channel' }));
+    const dialog = within(
+      screen.getByRole('dialog', { name: 'Are you sure you want to leave this channel?' }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Leave' }));
+
+    expect(await dialog.findByText('Couldn’t leave the channel. Try again.')).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+    // The modal hides the page from the accessibility tree; the channel heading is still rendered.
+    expect(
+      screen.getByRole('heading', { name: 'Private discussion', hidden: true }),
+    ).toBeInTheDocument();
   });
 
   it('shows the channel name, workspace caption and description', async () => {

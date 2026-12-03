@@ -902,6 +902,134 @@ describe('POST /api/workspaces/:slug/channels/:channelId/leave', () => {
     expect(await stand.prisma.channelMember.count({ where: { channelId: channel.id } })).toBe(0);
     expect(await stand.prisma.channelInvite.count({ where: { channelId: channel.id } })).toBe(0);
   });
+
+  it('leaves only a private project channel of this workspace that the caller is in', async () => {
+    const { member, wsMember, channel, path } = await setupInvite();
+    const outsider = await createUser('stranger');
+    expect((await api(member.id, path, { body: {} })).status).toBe(200);
+    const leave = (userId: string | null, channelId = channel.id, slug = 'team') =>
+      api(userId, `${byId(channelId, slug)}/leave`, { method: 'POST' });
+
+    expect((await leave(null)).status).toBe(401);
+    for (const response of [
+      await leave(outsider.id),
+      await leave(wsMember.id),
+      await leave(member.id, channel.id, 'other-team'),
+      await leave(member.id, randomUUIDv7()),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: 'channel.not_found' });
+    }
+    expect(await stand.prisma.channelMember.count({ where: { channelId: channel.id } })).toBe(2);
+
+    // PUBLIC membership is the project's and a DM is fixed at creation (ADR-0002 §6): neither
+    // has a leave, and the endpoint answers for them as for a channel it does not know.
+    const general = await createChannel(DEFAULT_AUTHOR_ID);
+    const dm = await openDirectMessage(DEFAULT_AUTHOR_ID, member.id);
+    for (const channelId of [general.id, dm]) {
+      const response = await leave(member.id, channelId);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: 'channel.not_found' });
+      expect((await api(member.id, byId(channelId))).status).toBe(200);
+    }
+  });
+
+  it('keeps the roles when another active admin stays', async () => {
+    const { member, project, wsMember } = await setupProject();
+    const channel = await createChannel(DEFAULT_AUTHOR_ID, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: wsMember.id, role: ProjectRole.MEMBER },
+    });
+    await stand.prisma.channelMember.createMany({
+      data: [
+        {
+          channelId: channel.id,
+          userId: wsMember.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(1_000),
+        },
+        {
+          channelId: channel.id,
+          userId: member.id,
+          role: ChannelRole.ADMIN,
+          createdAt: new Date(2_000),
+        },
+      ],
+    });
+
+    const response = await api(DEFAULT_AUTHOR_ID, `${byId(channel.id)}/leave`, { method: 'POST' });
+    expect(response.status).toBe(204);
+    expect(
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: channel.id },
+        select: { userId: true, role: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ).toEqual([
+      { userId: wsMember.id, role: ChannelRole.MEMBER },
+      { userId: member.id, role: ChannelRole.ADMIN },
+    ]);
+  });
+
+  it('leaves an archived channel, handing the last admin role on inside the archive', async () => {
+    const { member } = await setupProject();
+    const channel = await createChannel(DEFAULT_AUTHOR_ID, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.channelMember.create({
+      data: { channelId: channel.id, userId: member.id, role: ChannelRole.MEMBER },
+    });
+    const archive = await api(DEFAULT_AUTHOR_ID, byId(channel.id), {
+      method: 'PATCH',
+      body: { archived: true },
+    });
+    expect(archive.status).toBe(200);
+    const { archivedAt } = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: channel.id },
+    });
+    const leave = (userId: string) => api(userId, `${byId(channel.id)}/leave`, { method: 'POST' });
+
+    expect((await leave(DEFAULT_AUTHOR_ID)).status).toBe(204);
+    expect(
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: channel.id },
+        select: { userId: true, role: true },
+      }),
+    ).toEqual([{ userId: member.id, role: ChannelRole.ADMIN }]);
+
+    expect((await leave(member.id)).status).toBe(204);
+    expect(await stand.prisma.channelMember.count({ where: { channelId: channel.id } })).toBe(0);
+    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(stored.archivedAt).toEqual(archivedAt);
+  });
+
+  it('lets a member who left come back only through a new invitation', async () => {
+    const { member, channel, invite, path } = await setupInvite();
+    expect((await api(member.id, path, { body: {} })).status).toBe(200);
+    const left = await api(member.id, `${byId(channel.id)}/leave`, { method: 'POST' });
+    expect(left.status).toBe(204);
+
+    const reused = await api(member.id, path, { body: {} });
+    expect(reused.status).toBe(404);
+    expect(await reused.json()).toMatchObject({ code: 'invite.not_found' });
+    expect((await api(member.id, byId(channel.id))).status).toBe(404);
+
+    const created = await api(DEFAULT_AUTHOR_ID, `${byId(channel.id)}/invites`, {
+      body: { recipientId: member.id },
+    });
+    expect(created.status).toBe(201);
+    const next = ChannelInviteResponseSchema.parse(await created.json());
+    expect(next.id).not.toBe(invite.id);
+    const accepted = await api(member.id, `${byId(channel.id)}/invites/${next.id}/accept`, {
+      body: {},
+    });
+    expect(accepted.status).toBe(200);
+    expect((await api(member.id, byId(channel.id))).status).toBe(200);
+    expect(
+      await stand.prisma.channelMember.findUnique({
+        where: { channelId_userId: { channelId: channel.id, userId: member.id } },
+        select: { role: true },
+      }),
+    ).toEqual({ role: ChannelRole.MEMBER });
+  });
 });
 
 describe('private channel boundary on the channel endpoints (ADR-0002 §4)', () => {

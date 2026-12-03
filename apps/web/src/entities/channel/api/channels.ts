@@ -130,12 +130,24 @@ export function useChannelMembers(slug: string, channelId: string, enabled: bool
   return useChannelListMembers(slug, channelId, { query: { enabled, staleTime: 0 } });
 }
 
+/**
+ * Leaves a PRIVATE channel (UL-463). A 404 means the caller is no longer in it (removed, or left
+ * in another tab), which is the outcome they asked for: the caches are tidied as after a success.
+ * The tidy-up is not awaited, so the caller's own callbacks run while its page is still mounted.
+ */
 export function useLeaveChannel() {
   const queryClient = useQueryClient();
+  const tidy = (channelId: string) => {
+    void applyChannelRemoved(queryClient, { channelIds: [channelId] });
+  };
   return useChannelLeave({
     mutation: {
-      onSuccess: (_, { channelId }) =>
-        applyChannelRemoved(queryClient, { channelIds: [channelId] }),
+      onSuccess: (_, { channelId }) => {
+        tidy(channelId);
+      },
+      onError: (error, { channelId }) => {
+        if (hasApiStatus(error, 404)) tidy(channelId);
+      },
     },
   });
 }
