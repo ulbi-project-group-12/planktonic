@@ -11,6 +11,8 @@ import type { HttpResponseResolver, PathParams, RequestHandlerOptions } from 'ms
 
 import { ErrorCode } from './models';
 import type {
+  AuthListSessions200Item,
+  AuthListSessions401,
   AuthLogin200,
   AuthLogin400,
   AuthLogin401,
@@ -33,6 +35,12 @@ import type {
   AuthRequestEmailLink429,
   AuthRequestEmailLink503,
   AuthRequestEmailLinkBody,
+  AuthRevokeOtherSessions200,
+  AuthRevokeOtherSessions401,
+  AuthRevokeSession200,
+  AuthRevokeSession400,
+  AuthRevokeSession401,
+  AuthRevokeSession404,
   AuthVerifyEmailLink200,
   AuthVerifyEmailLink400,
   AuthVerifyEmailLink429,
@@ -550,6 +558,118 @@ export const getAuthVerifyEmailLinkResponseMock503 = (
     },
     undefined,
   ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthListSessionsResponseMock = (): AuthListSessions200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    browser: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    os: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+    signedInAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    lastActiveAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    isCurrent: faker.datatype.boolean(),
+  }));
+
+export const getAuthListSessionsResponseMock200 = (): AuthListSessions200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    browser: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    os: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+    signedInAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    lastActiveAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    isCurrent: faker.datatype.boolean(),
+  }));
+
+export const getAuthListSessionsResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthListSessions401, object>> = {},
+): AuthListSessions401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthRevokeOtherSessionsResponseMock = (
+  overrideResponse: Partial<Extract<AuthRevokeOtherSessions200, object>> = {},
+): AuthRevokeOtherSessions200 => ({
+  revokedCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthRevokeOtherSessionsResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthRevokeOtherSessions200, object>> = {},
+): AuthRevokeOtherSessions200 => ({
+  revokedCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthRevokeOtherSessionsResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthRevokeOtherSessions401, object>> = {},
+): AuthRevokeOtherSessions401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthRevokeSessionResponseMock = (
+  overrideResponse: Partial<Extract<AuthRevokeSession200, object>> = {},
+): AuthRevokeSession200 => ({ ...overrideResponse });
+
+export const getAuthRevokeSessionResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthRevokeSession200, object>> = {},
+): AuthRevokeSession200 => ({ ...overrideResponse });
+
+export const getAuthRevokeSessionResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthRevokeSession400, object>> = {},
+): AuthRevokeSession400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthRevokeSessionResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthRevokeSession401, object>> = {},
+): AuthRevokeSession401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthRevokeSessionResponseMock404 = (
+  overrideResponse: Partial<Extract<AuthRevokeSession404, object>> = {},
+): AuthRevokeSession404 => ({
+  statusCode: faker.helpers.arrayElement([404] as const),
+  code: faker.helpers.arrayElement(['auth.session_not_found'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
@@ -3860,6 +3980,270 @@ export const getAuthVerifyEmailLinkMockHandler503 = (
             : overrideResponse
           : getAuthVerifyEmailLinkResponseMock503(),
         { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthListSessionsMockHandler = (
+  overrideResponse?:
+    | AuthListSessions200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthListSessions200Item[]> | AuthListSessions200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/sessions',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthListSessionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthListSessionsMockHandler200 = (
+  overrideResponse?:
+    | AuthListSessions200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthListSessions200Item[]> | AuthListSessions200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/sessions',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthListSessionsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthListSessionsMockHandler401 = (
+  overrideResponse?:
+    | AuthListSessions401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthListSessions401> | AuthListSessions401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/sessions',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthListSessionsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRevokeOtherSessionsMockHandler = (
+  overrideResponse?:
+    | AuthRevokeOtherSessions200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthRevokeOtherSessions200> | AuthRevokeOtherSessions200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/auth/sessions',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRevokeOtherSessionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRevokeOtherSessionsMockHandler200 = (
+  overrideResponse?:
+    | AuthRevokeOtherSessions200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthRevokeOtherSessions200> | AuthRevokeOtherSessions200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/auth/sessions',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRevokeOtherSessionsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRevokeOtherSessionsMockHandler401 = (
+  overrideResponse?:
+    | AuthRevokeOtherSessions401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthRevokeOtherSessions401> | AuthRevokeOtherSessions401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/auth/sessions',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRevokeOtherSessionsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRevokeSessionMockHandler = (
+  overrideResponse?:
+    | AuthRevokeSession200
+    | ((
+        info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0],
+      ) => Promise<AuthRevokeSession200> | AuthRevokeSession200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ sessionId: string }>(
+    '*/api/auth/sessions/:sessionId',
+    async (info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRevokeSessionResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRevokeSessionMockHandler200 = (
+  overrideResponse?:
+    | AuthRevokeSession200
+    | ((
+        info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0],
+      ) => Promise<AuthRevokeSession200> | AuthRevokeSession200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ sessionId: string }>(
+    '*/api/auth/sessions/:sessionId',
+    async (info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRevokeSessionResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRevokeSessionMockHandler400 = (
+  overrideResponse?:
+    | AuthRevokeSession400
+    | ((
+        info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0],
+      ) => Promise<AuthRevokeSession400> | AuthRevokeSession400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ sessionId: string }>(
+    '*/api/auth/sessions/:sessionId',
+    async (info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRevokeSessionResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRevokeSessionMockHandler401 = (
+  overrideResponse?:
+    | AuthRevokeSession401
+    | ((
+        info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0],
+      ) => Promise<AuthRevokeSession401> | AuthRevokeSession401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ sessionId: string }>(
+    '*/api/auth/sessions/:sessionId',
+    async (info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRevokeSessionResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRevokeSessionMockHandler404 = (
+  overrideResponse?:
+    | AuthRevokeSession404
+    | ((
+        info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0],
+      ) => Promise<AuthRevokeSession404> | AuthRevokeSession404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ sessionId: string }>(
+    '*/api/auth/sessions/:sessionId',
+    async (info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRevokeSessionResponseMock404(),
+        { status: 404 },
       );
     },
     options,
@@ -7723,6 +8107,9 @@ export const getApiMock = () => [
   getAuthLogoutMockHandler(),
   getAuthRequestEmailLinkMockHandler(),
   getAuthVerifyEmailLinkMockHandler(),
+  getAuthListSessionsMockHandler(),
+  getAuthRevokeOtherSessionsMockHandler(),
+  getAuthRevokeSessionMockHandler(),
   getChannelCreateMockHandler(),
   getChannelListMockHandler(),
   getChannelCreateInviteMockHandler(),

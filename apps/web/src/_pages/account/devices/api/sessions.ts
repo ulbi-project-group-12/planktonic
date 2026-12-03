@@ -1,34 +1,31 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AuthSession } from '@app/contracts';
-import { apiFetch, hasApiStatus } from '@/shared/api';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  authRevokeOtherSessions,
+  authRevokeSession,
+  getAuthListSessionsQueryKey,
+  hasApiStatus,
+  useAuthListSessions,
+  type AuthListSessions200Item,
+} from '@/shared/api';
 
-/**
- * The session shape is the draft contract in `@app/contracts`. The fetchers below are written by
- * hand only until UL-157 adds the endpoints to the API: then OpenAPI describes them and the
- * generated hooks replace this file.
- */
-export type { AuthSession };
+export type AuthSession = AuthListSessions200Item;
 
 export function getAuthSessionsQueryKey() {
-  return ['auth', 'sessions'] as const;
-}
-
-async function fetchAuthSessions(): Promise<AuthSession[]> {
-  return apiFetch<AuthSession[]>('/api/auth/sessions');
+  return getAuthListSessionsQueryKey();
 }
 
 export function useAuthSessions() {
-  return useQuery({ queryKey: getAuthSessionsQueryKey(), queryFn: fetchAuthSessions });
+  return useAuthListSessions();
 }
 
 function useInvalidateSessions() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: getAuthSessionsQueryKey() });
+  return () => queryClient.invalidateQueries({ queryKey: getAuthListSessionsQueryKey() });
 }
 
 async function terminateSession(sessionId: string): Promise<void> {
   try {
-    await apiFetch(`/api/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+    await authRevokeSession(sessionId);
   } catch (error) {
     // Already ended (from another device, or expired): that is what the user asked for.
     if (!hasApiStatus(error, 404)) throw error;
@@ -45,7 +42,7 @@ export function useTerminateSession() {
 export function useTerminateOtherSessions() {
   const invalidate = useInvalidateSessions();
   return useMutation({
-    mutationFn: () => apiFetch('/api/auth/sessions', { method: 'DELETE' }),
+    mutationFn: () => authRevokeOtherSessions(),
     onSettled: invalidate,
   });
 }

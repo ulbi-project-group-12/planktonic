@@ -5,6 +5,8 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './authListSessions200Item';
+export * from './authListSessions401';
 export * from './authLogin200';
 export * from './authLogin400';
 export * from './authLogin400Code';
@@ -60,6 +62,17 @@ export * from './authRequestEmailLink429Code';
 export * from './authRequestEmailLink429StatusCode';
 export * from './authRequestEmailLink503';
 export * from './authRequestEmailLinkBody';
+export * from './authRevokeOtherSessions200';
+export * from './authRevokeOtherSessions401';
+export * from './authRevokeSession200';
+export * from './authRevokeSession400';
+export * from './authRevokeSession400Code';
+export * from './authRevokeSession400IssuesItem';
+export * from './authRevokeSession400StatusCode';
+export * from './authRevokeSession401';
+export * from './authRevokeSession404';
+export * from './authRevokeSession404Code';
+export * from './authRevokeSession404StatusCode';
 export * from './authVerifyEmailLink200';
 export * from './authVerifyEmailLink400';
 export * from './authVerifyEmailLink429';
