@@ -5,8 +5,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { apiError } from '../../../core/errors/api-error.js';
 import { AccessTokenVerifier } from '../access-token.verifier.js';
 import type { AuthRequest } from '../auth.request.js';
+import { ALLOW_UNVERIFIED_EMAIL_KEY } from '../decorators/allow-unverified-email.decorator.js';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
 
 @Injectable()
@@ -30,6 +32,18 @@ export class AuthGuard implements CanActivate {
     const access = await this.verifier.verify(token);
     if (!access) {
       throw new UnauthorizedException();
+    }
+
+    // UL-158: an account that has not confirmed its address gets the confirmation routes and
+    // the profile, nothing else. Without this the gate would be cosmetic: the same routes are
+    // one curl away. The check reads the user row fresh on every request (the verifier does),
+    // so spending the letter's token unlocks the account with the very next one.
+    if (!access.user.emailVerified) {
+      const allowUnverified = this.reflector.getAllAndOverride<boolean>(
+        ALLOW_UNVERIFIED_EMAIL_KEY,
+        [context.getHandler(), context.getClass()],
+      );
+      if (!allowUnverified) throw apiError(403, 'auth.email_not_verified');
     }
 
     request.user = access.user;

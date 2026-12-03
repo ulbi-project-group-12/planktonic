@@ -271,6 +271,7 @@ it('returns the current user', async () => {
     email: 'ada@example.com',
     tz: 'Europe/Berlin',
     locale: null,
+    emailVerified: true,
   });
 });
 
@@ -301,8 +302,8 @@ it('updates the current user and refuses a zone outside the IANA list', async ()
   expect(await fresh.json()).toMatchObject({ name: 'Ada', tz: 'Europe/Berlin' });
 });
 
-// Email verification is mocked by hand until UL-158 adds the endpoints to the OpenAPI schema.
-// Token state lives in memory for the whole test file (like the workspace list), so each test
+// Email verification is mocked by hand: the generated factories answer random data, and the
+// screens need deterministic outcomes. Token state lives in memory for the whole test file (like the workspace list), so each test
 // below relies on its own token or its own resend session key.
 function postVerifyEmail(body: unknown): Promise<Response> {
   return fetch('http://api.example.invalid/api/auth/verify-email', {
@@ -348,8 +349,8 @@ it('answers 400 with a token issue when the token is missing', async () => {
 
 it('resends the letter and reports the wait before the next one', async () => {
   const response = await postResend('session-one');
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ resendAfterSec: 60 });
+  expect(response.status).toBe(202);
+  expect(await response.json()).toEqual({ resendAfterSeconds: 60 });
 });
 
 it('limits the resend frequency per session and says how long to wait', async () => {
@@ -359,13 +360,13 @@ it('limits the resend frequency per session and says how long to wait', async ()
   expect(limited.status).toBe(429);
   const body: unknown = await limited.json();
   expect(body).toMatchObject({ statusCode: 429 });
-  expect((body as { retryAfterSec: number }).retryAfterSec).toBeGreaterThan(0);
-  expect((body as { retryAfterSec: number }).retryAfterSec).toBeLessThanOrEqual(60);
+  expect((body as { retryAfterSeconds: number }).retryAfterSeconds).toBeGreaterThan(0);
+  expect((body as { retryAfterSeconds: number }).retryAfterSeconds).toBeLessThanOrEqual(60);
 });
 
 it('does not share the resend limit between sessions', async () => {
   const response = await postResend('session-three');
-  expect(response.status).toBe(200);
+  expect(response.status).toBe(202);
 });
 
 // Project mocks mirror the UL-146 contract: the list is a bare array and the create right

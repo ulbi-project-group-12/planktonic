@@ -13,6 +13,16 @@ const profile = {
   email: 'ada@example.com',
   tz: 'Europe/Moscow',
   locale: null,
+  emailVerified: true,
+};
+/** The same profile as the database row the repository returns (the timestamp, not the flag). */
+const storedProfile = {
+  id: profile.id,
+  name: profile.name,
+  email: profile.email,
+  tz: profile.tz,
+  locale: profile.locale,
+  emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
 };
 const updateProfile = vi.fn<UsersRepository['updateProfile']>();
 
@@ -43,7 +53,7 @@ beforeAll(async () => {
 beforeEach(() => {
   updateProfile
     .mockReset()
-    .mockImplementation((id, patch) => Promise.resolve({ ...profile, ...patch, id }));
+    .mockImplementation((id, patch) => Promise.resolve({ ...storedProfile, ...patch, id }));
 });
 
 afterAll(async () => {

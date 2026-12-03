@@ -94,6 +94,9 @@ export async function resetData(prisma: PrismaClient, redis: TestRedis): Promise
       name: 'test-user',
       email: 'test-user@users.invalid',
       passwordHash: '!',
+      // The stand's default user is confirmed: its address cannot receive letters, and most
+      // specs exercise what a confirmed user does. The UL-158 spec arranges its own users.
+      emailVerifiedAt: new Date(),
     },
   });
   await redis.flushDb();

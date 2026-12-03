@@ -1,4 +1,4 @@
-import { type ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { type ExecutionContext, HttpException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AccessTokenVerifier } from '../access-token.verifier.js';
 import { AuthRepository } from '../auth.repository.js';
 import type { AuthRequest } from '../auth.request.js';
+import { AllowUnverifiedEmail } from '../decorators/allow-unverified-email.decorator.js';
 import { Public } from '../decorators/public.decorator.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { AuthGuard } from './auth.guard.js';
@@ -13,12 +14,23 @@ import { AuthGuard } from './auth.guard.js';
 const secret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000004';
 const sessionId = '019a8f00-0000-7000-8000-000000000005';
-const profile = {
+/** The user row as the repository returns it: a confirmed account. */
+const row = {
   id: userId,
   name: 'Ada',
   email: 'ada@example.com',
   tz: 'Europe/Berlin',
   locale: null,
+  emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+};
+/** The profile the guard attaches (UL-158: the verified flag, not its timestamp). */
+const profile = {
+  id: row.id,
+  name: row.name,
+  email: row.email,
+  tz: row.tz,
+  locale: row.locale,
+  emailVerified: true,
 };
 const session = {
   id: sessionId,
@@ -54,6 +66,9 @@ class TestController {
   publicRoute() {}
 
   protectedRoute() {}
+
+  @AllowUnverifiedEmail()
+  unverifiedAllowedRoute() {}
 }
 
 function requestWithToken(token?: string, route: keyof TestController = 'protectedRoute') {
@@ -93,7 +108,7 @@ describe('AuthGuard.canActivate', () => {
 
   it('attaches the active account profile for a valid token and session', async () => {
     const { guard, jwt, findActiveById, findActiveSessionById } = await setup();
-    findActiveById.mockResolvedValue(profile);
+    findActiveById.mockResolvedValue(row);
     findActiveSessionById.mockResolvedValue(session);
     const token = jwt.sign({ sub: userId, sid: sessionId }, { expiresIn: '15m' });
 
@@ -162,5 +177,35 @@ describe('AuthGuard.canActivate', () => {
       UnauthorizedException,
     );
     expect(findActiveById).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unconfirmed account on a protected route with auth.email_not_verified', async () => {
+    const { guard, jwt, findActiveById, findActiveSessionById } = await setup();
+    findActiveById.mockResolvedValue({ ...row, emailVerifiedAt: null });
+    findActiveSessionById.mockResolvedValue(session);
+    const token = jwt.sign({ sub: userId, sid: sessionId }, { expiresIn: '15m' });
+
+    const context = requestWithToken(token);
+    const refusal = await guard.canActivate(context).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(HttpException);
+    expect((refusal as HttpException).getStatus()).toBe(403);
+    expect((refusal as HttpException).getResponse()).toMatchObject({
+      code: 'auth.email_not_verified',
+    });
+    expect(context.switchToHttp().getRequest<AuthRequest>().user).toBeUndefined();
+  });
+
+  it('lets an unconfirmed account reach a route marked AllowUnverifiedEmail', async () => {
+    const { guard, jwt, findActiveById, findActiveSessionById } = await setup();
+    findActiveById.mockResolvedValue({ ...row, emailVerifiedAt: null });
+    findActiveSessionById.mockResolvedValue(session);
+    const token = jwt.sign({ sub: userId, sid: sessionId }, { expiresIn: '15m' });
+
+    const context = requestWithToken(token, 'unverifiedAllowedRoute');
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(context.switchToHttp().getRequest<AuthRequest>().user).toEqual({
+      ...profile,
+      emailVerified: false,
+    });
   });
 });

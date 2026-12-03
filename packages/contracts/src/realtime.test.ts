@@ -53,7 +53,11 @@ describe('socket handshake', () => {
   });
 
   it('refuses with codes the error dictionary knows', () => {
-    expect(SOCKET_CONNECT_ERROR_CODES).toEqual(['auth.unauthorized', 'service.unavailable']);
+    expect(SOCKET_CONNECT_ERROR_CODES).toEqual([
+      'auth.unauthorized',
+      'auth.email_not_verified',
+      'service.unavailable',
+    ]);
     for (const code of SOCKET_CONNECT_ERROR_CODES) {
       expect(ERROR_MESSAGES[code]).toBeTypeOf('string');
       expect(SocketConnectErrorData.parse({ code })).toEqual({ code });

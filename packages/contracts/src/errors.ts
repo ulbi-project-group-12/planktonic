@@ -53,6 +53,11 @@ export const ERROR_MESSAGES = {
   'auth.too_many_email_link_requests': 'Too many sign-in letters requested',
   'auth.too_many_email_link_attempts': 'Too many sign-in attempts',
   'auth.email_link_unavailable': 'Sign-in by email is unavailable',
+  'auth.email_verification_invalid': 'This confirmation link is invalid or has expired',
+  'auth.email_verification_used': 'This confirmation link has already been used',
+  'auth.too_many_email_verification_requests': 'Too many confirmation letters requested',
+  'auth.email_verification_unavailable': 'Email confirmation is unavailable',
+  'auth.email_not_verified': 'Confirm your email address to continue',
   'auth.session_not_found': 'Session not found',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',

@@ -20,8 +20,14 @@ const USER_ID = '00000000-0000-7000-8000-000000000002';
 const SESSION_ID = '00000000-0000-7000-8000-000000000005';
 const TOKEN = 'access-token';
 const access = {
-  user: { id: USER_ID, name: 'Ada', email: 'ada@example.com', tz: 'UTC' },
+  user: { id: USER_ID, name: 'Ada', email: 'ada@example.com', tz: 'UTC', emailVerified: true },
   sessionId: SESSION_ID,
+};
+
+/** The same session before the address is confirmed (UL-158). */
+const unverifiedAccess = {
+  ...access,
+  user: { ...access.user, emailVerified: false },
 };
 
 /** The reader sessions `publishToChannel` reads; the handshake reads no channel at all. */
@@ -156,6 +162,22 @@ describe('Socket handshake auth', () => {
       expect(nextError).toMatchObject({
         message: 'Unauthorized',
         data: { code: 'auth.unauthorized' },
+      });
+      expect(join).not.toHaveBeenCalled();
+      expect(socket.data).toEqual({});
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('refuses an unconfirmed account with auth.email_not_verified and joins nothing', async () => {
+    const { moduleRef, join, nextError, socket } = await realtimeWith(
+      { NODE_ENV: 'test' },
+      { verify: (token) => Promise.resolve(token === TOKEN ? unverifiedAccess : null) },
+    );
+    try {
+      expect(nextError).toMatchObject({
+        data: { code: 'auth.email_not_verified' },
       });
       expect(join).not.toHaveBeenCalled();
       expect(socket.data).toEqual({});

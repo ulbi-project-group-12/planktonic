@@ -71,9 +71,13 @@ const childEnv = {
     process.env.E2E_JWT_ACCESS_SECRET ?? 'e2e-access-token-secret-for-playwright-tests',
   JWT_REFRESH_SECRET:
     process.env.E2E_JWT_REFRESH_SECRET ?? 'e2e-refresh-token-secret-for-playwright-tests',
-  // Letters are logged, never sent: a RESEND_API_KEY or SMTP_URL in a developer's .env must not
-  // make a test registration mail anyone. Links in them point at the e2e web app.
-  MAIL_TRANSPORT: 'log',
+  // Letters go to the loopback Mailpit, never outside: a RESEND_API_KEY or SMTP_URL in a
+  // developer's .env must not make a test registration mail anyone, so the transport and the
+  // server are pinned here and the tests read the letters back through the Mailpit API.
+  MAIL_TRANSPORT: 'smtp',
+  SMTP_URL: `smtp://127.0.0.1:${value('E2E_MAILPIT_SMTP_PORT', isCi ? '51025' : value('MAILPIT_SMTP_PORT', '51025'))}`,
+  E2E_MAILPIT_API_URL: `http://127.0.0.1:${value('E2E_MAILPIT_UI_PORT', isCi ? '58025' : value('MAILPIT_UI_PORT', '58025'))}`,
+  MAIL_FROM: 'E2E Tests <noreply@e2e.test>',
   APP_PUBLIC_URL: `http://127.0.0.1:${webPort}`,
   NEXT_PUBLIC_API_MOCKING: '',
   NEXT_TELEMETRY_DISABLED: '1',

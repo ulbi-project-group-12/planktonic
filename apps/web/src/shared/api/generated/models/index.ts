@@ -5,6 +5,15 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './authConfirmEmailVerification200';
+export * from './authConfirmEmailVerification200Status';
+export * from './authConfirmEmailVerification400';
+export * from './authConfirmEmailVerification400Code';
+export * from './authConfirmEmailVerification400IssuesItem';
+export * from './authConfirmEmailVerification400StatusCode';
+export * from './authConfirmEmailVerification409';
+export * from './authConfirmEmailVerification410';
+export * from './authConfirmEmailVerificationBody';
 export * from './authLogin200';
 export * from './authLogin400';
 export * from './authLogin400Code';
@@ -60,6 +69,14 @@ export * from './authRequestEmailLink429Code';
 export * from './authRequestEmailLink429StatusCode';
 export * from './authRequestEmailLink503';
 export * from './authRequestEmailLinkBody';
+export * from './authResendEmailVerification202';
+export * from './authResendEmailVerification401';
+export * from './authResendEmailVerification401Message';
+export * from './authResendEmailVerification401StatusCode';
+export * from './authResendEmailVerification429';
+export * from './authResendEmailVerification429Code';
+export * from './authResendEmailVerification429StatusCode';
+export * from './authResendEmailVerification503';
 export * from './authVerifyEmailLink200';
 export * from './authVerifyEmailLink400';
 export * from './authVerifyEmailLink429';

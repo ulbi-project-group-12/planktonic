@@ -7,6 +7,9 @@ import { JwtModule } from '@nestjs/jwt';
 import { EmailLinkController } from './email-link/email-link.controller.js';
 import { EmailLinkRepository } from './email-link/email-link.repository.js';
 import { EmailLinkService } from './email-link/email-link.service.js';
+import { EmailVerificationController } from './email-verification/email-verification.controller.js';
+import { EmailVerificationRepository } from './email-verification/email-verification.repository.js';
+import { EmailVerificationService } from './email-verification/email-verification.service.js';
 import { AccessTokenVerifier } from './access-token.verifier.js';
 import { AuthRepository } from './auth.repository.js';
 import { AuthGuard } from './guards/auth.guard.js';
@@ -35,6 +38,7 @@ import { RegisterService } from './register/register.service.js';
     RefreshController,
     LogoutController,
     EmailLinkController,
+    EmailVerificationController,
   ],
   providers: [
     RegisterService,
@@ -51,6 +55,8 @@ import { RegisterService } from './register/register.service.js';
     SessionIssuer,
     EmailLinkService,
     EmailLinkRepository,
+    EmailVerificationService,
+    EmailVerificationRepository,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
   // The socket handshake checks the same access token as the REST guard (UL-184).

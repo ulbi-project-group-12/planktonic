@@ -1,44 +1,65 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { CircleCheck, Link2Off, MailCheck } from 'lucide-react';
-import { hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
-import { routes } from '@/shared/config';
-import { Alert, Button, Spinner } from '@/shared/ui';
+import { getAuthMeQueryKey, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
+import { readVerificationContinuation, routes } from '@/shared/config';
+import { Alert, Button } from '@/shared/ui';
 import { useConfirmEmail } from '../api/email-verification';
 import { VerifyEmailCard } from './verify-email-card';
 
 /**
- * The page an email link opens. It sends the token once on mount — the ref guards the StrictMode
- * double effect, so the second run of dev does not turn a fresh link into "already used" — then
- * shows one outcome: confirmed → sign in, already used → sign in, expired or unknown → ask for a
- * new letter. Any other failure offers a retry.
+ * The page an email link opens. Opening it spends nothing: the token is sent only when the
+ * person presses "Confirm", so a mail scanner that follows links cannot use it up. One outcome
+ * then replaces the card: confirmed → sign in, already used → sign in, expired or unknown → ask
+ * for a new letter. Any other failure offers a retry — the token is not spent by a failed
+ * request, so pressing again is safe.
  */
-export function VerifyLinkCard({ token }: Readonly<{ token: string }>) {
+export function VerifyLinkCard({
+  token,
+  onRequestNew,
+}: Readonly<{
+  token: string;
+  /**
+   * Leaves the link page for the "confirm your email" screen, where the resend button is. A push
+   * to /verify-email would keep this page: the address is the same route and the token is gone
+   * from it.
+   */
+  onRequestNew: () => void;
+}>) {
   const t = useTranslations('auth.verifyEmail');
   const tCommon = useTranslations('common');
   const apiErrorText = useApiErrorText();
   const router = useRouter();
-  const { mutate, status, error } = useConfirmEmail();
-  const sentRef = useRef(false);
-
-  useEffect(() => {
-    if (sentRef.current) return;
-    sentRef.current = true;
-    mutate(token);
-  }, [mutate, token]);
+  const queryClient = useQueryClient();
+  const confirm = useConfirmEmail();
+  const [error, setError] = useState<unknown>();
 
   const goTo = (path: string) => () => {
     router.push(path);
   };
+  const signIn = goTo(routes.emailLinkSignIn(readVerificationContinuation()));
 
-  if (status === 'success') {
+  const onConfirm = async () => {
+    setError(undefined);
+    try {
+      await confirm.mutateAsync({ data: { token } });
+      // The session gate reads the flag from the profile: a cached "unconfirmed" answer would
+      // keep bouncing a confirmed account back here.
+      await queryClient.invalidateQueries({ queryKey: getAuthMeQueryKey() });
+    } catch (failure) {
+      setError(failure);
+    }
+  };
+
+  if (confirm.isSuccess) {
     return (
       <VerifyEmailCard title={t('link.confirmedTitle')} subtitle={t('link.confirmedSubtitle')}>
         <CircleCheck className="mx-auto size-10 text-success" aria-hidden />
-        <Button type="button" size="l" fullWidth onClick={goTo(routes.login())}>
+        <Button type="button" size="l" fullWidth onClick={signIn}>
           {t('signIn')}
         </Button>
       </VerifyEmailCard>
@@ -49,7 +70,7 @@ export function VerifyLinkCard({ token }: Readonly<{ token: string }>) {
     return (
       <VerifyEmailCard title={t('link.usedTitle')} subtitle={t('link.usedSubtitle')}>
         <MailCheck className="mx-auto size-10 text-info-hover dark:text-info" aria-hidden />
-        <Button type="button" size="l" fullWidth onClick={goTo(routes.login())}>
+        <Button type="button" size="l" fullWidth onClick={signIn}>
           {t('signIn')}
         </Button>
       </VerifyEmailCard>
@@ -60,16 +81,16 @@ export function VerifyLinkCard({ token }: Readonly<{ token: string }>) {
     return (
       <VerifyEmailCard title={t('link.expiredTitle')} subtitle={t('link.expiredSubtitle')}>
         <Link2Off className="mx-auto size-10 text-warning-hover dark:text-warning" aria-hidden />
-        <Button type="button" size="l" fullWidth onClick={goTo(routes.verifyEmail())}>
+        <Button type="button" size="l" fullWidth onClick={onRequestNew}>
           {t('link.requestNew')}
         </Button>
       </VerifyEmailCard>
     );
   }
 
-  if (status === 'error') {
-    return (
-      <VerifyEmailCard title={t('link.failedCardTitle')}>
+  return (
+    <VerifyEmailCard title={t('link.title')} subtitle={t('link.subtitle')}>
+      {error !== undefined ? (
         <Alert
           palette="danger"
           title={t('link.failedTitle')}
@@ -78,22 +99,20 @@ export function VerifyLinkCard({ token }: Readonly<{ token: string }>) {
               ? apiErrorText({ code: 'server.internal' })
               : tCommon('errors.network')
           }
-          action={{
-            label: tCommon('actions.retry'),
-            onClick: () => {
-              mutate(token);
-            },
-          }}
         />
-      </VerifyEmailCard>
-    );
-  }
-
-  return (
-    <VerifyEmailCard title={t('link.pending')}>
-      <div className="flex justify-center py-4">
-        <Spinner />
-      </div>
+      ) : null}
+      <Button
+        type="button"
+        size="l"
+        fullWidth
+        autoFocus
+        loading={confirm.isPending}
+        onClick={() => {
+          void onConfirm();
+        }}
+      >
+        {t('link.submit')}
+      </Button>
     </VerifyEmailCard>
   );
 }

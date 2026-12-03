@@ -1,0 +1,217 @@
+import { randomUUIDv7 } from 'node:crypto';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  EMAIL_VERIFICATION_RESEND_AFTER_SECONDS,
+  type Locale,
+  EMAIL_VERIFICATION_TTL_HOURS,
+  type EmailVerificationRateLimitResponse,
+  errorMessage,
+} from '@app/contracts';
+import { appPublicUrl, type Env } from '../../../core/config/env.js';
+import { apiError } from '../../../core/errors/api-error.js';
+import { letterLocale } from '../../../core/mail/mail-locale.js';
+import { MailService } from '../../../core/mail/mail.service.js';
+import { productName } from '../../../core/mail/product-name.js';
+import { emailVerificationLetter } from '../../../core/mail/templates/email-verification.js';
+import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
+import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import type { AuthenticatedUser } from '../auth.request.js';
+import { generateLinkToken, hashLinkToken } from '../email-link/email-link.secrets.js';
+import { EmailVerificationRepository } from './email-verification.repository.js';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** Tunables of UL-158, in one place (docs/mail.md lists them). */
+export const EMAIL_VERIFICATION_LIMITS = {
+  ttlMs: EMAIL_VERIFICATION_TTL_HOURS * HOUR,
+  resendAfterSeconds: EMAIL_VERIFICATION_RESEND_AFTER_SECONDS,
+  resendPerUser: [
+    { limit: 3, windowMs: 15 * MINUTE },
+    { limit: 10, windowMs: DAY },
+  ],
+  resendPerIp: [
+    { limit: 10, windowMs: 15 * MINUTE },
+    { limit: 50, windowMs: DAY },
+  ],
+} as const;
+
+export interface ResendContext {
+  ip: string;
+  acceptLanguage?: string;
+}
+
+export interface PreparedVerification {
+  id: string;
+  token: string;
+  tokenHash: string;
+  expiresAt: Date;
+}
+
+function buckets(
+  scope: string,
+  subject: string,
+  limits: readonly { limit: number; windowMs: number }[],
+): RateLimitBucket[] {
+  return limits.map(({ limit, windowMs }) => ({
+    scope: `${scope}:${String(windowMs)}`,
+    subject,
+    limit,
+    windowMs,
+  }));
+}
+
+function tooMany(retryAfterMs: number): HttpException {
+  const body: EmailVerificationRateLimitResponse = {
+    statusCode: 429,
+    code: 'auth.too_many_email_verification_requests',
+    message: errorMessage('auth.too_many_email_verification_requests'),
+    retryAfterSeconds: Math.max(1, Math.ceil(retryAfterMs / 1000)),
+  };
+  return new HttpException(body, 429);
+}
+
+/**
+ * Email confirmation (UL-158): a letter with a one-time link. Registration issues the first
+ * token in the account's own transaction; the resend route supersedes it. The confirm route is
+ * not rate limited: the token has 256 bits and cannot be guessed, and the lookup is an indexed
+ * read, so there is nothing to protect with a limit.
+ */
+@Injectable()
+export class EmailVerificationService {
+  private readonly logger = new Logger('EmailVerification');
+
+  constructor(
+    private readonly repository: EmailVerificationRepository,
+    private readonly mail: MailService,
+    private readonly limiter: RateLimiter,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  /** The token pair for a new letter: the random part for the link, its hash for the table. */
+  prepare(): PreparedVerification {
+    const token = generateLinkToken();
+    return {
+      id: randomUUIDv7(),
+      token,
+      tokenHash: hashLinkToken(token),
+      expiresAt: new Date(Date.now() + EMAIL_VERIFICATION_LIMITS.ttlMs),
+    };
+  }
+
+  /**
+   * Sends the letter of an already-stored token. The token travels in the fragment: browsers
+   * never send fragments, so it reaches no access log and no Referer. Never throws, as
+   * MailService.send does not: a lost letter only means the user resends.
+   */
+  async sendLetter(
+    user: { id: string; email: string; locale: Locale | null },
+    prepared: PreparedVerification,
+    acceptLanguage: string | undefined,
+  ): Promise<void> {
+    const origin = appPublicUrl({
+      APP_PUBLIC_URL: this.config.get('APP_PUBLIC_URL', { infer: true }),
+    });
+    const rendered = emailVerificationLetter(letterLocale(user.locale, acceptLanguage), {
+      url: `${origin}/verify-email#${prepared.token}`,
+      ttlHours: EMAIL_VERIFICATION_TTL_HOURS,
+      productName: await productName(this.config.get('PRODUCT_NAME', { infer: true })),
+    });
+    await this.mail.send('email-verification', {
+      to: user.email,
+      ...rendered,
+      idempotencyKey: `email-verification/${prepared.id}`,
+    });
+  }
+
+  get mailEnabled(): boolean {
+    return this.mail.enabled;
+  }
+
+  /**
+   * Spends one slot of the client-side letter quota for registration's first letter. False means
+   * the account may still be created, but no token or letter leaves with it; the person can use
+   * the ordinary resend once the window moves on. Redis failures are left to the caller:
+   * registration skips the first letter rather than blocking the account.
+   */
+  async consumeInitialLetter(ip: string): Promise<boolean> {
+    const decision = await this.limiter.consume(
+      buckets('email-verification:letters:ip', ip, EMAIL_VERIFICATION_LIMITS.resendPerIp),
+    );
+    return decision.allowed;
+  }
+
+  /**
+   * The resend route: rate limited per account and per client before anything else, then a new
+   * token replaces the live one and its letter goes out after the answer. An account that is
+   * already confirmed (a second tab won the race) gets the same answer but no letter.
+   */
+  async resend(
+    user: AuthenticatedUser,
+    context: ResendContext,
+  ): Promise<{ resendAfterSeconds: number }> {
+    if (!this.mail.enabled) throw apiError(503, 'auth.email_verification_unavailable');
+
+    const decision = await this.limiter.consume([
+      ...buckets(
+        'email-verification:resend:user',
+        user.id,
+        EMAIL_VERIFICATION_LIMITS.resendPerUser,
+      ),
+      ...buckets(
+        'email-verification:letters:ip',
+        context.ip,
+        EMAIL_VERIFICATION_LIMITS.resendPerIp,
+      ),
+    ]);
+    if (!decision.allowed) throw tooMany(decision.retryAfterMs);
+
+    void this.replaceAndSend(user, context).catch(() => {
+      this.logger.warn('Verification letter could not be issued');
+    });
+    return { resendAfterSeconds: EMAIL_VERIFICATION_LIMITS.resendAfterSeconds };
+  }
+
+  private async replaceAndSend(user: AuthenticatedUser, context: ResendContext): Promise<void> {
+    if (user.emailVerified) return;
+    const prepared = this.prepare();
+    await this.repository.replaceLiveToken(
+      {
+        id: prepared.id,
+        userId: user.id,
+        tokenHash: prepared.tokenHash,
+        requestIp: context.ip || null,
+        expiresAt: prepared.expiresAt,
+      },
+      new Date(),
+    );
+    this.logger.log(`Verification token issued user=${user.id} verification=${prepared.id}`);
+    // users_locale_check constrains the column, so the string the verifier read is a Locale.
+    await this.sendLetter(
+      { ...user, locale: user.locale as Locale | null },
+      prepared,
+      context.acceptLanguage,
+    );
+  }
+
+  /**
+   * Spends the token of a link. A used token is a conflict of its own — the account is already
+   * confirmed, so the client can send the person straight to the app.
+   */
+  async confirm(token: string): Promise<void> {
+    const result = await this.repository.spend(hashLinkToken(token));
+    switch (result.outcome) {
+      case 'spent':
+        this.logger.log(
+          `Email confirmed user=${result.userId} verification=${result.verificationId}`,
+        );
+        return;
+      case 'used':
+        throw apiError(409, 'auth.email_verification_used');
+      case 'invalid':
+        throw apiError(410, 'auth.email_verification_invalid');
+    }
+  }
+}

@@ -28,7 +28,9 @@ install and the run.
 - uses a separate database `app_e2e`, Redis logical database `2`, web port `3100` and api port
   `3101` by default;
 - applies migrations and runs the dev seed;
-- runs the api with `MAIL_TRANSPORT=log`, so a mail key in your `.env` never sends a real letter;
+- pins the api to `MAIL_TRANSPORT=smtp` against the loopback Mailpit of compose (SMTP on 51025),
+  so a mail key in your `.env` never sends a real letter, and tests read the letters back through
+  the Mailpit API on 58025 (`support/mailpit.ts`);
 - starts the api and web dev servers through Playwright's `webServer` management and stops them
   after the run.
 

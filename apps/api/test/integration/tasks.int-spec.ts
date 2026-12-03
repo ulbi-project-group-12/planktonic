@@ -88,7 +88,12 @@ describe('project tasks', () => {
   it('does not spend a number on validation failure or a forbidden attempt', async () => {
     const { workspace } = await fixture();
     const outsider = await stand.prisma.user.create({
-      data: { name: 'Outsider', email: 'task-outsider@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Outsider',
+        email: 'task-outsider@users.invalid',
+        passwordHash: '!',
+      },
     });
     await stand.prisma.workspaceMember.create({
       data: { workspaceId: workspace.id, userId: outsider.id, role: 'MEMBER' },
@@ -110,7 +115,12 @@ describe('project tasks', () => {
     const app = stand.apps[0]!;
 
     const member = await stand.prisma.user.create({
-      data: { name: 'Workspace member', email: 'task-member@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Workspace member',
+        email: 'task-member@users.invalid',
+        passwordHash: '!',
+      },
     });
     await stand.prisma.workspaceMember.create({
       data: { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
@@ -118,7 +128,12 @@ describe('project tasks', () => {
     expect((await listTasks(workspace.slug, member.id)).status).toBe(404);
 
     const admin = await stand.prisma.user.create({
-      data: { name: 'Workspace admin', email: 'task-admin@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Workspace admin',
+        email: 'task-admin@users.invalid',
+        passwordHash: '!',
+      },
     });
     await stand.prisma.workspaceMember.create({
       data: { workspaceId: workspace.id, userId: admin.id, role: 'ADMIN' },
@@ -168,7 +183,12 @@ describe('project tasks', () => {
     const { workspace } = await fixture();
     await createTask(workspace.slug, 'Private task');
     const stranger = await stand.prisma.user.create({
-      data: { name: 'Stranger', email: 'task-stranger@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Stranger',
+        email: 'task-stranger@users.invalid',
+        passwordHash: '!',
+      },
     });
 
     expect((await listTasks(workspace.slug, stranger.id)).status).toBe(404);

@@ -216,6 +216,19 @@ export {
   EmailLinkVerifyResponseSchema,
 } from './auth/email-link.js';
 export {
+  EMAIL_VERIFICATION_RESEND_AFTER_SECONDS,
+  EMAIL_VERIFICATION_TOKEN_PATTERN,
+  EMAIL_VERIFICATION_TTL_HOURS,
+  type EmailVerificationConfirmRequest,
+  EmailVerificationConfirmRequestSchema,
+  type EmailVerificationConfirmResponse,
+  EmailVerificationConfirmResponseSchema,
+  type EmailVerificationRateLimitResponse,
+  EmailVerificationRateLimitResponseSchema,
+  type EmailVerificationResendResponse,
+  EmailVerificationResendResponseSchema,
+} from './auth/email-verification.js';
+export {
   type RefreshResponse,
   RefreshResponseSchema,
   RefreshUnauthorizedResponseSchema,

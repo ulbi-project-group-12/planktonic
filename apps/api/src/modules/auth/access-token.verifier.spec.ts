@@ -9,12 +9,23 @@ import { SessionRepository } from './session/session.repository.js';
 const secret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000004';
 const sessionId = '019a8f00-0000-7000-8000-000000000005';
-const profile = {
+/** The user row as the repository returns it. */
+const row = {
   id: userId,
   name: 'Ada',
   email: 'ada@example.com',
   tz: 'Europe/Berlin',
   locale: null,
+  emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+};
+/** The mapped profile an accepted token carries (UL-158: the verified flag, not its timestamp). */
+const profile = {
+  id: row.id,
+  name: row.name,
+  email: row.email,
+  tz: row.tz,
+  locale: row.locale,
+  emailVerified: true,
 };
 const session = {
   id: sessionId,
@@ -30,7 +41,7 @@ const session = {
 
 async function setup(configured: string | undefined = secret) {
   const jwt = new JwtService({ secret });
-  const findUser = vi.fn<AuthRepository['findActiveById']>().mockResolvedValue(profile);
+  const findUser = vi.fn<AuthRepository['findActiveById']>().mockResolvedValue(row);
   const findSession = vi.fn<SessionRepository['findActiveById']>().mockResolvedValue(session);
   const moduleRef = await Test.createTestingModule({
     providers: [
@@ -57,7 +68,7 @@ describe('AccessTokenVerifier.verify', () => {
 
   it('returns only the public profile fields of the user row', async () => {
     const { verifier, token, findUser } = await setup();
-    findUser.mockResolvedValue({ ...profile, passwordHash: 'secret' } as typeof profile);
+    findUser.mockResolvedValue({ ...row, passwordHash: 'secret' } as typeof row);
 
     const access = await verifier.verify(await token());
     expect(access?.user).toEqual(profile);

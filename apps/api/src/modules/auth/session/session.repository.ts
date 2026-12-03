@@ -31,6 +31,34 @@ export class SessionRepository {
     return session;
   }
 
+  /**
+   * Inserts a password login's session only if the account still has the password hash that was
+   * verified, read under the user-row lock. The first email proof (claimEmailOwnership) replaces
+   * the hash and revokes every session under the same lock, so a login that verified the old
+   * password just before that proof cannot add a session the sweep never saw. Returns false, and
+   * writes nothing, when the hash changed meanwhile.
+   */
+  async createIfPasswordUnchanged(
+    data: CreateSessionData,
+    verifiedPasswordHash: string,
+    fillLocale?: Locale,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const [user] = await tx.$queryRaw<{ password_hash: string }[]>`
+        SELECT password_hash FROM users
+        WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
+      if (user?.password_hash !== verifiedPasswordHash) return false;
+      if (fillLocale) {
+        await tx.user.updateMany({
+          where: { id: data.userId, locale: null },
+          data: { locale: fillLocale },
+        });
+      }
+      await tx.session.create({ data });
+      return true;
+    });
+  }
+
   findActiveById(id: string) {
     return this.prisma.session.findFirst({
       where: {

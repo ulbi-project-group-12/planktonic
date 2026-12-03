@@ -15,6 +15,9 @@ import { PasswordBreachService } from '../../src/modules/auth/register/password-
 import { RegisterRepository } from '../../src/modules/auth/register/register.repository.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { EmailLinkRepository } from '../../src/modules/auth/email-link/email-link.repository.js';
+import { EmailVerificationRepository } from '../../src/modules/auth/email-verification/email-verification.repository.js';
+import type { RateLimitDecision } from '../../src/core/rate-limit/rate-limit.store.js';
+import { RateLimiter } from '../../src/core/rate-limit/rate-limiter.js';
 
 const request: RegisterRequest = {
   name: 'Ada',
@@ -29,6 +32,8 @@ const user = {
 };
 const create = vi.fn<RegisterRepository['create']>();
 const isBlocked = vi.fn<PasswordBreachService['isBlocked']>();
+// The registration's letter limit (UL-158); Redis is not part of this spec.
+const consume = vi.fn<() => Promise<RateLimitDecision>>();
 
 let app: INestApplication | undefined;
 let baseUrl: string;
@@ -45,8 +50,12 @@ beforeAll(async () => {
     .useValue({})
     .overrideProvider(EmailLinkRepository)
     .useValue({})
+    .overrideProvider(EmailVerificationRepository)
+    .useValue({})
     .overrideProvider(AuthRepository)
     .useValue({})
+    .overrideProvider(RateLimiter)
+    .useValue({ consume })
     .compile();
   app = configureApp(moduleRef.createNestApplication({ logger: false }));
   await app.listen(0, '127.0.0.1');
@@ -56,6 +65,7 @@ beforeAll(async () => {
 beforeEach(() => {
   create.mockReset();
   isBlocked.mockReset().mockResolvedValue(false);
+  consume.mockReset().mockResolvedValue({ allowed: true });
 });
 
 afterAll(async () => {
@@ -71,6 +81,17 @@ function register(body: unknown, headers: Record<string, string> = {}) {
 }
 
 describe('POST /api/auth/register', () => {
+  it('creates the account without a first token when the client letter budget is spent', async () => {
+    consume.mockResolvedValue({ allowed: false, retryAfterMs: 90_500 });
+    create.mockResolvedValue(user);
+
+    const response = await register(request);
+
+    expect(response.status).toBe(201);
+    expect(create).toHaveBeenCalledOnce();
+    expect(create.mock.calls[0]?.[4]).toBeNull();
+  });
+
   it('returns 201 with exactly the public user fields', async () => {
     create.mockImplementation((_name, _email, passwordHash) =>
       Promise.resolve({ ...user, password: request.password, passwordHash }),

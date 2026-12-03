@@ -50,7 +50,7 @@ async function createInvite(slug: string, role: 'ADMIN' | 'MEMBER', userId = DEF
 
 async function createUser(email: string, role: WsRole, workspaceId: string) {
   const user = await stand.prisma.user.create({
-    data: { name: email.split('@')[0]!, email, passwordHash: '!' },
+    data: { emailVerifiedAt: new Date(), name: email.split('@')[0]!, email, passwordHash: '!' },
   });
   await stand.prisma.workspaceMember.create({ data: { workspaceId, userId: user.id, role } });
   return user;
@@ -126,7 +126,12 @@ describe('GET /api/workspaces/:slug/invites', () => {
     const workspace = await createWorkspace();
     const member = await createUser('member@users.invalid', WsRole.MEMBER, workspace.id);
     const outsider = await stand.prisma.user.create({
-      data: { name: 'outsider', email: 'outsider@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'outsider',
+        email: 'outsider@users.invalid',
+        passwordHash: '!',
+      },
     });
 
     expect((await request(member.id, 'GET', `/workspaces/${workspace.slug}/invites`)).status).toBe(
@@ -207,7 +212,12 @@ describe('POST /api/invites/:inviteId/revoke', () => {
     const workspace = await createWorkspace();
     const member = await createUser('member@users.invalid', WsRole.MEMBER, workspace.id);
     const outsider = await stand.prisma.user.create({
-      data: { name: 'outsider', email: 'outsider@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'outsider',
+        email: 'outsider@users.invalid',
+        passwordHash: '!',
+      },
     });
     await createInvite(workspace.slug, 'MEMBER');
     const invite = await inviteRecord(workspace.slug, WsRole.MEMBER);
@@ -237,7 +247,12 @@ describe('revocation against acceptance and member removal', () => {
         where: { tokenHash: hashToken(invite.token) },
       });
       const guest = await stand.prisma.user.create({
-        data: { name: 'guest', email: `guest-${String(attempt)}@users.invalid`, passwordHash: '!' },
+        data: {
+          emailVerifiedAt: new Date(),
+          name: 'guest',
+          email: `guest-${String(attempt)}@users.invalid`,
+          passwordHash: '!',
+        },
       });
 
       const [accept, revoke] = await Promise.all([
@@ -272,7 +287,12 @@ describe('revocation against acceptance and member removal', () => {
       where: { tokenHash: hashToken(invite.token) },
     });
     const guest = await stand.prisma.user.create({
-      data: { name: 'guest', email: 'guest@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'guest',
+        email: 'guest@users.invalid',
+        passwordHash: '!',
+      },
     });
     expect((await request(guest.id, 'POST', `/invites/${invite.token}/accept`)).status).toBe(200);
 
@@ -295,7 +315,12 @@ describe('revocation against acceptance and member removal', () => {
     const usedLink = await createInvite(workspace.slug, 'MEMBER', admin.id);
     const ownerLink = await createInvite(workspace.slug, 'MEMBER');
     const guest = await stand.prisma.user.create({
-      data: { name: 'guest', email: 'guest@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'guest',
+        email: 'guest@users.invalid',
+        passwordHash: '!',
+      },
     });
     expect((await request(guest.id, 'POST', `/invites/${usedLink.token}/accept`)).status).toBe(200);
 
