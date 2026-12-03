@@ -25,7 +25,9 @@ type VerificationMock = Pick<EmailVerificationService, 'mailEnabled' | 'issueFir
 async function setup(verification: Partial<VerificationMock> = {}) {
   const create = vi.fn<RegisterRepository['create']>();
   const isBlocked = vi.fn<PasswordBreachService['isBlocked']>().mockResolvedValue(false);
-  const issueFirstLetter = vi.fn<EmailVerificationService['issueFirstLetter']>().mockResolvedValue();
+  const issueFirstLetter = vi
+    .fn<EmailVerificationService['issueFirstLetter']>()
+    .mockResolvedValue();
   const verificationService: VerificationMock = {
     mailEnabled: false,
     issueFirstLetter,
