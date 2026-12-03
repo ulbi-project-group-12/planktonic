@@ -1,9 +1,24 @@
-import type { TaskResponse } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { getTaskListQueryKey, useTaskCreate, useTaskList } from '@/shared/api';
+import {
+  getTaskGetByKeyQueryKey,
+  getTaskListQueryKey,
+  useTaskCreate,
+  useTaskGetByKey,
+  useTaskList,
+} from '@/shared/api';
+
+/** Generated query keys, under the entity's names for cache work outside hooks. */
+export const taskKeys = {
+  list: getTaskListQueryKey,
+  detail: getTaskGetByKeyQueryKey,
+};
 
 export function useTasks(slug: string, key: string) {
   return useTaskList(slug, key);
+}
+
+export function useTask(slug: string, key: string, taskKey: string) {
+  return useTaskGetByKey(slug, key, taskKey);
 }
 
 /**
@@ -18,6 +33,3 @@ export function useCreateTask(slug: string, key: string) {
     },
   });
 }
-
-/** The task row the temporary project list displays. */
-export type TaskSummary = TaskResponse;

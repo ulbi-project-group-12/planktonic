@@ -72,6 +72,7 @@ export const ERROR_MESSAGES = {
   'project.create_forbidden': 'Project creation forbidden',
   'project.update_forbidden': 'Project update forbidden',
 
+  'task.not_found': 'Task not found',
   'task.read_forbidden': 'Task list forbidden',
   'task.write_forbidden': 'Task creation forbidden',
 

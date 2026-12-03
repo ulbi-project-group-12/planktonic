@@ -119,6 +119,7 @@
       "accept_forbidden": "You cannot accept this invitation."
     },
     "task": {
+      "not_found": "Task not found.",
       "read_forbidden": "You cannot see the tasks of this project.",
       "write_forbidden": "Only project members can create tasks."
     }

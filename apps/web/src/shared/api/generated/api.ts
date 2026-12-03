@@ -164,6 +164,11 @@ import type {
   TaskCreate403,
   TaskCreate404,
   TaskCreateBody,
+  TaskGetByKey200,
+  TaskGetByKey400,
+  TaskGetByKey401,
+  TaskGetByKey403,
+  TaskGetByKey404,
   TaskList200Item,
   TaskList400,
   TaskList401,
@@ -2806,6 +2811,150 @@ export function useTaskList<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getTaskListQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTaskGetByKeyUrl = (slug: string, key: string, taskKey: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}`;
+};
+
+/**
+ * @summary Get a task by its project key
+ */
+export const taskGetByKey = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskGetByKey200> => {
+  return apiFetch<TaskGetByKey200>(getTaskGetByKeyUrl(slug, key, taskKey), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskGetByKeyQueryKey = (slug: string, key: string, taskKey: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/tasks/${taskKey}`] as const;
+};
+
+export const getTaskGetByKeyQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskGetByKey>>,
+  TError = ErrorType<TaskGetByKey400 | TaskGetByKey401 | TaskGetByKey403 | TaskGetByKey404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskGetByKey>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskGetByKeyQueryKey(slug, key, taskKey);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskGetByKey>>> = ({ signal }) =>
+    taskGetByKey(slug, key, taskKey, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      slug !== null &&
+      slug !== undefined &&
+      key !== null &&
+      key !== undefined &&
+      taskKey !== null &&
+      taskKey !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskGetByKey>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskGetByKeyQueryResult = NonNullable<Awaited<ReturnType<typeof taskGetByKey>>>;
+export type TaskGetByKeyQueryError = ErrorType<
+  TaskGetByKey400 | TaskGetByKey401 | TaskGetByKey403 | TaskGetByKey404
+>;
+
+/** @summary Get a task by its project key */
+export function useTaskGetByKey<
+  TData = Awaited<ReturnType<typeof taskGetByKey>>,
+  TError = ErrorType<TaskGetByKey400 | TaskGetByKey401 | TaskGetByKey403 | TaskGetByKey404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskGetByKey>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskGetByKey>>,
+          TError,
+          Awaited<ReturnType<typeof taskGetByKey>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a task by its project key */
+export function useTaskGetByKey<
+  TData = Awaited<ReturnType<typeof taskGetByKey>>,
+  TError = ErrorType<TaskGetByKey400 | TaskGetByKey401 | TaskGetByKey403 | TaskGetByKey404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskGetByKey>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskGetByKey>>,
+          TError,
+          Awaited<ReturnType<typeof taskGetByKey>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a task by its project key */
+export function useTaskGetByKey<
+  TData = Awaited<ReturnType<typeof taskGetByKey>>,
+  TError = ErrorType<TaskGetByKey400 | TaskGetByKey401 | TaskGetByKey403 | TaskGetByKey404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskGetByKey>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a task by its project key */
+export function useTaskGetByKey<
+  TData = Awaited<ReturnType<typeof taskGetByKey>>,
+  TError = ErrorType<TaskGetByKey400 | TaskGetByKey401 | TaskGetByKey403 | TaskGetByKey404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskGetByKey>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskGetByKeyQueryOptions(slug, key, taskKey, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

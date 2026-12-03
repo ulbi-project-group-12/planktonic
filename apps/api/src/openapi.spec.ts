@@ -57,6 +57,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key} Project_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
+      'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
       'patch /api/users/me Users_updateMe',
       'patch /api/workspaces/{slug}/channels/{channelId} Channel_update',
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',

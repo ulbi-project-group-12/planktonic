@@ -30,6 +30,20 @@
     "refreshFailedHint": "Showing the last loaded list. Check your connection and try again.",
     "backToProject": "Back to project"
   },
+  "view": {
+    "loading": "Loading the task",
+    "notFound": "Task not found",
+    "notFoundHint": "The task was deleted or the key in the address is wrong.",
+    "forbidden": "You can’t see the tasks of this project",
+    "loadFailed": "Couldn’t load the task",
+    "backToTasks": "Back to tasks",
+    "breadcrumbs": "Task navigation",
+    "status": "Status",
+    "author": "Author",
+    "created": "Created",
+    "description": "Description",
+    "noDescription": "No description"
+  },
   "columns": {
     "key": "Key",
     "title": "Title",
