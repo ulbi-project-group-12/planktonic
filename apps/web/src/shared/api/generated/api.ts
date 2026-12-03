@@ -79,6 +79,11 @@ import type {
   ChannelListDirectMessages400,
   ChannelListDirectMessages401,
   ChannelListDirectMessages404,
+  ChannelListInvites200Item,
+  ChannelListInvites400,
+  ChannelListInvites401,
+  ChannelListInvites403,
+  ChannelListInvites404,
   ChannelListMembers200,
   ChannelListMembers400,
   ChannelListMembers401,
@@ -93,6 +98,10 @@ import type {
   ChannelRemoveMember401,
   ChannelRemoveMember403,
   ChannelRemoveMember404,
+  ChannelRevokeInvite400,
+  ChannelRevokeInvite401,
+  ChannelRevokeInvite403,
+  ChannelRevokeInvite404,
   ChannelUpdate200,
   ChannelUpdate400,
   ChannelUpdate401,
@@ -1400,6 +1409,152 @@ export function useChannelList<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getChannelListInvitesUrl = (slug: string, channelId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/invites`;
+};
+
+/**
+ * @summary List pending private channel invitations
+ */
+export const channelListInvites = async (
+  slug: string,
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelListInvites200Item[]> => {
+  return apiFetch<ChannelListInvites200Item[]>(getChannelListInvitesUrl(slug, channelId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getChannelListInvitesQueryKey = (slug: string, channelId: string) => {
+  return [`/api/workspaces/${slug}/channels/${channelId}/invites`] as const;
+};
+
+export const getChannelListInvitesQueryOptions = <
+  TData = Awaited<ReturnType<typeof channelListInvites>>,
+  TError = ErrorType<
+    ChannelListInvites400 | ChannelListInvites401 | ChannelListInvites403 | ChannelListInvites404
+  >,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListInvites>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getChannelListInvitesQueryKey(slug, channelId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof channelListInvites>>> = ({ signal }) =>
+    channelListInvites(slug, channelId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && channelId !== null && channelId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof channelListInvites>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ChannelListInvitesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof channelListInvites>>
+>;
+export type ChannelListInvitesQueryError = ErrorType<
+  ChannelListInvites400 | ChannelListInvites401 | ChannelListInvites403 | ChannelListInvites404
+>;
+
+/** @summary List pending private channel invitations */
+export function useChannelListInvites<
+  TData = Awaited<ReturnType<typeof channelListInvites>>,
+  TError = ErrorType<
+    ChannelListInvites400 | ChannelListInvites401 | ChannelListInvites403 | ChannelListInvites404
+  >,
+>(
+  slug: string,
+  channelId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListInvites>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelListInvites>>,
+          TError,
+          Awaited<ReturnType<typeof channelListInvites>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List pending private channel invitations */
+export function useChannelListInvites<
+  TData = Awaited<ReturnType<typeof channelListInvites>>,
+  TError = ErrorType<
+    ChannelListInvites400 | ChannelListInvites401 | ChannelListInvites403 | ChannelListInvites404
+  >,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListInvites>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelListInvites>>,
+          TError,
+          Awaited<ReturnType<typeof channelListInvites>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List pending private channel invitations */
+export function useChannelListInvites<
+  TData = Awaited<ReturnType<typeof channelListInvites>>,
+  TError = ErrorType<
+    ChannelListInvites400 | ChannelListInvites401 | ChannelListInvites403 | ChannelListInvites404
+  >,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListInvites>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List pending private channel invitations */
+export function useChannelListInvites<
+  TData = Awaited<ReturnType<typeof channelListInvites>>,
+  TError = ErrorType<
+    ChannelListInvites400 | ChannelListInvites401 | ChannelListInvites403 | ChannelListInvites404
+  >,
+>(
+  slug: string,
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof channelListInvites>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getChannelListInvitesQueryOptions(slug, channelId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getChannelCreateInviteUrl = (slug: string, channelId: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/invites`;
 };
@@ -1529,6 +1684,110 @@ export const useChannelCreateInvite = <
   TContext
 > => {
   return useMutation(getChannelCreateInviteMutationOptions(options), queryClient);
+};
+
+export const getChannelRevokeInviteUrl = (slug: string, channelId: string, inviteId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/invites/${encodeURIComponent(String(inviteId))}`;
+};
+
+/**
+ * @summary Revoke a pending private channel invitation
+ */
+export const channelRevokeInvite = async (
+  slug: string,
+  channelId: string,
+  inviteId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getChannelRevokeInviteUrl(slug, channelId, inviteId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getChannelRevokeInviteMutationKey = () => ['channelRevokeInvite'] as const;
+
+export const getChannelRevokeInviteMutationOptions = <
+  TError = ErrorType<
+    | ChannelRevokeInvite400
+    | ChannelRevokeInvite401
+    | ChannelRevokeInvite403
+    | ChannelRevokeInvite404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelRevokeInvite>>,
+    TError,
+    ChannelRevokeInviteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelRevokeInvite>>,
+  TError,
+  ChannelRevokeInviteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelRevokeInviteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelRevokeInvite>>,
+    ChannelRevokeInviteMutationVariables
+  > = (props) => {
+    const { slug, channelId, inviteId } = props ?? {};
+
+    return channelRevokeInvite(slug, channelId, inviteId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelRevokeInviteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof channelRevokeInvite>>
+>;
+
+export type ChannelRevokeInviteMutationError = ErrorType<
+  ChannelRevokeInvite400 | ChannelRevokeInvite401 | ChannelRevokeInvite403 | ChannelRevokeInvite404
+>;
+export type ChannelRevokeInviteMutationVariables = {
+  slug: string;
+  channelId: string;
+  inviteId: string;
+};
+
+/** @summary Revoke a pending private channel invitation */
+export const useChannelRevokeInvite = <
+  TError = ErrorType<
+    | ChannelRevokeInvite400
+    | ChannelRevokeInvite401
+    | ChannelRevokeInvite403
+    | ChannelRevokeInvite404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelRevokeInvite>>,
+      TError,
+      ChannelRevokeInviteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelRevokeInvite>>,
+  TError,
+  ChannelRevokeInviteMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelRevokeInviteMutationOptions(options), queryClient);
 };
 
 export const getChannelAcceptInviteUrl = (slug: string, channelId: string, inviteId: string) => {

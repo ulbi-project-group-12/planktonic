@@ -39,6 +39,7 @@ describe('pnpm openapi:export', () => {
       ),
     );
     expect(operations.sort()).toEqual([
+      'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
       'get /api/auth/me Auth_me',
@@ -49,6 +50,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces Workspace_list',
       'get /api/workspaces/{slug} Workspace_getBySlug',
       'get /api/workspaces/{slug}/channels/{channelId} Channel_getById',
+      'get /api/workspaces/{slug}/channels/{channelId}/invites Channel_listInvites',
       'get /api/workspaces/{slug}/channels/{channelId}/members Channel_listMembers',
       'get /api/workspaces/{slug}/direct-messages Channel_listDirectMessages',
       'get /api/workspaces/{slug}/invites Invite_list',

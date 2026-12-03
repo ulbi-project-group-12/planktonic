@@ -165,6 +165,17 @@ export const ChannelInviteResponseSchema = z.object({
 
 export type ChannelInviteResponse = z.infer<typeof ChannelInviteResponseSchema>;
 
+/** A pending (unaccepted, unexpired) invitation, as channel admins see it (UL-462). */
+export const ChannelPendingInviteSchema = ChannelInviteResponseSchema.extend({
+  recipientName: z.string(),
+});
+
+export type ChannelPendingInvite = z.infer<typeof ChannelPendingInviteSchema>;
+
+export const ListChannelInvitesResponseSchema = z.array(ChannelPendingInviteSchema);
+
+export type ListChannelInvitesResponse = z.infer<typeof ListChannelInvitesResponseSchema>;
+
 export const ChannelNameConflictResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(409),
   code: z.literal('channel.name_taken'),
