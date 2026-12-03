@@ -294,6 +294,25 @@ export class ChannelsController {
     return this.channelsService.updateMemberRole(slug, channelId, user.id, userId, body);
   }
 
+  @Post('channels/:channelId/leave')
+  @HttpCode(204)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Leave a private channel', operationId: 'Channel_leave' })
+  @ApiResponse({ status: 204, description: 'Private channel left' })
+  @ApiZodResponse(400, 'Invalid workspace slug or channel id', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(404, 'Channel not found', HttpErrorResponse)
+  leaveChannel(
+    @Param({ schema: ChannelIdParamsSchema }) { slug, channelId }: ChannelIdParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<void> {
+    return this.channelsService.leaveChannel(slug, channelId, user.id);
+  }
+
   @Get('channels/:channelId')
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Get a channel by id', operationId: 'Channel_getById' })

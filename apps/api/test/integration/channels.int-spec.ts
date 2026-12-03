@@ -1097,6 +1097,435 @@ describe('PATCH /api/workspaces/:slug/channels/:channelId/members/:userId', () =
   });
 });
 
+describe('POST /api/workspaces/:slug/channels/:channelId/leave', () => {
+  it('lets a private channel member leave and immediately revokes their HTTP access', async () => {
+    const { member, channel, path } = await setupInvite();
+    expect((await api(member.id, path, { body: {} })).status).toBe(200);
+    expect((await api(member.id, byId(channel.id))).status).toBe(200);
+
+    const leave = () => api(member.id, `${byId(channel.id)}/leave`, { method: 'POST' });
+    expect((await leave()).status).toBe(204);
+
+    const listed = await api(member.id, LIST);
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual([]);
+    expect((await api(member.id, byId(channel.id))).status).toBe(404);
+    expect((await api(DEFAULT_AUTHOR_ID, byId(channel.id))).status).toBe(200);
+
+    const retry = await leave();
+    expect(retry.status).toBe(404);
+    expect(await retry.json()).toMatchObject({ code: 'channel.not_found' });
+  });
+
+  it('promotes the earliest remaining member when the last admin leaves', async () => {
+    const { member, project, wsMember } = await setupProject();
+    const channel = await createChannel(DEFAULT_AUTHOR_ID, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: wsMember.id, role: ProjectRole.MEMBER },
+    });
+    await stand.prisma.channelMember.createMany({
+      data: [
+        {
+          channelId: channel.id,
+          userId: member.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(2_000),
+        },
+        {
+          channelId: channel.id,
+          userId: wsMember.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(1_000),
+        },
+      ],
+    });
+
+    const response = await api(DEFAULT_AUTHOR_ID, `${byId(channel.id)}/leave`, { method: 'POST' });
+    expect(response.status).toBe(204);
+
+    expect(
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: channel.id },
+        select: { userId: true, role: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ).toEqual([
+      { userId: wsMember.id, role: ChannelRole.ADMIN },
+      { userId: member.id, role: ChannelRole.MEMBER },
+    ]);
+    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(stored.archivedAt).toBeNull();
+  });
+
+  it('archives the channel and clears pending invites when its only member leaves', async () => {
+    const { channel } = await setupInvite();
+    expect(await stand.prisma.channelInvite.count({ where: { channelId: channel.id } })).toBe(1);
+
+    const response = await api(DEFAULT_AUTHOR_ID, `${byId(channel.id)}/leave`, { method: 'POST' });
+    expect(response.status).toBe(204);
+
+    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(stored.archivedAt).not.toBeNull();
+    expect(await stand.prisma.channelMember.count({ where: { channelId: channel.id } })).toBe(0);
+    expect(await stand.prisma.channelInvite.count({ where: { channelId: channel.id } })).toBe(0);
+  });
+
+  it('does not hand the admin role to a member whose workspace removal is in progress', async () => {
+    const { workspace, member, project, wsMember } = await setupProject();
+    const channel = await createChannel(DEFAULT_AUTHOR_ID, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: wsMember.id, role: ProjectRole.MEMBER },
+    });
+    // `member` joined first and would be the successor; `wsMember` is next.
+    await stand.prisma.channelMember.createMany({
+      data: [
+        {
+          channelId: channel.id,
+          userId: member.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(1_000),
+        },
+        {
+          channelId: channel.id,
+          userId: wsMember.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(2_000),
+        },
+      ],
+    });
+
+    let leaving: Promise<Response> | undefined;
+    let settled = false;
+    try {
+      await stand.prisma.$transaction(
+        async (tx) => {
+          // A workspace removal of `member`, paused where WorkspaceRepository.removeMember has
+          // deleted the parent memberships but not yet the channel membership.
+          const [removal] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pg_backend_pid() AS pid FROM workspace_members
+            WHERE workspace_id = ${workspace.id}::uuid AND user_id = ${member.id}::uuid
+            FOR UPDATE
+          `;
+          await tx.projectMember.deleteMany({ where: { userId: member.id } });
+          await tx.workspaceMember.delete({
+            where: { workspaceId_userId: { workspaceId: workspace.id, userId: member.id } },
+          });
+
+          leaving = api(DEFAULT_AUTHOR_ID, `${byId(channel.id)}/leave`, { method: 'POST' });
+          void leaving.finally(() => {
+            settled = true;
+          });
+          await vi.waitFor(async () => {
+            const [row] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                WHERE ${removal!.pid}::int = ANY(pg_blocking_pids(pid))
+              ) AS waiting
+            `;
+            expect(settled || row?.waiting).toBe(true);
+          });
+          // A hand-over that reads the parent memberships unlocked has already committed here.
+          expect(settled).toBe(false);
+
+          await tx.channelMember.deleteMany({ where: { userId: member.id } });
+        },
+        { timeout: 10_000 },
+      );
+
+      expect((await leaving)?.status).toBe(204);
+      expect(
+        await stand.prisma.channelMember.findMany({
+          where: { channelId: channel.id },
+          select: { userId: true, role: true },
+        }),
+      ).toEqual([{ userId: wsMember.id, role: ChannelRole.ADMIN }]);
+    } finally {
+      await leaving?.catch(() => {});
+    }
+  });
+
+  it('leaves only a private project channel of this workspace that the caller is in', async () => {
+    const { member, wsMember, channel, path } = await setupInvite();
+    const outsider = await createUser('stranger');
+    expect((await api(member.id, path, { body: {} })).status).toBe(200);
+    const leave = (userId: string | null, channelId = channel.id, slug = 'team') =>
+      api(userId, `${byId(channelId, slug)}/leave`, { method: 'POST' });
+
+    expect((await leave(null)).status).toBe(401);
+    for (const response of [
+      await leave(outsider.id),
+      await leave(wsMember.id),
+      await leave(member.id, channel.id, 'other-team'),
+      await leave(member.id, randomUUIDv7()),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: 'channel.not_found' });
+    }
+    expect(await stand.prisma.channelMember.count({ where: { channelId: channel.id } })).toBe(2);
+
+    // PUBLIC membership is the project's and a DM is fixed at creation (ADR-0002 §6): neither
+    // has a leave, and the endpoint answers for them as for a channel it does not know.
+    const general = await createChannel(DEFAULT_AUTHOR_ID);
+    const dm = await openDirectMessage(DEFAULT_AUTHOR_ID, member.id);
+    for (const channelId of [general.id, dm]) {
+      const response = await leave(member.id, channelId);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: 'channel.not_found' });
+      expect((await api(member.id, byId(channelId))).status).toBe(200);
+    }
+  });
+
+  it('keeps the roles when another active admin stays', async () => {
+    const { member, project, wsMember } = await setupProject();
+    const channel = await createChannel(DEFAULT_AUTHOR_ID, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: wsMember.id, role: ProjectRole.MEMBER },
+    });
+    await stand.prisma.channelMember.createMany({
+      data: [
+        {
+          channelId: channel.id,
+          userId: wsMember.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(1_000),
+        },
+        {
+          channelId: channel.id,
+          userId: member.id,
+          role: ChannelRole.ADMIN,
+          createdAt: new Date(2_000),
+        },
+      ],
+    });
+
+    const response = await api(DEFAULT_AUTHOR_ID, `${byId(channel.id)}/leave`, { method: 'POST' });
+    expect(response.status).toBe(204);
+    expect(
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: channel.id },
+        select: { userId: true, role: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ).toEqual([
+      { userId: wsMember.id, role: ChannelRole.MEMBER },
+      { userId: member.id, role: ChannelRole.ADMIN },
+    ]);
+  });
+
+  it('leaves an archived channel, handing the last admin role on inside the archive', async () => {
+    const { member } = await setupProject();
+    const channel = await createChannel(DEFAULT_AUTHOR_ID, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.channelMember.create({
+      data: { channelId: channel.id, userId: member.id, role: ChannelRole.MEMBER },
+    });
+    const archive = await api(DEFAULT_AUTHOR_ID, byId(channel.id), {
+      method: 'PATCH',
+      body: { archived: true },
+    });
+    expect(archive.status).toBe(200);
+    const { archivedAt } = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: channel.id },
+    });
+    const leave = (userId: string) => api(userId, `${byId(channel.id)}/leave`, { method: 'POST' });
+
+    expect((await leave(DEFAULT_AUTHOR_ID)).status).toBe(204);
+    expect(
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: channel.id },
+        select: { userId: true, role: true },
+      }),
+    ).toEqual([{ userId: member.id, role: ChannelRole.ADMIN }]);
+
+    expect((await leave(member.id)).status).toBe(204);
+    expect(await stand.prisma.channelMember.count({ where: { channelId: channel.id } })).toBe(0);
+    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(stored.archivedAt).toEqual(archivedAt);
+  });
+
+  it('lets a member who left come back only through a new invitation', async () => {
+    const { member, channel, invite, path } = await setupInvite();
+    expect((await api(member.id, path, { body: {} })).status).toBe(200);
+    const left = await api(member.id, `${byId(channel.id)}/leave`, { method: 'POST' });
+    expect(left.status).toBe(204);
+
+    const reused = await api(member.id, path, { body: {} });
+    expect(reused.status).toBe(404);
+    expect(await reused.json()).toMatchObject({ code: 'invite.not_found' });
+    expect((await api(member.id, byId(channel.id))).status).toBe(404);
+
+    const created = await api(DEFAULT_AUTHOR_ID, `${byId(channel.id)}/invites`, {
+      body: { recipientId: member.id },
+    });
+    expect(created.status).toBe(201);
+    const next = ChannelInviteResponseSchema.parse(await created.json());
+    expect(next.id).not.toBe(invite.id);
+    const accepted = await api(member.id, `${byId(channel.id)}/invites/${next.id}/accept`, {
+      body: {},
+    });
+    expect(accepted.status).toBe(200);
+    expect((await api(member.id, byId(channel.id))).status).toBe(200);
+    expect(
+      await stand.prisma.channelMember.findUnique({
+        where: { channelId_userId: { channelId: channel.id, userId: member.id } },
+        select: { role: true },
+      }),
+    ).toEqual({ role: ChannelRole.MEMBER });
+  });
+});
+
+describe('channel admin roles and leaving together (UL-463, UL-464)', () => {
+  /**
+   * A PRIVATE channel of the author (ADMIN) with `member` (joined first) and `wsMember` (joined
+   * second) as plain members, both in the project.
+   */
+  async function setupThree() {
+    const { member, project, wsMember } = await setupProject();
+    const channel = await createChannel(DEFAULT_AUTHOR_ID, { name: 'Private', type: 'PRIVATE' });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: wsMember.id, role: ProjectRole.MEMBER },
+    });
+    await stand.prisma.channelMember.createMany({
+      data: [
+        {
+          channelId: channel.id,
+          userId: member.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(1_000),
+        },
+        {
+          channelId: channel.id,
+          userId: wsMember.id,
+          role: ChannelRole.MEMBER,
+          createdAt: new Date(2_000),
+        },
+      ],
+    });
+    return { member, wsMember, channel };
+  }
+  const patchRole = (channelId: string, actorId: string, targetId: string, role: ChannelRole) =>
+    api(actorId, `${byId(channelId)}/members/${targetId}`, { method: 'PATCH', body: { role } });
+  const leave = (channelId: string, userId: string) =>
+    api(userId, `${byId(channelId)}/leave`, { method: 'POST' });
+  const roles = (channelId: string) =>
+    stand.prisma.channelMember.findMany({
+      where: { channelId },
+      select: { userId: true, role: true },
+      orderBy: { createdAt: 'asc' },
+    });
+
+  it('lets a demoted admin and then a promoted last admin leave, handing the role on', async () => {
+    const { member, wsMember, channel } = await setupThree();
+    expect(
+      (await patchRole(channel.id, DEFAULT_AUTHOR_ID, wsMember.id, ChannelRole.ADMIN)).status,
+    ).toBe(204);
+    expect(
+      (await patchRole(channel.id, wsMember.id, DEFAULT_AUTHOR_ID, ChannelRole.MEMBER)).status,
+    ).toBe(204);
+
+    const publish = vi.spyOn(stand.apps[0]!.get(RealtimeService), 'publish');
+    try {
+      // The demoted author is a plain member now: leaving hands nothing over.
+      expect((await leave(channel.id, DEFAULT_AUTHOR_ID)).status).toBe(204);
+      expect(await roles(channel.id)).toEqual([
+        { userId: member.id, role: ChannelRole.MEMBER },
+        { userId: wsMember.id, role: ChannelRole.ADMIN },
+      ]);
+      expect(publish.mock.calls).toEqual([
+        [`user:${DEFAULT_AUTHOR_ID}`, 'channel:removed', { channelIds: [channel.id] }],
+      ]);
+
+      // The promoted member is the last admin: their leave gives the role to the earliest member,
+      // whose open tabs hear of it like after a promotion.
+      publish.mockClear();
+      expect((await leave(channel.id, wsMember.id)).status).toBe(204);
+      expect(await roles(channel.id)).toEqual([{ userId: member.id, role: ChannelRole.ADMIN }]);
+      expect(publish.mock.calls).toEqual([
+        [`user:${wsMember.id}`, 'channel:removed', { channelIds: [channel.id] }],
+        [`user:${member.id}`, 'channel:changed', { workspaceSlug: 'team', channelId: channel.id }],
+      ]);
+    } finally {
+      publish.mockRestore();
+    }
+
+    // The new admin cannot demote themselves away, but can still leave: the channel is archived.
+    const lastAdmin = await patchRole(channel.id, member.id, member.id, ChannelRole.MEMBER);
+    expect(lastAdmin.status).toBe(409);
+    expect(await lastAdmin.json()).toMatchObject({ code: 'channel.last_admin' });
+    expect((await leave(channel.id, member.id)).status).toBe(204);
+    expect(await roles(channel.id)).toEqual([]);
+    const stored = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(stored.archivedAt).not.toBeNull();
+  });
+
+  it.each([
+    ['the leave first', ['leave', 'demote'] as const],
+    ['the demotion first', ['demote', 'leave'] as const],
+  ])(
+    'serializes an admin leaving with the other admin demoting themselves, %s',
+    async (_, order) => {
+      const { member, wsMember, channel } = await setupThree();
+      expect(
+        (await patchRole(channel.id, DEFAULT_AUTHOR_ID, wsMember.id, ChannelRole.ADMIN)).status,
+      ).toBe(204);
+      const requests = {
+        leave: () => leave(channel.id, DEFAULT_AUTHOR_ID),
+        demote: () => patchRole(channel.id, wsMember.id, wsMember.id, ChannelRole.MEMBER),
+      };
+
+      const responses: Partial<Record<'leave' | 'demote', Promise<Response>>> = {};
+      try {
+        await stand.prisma.$transaction(
+          async (tx) => {
+            // Both transactions take the channel row first; holding it queues them in order.
+            const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+              SELECT pg_backend_pid() AS pid FROM channels WHERE id = ${channel.id}::uuid
+              FOR UPDATE
+            `;
+            const blocked = async () => {
+              const [row] = await stand.prisma.$queryRaw<{ count: number }[]>`
+                SELECT count(*)::int AS count FROM pg_stat_activity
+                WHERE cardinality(pg_blocking_pids(pid)) > 0 AND pid <> ${holder!.pid}::int
+              `;
+              return row?.count ?? 0;
+            };
+            for (const [index, name] of order.entries()) {
+              responses[name] = requests[name]();
+              await vi.waitFor(async () => {
+                expect(await blocked()).toBe(index + 1);
+              });
+            }
+          },
+          { timeout: 10_000 },
+        );
+
+        // Neither deadlocks, and the channel keeps exactly one admin either way.
+        const left = await responses.leave!;
+        const demoted = await responses.demote!;
+        expect(left.status).toBe(204);
+        if (order[0] === 'leave') {
+          // wsMember is the last admin by the time their demotion runs.
+          expect(demoted.status).toBe(409);
+          expect(await demoted.json()).toMatchObject({ code: 'channel.last_admin' });
+          expect(await roles(channel.id)).toEqual([
+            { userId: member.id, role: ChannelRole.MEMBER },
+            { userId: wsMember.id, role: ChannelRole.ADMIN },
+          ]);
+        } else {
+          // The demotion committed while the author was still admin; their leave hands over.
+          expect(demoted.status).toBe(204);
+          expect(await roles(channel.id)).toEqual([
+            { userId: member.id, role: ChannelRole.ADMIN },
+            { userId: wsMember.id, role: ChannelRole.MEMBER },
+          ]);
+        }
+      } finally {
+        await responses.leave?.catch(() => {});
+        await responses.demote?.catch(() => {});
+      }
+    },
+  );
+});
+
 describe('private channel boundary on the channel endpoints (ADR-0002 §4)', () => {
   /**
    * A PRIVATE channel created by `member` (its only channel member and ADMIN), plus every admin

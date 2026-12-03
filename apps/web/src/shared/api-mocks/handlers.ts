@@ -702,7 +702,22 @@ function createChannelHandlers(
   workspaces: Map<string, MockWorkspace>,
   projects: Map<string, MockProject>,
   channels: Map<string, MockChannel>,
+  rosters: Map<string, MockChannelMember[]>,
 ) {
+  /**
+   * `canManageChannel` like the api's `channel.manage`: never for a DM, the `MEMBER_BEARER`
+   * caller or an archived channel; in a PRIVATE channel only while the signed-in user is its
+   * channel admin, so a demotion through the roster takes the settings away. No roster yet means
+   * the user created the channel and is its admin (see `createChannelMemberHandlers`).
+   */
+  const canManage = (channel: MockChannel, request: Request) => {
+    if (channel.type === 'DM' || isMember(request) || channel.archivedAt !== null) return false;
+    if (channel.type !== 'PRIVATE') return true;
+    const roster = rosters.get(channel.id);
+    return (
+      !roster || roster.some(({ userId, role }) => userId === currentUser.id && role === 'ADMIN')
+    );
+  };
   // The same map the project handlers write to: a project created a moment ago exists here
   // even when localStorage is unavailable or its write failed (storage is only a backup).
   const projectExists = (slug: string, key: string) => projects.has(`${slug}#${key}`);
@@ -872,8 +887,7 @@ function createChannelHandlers(
         if (channel?.workspaceSlug !== params.slug) return channelNotFound();
         return HttpResponse.json({
           ...toChannelResponse(channel),
-          canManageChannel:
-            channel.type !== 'DM' && !isMember(request) && channel.archivedAt === null,
+          canManageChannel: canManage(channel, request),
           directMessagePeer: channel.directMessagePeer,
         });
       },
@@ -890,7 +904,7 @@ function createChannelHandlers(
         if (!workspaces.get(params.slug)) return workspaceNotFound();
         const channel = channels.get(params.channelId);
         if (channel?.workspaceSlug !== params.slug) return channelNotFound();
-        if (channel.type === 'DM' || isMember(request) || channel.archivedAt !== null) {
+        if (!canManage(channel, request)) {
           return HttpResponse.json(
             {
               statusCode: 403,
@@ -956,8 +970,8 @@ const channelError = (statusCode: 403 | 404 | 409, code: string, message: string
 function createChannelMemberHandlers(
   workspaces: Map<string, MockWorkspace>,
   channels: Map<string, MockChannel>,
+  rosters: Map<string, MockChannelMember[]>,
 ) {
-  const rosters = loadMap<MockChannelMember[]>(CHANNEL_ROSTERS_KEY);
   // Invitations are read from storage on every request so another tab's changes show up; once a
   // write fails, storage is stale and the in-memory copy is the truth until a write succeeds.
   let cachedInvites = new Map<string, MockChannelInvite>();
@@ -1452,6 +1466,8 @@ export function createApiHandlers() {
       channel.archivedAt === undefined ? { ...channel, archivedAt: null } : channel,
     ]),
   );
+  // One roster map for the channel details (`canManageChannel`) and the roster handlers.
+  const channelRosters = loadMap<MockChannelMember[]>(CHANNEL_ROSTERS_KEY);
   return [
     getAuthLoginMockHandler({ accessToken: 'msw-access-token' }),
     http.post('*/api/auth/refresh', () =>
@@ -1474,8 +1490,8 @@ export function createApiHandlers() {
     getHealthReadyMockHandler(),
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces, projects),
-    ...createChannelHandlers(workspaces, projects, channels),
-    ...createChannelMemberHandlers(workspaces, channels),
+    ...createChannelHandlers(workspaces, projects, channels, channelRosters),
+    ...createChannelMemberHandlers(workspaces, channels, channelRosters),
     ...createMessageHandlers(channels),
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),

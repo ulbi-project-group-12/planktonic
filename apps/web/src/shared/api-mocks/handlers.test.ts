@@ -128,6 +128,49 @@ it('updates the public channel roster and protects its last admin (UL-464)', asy
   expect((await roster()).members).toContainEqual(member);
 });
 
+it('derives canManageChannel from the private roster after a self-demotion (UL-464)', async () => {
+  await postWorkspace({ name: 'Demote Team', slug: 'demote-team' });
+  await postProject('demote-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/demote-team';
+  const send = (method: string, url: string, body: unknown) =>
+    fetch(url, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const created = await send('POST', `${base}/projects/WEB/channels`, {
+    name: 'secret',
+    type: 'PRIVATE',
+  });
+  const channel = ChannelResponseSchema.parse(await created.json());
+  const members = `${base}/channels/${channel.id}/members`;
+  const canManage = async () =>
+    ((await (await getChannel('demote-team', channel.id)).json()) as { canManageChannel: boolean })
+      .canManageChannel;
+
+  expect(await canManage()).toBe(true);
+  const { members: before, inviteCandidates } = ChannelMembersResponseSchema.parse(
+    await (await fetch(members)).json(),
+  );
+  const self = before[0]!;
+  const recipient = inviteCandidates[0]!;
+  const invite = ChannelInviteResponseSchema.parse(
+    await (
+      await send('POST', `${base}/channels/${channel.id}/invites`, {
+        recipientId: recipient.userId,
+      })
+    ).json(),
+  );
+  await fetch(`${base}/channels/${channel.id}/invites/${invite.id}/accept`, { method: 'POST' });
+  expect((await send('PATCH', `${members}/${recipient.userId}`, { role: 'ADMIN' })).status).toBe(
+    204,
+  );
+  expect((await send('PATCH', `${members}/${self.userId}`, { role: 'MEMBER' })).status).toBe(204);
+
+  expect(await canManage()).toBe(false);
+  expect((await patchChannel('demote-team', channel.id, { name: 'renamed' })).status).toBe(403);
+});
+
 it('keeps a private channel roster: invite, accept, remove (UL-179)', async () => {
   await postWorkspace({ name: 'Private Team', slug: 'private-team' });
   await postProject('private-team', { name: 'Web', key: 'WEB' });

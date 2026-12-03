@@ -8,6 +8,7 @@ import {
   type ProjectRole,
   type WsRole,
 } from '../../generated/prisma/client.js';
+import { handOverPrivateChannel } from './hand-over-private-channel.repository.js';
 
 export interface ChannelRow {
   id: string;
@@ -337,28 +338,13 @@ export class ChannelsRepository {
    * accept, revoke, remove): they decide on its archive state and memberships, so the channel row is the
    * first lock, like the update and send transactions. Read-only callers pass `lock: false`.
    */
-  private async lockPrivateChannel(
+  private lockPrivateChannel(
     tx: Prisma.TransactionClient,
     slug: string,
     channelId: string,
     { lock = true }: { lock?: boolean } = {},
   ) {
-    const forUpdate = lock ? Prisma.sql`FOR UPDATE OF c` : Prisma.empty;
-    const [channel] = await tx.$queryRaw<
-      {
-        workspaceId: string;
-        projectId: string;
-        archivedAt: Date | null;
-      }[]
-    >`
-      SELECT c.workspace_id AS "workspaceId", c.project_id AS "projectId",
-             c.archived_at AS "archivedAt"
-      FROM channels c JOIN workspaces w ON w.id = c.workspace_id
-      WHERE c.id = ${channelId}::uuid AND w.slug = ${slug}
-        AND c.type = 'PRIVATE' AND c.project_id IS NOT NULL
-      ${forUpdate}
-    `;
-    return channel;
+    return this.findProjectChannel(tx, slug, channelId, { lock, privateOnly: true });
   }
 
   private lockActiveProjectMembers(
@@ -520,7 +506,7 @@ export class ChannelsRepository {
    */
   async listMembers(slug: string, channelId: string, userId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const channel = await this.findProjectChannel(tx, slug, channelId, false);
+      const channel = await this.findProjectChannel(tx, slug, channelId, { lock: false });
       if (!channel) return null;
 
       // Only active project users are listed, so the caller is found only while they are one.
@@ -595,13 +581,19 @@ export class ChannelsRepository {
     });
   }
 
+  /**
+   * A project channel (PUBLIC or PRIVATE, or PRIVATE only), its row locked FOR UPDATE unless
+   * `lock` is false. Every membership and role change takes this lock first, so they serialize
+   * on the channel row before touching user, parent membership or channel member rows.
+   */
   private async findProjectChannel(
     tx: Prisma.TransactionClient,
     slug: string,
     channelId: string,
-    lock: boolean,
+    { lock = true, privateOnly = false }: { lock?: boolean; privateOnly?: boolean } = {},
   ) {
     const forUpdate = lock ? Prisma.sql`FOR UPDATE OF c` : Prisma.empty;
+    const types = privateOnly ? Prisma.sql`('PRIVATE')` : Prisma.sql`('PUBLIC', 'PRIVATE')`;
     const [channel] = await tx.$queryRaw<
       { workspaceId: string; projectId: string; type: ChannelType; archivedAt: Date | null }[]
     >`
@@ -609,7 +601,7 @@ export class ChannelsRepository {
              c.type, c.archived_at AS "archivedAt"
       FROM channels c JOIN workspaces w ON w.id = c.workspace_id
       WHERE c.id = ${channelId}::uuid AND w.slug = ${slug}
-        AND c.type IN ('PUBLIC', 'PRIVATE') AND c.project_id IS NOT NULL
+        AND c.type IN ${types} AND c.project_id IS NOT NULL
       ${forUpdate}
     `;
     return channel;
@@ -624,7 +616,7 @@ export class ChannelsRepository {
   ) {
     return this.prisma.$transaction(async (tx) => {
       // Serialize role changes with each other and with channel membership changes.
-      const channel = await this.findProjectChannel(tx, slug, channelId, true);
+      const channel = await this.findProjectChannel(tx, slug, channelId);
       if (!channel) return 'channel_not_found';
 
       const participants = await tx.$queryRaw<
@@ -683,6 +675,27 @@ export class ChannelsRepository {
         update: { role },
       });
       return 'updated';
+    });
+  }
+
+  async leaveChannel(slug: string, channelId: string, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const channel = await this.lockPrivateChannel(tx, slug, channelId);
+      if (!channel) return 'channel_not_found';
+
+      const role = await this.lockActiveChannelRole(tx, channel, channelId, userId);
+      if (!role) return 'channel_not_found';
+
+      await tx.channelMember.delete({ where: { channelId_userId: { channelId, userId } } });
+      const successorId =
+        role === ChannelRole.ADMIN
+          ? await handOverPrivateChannel(tx, channel.workspaceId, {
+              id: channelId,
+              archived_at: channel.archivedAt,
+            })
+          : undefined;
+
+      return { result: 'removed' as const, successorId };
     });
   }
 

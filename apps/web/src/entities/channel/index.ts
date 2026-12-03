@@ -5,6 +5,7 @@ export {
   useChannels,
   useCreateChannel,
   useDirectMessages,
+  useLeaveChannel,
   useOpenDirectMessage,
   useRemoveChannelMember,
   useUpdateChannel,

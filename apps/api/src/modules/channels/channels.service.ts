@@ -280,6 +280,27 @@ export class ChannelsService {
     });
   }
 
+  async leaveChannel(
+    slug: WorkspaceSlugParams['slug'],
+    channelId: string,
+    userId: string,
+  ): Promise<void> {
+    const left = await this.repository.leaveChannel(slug, channelId, userId);
+    if (left === 'channel_not_found') throw apiError(404, 'channel.not_found');
+
+    this.realtime.publish(userRoom(userId), CHANNEL_REMOVED_EVENT, {
+      channelIds: [channelId.toLowerCase()],
+    });
+    // The last admin left and the role went to the earliest member (ADR-0002 §6): their open tabs
+    // refetch the channel and its roster, as after a promotion through `updateMemberRole`.
+    if (left.successorId) {
+      this.realtime.publish(userRoom(left.successorId), CHANNEL_CHANGED_EVENT, {
+        workspaceSlug: slug,
+        channelId: channelId.toLowerCase(),
+      });
+    }
+  }
+
   async getChannel(
     slug: string,
     channelId: string,
