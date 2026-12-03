@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { applyMarkdownFormat } from './markdown-format';
+
+describe('applyMarkdownFormat', () => {
+  it('wraps a single-line selection in bold markers and keeps it selected', () => {
+    const result = applyMarkdownFormat('Hello world', 6, 11, 'bold');
+    expect(result.value).toBe('Hello **world**');
+    expect(result.selectionStart).toBe(8);
+    expect(result.selectionEnd).toBe(13);
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('world');
+  });
+
+  it('inserts bold markers with the cursor between them when nothing is selected', () => {
+    const result = applyMarkdownFormat('Hello ', 6, 6, 'bold');
+    expect(result.value).toBe('Hello ****');
+    expect(result.selectionStart).toBe(8);
+    expect(result.selectionEnd).toBe(8);
+  });
+
+  it('turns selected text into a link and places the cursor in the url position', () => {
+    const result = applyMarkdownFormat('See docs', 4, 8, 'link');
+    expect(result.value).toBe('See [docs]()');
+    expect(result.selectionStart).toBe(11);
+    expect(result.selectionEnd).toBe(11);
+  });
+
+  it('inserts empty link markup with the cursor inside the brackets', () => {
+    const result = applyMarkdownFormat('See ', 4, 4, 'link');
+    expect(result.value).toBe('See []()');
+    expect(result.selectionStart).toBe(5);
+    expect(result.selectionEnd).toBe(5);
+  });
+
+  it('wraps a single-line selection in inline code backticks', () => {
+    const result = applyMarkdownFormat('Use const', 4, 9, 'code');
+    expect(result.value).toBe('Use `const`');
+    expect(result.selectionStart).toBe(5);
+    expect(result.selectionEnd).toBe(10);
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('const');
+  });
+
+  it('inserts inline code backticks with the cursor between them when nothing is selected', () => {
+    const result = applyMarkdownFormat('Use ', 4, 4, 'code');
+    expect(result.value).toBe('Use ``');
+    expect(result.selectionStart).toBe(5);
+    expect(result.selectionEnd).toBe(5);
+  });
+
+  it('wraps a multi-line selection in a fenced code block and keeps it selected', () => {
+    const result = applyMarkdownFormat('line1\nline2', 0, 11, 'code');
+    expect(result.value).toBe('```\nline1\nline2\n```');
+    expect(result.selectionStart).toBe(4);
+    expect(result.selectionEnd).toBe(15);
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('line1\nline2');
+  });
+
+  it('adds list markers to each selected line', () => {
+    const result = applyMarkdownFormat('one\ntwo\nthree', 0, 13, 'list');
+    expect(result.value).toBe('- one\n- two\n- three');
+    expect(result.selectionStart).toBe(2);
+    expect(result.selectionEnd).toBe(19);
+  });
+
+  it('expands a partial multi-line selection to whole lines before making a list', () => {
+    const result = applyMarkdownFormat('first\nsecond', 2, 8, 'list');
+    expect(result.value).toBe('- first\n- second');
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toContain('rst');
+  });
+
+  it('adds a list marker to the current line when nothing is selected', () => {
+    const result = applyMarkdownFormat('Hello\nworld', 9, 9, 'list');
+    expect(result.value).toBe('Hello\n- world');
+    expect(result.selectionStart).toBe(11);
+    expect(result.selectionEnd).toBe(11);
+  });
+
+  it('does not change text outside the selection', () => {
+    const result = applyMarkdownFormat('abc def ghi', 4, 7, 'bold');
+    expect(result.value).toBe('abc **def** ghi');
+    expect(result.value.slice(0, 4)).toBe('abc ');
+    expect(result.value.slice(11)).toBe(' ghi');
+  });
+
+  it('handles an empty initial value for bold', () => {
+    const result = applyMarkdownFormat('', 0, 0, 'bold');
+    expect(result.value).toBe('****');
+    expect(result.selectionStart).toBe(2);
+    expect(result.selectionEnd).toBe(2);
+  });
+
+  it('handles an empty initial value for list', () => {
+    const result = applyMarkdownFormat('', 0, 0, 'list');
+    expect(result.value).toBe('- ');
+    expect(result.selectionStart).toBe(2);
+    expect(result.selectionEnd).toBe(2);
+  });
+});

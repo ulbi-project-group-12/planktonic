@@ -1,75 +1,251 @@
+'use client';
+
 import { useTranslations } from 'next-intl';
-import { useRef, useState, type SubmitEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
+import { Lock, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { getApiErrorCode, useApiErrorText } from '@/shared/api';
-import { uuidv7 } from '@/shared/lib';
-import { Button, Input } from '@/shared/ui';
+import { cn, uuidv7 } from '@/shared/lib';
+import { Button } from '@/shared/ui';
+import { clearChannelDraft, setChannelDraft, useComposerDraft } from '../model/composer-drafts';
+import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
 import { useSendMessage } from '../model/messages';
+import { ComposerToolbar } from './composer-toolbar';
+
+const COUNTER_THRESHOLD = 3200;
+const MIN_HEIGHT_PX = 60;
+const MAX_HEIGHT_PX = 160;
 
 interface MessageComposerProps {
   channelId: string;
+  channelName: string;
   isArchived: boolean;
   /** Called after a message was accepted (the feed then follows to it). */
   onSent?: () => void;
 }
 
-/** The temporary one-line composer of UL-183; statuses, retry and Markdown arrive in UL-192/193. */
-export function MessageComposer({ channelId, isArchived, onSent }: MessageComposerProps) {
+/**
+ * Multiline channel composer with Markdown toolbar, per-channel drafts, auto-growing textarea,
+ * character counter and keyboard shortcuts.
+ */
+export function MessageComposer({
+  channelId,
+  channelName,
+  isArchived,
+  onSent,
+}: MessageComposerProps) {
   const t = useTranslations('chat.composer');
   const errorText = useApiErrorText();
-  const [draft, setDraft] = useState('');
-  // The idempotency key of the draft being sent (UL-126). A failed send keeps it, so pressing
-  // Send again after a lost response returns the stored message instead of posting a duplicate;
-  // it is dropped once the send succeeds or the text changes (then it is another message).
-  const clientMsgIdRef = useRef<string | null>(null);
+  const draft = useComposerDraft(channelId);
   const send = useSendMessage(channelId);
-  const sendDisabled =
-    isArchived || draft.trim() === '' || draft.length > MESSAGE_BODY_MAX_LENGTH || send.isPending;
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const clientMsgIdsRef = useRef<Map<string, string>>(new Map());
+  const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
+  const textareaId = useId();
+
+  const length = draft.length;
+  const overLimit = length > MESSAGE_BODY_MAX_LENGTH;
+  const showCounter = length >= COUNTER_THRESHOLD;
+  const trimmed = draft.trim();
+  const sendDisabled = isArchived || trimmed === '' || overLimit || send.isPending;
   const inputDisabled = isArchived || send.isPending;
 
-  // A coded api refusal (403 send_forbidden, 409, …) says why; anything else is a plain failure.
-  const errorMessage = !send.isError
+  const apiErrorMessage = !send.isError
     ? undefined
     : getApiErrorCode(send.error)?.code
       ? errorText(send.error)
       : t('failed');
 
-  const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const lengthErrorId = `${textareaId}-length`;
+  const apiErrorId = `${textareaId}-api`;
+  const describedBy =
+    [overLimit ? lengthErrorId : undefined, apiErrorMessage ? apiErrorId : undefined]
+      .filter(Boolean)
+      .join(' ') || undefined;
+
+  const adjustHeight = () => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = 'auto';
+    const nextHeight = Math.min(Math.max(textarea.scrollHeight, MIN_HEIGHT_PX), MAX_HEIGHT_PX);
+    textarea.style.height = `${String(nextHeight)}px`;
+    textarea.style.overflowY = textarea.scrollHeight > MAX_HEIGHT_PX ? 'auto' : 'hidden';
+  };
+
+  useLayoutEffect(() => {
+    adjustHeight();
+  }, [draft, channelId]);
+
+  useLayoutEffect(() => {
+    const pending = pendingSelectionRef.current;
+    const textarea = textareaRef.current;
+    if (!pending || !textarea) return;
+    textarea.focus();
+    textarea.setSelectionRange(pending.start, pending.end);
+    pendingSelectionRef.current = null;
+  }, [draft]);
+
+  const resetIdempotencyKey = () => {
+    clientMsgIdsRef.current.delete(channelId);
+  };
+
+  const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const next = event.target.value;
+    if (next !== draft) resetIdempotencyKey();
+    setChannelDraft(channelId, next);
+    setActiveFormat(null);
+    if (send.isError) send.reset();
+  };
+
+  const handleSubmit = (event?: SubmitEvent<HTMLFormElement>) => {
+    event?.preventDefault();
     if (sendDisabled) return;
-    clientMsgIdRef.current ??= uuidv7();
+    const clientMsgId = clientMsgIdsRef.current.get(channelId) ?? uuidv7();
+    clientMsgIdsRef.current.set(channelId, clientMsgId);
     send.mutate(
-      { channelId, data: { clientMsgId: clientMsgIdRef.current, body: draft } },
+      { channelId, data: { clientMsgId, body: draft } },
       {
         onSuccess: () => {
-          clientMsgIdRef.current = null;
-          setDraft('');
+          clientMsgIdsRef.current.delete(channelId);
+          clearChannelDraft(channelId);
           onSent?.();
         },
       },
     );
   };
 
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      handleSubmit();
+      return;
+    }
+
+    const withCtrl = event.ctrlKey || event.metaKey;
+    if (!withCtrl || event.nativeEvent.isComposing) return;
+
+    const format = ((): MarkdownFormat | null => {
+      if (event.shiftKey && (event.code === 'Digit8' || event.key === '8' || event.key === '*')) {
+        return 'list';
+      }
+      const key = event.key.toLowerCase();
+      if (!event.shiftKey && key === 'b') return 'bold';
+      if (!event.shiftKey && key === 'k') return 'link';
+      if (!event.shiftKey && key === 'e') return 'code';
+      return null;
+    })();
+
+    if (format) {
+      event.preventDefault();
+      handleFormat(format);
+    }
+  };
+
+  const handleFormat = (format: MarkdownFormat) => {
+    const textarea = textareaRef.current;
+    if (!textarea || inputDisabled) return;
+    const result = applyMarkdownFormat(
+      draft,
+      textarea.selectionStart,
+      textarea.selectionEnd,
+      format,
+    );
+    if (result.value !== draft) {
+      resetIdempotencyKey();
+      setChannelDraft(channelId, result.value);
+      setActiveFormat(format);
+      if (send.isError) send.reset();
+    }
+    pendingSelectionRef.current = { start: result.selectionStart, end: result.selectionEnd };
+  };
+
+  const containerInvalid = overLimit || send.isError;
+
   return (
-    <form aria-label={t('form')} className="flex items-end gap-2" onSubmit={onSubmit}>
-      <Input
-        label={t('label')}
-        value={draft}
-        maxLength={MESSAGE_BODY_MAX_LENGTH}
-        autoComplete="off"
-        placeholder={isArchived ? t('archived') : t('placeholder')}
-        disabled={inputDisabled}
-        status={send.isError ? 'error' : 'default'}
-        message={errorMessage}
-        onChange={(event) => {
-          if (event.target.value !== draft) clientMsgIdRef.current = null;
-          setDraft(event.target.value);
-          if (send.isError) send.reset();
-        }}
-      />
-      <Button type="submit" disabled={sendDisabled} loading={send.isPending}>
-        {t('send')}
-      </Button>
+    <form aria-label={t('form')} className="flex flex-col gap-1.5" onSubmit={handleSubmit}>
+      <div
+        className={cn(
+          'relative overflow-hidden rounded-lg border bg-surface transition-colors',
+          containerInvalid
+            ? 'border-danger'
+            : focused && !inputDisabled
+              ? 'border-brand-primary ring-3 ring-brand-ring'
+              : 'border-line',
+          isArchived && 'opacity-60',
+        )}
+      >
+        <ComposerToolbar
+          disabled={inputDisabled}
+          activeFormat={activeFormat}
+          onFormat={handleFormat}
+        />
+        <div className="border-t border-line" />
+        <div className="relative">
+          <textarea
+            ref={textareaRef}
+            id={textareaId}
+            aria-label={t('label')}
+            aria-invalid={containerInvalid || undefined}
+            aria-describedby={describedBy}
+            value={draft}
+            onChange={handleChange}
+            onKeyDown={handleKeyDown}
+            onFocus={() => {
+              setFocused(true);
+            }}
+            onBlur={() => {
+              setFocused(false);
+            }}
+            disabled={inputDisabled}
+            placeholder={isArchived ? '' : t('placeholderInChannel', { channel: channelName })}
+            autoComplete="off"
+            className="w-full min-h-[60px] max-h-[160px] resize-none bg-transparent px-3 py-2.5 text-body-s leading-5 text-fg-primary outline-none placeholder:text-fg-muted disabled:cursor-not-allowed"
+          />
+          {isArchived && draft === '' ? (
+            <div className="pointer-events-none absolute inset-0 flex items-center gap-2 px-3 py-2.5 text-fg-muted">
+              <Lock className="size-4 shrink-0" aria-hidden />
+              <span>{t('archived')}</span>
+            </div>
+          ) : null}
+        </div>
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
+          <span className="hidden text-caption text-fg-muted desktop-s:inline">
+            {t('keyboardHint')}
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            {showCounter ? (
+              <span className={cn('text-caption text-fg-muted', overLimit && 'text-danger')}>
+                {String(length)}/{String(MESSAGE_BODY_MAX_LENGTH)}
+              </span>
+            ) : null}
+            <Button
+              type="submit"
+              size="l"
+              className="w-10 px-0 desktop-s:w-auto desktop-s:px-4"
+              disabled={sendDisabled}
+              loading={send.isPending}
+              aria-label={send.isPending ? t('sending') : t('send')}
+            >
+              {!send.isPending && <Send className="inline" />}
+              <span className="hidden desktop-s:inline">
+                {send.isPending ? t('sending') : t('send')}
+              </span>
+            </Button>
+          </div>
+        </div>
+      </div>
+      {overLimit ? (
+        <p id={lengthErrorId} className="text-caption text-danger">
+          {t('tooLong', { max: MESSAGE_BODY_MAX_LENGTH })}
+        </p>
+      ) : null}
+      {apiErrorMessage ? (
+        <p id={apiErrorId} className="text-caption text-danger">
+          {apiErrorMessage}
+        </p>
+      ) : null}
     </form>
   );
 }

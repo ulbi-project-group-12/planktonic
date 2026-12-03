@@ -180,6 +180,10 @@ describe('check-cyrillic', () => {
       t.skip('root reads a mode-000 file');
       return;
     }
+    if (process.platform === 'win32') {
+      t.skip('chmod 0o000 does not make a file unreadable on Windows');
+      return;
+    }
     const dir = makeRepo({ tracked: { 'apps/web/locked.ts': `// ${RU}\n` } });
     chmodSync(join(dir, 'apps/web/locked.ts'), 0o000);
     const { status, stderr } = runGuard(dir);

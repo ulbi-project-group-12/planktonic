@@ -2,7 +2,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { useWorkspaceMembers } from '@/entities/workspace';
-import { Button, Skeleton, Typography } from '@/shared/ui';
+import { Button, Markdown, Skeleton, Typography } from '@/shared/ui';
 import { useChannelMessages, useLiveChannelMessages } from '../model/messages';
 
 interface ChannelMessagesProps {
@@ -136,9 +136,7 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
                 </time>
               </Typography>
             </div>
-            <Typography as="p" size="body-s" className="wrap-anywhere whitespace-pre-wrap">
-              {message.body}
-            </Typography>
+            <Markdown content={message.body} className="wrap-anywhere whitespace-pre-wrap" />
           </li>
         ))}
       </ol>

@@ -12,9 +12,22 @@
     "form": "Отправить сообщение",
     "label": "Сообщение",
     "placeholder": "Напишите сообщение",
+    "placeholderInChannel": "Сообщение в {channel}",
     "archived": "Канал в архиве. Отправка сообщений отключена.",
     "send": "Отправить",
-    "failed": "Не удалось отправить сообщение. Попробуйте ещё раз."
+    "sending": "Отправка…",
+    "failed": "Не удалось отправить сообщение. Попробуйте ещё раз.",
+    "toolbar": "Форматирование",
+    "bold": "Жирный",
+    "boldTooltip": "Жирный · Ctrl+B",
+    "list": "Список",
+    "listTooltip": "Список · Ctrl+Shift+8",
+    "link": "Ссылка",
+    "linkTooltip": "Ссылка · Ctrl+K",
+    "code": "Код",
+    "codeTooltip": "Код · Ctrl+E",
+    "keyboardHint": "Enter — отправить · Shift+Enter — новая строка",
+    "tooLong": "Сократите сообщение до {max} символов"
   },
   "connection": {
     "status": "Соединение: {state}",

@@ -70,7 +70,7 @@ const messagesHandler = http.get(`*/api/channels/${CHANNEL_ID}/messages`, () =>
         channelId: CHANNEL_ID,
         authorId: ADA_ID,
         clientMsgId: '019a8f00-0000-7000-8000-000000000312',
-        body: 'Да, сюда складываем вопросы и решения.',
+        body: 'Да, сюда складываем **важные** решения и ссылки: [документация](https://example.com).',
         createdAt: '2026-11-30T10:02:00.000Z',
       },
     ],
