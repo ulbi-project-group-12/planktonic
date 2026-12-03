@@ -92,6 +92,8 @@ export const ERROR_MESSAGES = {
   'channel.invite_already_member': 'User already belongs to the channel',
   'channel.member_not_found': 'Channel member not found',
   'channel.member_remove_forbidden': 'Removing this channel member is forbidden',
+  'channel.member_role_change_forbidden': 'Changing this channel member role is forbidden',
+  'channel.last_admin': 'The last channel admin cannot be demoted',
   'channel.update_forbidden': 'Channel update forbidden',
 
   'message.client_msg_id_reused': 'clientMsgId was already used in another channel',

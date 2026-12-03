@@ -14,6 +14,7 @@ import {
   type DirectMessagePeer,
   OpenDirectMessageRequestSchema,
   ChangeWorkspaceMemberRoleRequestSchema,
+  UpdateChannelMemberRoleRequestSchema,
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
   UpdateProjectRequestSchema,
@@ -705,7 +706,19 @@ function createChannelHandlers(
   workspaces: Map<string, MockWorkspace>,
   projects: Map<string, MockProject>,
   channels: Map<string, MockChannel>,
+  rosters: Map<string, MockChannelMember[]>,
 ) {
+  /**
+   * `canManageChannel` like the api's `channel.manage`: never for a DM or an archived channel.
+   * The channel admin manages it whatever their workspace role, so a demotion through the roster
+   * takes the settings away; a PUBLIC channel is managed by a workspace admin too (any caller but
+   * `MEMBER_BEARER`), a PRIVATE one only by its channel admin.
+   */
+  const canManage = (channel: MockChannel, request: Request) => {
+    if (channel.type === 'DM' || channel.archivedAt !== null) return false;
+    if (isChannelAdmin(rosters.get(channel.id))) return true;
+    return channel.type === 'PUBLIC' && !isMember(request);
+  };
   // The same map the project handlers write to: a project created a moment ago exists here
   // even when localStorage is unavailable or its write failed (storage is only a backup).
   const projectExists = (slug: string, key: string) => projects.has(`${slug}#${key}`);
@@ -875,8 +888,7 @@ function createChannelHandlers(
         if (channel?.workspaceSlug !== params.slug) return channelNotFound();
         return HttpResponse.json({
           ...toChannelResponse(channel),
-          canManageChannel:
-            channel.type !== 'DM' && !isMember(request) && channel.archivedAt === null,
+          canManageChannel: canManage(channel, request),
           directMessagePeer: channel.directMessagePeer,
         });
       },
@@ -893,7 +905,7 @@ function createChannelHandlers(
         if (!workspaces.get(params.slug)) return workspaceNotFound();
         const channel = channels.get(params.channelId);
         if (channel?.workspaceSlug !== params.slug) return channelNotFound();
-        if (channel.type === 'DM' || isMember(request) || channel.archivedAt !== null) {
+        if (!canManage(channel, request)) {
           return HttpResponse.json(
             {
               statusCode: 403,
@@ -949,18 +961,27 @@ const channelError = (statusCode: 403 | 404 | 409, code: string, message: string
   );
 
 /**
+ * Whether the signed-in user is ADMIN in a channel roster. The channel role does not depend on
+ * the workspace role, so `MEMBER_BEARER` does not change it. No roster yet means the user created
+ * the channel and is its admin (`rosterOf` below starts every roster that way, like the api).
+ */
+const isChannelAdmin = (roster: MockChannelMember[] | undefined) =>
+  !roster || roster.some(({ userId, role }) => userId === currentUser.id && role === 'ADMIN');
+
+/**
  * The PRIVATE channel roster and invitations (UL-179), kept in localStorage like the channels:
  * a copied invitation link opened in a new tab (a new handler set) still finds its invitation. The signed-in
- * user is the channel admin (they created it); the `MEMBER_BEARER` caller is a plain member who
- * can neither invite nor remove. The workspace seed people stand in for the project members who
+ * user is the channel admin (they created it) until the roster says otherwise; the channel role
+ * does not depend on the workspace role, so the `MEMBER_BEARER` caller is a channel admin too
+ * while the roster says so. The workspace seed people stand in for the project members who
  * can be invited. One person uses the mock, so whoever opens an invitation link accepts it for
  * its recipient. Only PRIVATE channels have a roster, like the api.
  */
 function createChannelMemberHandlers(
   workspaces: Map<string, MockWorkspace>,
   channels: Map<string, MockChannel>,
+  rosters: Map<string, MockChannelMember[]>,
 ) {
-  const rosters = loadMap<MockChannelMember[]>(CHANNEL_ROSTERS_KEY);
   // Invitations are read from storage on every request so another tab's changes show up; once a
   // write fails, storage is stale and the in-memory copy is the truth until a write succeeds.
   let cachedInvites = new Map<string, MockChannelInvite>();
@@ -989,23 +1010,36 @@ function createChannelMemberHandlers(
     }
     return roster;
   };
-  /** The PRIVATE channel under this slug, or undefined: the api's 404 for anything else. */
-  const privateChannel = (slug: string, channelId: string) => {
+  const projectChannel = (slug: string, channelId: string) => {
     const channel = channels.get(channelId);
-    return workspaces.get(slug) && channel?.workspaceSlug === slug && channel.type === 'PRIVATE'
+    return workspaces.has(slug) &&
+      channel?.workspaceSlug === slug &&
+      (channel.type === 'PRIVATE' || channel.type === 'PUBLIC')
       ? channel
       : undefined;
+  };
+  const privateChannel = (slug: string, channelId: string) => {
+    const channel = projectChannel(slug, channelId);
+    return channel?.type === 'PRIVATE' ? channel : undefined;
+  };
+  const membersOf = (channel: MockChannel): MockChannelMember[] => {
+    const roster = rosterOf(channel.id);
+    if (channel.type === 'PRIVATE') return roster;
+    return people.map((person) => ({
+      ...person,
+      role: roster.find(({ userId }) => userId === person.userId)?.role ?? 'MEMBER',
+    }));
   };
   const channelNotFound = () => channelError(404, 'channel.not_found', 'Channel not found');
 
   return [
     http.get<{ slug: string; channelId: string }>(
       '*/api/workspaces/:slug/channels/:channelId/members',
-      ({ params, request }) => {
-        const channel = privateChannel(params.slug, params.channelId);
+      ({ params }) => {
+        const channel = projectChannel(params.slug, params.channelId);
         if (!channel) return channelNotFound();
-        const roster = rosterOf(channel.id);
-        const isAdmin = !isMember(request);
+        const roster = membersOf(channel);
+        const isAdmin = channel.type === 'PRIVATE' && isChannelAdmin(roster);
         const canInvite = isAdmin && !channel.archivedAt;
         return HttpResponse.json({
           canInvite,
@@ -1021,12 +1055,56 @@ function createChannelMemberHandlers(
         });
       },
     ),
+    http.patch<{ slug: string; channelId: string; userId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId/members/:userId',
+      async ({ params, request }) => {
+        const parsed = UpdateChannelMemberRoleRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+
+        const channel = projectChannel(params.slug, params.channelId);
+        if (!channel) return channelNotFound();
+        const members = membersOf(channel);
+        const canChange =
+          isChannelAdmin(rosterOf(channel.id)) || (channel.type === 'PUBLIC' && !isMember(request));
+        if (channel.archivedAt || !canChange) {
+          return channelError(403, 'channel.member_role_change_forbidden', 'Role change forbidden');
+        }
+
+        const target = members.find(({ userId }) => userId === params.userId.toLowerCase());
+        if (!target)
+          return channelError(404, 'channel.member_not_found', 'Channel member not found');
+        const { role } = parsed.data;
+        if (target.role === role) return new HttpResponse(null, { status: 204 });
+        if (
+          role === 'MEMBER' &&
+          !members.some(({ userId, role }) => userId !== target.userId && role === 'ADMIN')
+        ) {
+          return channelError(
+            409,
+            'channel.last_admin',
+            'The last channel admin cannot be demoted',
+          );
+        }
+
+        const roster = rosterOf(channel.id);
+        const stored = roster.find(({ userId }) => userId === target.userId);
+        if (stored) {
+          stored.role = role;
+        } else {
+          roster.push({ ...target, role });
+        }
+        saveRosters();
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
     http.get<{ slug: string; channelId: string }>(
       '*/api/workspaces/:slug/channels/:channelId/invites',
-      ({ params, request }) => {
+      ({ params }) => {
         const channel = privateChannel(params.slug, params.channelId);
         if (!channel) return channelNotFound();
-        if (isMember(request)) {
+        if (!isChannelAdmin(rosterOf(channel.id))) {
           return channelError(403, 'channel.invite_forbidden', 'Channel invitation forbidden');
         }
         if (channel.archivedAt) return HttpResponse.json([]);
@@ -1059,7 +1137,7 @@ function createChannelMemberHandlers(
         if (!parsed.success) return validationFailed(parsed.error.issues);
         const channel = privateChannel(params.slug, params.channelId);
         if (!channel) return channelNotFound();
-        if (isMember(request) || channel.archivedAt) {
+        if (!isChannelAdmin(rosterOf(channel.id)) || channel.archivedAt) {
           return channelError(403, 'channel.invite_forbidden', 'Channel invitation forbidden');
         }
         const { recipientId } = parsed.data;
@@ -1101,10 +1179,10 @@ function createChannelMemberHandlers(
     ),
     http.delete<{ slug: string; channelId: string; inviteId: string }>(
       '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId',
-      ({ params, request }) => {
+      ({ params }) => {
         const channel = privateChannel(params.slug, params.channelId);
         if (!channel) return channelNotFound();
-        if (isMember(request)) {
+        if (!isChannelAdmin(rosterOf(channel.id))) {
           return channelError(403, 'channel.invite_forbidden', 'Channel invitation forbidden');
         }
         const invites = readInvites();
@@ -1161,17 +1239,17 @@ function createChannelMemberHandlers(
     ),
     http.delete<{ slug: string; channelId: string; userId: string }>(
       '*/api/workspaces/:slug/channels/:channelId/members/:userId',
-      ({ params, request }) => {
+      ({ params }) => {
         const channel = privateChannel(params.slug, params.channelId);
         if (!channel) return channelNotFound();
-        if (isMember(request) || params.userId.toLowerCase() === currentUser.id) {
+        const roster = rosterOf(channel.id);
+        if (!isChannelAdmin(roster) || params.userId.toLowerCase() === currentUser.id) {
           return channelError(
             403,
             'channel.member_remove_forbidden',
             'Removing this channel member is forbidden',
           );
         }
-        const roster = rosterOf(channel.id);
         const index = roster.findIndex((member) => member.userId === params.userId.toLowerCase());
         if (index === -1) {
           return channelError(404, 'channel.member_not_found', 'Channel member not found');
@@ -1395,6 +1473,8 @@ export function createApiHandlers() {
       channel.archivedAt === undefined ? { ...channel, archivedAt: null } : channel,
     ]),
   );
+  // One roster map for the channel details (`canManageChannel`) and the roster handlers.
+  const channelRosters = loadMap<MockChannelMember[]>(CHANNEL_ROSTERS_KEY);
   return [
     getAuthLoginMockHandler({ accessToken: 'msw-access-token' }),
     http.post('*/api/auth/refresh', () =>
@@ -1417,8 +1497,8 @@ export function createApiHandlers() {
     getHealthReadyMockHandler(),
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces, projects),
-    ...createChannelHandlers(workspaces, projects, channels),
-    ...createChannelMemberHandlers(workspaces, channels),
+    ...createChannelHandlers(workspaces, projects, channels, channelRosters),
+    ...createChannelMemberHandlers(workspaces, channels, channelRosters),
     ...createMessageHandlers(channels),
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),

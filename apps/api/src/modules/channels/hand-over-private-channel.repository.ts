@@ -7,12 +7,14 @@ import type { Prisma } from '../../generated/prisma/client.js';
  * no such member an active channel is archived (its pending invitations go with it, §5) and an
  * archived one stays without an admin: nobody is left to read it. Call after deleting the departing user's
  * channel membership, within the same transaction and with the channel row locked.
+ *
+ * Returns the new admin's user id when the role was handed over, `undefined` otherwise.
  */
 export async function handOverPrivateChannel(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   channel: { id: string; archived_at: Date | null },
-) {
+): Promise<string | undefined> {
   // The candidates' parent memberships first, in a query of their own. A concurrent workspace
   // removal holds the removed user's `workspace_members` row FOR UPDATE and deletes it before it
   // deletes their `channel_members` rows: reading that row without a lock would pick a successor
@@ -40,18 +42,19 @@ export async function handOverPrivateChannel(
     ORDER BY cm.created_at, cm.user_id
     FOR UPDATE OF cm
   `;
-  if (remaining.some(({ role }) => role === 'ADMIN')) return;
+  if (remaining.some(({ role }) => role === 'ADMIN')) return undefined;
   const [successor] = remaining;
   if (successor) {
     await tx.channelMember.update({
       where: { channelId_userId: { channelId: channel.id, userId: successor.user_id } },
       data: { role: 'ADMIN' },
     });
-    return;
+    return successor.user_id;
   }
   if (channel.archived_at === null) {
     // The database clock, like the archive of UL-180.
     await tx.$executeRaw`UPDATE channels SET archived_at = now() WHERE id = ${channel.id}::uuid`;
     await tx.channelInvite.deleteMany({ where: { channelId: channel.id } });
   }
+  return undefined;
 }

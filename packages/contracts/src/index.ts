@@ -40,6 +40,8 @@ export {
   OpenDirectMessageRequestSchema,
   type OpenDirectMessageResponse,
   OpenDirectMessageResponseSchema,
+  type UpdateChannelMemberRoleRequest,
+  UpdateChannelMemberRoleRequestSchema,
   type UpdateChannelRequest,
   UpdateChannelRequestSchema,
 } from './channel.js';
@@ -162,7 +164,9 @@ export {
   syncedSeq,
 } from './feed-sync.js';
 export {
+  CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
+  ChannelChangedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
   ChannelRemovedEvent,

@@ -95,6 +95,148 @@ it('stores posted messages, pages them and answers a retry with the same row', a
   expect(page.hasMore).toBe(false);
 });
 
+it('updates the public channel roster and protects its last admin (UL-464)', async () => {
+  await postWorkspace({ name: 'Role Team', slug: 'role-team' });
+  await postProject('role-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/role-team';
+  const created = await fetch(`${base}/projects/WEB/channels`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'releases', type: 'PUBLIC' }),
+  });
+  const channel = ChannelResponseSchema.parse(await created.json());
+  const url = `${base}/channels/${channel.id}/members`;
+  const roster = async () => ChannelMembersResponseSchema.parse(await (await fetch(url)).json());
+  const patchRole = (userId: string, role: 'ADMIN' | 'MEMBER') =>
+    fetch(`${url}/${userId}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ role }),
+    });
+
+  const initial = await roster();
+  const admin = initial.members.find(({ role }) => role === 'ADMIN')!;
+  const member = initial.members.find(({ role }) => role === 'MEMBER')!;
+  expect(initial.canInvite).toBe(false);
+  const conflict = await patchRole(admin.userId, 'MEMBER');
+  expect(conflict.status).toBe(409);
+  expect(await conflict.json()).toMatchObject({ code: 'channel.last_admin' });
+
+  expect((await patchRole(member.userId, 'ADMIN')).status).toBe(204);
+  expect((await roster()).members).toContainEqual({ ...member, role: 'ADMIN' });
+  expect((await patchRole(member.userId, 'MEMBER')).status).toBe(204);
+  expect((await roster()).members).toContainEqual(member);
+});
+
+it('derives canManageChannel from the private roster after a self-demotion (UL-464)', async () => {
+  await postWorkspace({ name: 'Demote Team', slug: 'demote-team' });
+  await postProject('demote-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/demote-team';
+  const send = (method: string, url: string, body: unknown) =>
+    fetch(url, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const created = await send('POST', `${base}/projects/WEB/channels`, {
+    name: 'secret',
+    type: 'PRIVATE',
+  });
+  const channel = ChannelResponseSchema.parse(await created.json());
+  const members = `${base}/channels/${channel.id}/members`;
+  const canManage = async () =>
+    ((await (await getChannel('demote-team', channel.id)).json()) as { canManageChannel: boolean })
+      .canManageChannel;
+
+  expect(await canManage()).toBe(true);
+  const { members: before, inviteCandidates } = ChannelMembersResponseSchema.parse(
+    await (await fetch(members)).json(),
+  );
+  const self = before[0]!;
+  const recipient = inviteCandidates[0]!;
+  const invite = ChannelInviteResponseSchema.parse(
+    await (
+      await send('POST', `${base}/channels/${channel.id}/invites`, {
+        recipientId: recipient.userId,
+      })
+    ).json(),
+  );
+  await fetch(`${base}/channels/${channel.id}/invites/${invite.id}/accept`, { method: 'POST' });
+  expect((await send('PATCH', `${members}/${recipient.userId}`, { role: 'ADMIN' })).status).toBe(
+    204,
+  );
+  expect((await send('PATCH', `${members}/${self.userId}`, { role: 'MEMBER' })).status).toBe(204);
+
+  expect(await canManage()).toBe(false);
+  expect((await patchChannel('demote-team', channel.id, { name: 'renamed' })).status).toBe(403);
+});
+
+it('lets a workspace MEMBER who is channel admin manage the channel, by the roster (UL-464)', async () => {
+  await postWorkspace({ name: 'Member Admin Team', slug: 'member-admin' });
+  await postProject('member-admin', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/member-admin';
+  const member = { authorization: 'Bearer msw-member-token' };
+  const send = (method: string, url: string, body: unknown) =>
+    fetch(url, {
+      method,
+      headers: { ...member, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const create = async (name: string, type: 'PUBLIC' | 'PRIVATE') =>
+    ChannelResponseSchema.parse(
+      await (await send('POST', `${base}/projects/WEB/channels`, { name, type })).json(),
+    );
+  const detail = async (channelId: string) =>
+    (await (await fetch(`${base}/channels/${channelId}`, { headers: member })).json()) as {
+      canManageChannel: boolean;
+    };
+  const roster = async (channelId: string) =>
+    ChannelMembersResponseSchema.parse(
+      await (await fetch(`${base}/channels/${channelId}/members`, { headers: member })).json(),
+    );
+
+  // The workspace MEMBER created both channels and is their channel ADMIN.
+  const secret = await create('secret', 'PRIVATE');
+  const releases = await create('releases', 'PUBLIC');
+  expect((await detail(secret.id)).canManageChannel).toBe(true);
+  expect((await detail(releases.id)).canManageChannel).toBe(true);
+  const { inviteCandidates, canInvite } = await roster(secret.id);
+  expect(canInvite).toBe(true);
+  const recipient = inviteCandidates[0]!;
+  const invite = ChannelInviteResponseSchema.parse(
+    await (
+      await send('POST', `${base}/channels/${secret.id}/invites`, { recipientId: recipient.userId })
+    ).json(),
+  );
+  await fetch(`${base}/channels/${secret.id}/invites/${invite.id}/accept`, {
+    method: 'POST',
+    headers: member,
+  });
+  expect(
+    (
+      await send('PATCH', `${base}/channels/${secret.id}/members/${recipient.userId}`, {
+        role: 'ADMIN',
+      })
+    ).status,
+  ).toBe(204);
+
+  // Demoted in the PUBLIC channel, the workspace MEMBER loses its management and role changes.
+  const publicMembers = (await roster(releases.id)).members;
+  const self = publicMembers.find(({ role }) => role === 'ADMIN')!;
+  const other = publicMembers.find(({ role }) => role === 'MEMBER')!;
+  const rolePath = (userId: string) => `${base}/channels/${releases.id}/members/${userId}`;
+  expect((await send('PATCH', rolePath(other.userId), { role: 'ADMIN' })).status).toBe(204);
+  expect((await send('PATCH', rolePath(self.userId), { role: 'MEMBER' })).status).toBe(204);
+  expect((await detail(releases.id)).canManageChannel).toBe(false);
+  expect((await send('PATCH', rolePath(other.userId), { role: 'MEMBER' })).status).toBe(403);
+
+  // An archived channel is managed by nobody.
+  expect((await patchChannel('member-admin', secret.id, { archived: true }, member)).status).toBe(
+    200,
+  );
+  expect((await detail(secret.id)).canManageChannel).toBe(false);
+});
+
 it('keeps a private channel roster: invite, accept, remove (UL-179)', async () => {
   await postWorkspace({ name: 'Private Team', slug: 'private-team' });
   await postProject('private-team', { name: 'Web', key: 'WEB' });

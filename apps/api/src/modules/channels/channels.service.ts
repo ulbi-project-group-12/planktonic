@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
+  CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
   DIRECT_MESSAGES_CHANGED_EVENT,
   type ChannelInviteResponse,
@@ -18,6 +19,7 @@ import {
   type ListDirectMessagesResponse,
   ListDirectMessagesResponseSchema,
   type OpenDirectMessageResponse,
+  type UpdateChannelMemberRoleRequest,
   type UpdateChannelRequest,
   type WorkspaceSlugParams,
   fieldConflictIssue,
@@ -257,13 +259,46 @@ export class ChannelsService {
     });
   }
 
-  async leaveChannel(slug: string, channelId: string, userId: string): Promise<void> {
-    const result = await this.repository.leaveChannel(slug, channelId, userId);
+  async updateMemberRole(
+    slug: WorkspaceSlugParams['slug'],
+    channelId: string,
+    actorId: string,
+    targetId: string,
+    { role }: UpdateChannelMemberRoleRequest,
+  ): Promise<void> {
+    const result = await this.repository.updateMemberRole(slug, channelId, actorId, targetId, role);
     if (result === 'channel_not_found') throw apiError(404, 'channel.not_found');
+    if (result === 'member_not_found') throw apiError(404, 'channel.member_not_found');
+    if (result === 'forbidden') throw apiError(403, 'channel.member_role_change_forbidden');
+    if (result === 'last_admin') throw apiError(409, 'channel.last_admin');
+    if (result === 'unchanged') return;
+    // Committed: the target's open tabs refetch the channel and its roster, so the admin controls
+    // follow the new role without a reload (ADR-0006). Only a UI hint, like `channel:removed`.
+    this.realtime.publish(userRoom(targetId), CHANNEL_CHANGED_EVENT, {
+      workspaceSlug: slug,
+      channelId: channelId.toLowerCase(),
+    });
+  }
+
+  async leaveChannel(
+    slug: WorkspaceSlugParams['slug'],
+    channelId: string,
+    userId: string,
+  ): Promise<void> {
+    const left = await this.repository.leaveChannel(slug, channelId, userId);
+    if (left === 'channel_not_found') throw apiError(404, 'channel.not_found');
 
     this.realtime.publish(userRoom(userId), CHANNEL_REMOVED_EVENT, {
       channelIds: [channelId.toLowerCase()],
     });
+    // The last admin left and the role went to the earliest member (ADR-0002 §6): their open tabs
+    // refetch the channel and its roster, as after a promotion through `updateMemberRole`.
+    if (left.successorId) {
+      this.realtime.publish(userRoom(left.successorId), CHANNEL_CHANGED_EVENT, {
+        workspaceSlug: slug,
+        channelId: channelId.toLowerCase(),
+      });
+    }
   }
 
   async getChannel(

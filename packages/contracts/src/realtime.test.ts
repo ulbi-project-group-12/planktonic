@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_MESSAGES } from './errors.js';
 import {
+  CHANNEL_CHANGED_EVENT,
+  ChannelChangedEvent,
   CONNECTION_STATES,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
@@ -97,6 +99,24 @@ describe('DirectMessagesChangedEvent', () => {
     expect(DirectMessagesChangedEvent.safeParse({ workspaceSlug: 'team' }).success).toBe(false);
     expect(
       DirectMessagesChangedEvent.safeParse({ workspaceSlug: 'team', channelId: 'nope' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('ChannelChangedEvent', () => {
+  const channelId = '0193b3a0-7c1e-7000-8000-000000000001';
+
+  it('is named channel:changed and names the workspace and the channel (UL-464)', () => {
+    expect(CHANNEL_CHANGED_EVENT).toBe('channel:changed');
+    expect(ChannelChangedEvent.parse({ workspaceSlug: 'team', channelId })).toEqual({
+      workspaceSlug: 'team',
+      channelId,
+    });
+    expect(ChannelChangedEvent.safeParse({ workspaceSlug: 'Not A Slug', channelId }).success).toBe(
+      false,
+    );
+    expect(
+      ChannelChangedEvent.safeParse({ workspaceSlug: 'team', channelId: 'nope' }).success,
     ).toBe(false);
   });
 });
