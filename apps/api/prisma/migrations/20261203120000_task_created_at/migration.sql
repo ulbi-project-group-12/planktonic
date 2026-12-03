@@ -4,5 +4,5 @@
 ALTER TABLE "tasks" ADD COLUMN "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
 -- Rows written before this migration get the exact creation moment back from the id's embedded
--- timestamp: uuid_extract_timestamp reads it as UTC, AT TIME ZONE turns it into a timestamptz.
-UPDATE "tasks" SET "created_at" = uuid_extract_timestamp("id") AT TIME ZONE 'UTC';
+-- timestamp: uuid_extract_timestamp already returns it as a timestamptz.
+UPDATE "tasks" SET "created_at" = uuid_extract_timestamp("id");
