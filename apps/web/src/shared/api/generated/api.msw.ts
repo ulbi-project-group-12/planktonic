@@ -69,6 +69,11 @@ import type {
   ChannelListDirectMessages400,
   ChannelListDirectMessages401,
   ChannelListDirectMessages404,
+  ChannelListInvites200Item,
+  ChannelListInvites400,
+  ChannelListInvites401,
+  ChannelListInvites403,
+  ChannelListInvites404,
   ChannelListMembers200,
   ChannelListMembers400,
   ChannelListMembers401,
@@ -83,6 +88,10 @@ import type {
   ChannelRemoveMember401,
   ChannelRemoveMember403,
   ChannelRemoveMember404,
+  ChannelRevokeInvite400,
+  ChannelRevokeInvite401,
+  ChannelRevokeInvite403,
+  ChannelRevokeInvite404,
   ChannelUpdate200,
   ChannelUpdate400,
   ChannelUpdate401,
@@ -994,6 +1003,112 @@ export const getChannelListResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getChannelListInvitesResponseMock = (): ChannelListInvites200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    recipientId: faker.string.uuid(),
+    expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    recipientName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  }));
+
+export const getChannelListInvitesResponseMock200 = (): ChannelListInvites200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    recipientId: faker.string.uuid(),
+    expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    recipientName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  }));
+
+export const getChannelListInvitesResponseMock400 = (
+  overrideResponse: Partial<Extract<ChannelListInvites400, object>> = {},
+): ChannelListInvites400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getChannelListInvitesResponseMock401 = (
+  overrideResponse: Partial<Extract<ChannelListInvites401, object>> = {},
+): ChannelListInvites401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelListInvitesResponseMock403 = (
+  overrideResponse: Partial<Extract<ChannelListInvites403, object>> = {},
+): ChannelListInvites403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelListInvitesResponseMock404 = (
+  overrideResponse: Partial<Extract<ChannelListInvites404, object>> = {},
+): ChannelListInvites404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getChannelCreateInviteResponseMock = (
   overrideResponse: Partial<Extract<ChannelCreateInvite201, object>> = {},
 ): ChannelCreateInvite201 => ({
@@ -1093,6 +1208,96 @@ export const getChannelCreateInviteResponseMock404 = (
 export const getChannelCreateInviteResponseMock409 = (
   overrideResponse: Partial<Extract<ChannelCreateInvite409, object>> = {},
 ): ChannelCreateInvite409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelRevokeInviteResponseMock400 = (
+  overrideResponse: Partial<Extract<ChannelRevokeInvite400, object>> = {},
+): ChannelRevokeInvite400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getChannelRevokeInviteResponseMock401 = (
+  overrideResponse: Partial<Extract<ChannelRevokeInvite401, object>> = {},
+): ChannelRevokeInvite401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelRevokeInviteResponseMock403 = (
+  overrideResponse: Partial<Extract<ChannelRevokeInvite403, object>> = {},
+): ChannelRevokeInvite403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelRevokeInviteResponseMock404 = (
+  overrideResponse: Partial<Extract<ChannelRevokeInvite404, object>> = {},
+): ChannelRevokeInvite404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -4993,6 +5198,150 @@ export const getChannelListMockHandler404 = (
   );
 };
 
+export const getChannelListInvitesMockHandler = (
+  overrideResponse?:
+    | ChannelListInvites200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<ChannelListInvites200Item[]> | ChannelListInvites200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListInvitesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListInvitesMockHandler200 = (
+  overrideResponse?:
+    | ChannelListInvites200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<ChannelListInvites200Item[]> | ChannelListInvites200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListInvitesResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListInvitesMockHandler400 = (
+  overrideResponse?:
+    | ChannelListInvites400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<ChannelListInvites400> | ChannelListInvites400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListInvitesResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListInvitesMockHandler401 = (
+  overrideResponse?:
+    | ChannelListInvites401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<ChannelListInvites401> | ChannelListInvites401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListInvitesResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListInvitesMockHandler403 = (
+  overrideResponse?:
+    | ChannelListInvites403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<ChannelListInvites403> | ChannelListInvites403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListInvitesResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListInvitesMockHandler404 = (
+  overrideResponse?:
+    | ChannelListInvites404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<ChannelListInvites404> | ChannelListInvites404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListInvitesResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getChannelCreateInviteMockHandler = (
   overrideResponse?:
     | ChannelCreateInvite201
@@ -5197,6 +5546,180 @@ export const getChannelCreateInviteMockHandler409 = (
             : overrideResponse
           : getChannelCreateInviteResponseMock409(),
         { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelRevokeInviteMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; channelId: string; inviteId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getChannelRevokeInviteMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; channelId: string; inviteId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getChannelRevokeInviteMockHandler400 = (
+  overrideResponse?:
+    | ChannelRevokeInvite400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+        >[0],
+      ) => Promise<ChannelRevokeInvite400> | ChannelRevokeInvite400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; channelId: string; inviteId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelRevokeInviteResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelRevokeInviteMockHandler401 = (
+  overrideResponse?:
+    | ChannelRevokeInvite401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+        >[0],
+      ) => Promise<ChannelRevokeInvite401> | ChannelRevokeInvite401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; channelId: string; inviteId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelRevokeInviteResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelRevokeInviteMockHandler403 = (
+  overrideResponse?:
+    | ChannelRevokeInvite403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+        >[0],
+      ) => Promise<ChannelRevokeInvite403> | ChannelRevokeInvite403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; channelId: string; inviteId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelRevokeInviteResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelRevokeInviteMockHandler404 = (
+  overrideResponse?:
+    | ChannelRevokeInvite404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+        >[0],
+      ) => Promise<ChannelRevokeInvite404> | ChannelRevokeInvite404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; channelId: string; inviteId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/invites/:inviteId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; channelId: string; inviteId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelRevokeInviteResponseMock404(),
+        { status: 404 },
       );
     },
     options,
@@ -9008,7 +9531,9 @@ export const getApiMock = () => [
   getChannelOpenDirectMessageMockHandler(),
   getChannelCreateMockHandler(),
   getChannelListMockHandler(),
+  getChannelListInvitesMockHandler(),
   getChannelCreateInviteMockHandler(),
+  getChannelRevokeInviteMockHandler(),
   getChannelAcceptInviteMockHandler(),
   getChannelListMembersMockHandler(),
   getChannelRemoveMemberMockHandler(),

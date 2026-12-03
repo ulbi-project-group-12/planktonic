@@ -11,6 +11,8 @@ import {
   ChannelResponseSchema,
   type ChannelType,
   type CreateChannelRequest,
+  type ListChannelInvitesResponse,
+  ListChannelInvitesResponseSchema,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
   type ListDirectMessagesResponse,
@@ -149,6 +151,25 @@ export class ChannelsService {
     return ChannelResponseSchema.parse(toResponse(channel));
   }
 
+  async listInvites(
+    slug: string,
+    channelId: string,
+    userId: string,
+  ): Promise<ListChannelInvitesResponse> {
+    const invites = await this.repository.listInvites(slug, channelId, userId);
+    if (invites === 'channel_not_found') throw apiError(404, 'channel.not_found');
+    if (invites === 'forbidden') throw apiError(403, 'channel.invite_forbidden');
+
+    return ListChannelInvitesResponseSchema.parse(
+      invites.map(({ id, recipientId, recipient, expiresAt }) => ({
+        id,
+        recipientId,
+        recipientName: recipient.name,
+        expiresAt: expiresAt.toISOString(),
+      })),
+    );
+  }
+
   async createInvite(
     slug: string,
     channelId: string,
@@ -178,6 +199,18 @@ export class ChannelsService {
           expiresAt: invite.expiresAt.toISOString(),
         };
     }
+  }
+
+  async revokeInvite(
+    slug: string,
+    channelId: string,
+    inviteId: string,
+    userId: string,
+  ): Promise<void> {
+    const result = await this.repository.revokeInvite(slug, channelId, inviteId, userId);
+    if (result === 'channel_not_found') throw apiError(404, 'channel.not_found');
+    if (result === 'forbidden') throw apiError(403, 'channel.invite_forbidden');
+    if (result === 'invite_not_found') throw apiError(404, 'invite.not_found');
   }
 
   async acceptInvite(

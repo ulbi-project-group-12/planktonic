@@ -6,6 +6,7 @@ import { Users } from 'lucide-react';
 import { useChannelMembers, useRemoveChannelMember } from '@/entities/channel';
 import { useApiErrorText } from '@/shared/api';
 import { ChannelInviteForm } from './channel-invite-form';
+import { ChannelPendingInvites } from './channel-pending-invites';
 import { Alert, Button, Modal, Skeleton, Typography } from '@/shared/ui';
 
 interface ChannelMembersProps {
@@ -17,6 +18,7 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
   const t = useTranslations('channel');
   const tCommon = useTranslations('common');
   const [open, setOpen] = useState(false);
+  const [revokedInviteIds, setRevokedInviteIds] = useState<string[]>([]);
   // The member whose removal waits for confirmation: removal is destructive (the member loses the
   // channel history), so it is confirmed like archiving.
   const [pendingRemoval, setPendingRemoval] = useState<{ userId: string; name: string } | null>(
@@ -43,6 +45,7 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
         onClose={() => {
           setOpen(false);
           setPendingRemoval(null);
+          setRevokedInviteIds([]);
           if (!removeMember.isPending) removeMember.reset();
         }}
         title={t('membersTitle')}
@@ -114,6 +117,16 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
                 workspaceSlug={workspaceSlug}
                 channelId={channelId}
                 candidates={roster.data.inviteCandidates}
+                revokedInviteIds={revokedInviteIds}
+              />
+            ) : null}
+            {open && roster.data.canInvite ? (
+              <ChannelPendingInvites
+                workspaceSlug={workspaceSlug}
+                channelId={channelId}
+                onRevoked={(inviteId) => {
+                  setRevokedInviteIds((ids) => [...ids, inviteId]);
+                }}
               />
             ) : null}
             <ul className="divide-y divide-line">

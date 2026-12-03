@@ -10,6 +10,7 @@ import {
   ChannelResponseSchema,
   ChannelDetailsResponseSchema,
   CreateChannelRequestSchema,
+  ListChannelInvitesResponseSchema,
   ListDirectMessagesResponseSchema,
   OpenDirectMessageRequestSchema,
   OpenDirectMessageResponseSchema,
@@ -217,5 +218,33 @@ describe('direct messages (UL-181)', () => {
     expect(
       ChannelDetailsResponseSchema.parse({ ...base, name: 'general', type: 'PUBLIC' }),
     ).not.toHaveProperty('directMessagePeer');
+  });
+});
+
+describe('ListChannelInvitesResponseSchema (UL-462)', () => {
+  const invite = {
+    id: '019a8f00-0000-7000-8000-000000000005',
+    recipientId: '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f',
+    recipientName: 'Maria',
+    expiresAt: '2026-12-09T10:00:00.000Z',
+  };
+
+  it('lists pending invitations with the recipient’s name', () => {
+    expect(ListChannelInvitesResponseSchema.parse([invite])).toEqual([invite]);
+    expect(ListChannelInvitesResponseSchema.parse([])).toEqual([]);
+  });
+
+  it('requires the name, a uuidv7 id and an ISO expiry', () => {
+    expect(
+      ListChannelInvitesResponseSchema.safeParse([{ ...invite, recipientName: undefined }]).success,
+    ).toBe(false);
+    expect(
+      ListChannelInvitesResponseSchema.safeParse([
+        { ...invite, id: '0190f5a2-7c1e-4b3a-9f4d-2a6b8c1d0e5f' },
+      ]).success,
+    ).toBe(false);
+    expect(
+      ListChannelInvitesResponseSchema.safeParse([{ ...invite, expiresAt: 'tomorrow' }]).success,
+    ).toBe(false);
   });
 });

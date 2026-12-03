@@ -80,6 +80,17 @@
   "selectRecipient": "Invite someone",
   "selectProjectMember": "Choose a project member",
   "invite": "Invite",
+  "pendingInvites": {
+    "title": "Pending invitations",
+    "loading": "Loading invitations",
+    "loadFailed": "Could not load invitations",
+    "empty": "No pending invitations.",
+    "expiresAt": "Expires {date}",
+    "revoke": "Revoke",
+    "revokeFor": "Revoke invitation for {name}",
+    "confirmRevoke": "Revoke the invitation for {name}? The link will stop working.",
+    "revokeFailed": "Could not revoke the invitation"
+  },
   "createInviteFailed": "Couldn’t create the invitation",
   "inviteCreated": "Invitation created. The recipient can join by accepting it.",
   "inviteLink": "Invitation link",

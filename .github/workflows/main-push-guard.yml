@@ -4,6 +4,15 @@
 # direct pushes. This workflow stays as a second line of defence: a push to main that did not come
 # from a merged PR, or a forced push, turns this job red and opens an issue assigned to the lead.
 # It detects; it does not block.
+#
+# Two ways to prove a push came from a PR, tried in order:
+#   1. A squash merge ends its subject with "(#N)". Fetch pulls/N and accept the push only if that
+#      PR is merged and its merge_commit_sha is this exact commit. Anyone can write "(#123)" in a
+#      subject, so a claim that does not match the merge sha proves nothing and falls through.
+#   2. The commit -> PR association (commits/{sha}/pulls). It can lag well behind the merge (it
+#      did for minutes during the 2026-12-02 Actions outage), so it is polled for about 5 minutes
+#      with backoff.
+# The issue is opened only when both fail.
 name: main-push-guard
 
 on:
@@ -23,7 +32,7 @@ jobs:
   main-push-guard:
     name: main-push-guard
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Check that the push came from a merged PR
         env:
@@ -32,33 +41,90 @@ jobs:
           SHA: ${{ github.sha }}
           FORCED: ${{ github.event.forced }}
           PUSHER: ${{ github.event.pusher.name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
           LEAD: soadap
         run: |
           set -euo pipefail
           reason=""
+          note=""
           if [ "$FORCED" = "true" ]; then
             reason="forced push"
           else
+            subject=${MESSAGE%%$'\n'*}
+            claimed=""
+            if [[ "$subject" =~ \(#([0-9]+)\)[[:space:]]*$ ]]; then
+              claimed=${BASH_REMATCH[1]}
+            fi
+
+            # api <args...>: runs gh api, leaving its output in $out. Returns 0 on success, 2 on
+            # HTTP 404 (a definite "no such thing"), 1 on any other error (outage, rate limit, 5xx).
+            api() {
+              local err
+              err=$(mktemp)
+              if out=$(gh api "$@" 2>"$err"); then rm -f "$err"; return 0; fi
+              out=""
+              if grep -q 'HTTP 404' "$err"; then rm -f "$err"; return 2; fi
+              echo "::warning::gh api $1 failed: $(head -c 300 "$err")"
+              rm -f "$err"
+              return 1
+            }
+            # The proof could not be checked: the last attempt of a lookup errored.
+            unverified=""
+
+            # 1. The PR the subject names, if its merge commit is exactly this push.
+            if [ -n "$claimed" ]; then
+              merge_sha=""
+              rc=0
+              for delay in 5 10 20; do
+                rc=0
+                api "repos/$REPO/pulls/$claimed" \
+                  --jq 'if .merged == true then .merge_commit_sha else "" end' || rc=$?
+                merge_sha=$out
+                [ "$merge_sha" = "$SHA" ] && break
+                sleep "$delay"
+              done
+              if [ "$merge_sha" = "$SHA" ]; then
+                echo "OK: $SHA is the merge commit of PR #$claimed (named in the subject)."
+                exit 0
+              fi
+              [ "$rc" -eq 1 ] && unverified="the GitHub API failed while reading PR #$claimed"
+              note="The subject names PR #$claimed, but its merge commit is '${merge_sha:-none}', not $SHA."
+              echo "::warning::$note Falling back to the commit -> PR association."
+            fi
+
+            # 2. The commit -> PR association; it can lag behind the merge, so poll with backoff
+            # (about 5 minutes in all).
             found=""
-            # The commit → PR association can lag a few seconds behind the merge.
-            for _ in 1 2 3 4 5 6; do
-              found=$(gh api "repos/$REPO/commits/$SHA/pulls" \
-                --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$SHA\")] | .[0].number // empty")
+            rc=0
+            for delay in 10 15 20 30 45 60 60 60 0; do
+              rc=0
+              api "repos/$REPO/commits/$SHA/pulls" \
+                --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$SHA\")] | .[0].number // empty" \
+                || rc=$?
+              found=$out
               [ -n "$found" ] && break
-              sleep 10
+              sleep "$delay"
             done
             if [ -n "$found" ]; then
               echo "OK: $SHA is the merge of PR #$found."
               exit 0
             fi
+            [ "$rc" -eq 1 ] && unverified="${unverified:+$unverified; }the GitHub API failed while reading the PRs of $SHA"
+
+            # An API failure is not evidence of a direct push: fail the run for a re-run, no issue.
+            if [ -n "$unverified" ]; then
+              echo "::error::Could not verify that $SHA came from a merged PR: $unverified. Re-run this job once the API recovers; no issue was opened."
+              exit 1
+            fi
             reason="direct push (no merged PR produced this commit)"
           fi
           echo "::error::$reason to main by $PUSHER at $SHA"
-          body="A $reason reached \`main\` at $SHA by @$PUSHER.
-
-          Pushes to \`main\` go through a PR (CONTRIBUTING.md). Check the change, then revert it or open a follow-up PR for review.
-
-          Run: ${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}"
+          body="A $reason reached \`main\` at $SHA by @$PUSHER."
+          if [ -n "$note" ]; then
+            body+=$'\n\n'"$note"
+          fi
+          body+=$'\n\n'"Pushes to \`main\` go through a PR (CONTRIBUTING.md). Check the change, then revert it or open a follow-up PR for review."
+          body+=$'\n\n'"Run: ${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}"
           gh issue create --repo "$REPO" --assignee "$LEAD" \
             --title "main-push-guard: $reason at ${SHA:0:7}" --body "$body" || true
           exit 1
