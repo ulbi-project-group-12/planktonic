@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Runs the required CI checks on this machine, for when GitHub Actions is down
+# (CONTRIBUTING "When GitHub Actions is down").
+#
+# usage: scripts/local-ci.sh <PR> <full-sha>   test PR head <full-sha> merged onto origin/main
+#        scripts/local-ci.sh main               test origin/main as it is
+#
+# It makes a throwaway worktree of origin/main, merges the PR head into it (the head must still
+# be <full-sha>), then runs what the required ci.yml jobs run: pnpm install --frozen-lockfile,
+# check:all, check:cyrillic, check:api, and the integration job against throwaway Postgres and
+# Redis containers (the images ci.yml pins, on random localhost ports). The containers and the
+# worktree are removed on every exit. It prints "ALL GREEN #<PR> <sha>" only if every step passed.
+# Needs git, pnpm, docker, and network access to GitHub for the fetch.
+set -euo pipefail
+
+usage() {
+  echo "usage: $0 <PR> <full-sha> | $0 main" >&2
+  exit 64
+}
+
+if [ "${1:-}" = "main" ] && [ $# -eq 1 ]; then
+  pr=""
+elif [ $# -eq 2 ] && [[ "$1" =~ ^[0-9]+$ ]] && [[ "$2" =~ ^[0-9a-f]{40}$ ]]; then
+  pr=$1
+  sha=$2
+else
+  usage
+fi
+
+repo=$(git rev-parse --show-toplevel)
+cd "$repo"
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/local-ci.XXXXXX")
+wt="$work/tree"
+log="$work/step.log"
+suffix=$(basename "$work" | tr -dc 'a-zA-Z0-9' | tr '[:upper:]' '[:lower:]')
+pg="local-ci-pg-$suffix"
+rd="local-ci-redis-$suffix"
+ok=""
+
+cleanup() {
+  docker rm -f "$pg" "$rd" >/dev/null 2>&1 || true
+  git -C "$repo" worktree remove --force "$wt" >/dev/null 2>&1 || true
+  git -C "$repo" worktree prune >/dev/null 2>&1 || true
+  if [ -n "$ok" ]; then
+    rm -rf "$work"
+  else
+    rm -rf "$wt"
+    [ -f "$log" ] && echo "last step log kept: $log" >&2
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+git fetch -q origin main
+if [ -n "$pr" ]; then
+  git fetch -q origin "+refs/pull/$pr/head:refs/remotes/origin/pr/$pr"
+  head=$(git rev-parse "refs/remotes/origin/pr/$pr")
+  [ "$head" = "$sha" ] || fail "PR #$pr head is $head, not $sha (head moved?)"
+fi
+main=$(git rev-parse origin/main)
+
+git worktree add -q --detach "$wt" "$main"
+cd "$wt"
+if [ -n "$pr" ]; then
+  git -c user.name=local-ci -c user.email=local-ci@localhost merge -q --no-edit "$sha" \
+    || fail "PR #$pr does not merge cleanly onto main ${main:0:7}"
+  echo "tested tree: main ${main:0:7} + PR #$pr $sha"
+else
+  sha=$main
+  echo "tested tree: main $sha"
+fi
+
+step() {
+  echo "--- $*"
+  if ! "$@" >"$log" 2>&1; then
+    tail -40 "$log" >&2
+    fail "$*"
+  fi
+}
+
+# Use the service images ci.yml pins (tag and digest) in the tested tree, so this never drifts.
+ci_image() {
+  grep -Eo "image: $1:[^[:space:]]+" .github/workflows/ci.yml | head -1 | cut -d' ' -f2
+}
+pg_image=$(ci_image pgvector/pgvector)
+rd_image=$(ci_image redis)
+[ -n "$pg_image" ] && [ -n "$rd_image" ] || fail "could not read the service images from ci.yml"
+
+export HUSKY=0 TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 CI=true
+step pnpm install --frozen-lockfile
+step pnpm check:all
+step pnpm check:cyrillic
+step pnpm check:api
+
+# The integration job, on throwaway containers. The credentials are the throwaway literals ci.yml
+# uses; the ports are random and bound to localhost only.
+echo "--- integration services: $pg_image, $rd_image"
+docker run -d --name "$pg" -e POSTGRES_DB=app_test -e POSTGRES_USER=app \
+  -e POSTGRES_PASSWORD=app_ci_password -p 127.0.0.1::5432 "$pg_image" >/dev/null
+docker run -d --name "$rd" -p 127.0.0.1::6379 "$rd_image" >/dev/null
+pg_port=$(docker port "$pg" 5432/tcp | head -1 | awk -F: '{print $NF}')
+rd_port=$(docker port "$rd" 6379/tcp | head -1 | awk -F: '{print $NF}')
+ready=""
+for _ in $(seq 1 30); do
+  if docker exec "$pg" pg_isready -h 127.0.0.1 -U app -d app_test >/dev/null 2>&1 \
+    && docker exec "$rd" redis-cli ping 2>/dev/null | grep -q PONG; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+[ -n "$ready" ] || fail "Postgres or Redis did not become ready"
+export DATABASE_URL="postgresql://app:app_ci_password@127.0.0.1:$pg_port/app_test"
+export REDIS_URL="redis://127.0.0.1:$rd_port/1"
+step pnpm --filter @app/contracts build
+step pnpm --filter @app/api generate
+step pnpm db:migrate
+step pnpm --filter @app/api test:integration
+grep -E "Tests|passed|failed" "$log" | tail -3 || true
+
+ok=1
+echo "ALL GREEN #${pr:-main} $sha"
