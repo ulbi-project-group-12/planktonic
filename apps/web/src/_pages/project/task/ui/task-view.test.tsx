@@ -119,6 +119,10 @@ describe('TaskView', () => {
     expect(
       await screen.findByRole('heading', { name: 'Вы не можете видеть задачи этого проекта' }),
     ).toBeInTheDocument();
+    // The hint explains the way in instead of repeating the heading.
+    expect(screen.getByText(/Попросите администратора проекта/)).toBeInTheDocument();
+    expect(screen.getAllByText(/видеть задачи этого проекта/)).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'К списку задач' })).toBeInTheDocument();
   });
 
   it('offers a retry on other errors', async () => {
@@ -167,6 +171,24 @@ describe('TaskPage', () => {
     await expect(
       TaskPage({
         params: Promise.resolve({ workspaceSlug: SLUG, projectKey: KEY, taskKey: 'WEB' }),
+      }),
+    ).rejects.toThrow();
+    expect(notFoundMock).toHaveBeenCalledOnce();
+  });
+
+  it('calls notFound for a key of another project', async () => {
+    await expect(
+      TaskPage({
+        params: Promise.resolve({ workspaceSlug: SLUG, projectKey: KEY, taskKey: 'PL-12' }),
+      }),
+    ).rejects.toThrow();
+    expect(notFoundMock).toHaveBeenCalledOnce();
+  });
+
+  it('calls notFound for a key whose project part only starts like the route key', async () => {
+    await expect(
+      TaskPage({
+        params: Promise.resolve({ workspaceSlug: SLUG, projectKey: KEY, taskKey: 'WEBX-12' }),
       }),
     ).rejects.toThrow();
     expect(notFoundMock).toHaveBeenCalledOnce();

@@ -15,5 +15,8 @@ export async function TaskPage({ params }: TaskPageProps) {
   const { workspaceSlug, projectKey, taskKey } = await params;
   if (!ProjectKey.safeParse(projectKey).success) notFound();
   if (!TASK_KEY_PATTERN.test(taskKey)) notFound();
+  // `/projects/WEB/tasks/PL-12` names a task of another project: no such task lives here, so it is
+  // the same 404 the api gives, without the round trip.
+  if (!taskKey.startsWith(`${projectKey}-`)) notFound();
   return <TaskView workspaceSlug={workspaceSlug} projectKey={projectKey} taskKey={taskKey} />;
 }

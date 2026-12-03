@@ -35,6 +35,7 @@
     "notFound": "Task not found",
     "notFoundHint": "The task was deleted or the key in the address is wrong.",
     "forbidden": "You can’t see the tasks of this project",
+    "forbiddenHint": "Only project members can open its tasks. Ask a project admin to add you.",
     "loadFailed": "Couldn’t load the task",
     "backToTasks": "Back to tasks",
     "breadcrumbs": "Task navigation",

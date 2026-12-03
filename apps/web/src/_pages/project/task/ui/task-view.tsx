@@ -50,7 +50,7 @@ export function TaskView({ workspaceSlug, projectKey, taskKey }: TaskViewProps) 
           {notFound
             ? t('view.notFoundHint')
             : forbidden
-              ? errorText({ code: 'task.read_forbidden' })
+              ? t('view.forbiddenHint')
               : errorText({ code: 'server.internal' })}
         </Typography>
         {notFound || forbidden ? (

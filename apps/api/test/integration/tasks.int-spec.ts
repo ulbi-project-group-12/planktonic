@@ -274,10 +274,74 @@ describe('GET …/tasks/:taskKey (UL-276)', () => {
     expect((await getTask(workspace.slug, 'PL-1')).status).toBe(404);
   });
 
+  it('reads a task only through the workspace that owns it when two workspaces share a key', async () => {
+    const first = await fixture();
+    const second = await fixture();
+    await createTask(first.workspace.slug, 'First workspace task');
+    await createTask(first.workspace.slug, 'Second first-workspace task');
+    await createTask(second.workspace.slug, 'Second workspace task');
+
+    // WEB-2 exists only in the first workspace: the second workspace's WEB project has no such
+    // number, so the same key under the other slug is missing rather than the foreign task.
+    const missing = await getTask(second.workspace.slug, 'WEB-2');
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ code: 'task.not_found' });
+
+    const own = TaskResponseSchema.parse(
+      await (await getTask(second.workspace.slug, 'WEB-1')).json(),
+    );
+    expect(own.title).toBe('Second workspace task');
+  });
+
+  it('gives an outsider the same answer for an existing and a missing task number', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Existing task');
+
+    const member = await stand.prisma.user.create({
+      data: {
+        name: 'Member',
+        email: `taskenum-m-${randomUUID()}@users.invalid`,
+        passwordHash: '!',
+      },
+    });
+    const admin = await stand.prisma.user.create({
+      data: { name: 'Admin', email: `taskenum-a-${randomUUID()}@users.invalid`, passwordHash: '!' },
+    });
+    await stand.prisma.workspaceMember.createMany({
+      data: [
+        { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
+        { workspaceId: workspace.id, userId: admin.id, role: 'ADMIN' },
+      ],
+    });
+
+    // The access checks run before the lookup, so neither status nor body tells WEB-1 (exists)
+    // from WEB-999 (does not): no task-number enumeration through 403/404 differences.
+    for (const [userId, status] of [
+      [member.id, 404],
+      [admin.id, 403],
+    ] as const) {
+      const existing = await getTask(workspace.slug, 'WEB-1', userId);
+      const absent = await getTask(workspace.slug, 'WEB-999', userId);
+      expect([existing.status, absent.status]).toEqual([status, status]);
+      expect(await existing.json()).toEqual(await absent.json());
+    }
+  });
+
   it('answers 400 for a malformed task key', async () => {
     const { workspace } = await fixture();
     expect((await getTask(workspace.slug, 'web-1')).status).toBe(400);
     expect((await getTask(workspace.slug, 'WEB-0')).status).toBe(400);
+    expect((await getTask(workspace.slug, 'WEB-01')).status).toBe(400);
+    expect((await getTask(workspace.slug, 'WEB-1%20')).status).toBe(400);
+  });
+
+  it('decodes a percent-encoded task key before validating it', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Encoded task');
+    // `%2D` is `-`: the router decodes path params, so this is the canonical WEB-1.
+    const response = await getTask(workspace.slug, 'WEB%2D1');
+    expect(response.status).toBe(200);
+    expect(TaskResponseSchema.parse(await response.json()).key).toBe('WEB-1');
   });
 
   it('answers 403 to a workspace admin outside the project and 404 to a workspace member', async () => {
