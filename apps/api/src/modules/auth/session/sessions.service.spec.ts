@@ -13,6 +13,7 @@ function setup() {
     findActiveByUserId: vi.fn(),
     revokeOwned: vi.fn(),
     revokeOtherOwned: vi.fn(),
+    findRevokedUnexpiredOwnedIds: vi.fn().mockResolvedValue([]),
     isRevokedOwned: vi.fn().mockResolvedValue(false),
   };
   const sockets = {
@@ -80,6 +81,16 @@ describe('SessionsService', () => {
       expect(sockets.disconnectSession).toHaveBeenCalledExactlyOnceWith(OTHER_SESSION);
     });
 
+    it('refuses the current session written in upper case, as Postgres would match it', async () => {
+      const { service, sessions, sockets } = setup();
+
+      await expect(
+        service.revokeOne(USER, CURRENT_SESSION.toUpperCase(), CURRENT_SESSION),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(sessions.revokeOwned).not.toHaveBeenCalled();
+      expect(sockets.disconnectSession).not.toHaveBeenCalled();
+    });
+
     it('refuses revoking the current session with 400', async () => {
       const { service, sessions, sockets } = setup();
 
@@ -138,6 +149,26 @@ describe('SessionsService', () => {
       expect(sockets.disconnectSession).toHaveBeenCalledTimes(2);
       expect(sockets.disconnectSession).toHaveBeenNthCalledWith(1, OTHER_SESSION);
       expect(sockets.disconnectSession).toHaveBeenNthCalledWith(2, THIRD_SESSION);
+    });
+
+    it('drops the sockets of sessions an earlier call ended but did not disconnect', async () => {
+      const { service, sessions, sockets } = setup();
+      // The previous call committed OTHER_SESSION and died before its disconnect; this one ends
+      // THIRD_SESSION and finds both revoked.
+      sessions.revokeOtherOwned.mockResolvedValue([THIRD_SESSION]);
+      sessions.findRevokedUnexpiredOwnedIds.mockResolvedValue([OTHER_SESSION, THIRD_SESSION]);
+
+      await expect(service.revokeOthers(USER, CURRENT_SESSION)).resolves.toEqual({
+        revokedCount: 1,
+      });
+      expect(sessions.findRevokedUnexpiredOwnedIds).toHaveBeenCalledWith(
+        USER,
+        CURRENT_SESSION,
+        expect.any(Date),
+      );
+      expect(sockets.disconnectSession).toHaveBeenCalledTimes(2);
+      expect(sockets.disconnectSession).toHaveBeenCalledWith(OTHER_SESSION);
+      expect(sockets.disconnectSession).toHaveBeenCalledWith(THIRD_SESSION);
     });
 
     it('disconnects nothing when no other active sessions exist', async () => {

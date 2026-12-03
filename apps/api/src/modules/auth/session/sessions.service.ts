@@ -41,7 +41,8 @@ export class SessionsService {
     targetSessionId: string,
     currentSessionId: string,
   ): Promise<RevokeAuthSessionResponse> {
-    if (targetSessionId === currentSessionId) {
+    // Postgres matches a uuid in any letter case, so the comparison must too.
+    if (targetSessionId.toLowerCase() === currentSessionId.toLowerCase()) {
       throw apiError(400, 'request.invalid', {
         message: 'Current session cannot be revoked here; use sign out instead',
       });
@@ -66,8 +67,13 @@ export class SessionsService {
     userId: string,
     currentSessionId: string,
   ): Promise<RevokeOtherAuthSessionsResponse> {
-    const revokedIds = await this.sessions.revokeOtherOwned(userId, currentSessionId, new Date());
-    for (const sid of revokedIds) {
+    const now = new Date();
+    const revokedIds = await this.sessions.revokeOtherOwned(userId, currentSessionId, now);
+    // Also every other session ended earlier and not yet expired: if a previous call died between
+    // its commit and the disconnects, a repeated call must still drop those sockets (as revokeOne
+    // and logout do). Disconnecting a session with no sockets left is a no-op.
+    const ended = await this.sessions.findRevokedUnexpiredOwnedIds(userId, currentSessionId, now);
+    for (const sid of new Set([...revokedIds, ...ended])) {
       this.sockets?.disconnectSession(sid);
     }
     return { revokedCount: revokedIds.length };

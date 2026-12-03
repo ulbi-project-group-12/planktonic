@@ -187,9 +187,12 @@ describe('DELETE /api/auth/sessions/:sessionId', () => {
     await register('ada@example.com');
     const laptop = await signIn('ada@example.com');
 
-    const response = await call(laptop, 'DELETE', `/auth/sessions/${laptop.sid}`);
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ statusCode: 400, code: 'request.invalid' });
+    // Postgres matches a uuid in any letter case: the upper-case id is the same session.
+    for (const id of [laptop.sid, laptop.sid.toUpperCase()]) {
+      const response = await call(laptop, 'DELETE', `/auth/sessions/${id}`);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ statusCode: 400, code: 'request.invalid' });
+    }
 
     expect((await call(laptop, 'GET', '/auth/me', 1)).status).toBe(200);
     expect((await refresh(laptop, 1)).status).toBe(200);
@@ -252,5 +255,23 @@ describe('DELETE /api/auth/sessions', () => {
 
     const again = await call(laptop, 'DELETE', '/auth/sessions', 1);
     expect(await again.json()).toEqual({ revokedCount: 0 });
+  });
+
+  it('drops the sockets that an earlier call ended but died before disconnecting', async () => {
+    await register('ada@example.com');
+    const laptop = await signIn('ada@example.com');
+    const phone = await signIn('ada@example.com');
+    const phoneSocket = await stand.connect(stand.apps[1]!, 'phone', { token: phone.accessToken });
+    // What a crash between the commit and the disconnects leaves: the row revoked, the socket open.
+    await stand.prisma.session.update({
+      where: { id: phone.sid },
+      data: { revokedAt: new Date() },
+    });
+    await expectStillConnected(phoneSocket);
+    const phoneGone = closedByServer(phoneSocket);
+
+    const retry = await call(laptop, 'DELETE', '/auth/sessions', 0);
+    expect(await retry.json()).toEqual({ revokedCount: 0 });
+    expect(await phoneGone).toBe('io server disconnect');
   });
 });

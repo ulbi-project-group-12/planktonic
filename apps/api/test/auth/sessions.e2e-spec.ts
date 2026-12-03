@@ -51,6 +51,7 @@ const findActiveByUserId = vi.fn<SessionRepository['findActiveByUserId']>();
 const revokeOwned = vi.fn<SessionRepository['revokeOwned']>();
 const revokeOtherOwned = vi.fn<SessionRepository['revokeOtherOwned']>();
 const isRevokedOwned = vi.fn<SessionRepository['isRevokedOwned']>();
+const findRevokedUnexpiredOwnedIds = vi.fn<SessionRepository['findRevokedUnexpiredOwnedIds']>();
 
 let app: INestApplication | undefined;
 let baseUrl: string;
@@ -81,6 +82,7 @@ beforeAll(async () => {
       revokeOwned,
       revokeOtherOwned,
       isRevokedOwned,
+      findRevokedUnexpiredOwnedIds,
     })
     .compile();
 
@@ -96,6 +98,7 @@ beforeEach(() => {
   revokeOwned.mockReset();
   revokeOtherOwned.mockReset();
   isRevokedOwned.mockReset().mockResolvedValue(false);
+  findRevokedUnexpiredOwnedIds.mockReset().mockResolvedValue([]);
 });
 
 afterAll(async () => {
@@ -189,6 +192,11 @@ describe('Account sessions endpoints (/api/auth/sessions)', () => {
     });
     expect(currentRes.status).toBe(400);
     expect(await currentRes.json()).toMatchObject({ statusCode: 400, code: 'request.invalid' });
+    const upperRes = await fetch(`${baseUrl}/api/auth/sessions/${currentSessionId.toUpperCase()}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${signAccess(currentSessionId)}` },
+    });
+    expect(upperRes.status).toBe(400);
     expect(revokeOwned).not.toHaveBeenCalled();
 
     const invalidUuidRes = await fetch(`${baseUrl}/api/auth/sessions/not-a-uuid`, {
