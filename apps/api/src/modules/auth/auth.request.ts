@@ -10,4 +10,5 @@ export interface AuthenticatedUser {
 export interface AuthRequest {
   headers: { authorization?: string };
   user?: AuthenticatedUser;
+  sessionId?: string;
 }

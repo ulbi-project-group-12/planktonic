@@ -21,6 +21,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AuthListSessions200Item,
+  AuthListSessions401,
   AuthLogin200,
   AuthLogin400,
   AuthLogin401,
@@ -43,6 +45,12 @@ import type {
   AuthRequestEmailLink429,
   AuthRequestEmailLink503,
   AuthRequestEmailLinkBody,
+  AuthRevokeOtherSessions200,
+  AuthRevokeOtherSessions401,
+  AuthRevokeSession200,
+  AuthRevokeSession400,
+  AuthRevokeSession401,
+  AuthRevokeSession404,
   AuthVerifyEmailLink200,
   AuthVerifyEmailLink400,
   AuthVerifyEmailLink429,
@@ -894,6 +902,289 @@ export const useAuthVerifyEmailLink = <
   TContext
 > => {
   return useMutation(getAuthVerifyEmailLinkMutationOptions(options), queryClient);
+};
+
+export const getAuthListSessionsUrl = () => {
+  return `/api/auth/sessions`;
+};
+
+/**
+ * @summary List active account sessions
+ */
+export const authListSessions = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthListSessions200Item[]> => {
+  return apiFetch<AuthListSessions200Item[]>(getAuthListSessionsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthListSessionsQueryKey = () => {
+  return [`/api/auth/sessions`] as const;
+};
+
+export const getAuthListSessionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof authListSessions>>,
+  TError = ErrorType<AuthListSessions401>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authListSessions>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthListSessionsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authListSessions>>> = ({ signal }) =>
+    authListSessions({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authListSessions>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthListSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof authListSessions>>>;
+export type AuthListSessionsQueryError = ErrorType<AuthListSessions401>;
+
+/** @summary List active account sessions */
+export function useAuthListSessions<
+  TData = Awaited<ReturnType<typeof authListSessions>>,
+  TError = ErrorType<AuthListSessions401>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authListSessions>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authListSessions>>,
+          TError,
+          Awaited<ReturnType<typeof authListSessions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List active account sessions */
+export function useAuthListSessions<
+  TData = Awaited<ReturnType<typeof authListSessions>>,
+  TError = ErrorType<AuthListSessions401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authListSessions>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authListSessions>>,
+          TError,
+          Awaited<ReturnType<typeof authListSessions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List active account sessions */
+export function useAuthListSessions<
+  TData = Awaited<ReturnType<typeof authListSessions>>,
+  TError = ErrorType<AuthListSessions401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authListSessions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List active account sessions */
+export function useAuthListSessions<
+  TData = Awaited<ReturnType<typeof authListSessions>>,
+  TError = ErrorType<AuthListSessions401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authListSessions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthListSessionsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAuthRevokeOtherSessionsUrl = () => {
+  return `/api/auth/sessions`;
+};
+
+/**
+ * @summary Revoke all sessions except the current one
+ */
+export const authRevokeOtherSessions = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthRevokeOtherSessions200> => {
+  return apiFetch<AuthRevokeOtherSessions200>(getAuthRevokeOtherSessionsUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getAuthRevokeOtherSessionsMutationKey = () => ['authRevokeOtherSessions'] as const;
+
+export const getAuthRevokeOtherSessionsMutationOptions = <
+  TError = ErrorType<AuthRevokeOtherSessions401>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authRevokeOtherSessions>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authRevokeOtherSessions>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = getAuthRevokeOtherSessionsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authRevokeOtherSessions>>,
+    void
+  > = () => {
+    return authRevokeOtherSessions(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthRevokeOtherSessionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authRevokeOtherSessions>>
+>;
+
+export type AuthRevokeOtherSessionsMutationError = ErrorType<AuthRevokeOtherSessions401>;
+
+/** @summary Revoke all sessions except the current one */
+export const useAuthRevokeOtherSessions = <
+  TError = ErrorType<AuthRevokeOtherSessions401>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authRevokeOtherSessions>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authRevokeOtherSessions>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getAuthRevokeOtherSessionsMutationOptions(options), queryClient);
+};
+
+export const getAuthRevokeSessionUrl = (sessionId: string) => {
+  return `/api/auth/sessions/${encodeURIComponent(String(sessionId))}`;
+};
+
+/**
+ * @summary Revoke a specific session
+ */
+export const authRevokeSession = async (
+  sessionId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthRevokeSession200> => {
+  return apiFetch<AuthRevokeSession200>(getAuthRevokeSessionUrl(sessionId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getAuthRevokeSessionMutationKey = () => ['authRevokeSession'] as const;
+
+export const getAuthRevokeSessionMutationOptions = <
+  TError = ErrorType<AuthRevokeSession400 | AuthRevokeSession401 | AuthRevokeSession404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authRevokeSession>>,
+    TError,
+    AuthRevokeSessionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authRevokeSession>>,
+  TError,
+  AuthRevokeSessionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthRevokeSessionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authRevokeSession>>,
+    AuthRevokeSessionMutationVariables
+  > = (props) => {
+    const { sessionId } = props ?? {};
+
+    return authRevokeSession(sessionId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthRevokeSessionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authRevokeSession>>
+>;
+
+export type AuthRevokeSessionMutationError = ErrorType<
+  AuthRevokeSession400 | AuthRevokeSession401 | AuthRevokeSession404
+>;
+export type AuthRevokeSessionMutationVariables = { sessionId: string };
+
+/** @summary Revoke a specific session */
+export const useAuthRevokeSession = <
+  TError = ErrorType<AuthRevokeSession400 | AuthRevokeSession401 | AuthRevokeSession404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authRevokeSession>>,
+      TError,
+      AuthRevokeSessionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authRevokeSession>>,
+  TError,
+  AuthRevokeSessionMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthRevokeSessionMutationOptions(options), queryClient);
 };
 
 export const getChannelListDirectMessagesUrl = (slug: string) => {
