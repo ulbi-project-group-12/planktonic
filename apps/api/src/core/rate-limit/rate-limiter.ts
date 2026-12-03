@@ -26,23 +26,6 @@ export class RateLimiter implements OnApplicationShutdown {
   constructor(private readonly config: ConfigService<Env, true>) {}
 
   async consume(buckets: readonly RateLimitBucket[]): Promise<RateLimitDecision> {
-    try {
-      return await this.runOnClient((client) => new RateLimitStore(client).consume(buckets));
-    } catch {
-      throw apiError(503, 'service.unavailable');
-    }
-  }
-
-  /**
-   * Best-effort return of one hit per bucket, for a spend that turned out to be wasted. Unlike
-   * consume this throws the underlying failure: the caller decides what it means (a refund is a
-   * courtesy, never worth a 503).
-   */
-  async refund(buckets: readonly RateLimitBucket[]): Promise<void> {
-    await this.runOnClient((client) => new RateLimitStore(client).refund(buckets));
-  }
-
-  private async runOnClient<T>(operation: (client: RedisClientType) => Promise<T>): Promise<T> {
     let timeout: NodeJS.Timeout | undefined;
     try {
       const client = (this.client ??= this.createClient());
@@ -56,16 +39,18 @@ export class RateLimiter implements OnApplicationShutdown {
           }
         }, REDIS_OPERATION_TIMEOUT_MS);
       });
-      return await Promise.race([deadline, this.withConnection(client, operation)]);
+      return await Promise.race([deadline, this.consumeOnClient(client, buckets)]);
+    } catch {
+      throw apiError(503, 'service.unavailable');
     } finally {
       clearTimeout(timeout);
     }
   }
 
-  private async withConnection<T>(
+  private async consumeOnClient(
     client: RedisClientType,
-    operation: (client: RedisClientType) => Promise<T>,
-  ): Promise<T> {
+    buckets: readonly RateLimitBucket[],
+  ): Promise<RateLimitDecision> {
     if (!client.isReady) {
       this.connecting ??= client.connect().finally(() => {
         if (this.client === client) this.connecting = undefined;
@@ -73,7 +58,7 @@ export class RateLimiter implements OnApplicationShutdown {
       await this.connecting;
     }
     if (this.client !== client) throw new Error('Rate-limit Redis client was replaced');
-    return operation(client);
+    return new RateLimitStore(client).consume(buckets);
   }
 
   onApplicationShutdown(): void {

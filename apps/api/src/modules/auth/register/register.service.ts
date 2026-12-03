@@ -44,40 +44,8 @@ export class RegisterService {
     }
 
     const passwordHash = await hash(password, { type: argon2id });
-    // UL-158: the first confirmation token is stored with the account (one transaction, see the
-    // repository) and its letter goes out after the answer. With mail off nothing is stored:
-    // the tokens are useless without a way to send them, and the first resend starts fresh.
-    // The first letter spends the same client quota as resends. Above the quota the account is
-    // still created without a token: blocking registration would hand one client a lock on every
-    // registration behind its shared IP, while the resend window lets the owner in later.
-    let maySendFirstLetter = false;
-    if (this.verification.mailEnabled) {
-      try {
-        maySendFirstLetter = await this.verification.consumeInitialLetter(context.ip);
-      } catch {
-        // Registration must not depend on Redis. Without the shared counter the safe answer is
-        // simply not to send the first letter; the ordinary resend becomes available with Redis.
-        maySendFirstLetter = false;
-      }
-    }
-    const prepared = maySendFirstLetter ? this.verification.prepare() : null;
-    const user = await this.repository.create(
-      name,
-      email,
-      passwordHash,
-      locale,
-      prepared && {
-        id: prepared.id,
-        tokenHash: prepared.tokenHash,
-        requestIp: context.ip || null,
-        expiresAt: prepared.expiresAt,
-      },
-    );
+    const user = await this.repository.create(name, email, passwordHash, locale);
     if (user === null) {
-      // The conflict wrote nothing and sends no letter, so the slot consumed for it goes back:
-      // otherwise repeated attempts at a taken address would burn the shared IP quota of every
-      // honest registration behind the same client.
-      if (maySendFirstLetter) await this.verification.refundInitialLetter(context.ip);
       const response: RegisterConflictResponse = {
         statusCode: 409,
         code: 'auth.email_taken',
@@ -86,14 +54,17 @@ export class RegisterService {
       };
       throw new ConflictException(response);
     }
-    if (prepared) {
-      // After the answer and never in it: mail latency must not hold the registration, and a
-      // lost letter only means the user resends from the confirmation screen.
-      void this.verification
-        .sendLetter({ id: user.id, email: user.email, locale }, prepared, context.acceptLanguage)
-        .catch(() => {
-          this.logger.warn(`Confirmation letter of user=${user.id} could not be sent`);
-        });
+    // UL-158: the first letter goes out only now that the account exists. The client quota it
+    // spends (shared with resends) is never burnt by a conflicted attempt above, and blocking
+    // registration over the quota would hand one client a lock on every registration behind its
+    // shared IP — so above the quota the account simply starts without a letter and the resend
+    // window lets the owner in later. Awaited, so the token exists before the answer and the
+    // confirm screen can resend at once; the letter itself leaves after the answer.
+    if (this.verification.mailEnabled) {
+      await this.verification.issueFirstLetter(
+        { id: user.id, email: user.email, locale },
+        { ip: context.ip, acceptLanguage: context.acceptLanguage },
+      );
     }
     return { id: user.id, name: user.name, email: user.email };
   }

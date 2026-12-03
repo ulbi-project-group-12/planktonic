@@ -20,33 +20,15 @@ const user = {
   email: request.email,
 };
 
-type VerificationMock = Pick<
-  EmailVerificationService,
-  'mailEnabled' | 'prepare' | 'sendLetter' | 'consumeInitialLetter' | 'refundInitialLetter'
->;
+type VerificationMock = Pick<EmailVerificationService, 'mailEnabled' | 'issueFirstLetter'>;
 
 async function setup(verification: Partial<VerificationMock> = {}) {
   const create = vi.fn<RegisterRepository['create']>();
   const isBlocked = vi.fn<PasswordBreachService['isBlocked']>().mockResolvedValue(false);
-  const sendLetter = vi.fn<EmailVerificationService['sendLetter']>().mockResolvedValue();
-  const consumeInitialLetter = vi
-    .fn<EmailVerificationService['consumeInitialLetter']>()
-    .mockResolvedValue(true);
-  const refundInitialLetter = vi
-    .fn<EmailVerificationService['refundInitialLetter']>()
-    .mockResolvedValue();
-  const prepare = vi.fn<EmailVerificationService['prepare']>().mockReturnValue({
-    id: '019a8f00-0000-7000-8000-000000000006',
-    token: 'token',
-    tokenHash: 'token-hash',
-    expiresAt: new Date('2026-01-02T00:00:00Z'),
-  });
+  const issueFirstLetter = vi.fn<EmailVerificationService['issueFirstLetter']>().mockResolvedValue();
   const verificationService: VerificationMock = {
     mailEnabled: false,
-    prepare,
-    sendLetter,
-    consumeInitialLetter,
-    refundInitialLetter,
+    issueFirstLetter,
     ...verification,
   };
   const moduleRef = await Test.createTestingModule({
@@ -61,10 +43,7 @@ async function setup(verification: Partial<VerificationMock> = {}) {
     service: moduleRef.get(RegisterService),
     create,
     isBlocked,
-    prepare,
-    sendLetter,
-    consumeInitialLetter,
-    refundInitialLetter,
+    issueFirstLetter,
   };
 }
 
@@ -120,78 +99,35 @@ describe('RegisterService.register', () => {
     ]);
   });
 
-  it('refunds the first letter quota of a conflicted registration', async () => {
-    const { service, create, consumeInitialLetter, refundInitialLetter } = await setup({
-      mailEnabled: true,
-    });
-    create.mockResolvedValue(null);
-
-    await expect(service.register(request, 'en', { ip: '127.0.0.1' })).rejects.toBeInstanceOf(
-      ConflictException,
-    );
-    expect(consumeInitialLetter).toHaveBeenCalledWith('127.0.0.1');
-    expect(refundInitialLetter).toHaveBeenCalledExactlyOnceWith('127.0.0.1');
-  });
-
-  it('refunds nothing when the conflicted registration never got a quota slot', async () => {
-    const { service, create, consumeInitialLetter, refundInitialLetter } = await setup({
-      mailEnabled: true,
-    });
-    consumeInitialLetter.mockResolvedValue(false);
-    create.mockResolvedValue(null);
-
-    await expect(service.register(request, 'en', { ip: '127.0.0.1' })).rejects.toBeInstanceOf(
-      ConflictException,
-    );
-    expect(refundInitialLetter).not.toHaveBeenCalled();
-  });
-
-  it('stores the first confirmation token with the account and sends its letter', async () => {
-    const { service, create, prepare, sendLetter } = await setup({ mailEnabled: true });
+  it('issues the first letter of a created account with the request context', async () => {
+    const { service, create, issueFirstLetter } = await setup({ mailEnabled: true });
     create.mockResolvedValue(user);
 
     await expect(
       service.register(request, 'ru', { ip: '127.0.0.1', acceptLanguage: 'ru-RU' }),
     ).resolves.toEqual(user);
-    expect(prepare).toHaveBeenCalledOnce();
-    expect(create.mock.calls[0]?.[4]).toEqual({
-      id: '019a8f00-0000-7000-8000-000000000006',
-      tokenHash: 'token-hash',
-      requestIp: '127.0.0.1',
-      expiresAt: new Date('2026-01-02T00:00:00Z'),
-    });
-    // The letter goes out after the answer, so flush the fire-and-forget promise chain.
-    await vi.waitFor(() => {
-      expect(sendLetter).toHaveBeenCalledOnce();
-    });
-    expect(sendLetter.mock.calls[0]?.[0]).toEqual({ id: user.id, email: user.email, locale: 'ru' });
-    // The token itself never reaches the repository call.
-    expect(create.mock.calls[0]?.[4]).not.toHaveProperty('token');
+    expect(issueFirstLetter).toHaveBeenCalledExactlyOnceWith(
+      { id: user.id, email: user.email, locale: 'ru' },
+      { ip: '127.0.0.1', acceptLanguage: 'ru-RU' },
+    );
   });
 
-  it('stores no token when mail is off', async () => {
-    const { service, create, prepare, consumeInitialLetter } = await setup({ mailEnabled: false });
+  it('issues no first letter when mail is off', async () => {
+    const { service, create, issueFirstLetter } = await setup({ mailEnabled: false });
     create.mockResolvedValue(user);
 
     await service.register(request);
-    expect(consumeInitialLetter).not.toHaveBeenCalled();
-    expect(prepare).not.toHaveBeenCalled();
-    expect(create.mock.calls[0]?.[4]).toBeNull();
+    expect(issueFirstLetter).not.toHaveBeenCalled();
   });
 
-  it('creates the account without a first token when the client letter quota is spent', async () => {
-    const { service, create, prepare, sendLetter, consumeInitialLetter } = await setup({
-      mailEnabled: true,
-    });
-    consumeInitialLetter.mockResolvedValue(false);
-    create.mockResolvedValue(user);
+  it('spends no first letter on a conflicted registration', async () => {
+    const { service, create, issueFirstLetter } = await setup({ mailEnabled: true });
+    create.mockResolvedValue(null);
 
-    await expect(service.register(request, 'en', { ip: '127.0.0.1' })).resolves.toEqual(user);
-    expect(consumeInitialLetter).toHaveBeenCalledWith('127.0.0.1');
-    expect(prepare).not.toHaveBeenCalled();
-    expect(create.mock.calls[0]?.[4]).toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(sendLetter).not.toHaveBeenCalled();
+    await expect(service.register(request, 'en', { ip: '127.0.0.1' })).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(issueFirstLetter).not.toHaveBeenCalled();
   });
 
   it('propagates unexpected repository errors', async () => {

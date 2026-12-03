@@ -144,18 +144,39 @@ export class EmailVerificationService {
   }
 
   /**
-   * Returns the slot of a first letter whose registration hit a taken address: no account, no
-   * token, no letter — so the hit must not cost the shared client quota anything. Best effort:
-   * a Redis failure only means the window moves on a little later.
+   * The first letter of a just-created account. The client quota is spent only here — after the
+   * account exists — so a registration that dies of a taken address costs the shared IP budget
+   * nothing, and there is no refund to mistime. Over the quota, or without Redis, the account
+   * simply starts without a letter: the ordinary resend is the way in. Never throws: the account
+   * is already written when this runs, and a lost first letter only means the person resends.
    */
-  async refundInitialLetter(ip: string): Promise<void> {
+  async issueFirstLetter(
+    user: { id: string; email: string; locale: Locale | null },
+    context: ResendContext,
+  ): Promise<void> {
+    let allowed: boolean;
     try {
-      await this.limiter.refund(
-        buckets('email-verification:letters:ip', ip, EMAIL_VERIFICATION_LIMITS.resendPerIp),
-      );
+      allowed = await this.consumeInitialLetter(context.ip);
     } catch {
-      this.logger.warn('Initial letter quota refund failed');
+      // Registration must not depend on Redis. Without the shared counter the safe answer is
+      // simply not to send the first letter; the ordinary resend becomes available with Redis.
+      return;
     }
+    if (!allowed) return;
+    const prepared = this.prepare();
+    try {
+      await this.writeLiveToken(user.id, prepared, context.ip);
+    } catch {
+      // The account exists already, so a lost token write must not fail the registration:
+      // the ordinary resend writes a fresh one.
+      this.logger.warn(`First verification token of user=${user.id} could not be written`);
+      return;
+    }
+    // After the answer and never in it: mail latency must not hold the registration, and a
+    // lost letter only means the user resends from the confirmation screen.
+    void this.sendLetter(user, prepared, context.acceptLanguage).catch(() => {
+      this.logger.warn(`First verification letter of user=${user.id} could not be sent`);
+    });
   }
 
   /**
@@ -189,19 +210,30 @@ export class EmailVerificationService {
     return { resendAfterSeconds: EMAIL_VERIFICATION_LIMITS.resendAfterSeconds };
   }
 
-  private async replaceAndSend(user: AuthenticatedUser, context: ResendContext): Promise<void> {
-    if (user.emailVerified) return;
-    const prepared = this.prepare();
-    await this.repository.replaceLiveToken(
+  private writeLiveToken(
+    userId: string,
+    prepared: PreparedVerification,
+    ip: string,
+  ): Promise<unknown> {
+    return this.repository.replaceLiveToken(
       {
         id: prepared.id,
-        userId: user.id,
+        userId,
         tokenHash: prepared.tokenHash,
-        requestIp: context.ip || null,
+        requestIp: ip || null,
         expiresAt: prepared.expiresAt,
       },
       new Date(),
     );
+  }
+
+  private async replaceAndSend(
+    user: { id: string; email: string; locale: string | null; emailVerified: boolean },
+    context: ResendContext,
+  ): Promise<void> {
+    if (user.emailVerified) return;
+    const prepared = this.prepare();
+    await this.writeLiveToken(user.id, prepared, context.ip);
     this.logger.log(`Verification token issued user=${user.id} verification=${prepared.id}`);
     // users_locale_check constrains the column, so the string the verifier read is a Locale.
     await this.sendLetter(

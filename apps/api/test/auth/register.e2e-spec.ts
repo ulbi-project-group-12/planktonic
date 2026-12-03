@@ -81,7 +81,7 @@ function register(body: unknown, headers: Record<string, string> = {}) {
 }
 
 describe('POST /api/auth/register', () => {
-  it('creates the account without a first token when the client letter budget is spent', async () => {
+  it('creates the account when the client letter budget is spent', async () => {
     consume.mockResolvedValue({ allowed: false, retryAfterMs: 90_500 });
     create.mockResolvedValue(user);
 
@@ -89,7 +89,6 @@ describe('POST /api/auth/register', () => {
 
     expect(response.status).toBe(201);
     expect(create).toHaveBeenCalledOnce();
-    expect(create.mock.calls[0]?.[4]).toBeNull();
   });
 
   it('returns 201 with exactly the public user fields', async () => {
