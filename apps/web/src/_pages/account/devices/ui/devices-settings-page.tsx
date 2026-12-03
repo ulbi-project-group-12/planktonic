@@ -48,7 +48,7 @@ export function DevicesSettingsPage() {
           {actionError ? (
             <Alert palette="danger" title={t('revokeFailed')} description={actionError} />
           ) : null}
-          <SessionsTable sessions={sessions.data} now={now} onError={setActionError} />
+          <SessionsTable sessions={sessions.data ?? []} now={now} onError={setActionError} />
         </>
       )}
     </main>

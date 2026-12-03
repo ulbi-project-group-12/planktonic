@@ -28,6 +28,7 @@ interface ModalAction {
   variant?: ButtonVariant;
   /** Button palette (destructive confirmations — danger); defaults to primary. */
   palette?: ButtonPalette;
+  disabled?: boolean;
   /** Click handler; the modal does not close itself — close only via onClose. */
   onClick?: () => void;
 }
@@ -184,6 +185,7 @@ function Modal({
                 <Button
                   variant={secondaryAction.variant ?? 'secondary'}
                   palette={secondaryAction.palette ?? 'primary'}
+                  disabled={secondaryAction.disabled}
                   onClick={secondaryAction.onClick}
                 >
                   {secondaryAction.label}
@@ -193,6 +195,7 @@ function Modal({
                 <Button
                   variant={primaryAction.variant ?? 'solid'}
                   palette={primaryAction.palette ?? 'primary'}
+                  disabled={primaryAction.disabled}
                   onClick={primaryAction.onClick}
                 >
                   {primaryAction.label}

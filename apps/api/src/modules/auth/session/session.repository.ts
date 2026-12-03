@@ -156,6 +156,63 @@ export class SessionRepository {
     };
   }
 
+  findActiveByUserId(userId: string) {
+    return this.prisma.session.findMany({
+      where: {
+        userId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { lastUsedAt: 'desc' },
+      select: {
+        id: true,
+        browser: true,
+        os: true,
+        createdAt: true,
+        lastUsedAt: true,
+      },
+    });
+  }
+
+  /**
+   * Revokes every active session of the user except `keepSessionId` in one statement and returns
+   * the ids it ended: a session ended concurrently (or already expired) is not counted.
+   */
+  async revokeOtherOwned(userId: string, keepSessionId: string, now: Date): Promise<string[]> {
+    const ended = await this.prisma.session.updateManyAndReturn({
+      where: {
+        userId,
+        id: { not: keepSessionId },
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { revokedAt: now },
+      select: { id: true },
+    });
+    return ended.map((session) => session.id);
+  }
+
+  /**
+   * Ids of the user's sessions other than `keepSessionId` that are revoked but not yet expired: the
+   * ones whose sockets may still be open if an earlier revoke died before it disconnected them.
+   */
+  async findRevokedUnexpiredOwnedIds(
+    userId: string,
+    keepSessionId: string,
+    now: Date,
+  ): Promise<string[]> {
+    const rows = await this.prisma.session.findMany({
+      where: {
+        userId,
+        id: { not: keepSessionId },
+        revokedAt: { not: null },
+        expiresAt: { gt: now },
+      },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
   async rotateRefreshToken(
     id: string,
     oldHash: string,

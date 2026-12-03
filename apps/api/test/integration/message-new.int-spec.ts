@@ -542,6 +542,32 @@ describe('message:new after commit, across instances', () => {
     ]);
   });
 
+  it('tells a member who leaves a private channel and stops delivering its messages', async () => {
+    const { workspace, member, channel } = await privateChannelWithMember();
+    const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
+    const events = recordEvents(memberSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+    const removedEvent = waitForEvent(memberSocket, CHANNEL_REMOVED_EVENT, {
+      parse: ChannelRemovedEvent.parse,
+    });
+    const before = await post(channel.id, 'before leaving');
+    await events.waitForCount(1);
+
+    const left = await request(
+      member.id,
+      `/workspaces/${workspace.slug}/channels/${channel.id.toUpperCase()}/leave`,
+      { method: 'POST' },
+    );
+    expect(left.status).toBe(204);
+    expect(await removedEvent).toEqual({ channelIds: [channel.id] });
+
+    await post(channel.id, 'after leaving', apps[0]);
+    await expectOnly(apps[0]!, memberSocket, member.id, events, [before]);
+    const firstControl = events.events[1]!.message;
+
+    await post(channel.id, 'after leaving, other instance', apps[1]);
+    await expectOnly(apps[1]!, memberSocket, member.id, events, [before, firstControl]);
+  });
+
   it('does not deliver to a socket whose handshake raced the removal', async () => {
     const { workspace, member, channel } = await privateChannelWithMember();
     // The handshake and the removal run at the same time; whichever finishes first, the socket

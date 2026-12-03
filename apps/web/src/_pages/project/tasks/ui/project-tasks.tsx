@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { useTasks, type TaskSummary } from '../model/tasks';
+import { useTasks, type TaskSummary } from '@/entities/task';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Skeleton, Table, Typography } from '@/shared/ui';
@@ -130,7 +130,20 @@ export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
           <div className="px-3 py-8 text-center text-body-s text-fg-muted">{t('list.empty')}</div>
         }
         columns={[
-          { id: 'key', header: t('columns.key'), accessor: (task) => task.key, width: 110 },
+          {
+            id: 'key',
+            header: t('columns.key'),
+            accessor: (task) => task.key,
+            cell: (task) => (
+              <Link
+                href={routes.task(workspaceSlug, projectKey, task.key)}
+                className="font-mono text-brand-text hover:underline"
+              >
+                {task.key}
+              </Link>
+            ),
+            width: 110,
+          },
           {
             id: 'title',
             header: t('columns.title'),
