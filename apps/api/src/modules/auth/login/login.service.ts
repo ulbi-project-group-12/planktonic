@@ -53,8 +53,8 @@ export class LoginService {
       }
 
       // The language of the first sign-in is saved with the session, or not at all. The session
-      // is written only while the verified hash is still the account's: the first email proof
-      // may have dropped the password since (UL-158), and then this login is a failed one.
+      // is written only while the verified hash is still the account's: the first email-link sign-in
+      // may have dropped the password since (UL-468), and then this login is a failed one.
       const session = await this.sessions.issueForPassword(
         user.id,
         passwordHash,

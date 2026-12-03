@@ -9,11 +9,16 @@ type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
 export const UNUSABLE_PASSWORD_HASH = '!';
 
 /**
- * The first proof that the mailbox is really its owner's. Passwords and sessions created before
- * that moment may belong to whoever registered the address, not to the owner (pre-hijacking), so
- * they die in the same transaction that proves ownership. A later proof changes nothing: access
- * created after the first one is the owner's own.
+ * The first passwordless email sign-in (UL-458) into an account whose address was never confirmed.
+ * Whoever registered the address may not be its owner (pre-hijacking): the owner never confirmed
+ * that registration, yet now proves the mailbox by signing in. The password and sessions created
+ * before this moment may be the registrant's, so they die in the same transaction that verifies
+ * the address; the caller creates the owner's own session after the sweep. Once the address is
+ * verified this changes nothing: access created after that is the owner's own.
  * Returns true when this call was the first proof. The caller must hold the user row's lock.
+ *
+ * Confirming from the registration letter (UL-158) does NOT come here — see
+ * {@link confirmRegisteredEmail}.
  */
 export async function claimEmailOwnership(
   tx: Tx,
@@ -30,4 +35,23 @@ export async function claimEmailOwnership(
     data: { revokedAt: now },
   });
   return true;
+}
+
+/**
+ * Confirmation from the registration letter (UL-158, decision UL-468): only verifies the address.
+ * That letter reaches only the mailbox owner and says to ignore it if they did not register, so
+ * pressing Confirm affirms this very registration — its password and sessions are the owner's,
+ * and nothing is swept. Returns true when this call verified the address. The caller must hold
+ * the user row's lock.
+ */
+export async function confirmRegisteredEmail(
+  tx: Tx,
+  userId: string,
+  now = new Date(),
+): Promise<boolean> {
+  const confirmed = await tx.user.updateMany({
+    where: { id: userId, emailVerifiedAt: null },
+    data: { emailVerifiedAt: now },
+  });
+  return confirmed.count > 0;
 }

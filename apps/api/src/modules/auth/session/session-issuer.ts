@@ -54,7 +54,7 @@ export class SessionIssuer {
   /**
    * A password login's session: written only if the account still has `verifiedPasswordHash`
    * (see SessionRepository.createIfPasswordUnchanged). `null` when the password changed — or was
-   * dropped by the first email proof — after it was verified.
+   * dropped by the first email-link sign-in (UL-468) — after it was verified.
    */
   async issueForPassword(
     userId: string,

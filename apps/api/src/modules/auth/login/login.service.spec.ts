@@ -162,7 +162,7 @@ describe('LoginService.login', () => {
       passwordHash,
     });
     signAsync.mockResolvedValue('signed-token');
-    // The first email proof replaced the hash between the check and the insert.
+    // The first email-link sign-in replaced the hash between the check and the insert.
     createSession.mockResolvedValue(false);
 
     await expect(service.login(request, '127.0.0.1')).rejects.toBeInstanceOf(UnauthorizedException);

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
-import { claimEmailOwnership } from '../email-ownership.js';
+import { confirmRegisteredEmail } from '../email-ownership.js';
 
 export interface NewEmailVerification {
   id: string;
@@ -91,7 +91,9 @@ export class EmailVerificationRepository {
         return current?.usedAt ? { outcome: 'used' } : { outcome: 'invalid' };
       }
 
-      await claimEmailOwnership(tx, row.userId);
+      // Confirming the registration letter affirms this registration: the address is verified,
+      // the password and sessions stay (UL-468). The sweep belongs to email-link sign-in only.
+      await confirmRegisteredEmail(tx, row.userId);
       return { outcome: 'spent', userId: row.userId, verificationId: row.id };
     });
   }

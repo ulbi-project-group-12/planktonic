@@ -77,9 +77,11 @@ export class SessionRepository {
 
   /**
    * Inserts a password login's session only if the account still has the password hash that was
-   * verified, read under the user-row lock. The first email proof (claimEmailOwnership) replaces
-   * the hash and revokes every session under the same lock, so a login that verified the old
-   * password just before that proof cannot add a session the sweep never saw. Returns false, and
+   * verified, read under the user-row lock. The first email-link sign-in into a never-confirmed
+   * account (claimEmailOwnership) replaces the hash and revokes every session under the same lock,
+   * so a login that verified the old password just before that sign-in cannot add a session the
+   * sweep never saw. Confirming from the registration letter keeps the hash, so it never refuses
+   * a login. Returns false, and
    * writes nothing, when the hash changed meanwhile.
    */
   async createIfPasswordUnchanged(
@@ -115,8 +117,8 @@ export class SessionRepository {
 
   /**
    * The session and its owner in one statement, hence in one database snapshot. The verifier
-   * needs the pair to be consistent: the first email proof verifies the address and revokes the
-   * session in a single transaction, so "session active, address verified" never exists in the
+   * needs the pair to be consistent: the first email-link sign-in into a never-confirmed account
+   * verifies the address and revokes the earlier sessions in a single transaction, so "session active, address verified" never exists in the
    * database — but the separate queries of a prisma `include` could still assemble it, the
    * session from before the proof and the profile from after it, and admit the revoked session.
    */

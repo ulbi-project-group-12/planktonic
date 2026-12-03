@@ -117,8 +117,8 @@ user and link ids, never the token, the code or the address.
   Above a limit: `429` with `retryAfterSeconds` and `Retry-After`.
 - Accepted risk (as in the tracker's ADR 0021): anyone who knows an address can spend its letter
   limit, so its owner may get no letter for up to a day, and each request cancels the owner's live
-  link. Until the first mailbox proof the password login still works; after it the account is
-  passwordless.
+  link. The first email-link sign-in into an account whose address was never confirmed makes it
+  passwordless (see the sweep under email confirmation); a confirmed account keeps its password.
 
 ## Email confirmation (UL-158)
 
@@ -150,18 +150,27 @@ user and link ids, never the token, the code or the address.
   same way — without this the confirmation would be cosmetic, one curl away. The check reads the
   user row fresh on every request.
 
-  The first proof of mailbox ownership also ends access that may have been planted before it
-  (pre-hijacking): in the proof transaction the password is replaced by the unusable sentinel
-  hash and all existing sessions are revoked. This applies whether the first proof is email
-  confirmation or passwordless email sign-in; the fresh passwordless session itself is created
-  after the sweep. The owner then signs in by email link or code. Later confirmations of an
-  already verified address revoke nothing. The web's session gate sends unverified accounts to
-  `/verify-email` and saves the in-app path they were going to (for example an invite) in local
-  storage. That continuation is never put into the emailed URL or logs; after confirmation the
-  sign-in button passes it as the validated `next` of passwordless sign-in, and it is removed
-  once sign-in uses it. The confirmation screen still restores an unverified session after a
-  reload and asks the profile again when the tab regains focus; after the first proof that session
-  is revoked, so the screen offers passwordless sign-in rather than continuing on the old access.
+  Confirming from the registration letter only verifies the address: the password and the
+  existing sessions stay (decision UL-468). That letter reaches only the mailbox owner and says to
+  ignore it if they did not register, so pressing **Confirm** affirms this very registration.
+  The pre-hijacking sweep belongs to the other proof: the first email-link sign-in (UL-458) into
+  an account whose address was never confirmed. There the owner proves the mailbox without having
+  confirmed the registration, so access that may have been planted by whoever registered the
+  address ends in the same transaction: the password is replaced by the unusable sentinel hash
+  and all existing sessions are revoked; the fresh passwordless session is created after the
+  sweep. An email-link sign-in into an already confirmed account sweeps nothing. A password login
+  that verified the old hash just before that sweep is refused rather than allowed to add a
+  session after it (the session is written only while the hash is unchanged, under the user-row
+  lock), and the access-token check reads the session and its user in one statement, so a swept
+  session never passes with the freshly verified profile.
+
+  The web's session gate sends unverified accounts to `/verify-email` and saves the in-app path
+  they were going to (for example an invite) in local storage. That continuation is never put
+  into the emailed URL or logs; after confirmation the sign-in button passes it as the validated
+  `next` of the login page (password or email link), and it is removed once a sign-in uses it.
+  The confirmation screen restores an unverified session after a reload and asks the profile
+  again when the tab regains focus; once the profile reports the address confirmed, the screen
+  continues to the saved destination on the same session.
 
 - Accounts that existed before UL-158 are confirmed by its migration
   (`20261202183000_email_verifications` sets `email_verified_at` to the migration time where it

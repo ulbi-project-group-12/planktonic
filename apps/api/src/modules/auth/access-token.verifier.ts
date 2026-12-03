@@ -50,8 +50,9 @@ export class AccessTokenVerifier {
     const claims = accessTokenClaims.safeParse(payload);
     if (!claims.success) return null;
 
-    // Session and profile must come from one database snapshot: the first email proof
-    // verifies the address and revokes the session in a single transaction, so the pair
+    // Session and profile must come from one database snapshot: the first email-link sign-in
+    // into a never-confirmed account verifies the address and revokes the earlier sessions in a
+    // single transaction, so for those sessions the pair
     // "session active, address verified" never exists in the database. Two separate reads can
     // still assemble it — the session from before, the profile from after the proof — and would
     // admit a revoked session. The join reads both in one statement.
