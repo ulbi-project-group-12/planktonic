@@ -18,6 +18,7 @@ import {
   type ListDirectMessagesResponse,
   ListDirectMessagesResponseSchema,
   type OpenDirectMessageResponse,
+  type UpdateChannelMemberRoleRequest,
   type UpdateChannelRequest,
   type WorkspaceSlugParams,
   fieldConflictIssue,
@@ -255,6 +256,20 @@ export class ChannelsService {
     this.realtime.publish(userRoom(targetId), CHANNEL_REMOVED_EVENT, {
       channelIds: [channelId.toLowerCase()],
     });
+  }
+
+  async updateMemberRole(
+    slug: string,
+    channelId: string,
+    actorId: string,
+    targetId: string,
+    { role }: UpdateChannelMemberRoleRequest,
+  ): Promise<void> {
+    const result = await this.repository.updateMemberRole(slug, channelId, actorId, targetId, role);
+    if (result === 'channel_not_found') throw apiError(404, 'channel.not_found');
+    if (result === 'member_not_found') throw apiError(404, 'channel.member_not_found');
+    if (result === 'forbidden') throw apiError(403, 'channel.member_role_change_forbidden');
+    if (result === 'last_admin') throw apiError(409, 'channel.last_admin');
   }
 
   async getChannel(

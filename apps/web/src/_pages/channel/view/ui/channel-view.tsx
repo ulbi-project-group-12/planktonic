@@ -96,9 +96,16 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           <Typography as="h1" size="h3" className="wrap-anywhere">
             {title}
           </Typography>
-          {isPrivate ? (
+          {isPrivate || channel.data.type === 'PUBLIC' ? (
             <div className="ml-auto shrink-0">
-              <ChannelMembers key={channelId} workspaceSlug={workspaceSlug} channelId={channelId} />
+              <ChannelMembers
+                key={channelId}
+                workspaceSlug={workspaceSlug}
+                channelId={channelId}
+                canManagePublicChannel={
+                  channel.data.type === 'PUBLIC' && channel.data.canManageChannel && !isArchived
+                }
+              />
             </div>
           ) : null}
           {isArchived ? (

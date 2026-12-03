@@ -33,6 +33,8 @@ import {
   OpenDirectMessageResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
+  type UpdateChannelMemberRoleRequest,
+  UpdateChannelMemberRoleRequestSchema,
   type UpdateChannelRequest,
   UpdateChannelRequestSchema,
   ValidationErrorResponse,
@@ -230,7 +232,7 @@ export class ChannelsController {
   @Get('channels/:channelId/members')
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({
-    summary: 'List members of a private channel',
+    summary: 'List members of a project channel',
     operationId: 'Channel_listMembers',
   })
   @ApiZodResponse(200, 'Channel members', ChannelMembersResponseSchema)
@@ -269,6 +271,27 @@ export class ChannelsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<void> {
     return this.channelsService.removeMember(slug, channelId, user.id, userId);
+  }
+
+  @Patch('channels/:channelId/members/:userId')
+  @HttpCode(204)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Update a channel member role',
+    operationId: 'Channel_updateMemberRole',
+  })
+  @ApiResponse({ status: 204, description: 'Channel member role updated' })
+  @ApiZodResponse(400, 'Invalid channel member role or path parameters', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', HttpErrorResponse)
+  @ApiZodResponse(403, 'Channel member role change forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Channel or member not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'The last channel admin cannot be demoted', HttpErrorResponse)
+  updateMemberRole(
+    @Param({ schema: ChannelMemberParamsSchema }) { slug, channelId, userId }: ChannelMemberParams,
+    @Body({ schema: UpdateChannelMemberRoleRequestSchema }) body: UpdateChannelMemberRoleRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<void> {
+    return this.channelsService.updateMemberRole(slug, channelId, user.id, userId, body);
   }
 
   @Get('channels/:channelId')

@@ -69,6 +69,13 @@
   "removeFailed": "Couldn’t remove the member",
   "admin": "Channel admin",
   "member": "Member",
+  "roleChange": {
+    "menu": "Change role for {name}",
+    "promote": "Make channel admin",
+    "demote": "Remove admin role",
+    "failed": "Could not change the channel member role",
+    "lastAdmin": "The last channel admin cannot be demoted"
+  },
   "removeMember": "Remove {name}",
   "remove": "Remove",
   "removeConfirm": {

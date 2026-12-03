@@ -95,6 +95,39 @@ it('stores posted messages, pages them and answers a retry with the same row', a
   expect(page.hasMore).toBe(false);
 });
 
+it('updates the public channel roster and protects its last admin (UL-464)', async () => {
+  await postWorkspace({ name: 'Role Team', slug: 'role-team' });
+  await postProject('role-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/role-team';
+  const created = await fetch(`${base}/projects/WEB/channels`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'releases', type: 'PUBLIC' }),
+  });
+  const channel = ChannelResponseSchema.parse(await created.json());
+  const url = `${base}/channels/${channel.id}/members`;
+  const roster = async () => ChannelMembersResponseSchema.parse(await (await fetch(url)).json());
+  const patchRole = (userId: string, role: 'ADMIN' | 'MEMBER') =>
+    fetch(`${url}/${userId}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ role }),
+    });
+
+  const initial = await roster();
+  const admin = initial.members.find(({ role }) => role === 'ADMIN')!;
+  const member = initial.members.find(({ role }) => role === 'MEMBER')!;
+  expect(initial.canInvite).toBe(false);
+  const conflict = await patchRole(admin.userId, 'MEMBER');
+  expect(conflict.status).toBe(409);
+  expect(await conflict.json()).toMatchObject({ code: 'channel.last_admin' });
+
+  expect((await patchRole(member.userId, 'ADMIN')).status).toBe(204);
+  expect((await roster()).members).toContainEqual({ ...member, role: 'ADMIN' });
+  expect((await patchRole(member.userId, 'MEMBER')).status).toBe(204);
+  expect((await roster()).members).toContainEqual(member);
+});
+
 it('keeps a private channel roster: invite, accept, remove (UL-179)', async () => {
   await postWorkspace({ name: 'Private Team', slug: 'private-team' });
   await postProject('private-team', { name: 'Web', key: 'WEB' });

@@ -75,6 +75,8 @@ export const ErrorCode = {
   channelinvite_already_member: 'channel.invite_already_member',
   channelmember_not_found: 'channel.member_not_found',
   channelmember_remove_forbidden: 'channel.member_remove_forbidden',
+  channelmember_role_change_forbidden: 'channel.member_role_change_forbidden',
+  channellast_admin: 'channel.last_admin',
   channelupdate_forbidden: 'channel.update_forbidden',
   messageclient_msg_id_reused: 'message.client_msg_id_reused',
   messagesend_forbidden: 'message.send_forbidden',

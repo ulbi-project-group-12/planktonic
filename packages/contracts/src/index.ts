@@ -40,6 +40,8 @@ export {
   OpenDirectMessageRequestSchema,
   type OpenDirectMessageResponse,
   OpenDirectMessageResponseSchema,
+  type UpdateChannelMemberRoleRequest,
+  UpdateChannelMemberRoleRequestSchema,
   type UpdateChannelRequest,
   UpdateChannelRequestSchema,
 } from './channel.js';

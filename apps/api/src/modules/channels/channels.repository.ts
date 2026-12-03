@@ -514,17 +514,40 @@ export class ChannelsRepository {
   }
 
   /**
-   * The roster of a PRIVATE channel, or `null` (404) unless the caller is an active member of it.
+   * The project roster for PUBLIC, or the channel roster for PRIVATE.
    * A plain read without row locks: it decides nothing that is written, and locking the channel
    * row would queue every message send of the channel behind each opened members window.
    */
   async listMembers(slug: string, channelId: string, userId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const channel = await this.lockPrivateChannel(tx, slug, channelId, { lock: false });
+      const channel = await this.findProjectChannel(tx, slug, channelId, false);
       if (!channel) return null;
 
       // Only active project users are listed, so the caller is found only while they are one.
       const activeProjectUser = this.activeProjectUser(channel);
+
+      if (channel.type === ChannelType.PUBLIC) {
+        const users = await tx.user.findMany({
+          where: activeProjectUser,
+          select: {
+            id: true,
+            name: true,
+            channelMemberships: { where: { channelId }, select: { role: true } },
+          },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        });
+        if (!users.some(({ id }) => id === userId)) return null;
+        return {
+          canInvite: false,
+          inviteCandidates: [],
+          members: users.map(({ id, name, channelMemberships }) => ({
+            userId: id,
+            name,
+            role: channelMemberships[0]?.role ?? ChannelRole.MEMBER,
+            canRemove: false,
+          })),
+        };
+      }
 
       const members = await tx.channelMember.findMany({
         where: { channelId, user: activeProjectUser },
@@ -569,6 +592,97 @@ export class ChannelsRepository {
         where: { channelId, userId: targetId },
       });
       return removed.count === 0 ? 'member_not_found' : 'removed';
+    });
+  }
+
+  private async findProjectChannel(
+    tx: Prisma.TransactionClient,
+    slug: string,
+    channelId: string,
+    lock: boolean,
+  ) {
+    const forUpdate = lock ? Prisma.sql`FOR UPDATE OF c` : Prisma.empty;
+    const [channel] = await tx.$queryRaw<
+      { workspaceId: string; projectId: string; type: ChannelType; archivedAt: Date | null }[]
+    >`
+      SELECT c.workspace_id AS "workspaceId", c.project_id AS "projectId",
+             c.type, c.archived_at AS "archivedAt"
+      FROM channels c JOIN workspaces w ON w.id = c.workspace_id
+      WHERE c.id = ${channelId}::uuid AND w.slug = ${slug}
+        AND c.type IN ('PUBLIC', 'PRIVATE') AND c.project_id IS NOT NULL
+      ${forUpdate}
+    `;
+    return channel;
+  }
+
+  async updateMemberRole(
+    slug: string,
+    channelId: string,
+    actorId: string,
+    targetId: string,
+    role: ChannelRole,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize role changes with each other and with channel membership changes.
+      const channel = await this.findProjectChannel(tx, slug, channelId, true);
+      if (!channel) return 'channel_not_found';
+
+      const participants = await tx.$queryRaw<
+        { id: string; workspaceRole: WsRole; projectRole: ProjectRole }[]
+      >`
+        SELECT u.id, wm.role AS "workspaceRole", pm.role AS "projectRole"
+        FROM users u
+        JOIN workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = ${channel.workspaceId}::uuid
+        JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = ${channel.projectId}::uuid
+        WHERE u.id IN (${actorId}::uuid, ${targetId}::uuid) AND u.deactivated_at IS NULL
+        ORDER BY u.id
+        FOR SHARE OF u, wm, pm
+      `;
+      const actor = participants.find(({ id }) => id === actorId.toLowerCase());
+      if (!actor) return 'channel_not_found';
+
+      const members = await tx.channelMember.findMany({
+        where: { channelId, userId: { in: [actorId, targetId] } },
+        select: { userId: true, role: true },
+      });
+      const actorRole = members.find(({ userId }) => userId === actor.id)?.role;
+      const isPrivate = channel.type === ChannelType.PRIVATE;
+      if (isPrivate && !actorRole) return 'channel_not_found';
+      const canManage =
+        actorRole === ChannelRole.ADMIN ||
+        (!isPrivate &&
+          (actor.projectRole === 'ADMIN' ||
+            actor.workspaceRole === 'ADMIN' ||
+            actor.workspaceRole === 'OWNER'));
+      if (!canManage || channel.archivedAt !== null) return 'forbidden';
+
+      const target = participants.find(({ id }) => id === targetId.toLowerCase());
+      const targetMember = members.find(({ userId }) => userId === target?.id);
+      if (!target || (isPrivate && !targetMember)) return 'member_not_found';
+      const currentRole = targetMember?.role ?? ChannelRole.MEMBER;
+      if (currentRole === role) return 'updated';
+
+      if (currentRole === ChannelRole.ADMIN) {
+        const [otherAdmin] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT u.id FROM channel_members cm
+          JOIN users u ON u.id = cm.user_id AND u.deactivated_at IS NULL
+          JOIN workspace_members wm ON wm.user_id = u.id AND wm.workspace_id = ${channel.workspaceId}::uuid
+          JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = ${channel.projectId}::uuid
+          WHERE cm.channel_id = ${channelId}::uuid AND cm.user_id <> ${target.id}::uuid
+            AND cm.role = 'ADMIN'
+          ORDER BY u.id
+          LIMIT 1
+          FOR SHARE OF cm, u, wm, pm
+        `;
+        if (!otherAdmin) return 'last_admin';
+      }
+
+      await tx.channelMember.upsert({
+        where: { channelId_userId: { channelId, userId: target.id } },
+        create: { channelId, userId: target.id, role },
+        update: { role },
+      });
+      return 'updated';
     });
   }
 

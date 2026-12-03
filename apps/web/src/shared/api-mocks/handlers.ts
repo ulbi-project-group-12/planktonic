@@ -14,6 +14,7 @@ import {
   type DirectMessagePeer,
   OpenDirectMessageRequestSchema,
   ChangeWorkspaceMemberRoleRequestSchema,
+  UpdateChannelMemberRoleRequestSchema,
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
   UpdateProjectRequestSchema,
@@ -985,23 +986,39 @@ function createChannelMemberHandlers(
     }
     return roster;
   };
-  /** The PRIVATE channel under this slug, or undefined: the api's 404 for anything else. */
-  const privateChannel = (slug: string, channelId: string) => {
+  const projectChannel = (slug: string, channelId: string) => {
     const channel = channels.get(channelId);
-    return workspaces.get(slug) && channel?.workspaceSlug === slug && channel.type === 'PRIVATE'
+    return workspaces.has(slug) &&
+      channel?.workspaceSlug === slug &&
+      (channel.type === 'PRIVATE' || channel.type === 'PUBLIC')
       ? channel
       : undefined;
   };
+  const privateChannel = (slug: string, channelId: string) => {
+    const channel = projectChannel(slug, channelId);
+    return channel?.type === 'PRIVATE' ? channel : undefined;
+  };
+  const membersOf = (channel: MockChannel): MockChannelMember[] => {
+    const roster = rosterOf(channel.id);
+    if (channel.type === 'PRIVATE') return roster;
+    return people.map((person) => ({
+      ...person,
+      role: roster.find(({ userId }) => userId === person.userId)?.role ?? 'MEMBER',
+    }));
+  };
+  const privateAdmin = (request: Request, roster: MockChannelMember[]) =>
+    !isMember(request) &&
+    roster.some(({ userId, role }) => userId === currentUser.id && role === 'ADMIN');
   const channelNotFound = () => channelError(404, 'channel.not_found', 'Channel not found');
 
   return [
     http.get<{ slug: string; channelId: string }>(
       '*/api/workspaces/:slug/channels/:channelId/members',
       ({ params, request }) => {
-        const channel = privateChannel(params.slug, params.channelId);
+        const channel = projectChannel(params.slug, params.channelId);
         if (!channel) return channelNotFound();
-        const roster = rosterOf(channel.id);
-        const isAdmin = !isMember(request);
+        const roster = membersOf(channel);
+        const isAdmin = channel.type === 'PRIVATE' && privateAdmin(request, roster);
         const canInvite = isAdmin && !channel.archivedAt;
         return HttpResponse.json({
           canInvite,
@@ -1017,12 +1034,56 @@ function createChannelMemberHandlers(
         });
       },
     ),
+    http.patch<{ slug: string; channelId: string; userId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId/members/:userId',
+      async ({ params, request }) => {
+        const parsed = UpdateChannelMemberRoleRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+
+        const channel = projectChannel(params.slug, params.channelId);
+        if (!channel) return channelNotFound();
+        const members = membersOf(channel);
+        const canChange =
+          channel.type === 'PRIVATE' ? privateAdmin(request, members) : !isMember(request);
+        if (channel.archivedAt || !canChange) {
+          return channelError(403, 'channel.member_role_change_forbidden', 'Role change forbidden');
+        }
+
+        const target = members.find(({ userId }) => userId === params.userId.toLowerCase());
+        if (!target)
+          return channelError(404, 'channel.member_not_found', 'Channel member not found');
+        const { role } = parsed.data;
+        if (target.role === role) return new HttpResponse(null, { status: 204 });
+        if (
+          role === 'MEMBER' &&
+          !members.some(({ userId, role }) => userId !== target.userId && role === 'ADMIN')
+        ) {
+          return channelError(
+            409,
+            'channel.last_admin',
+            'The last channel admin cannot be demoted',
+          );
+        }
+
+        const roster = rosterOf(channel.id);
+        const stored = roster.find(({ userId }) => userId === target.userId);
+        if (stored) {
+          stored.role = role;
+        } else {
+          roster.push({ ...target, role });
+        }
+        saveRosters();
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
     http.get<{ slug: string; channelId: string }>(
       '*/api/workspaces/:slug/channels/:channelId/invites',
       ({ params, request }) => {
         const channel = privateChannel(params.slug, params.channelId);
         if (!channel) return channelNotFound();
-        if (isMember(request)) {
+        if (!privateAdmin(request, rosterOf(channel.id))) {
           return channelError(403, 'channel.invite_forbidden', 'Channel invitation forbidden');
         }
         if (channel.archivedAt) return HttpResponse.json([]);
@@ -1055,7 +1116,7 @@ function createChannelMemberHandlers(
         if (!parsed.success) return validationFailed(parsed.error.issues);
         const channel = privateChannel(params.slug, params.channelId);
         if (!channel) return channelNotFound();
-        if (isMember(request) || channel.archivedAt) {
+        if (!privateAdmin(request, rosterOf(channel.id)) || channel.archivedAt) {
           return channelError(403, 'channel.invite_forbidden', 'Channel invitation forbidden');
         }
         const { recipientId } = parsed.data;
@@ -1100,7 +1161,7 @@ function createChannelMemberHandlers(
       ({ params, request }) => {
         const channel = privateChannel(params.slug, params.channelId);
         if (!channel) return channelNotFound();
-        if (isMember(request)) {
+        if (!privateAdmin(request, rosterOf(channel.id))) {
           return channelError(403, 'channel.invite_forbidden', 'Channel invitation forbidden');
         }
         const invites = readInvites();
@@ -1160,14 +1221,14 @@ function createChannelMemberHandlers(
       ({ params, request }) => {
         const channel = privateChannel(params.slug, params.channelId);
         if (!channel) return channelNotFound();
-        if (isMember(request) || params.userId.toLowerCase() === currentUser.id) {
+        const roster = rosterOf(channel.id);
+        if (!privateAdmin(request, roster) || params.userId.toLowerCase() === currentUser.id) {
           return channelError(
             403,
             'channel.member_remove_forbidden',
             'Removing this channel member is forbidden',
           );
         }
-        const roster = rosterOf(channel.id);
         const index = roster.findIndex((member) => member.userId === params.userId.toLowerCase());
         if (index === -1) {
           return channelError(404, 'channel.member_not_found', 'Channel member not found');

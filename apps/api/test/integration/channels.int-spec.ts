@@ -830,6 +830,113 @@ describe('DELETE /api/workspaces/:slug/channels/:channelId/members/:userId', () 
   });
 });
 
+describe('PATCH /api/workspaces/:slug/channels/:channelId/members/:userId', () => {
+  const patchRole = (channelId: string, actorId: string, targetId: string, role: ChannelRole) =>
+    api(actorId, `${byId(channelId)}/members/${targetId}`, {
+      method: 'PATCH',
+      body: { role },
+    });
+
+  it('lets a private channel admin promote and demote, but refuses to demote the last admin', async () => {
+    const { member, channel, path } = await setupInvite();
+    expect((await api(member.id, path, { body: {} })).status).toBe(200);
+
+    expect(
+      (await patchRole(channel.id, DEFAULT_AUTHOR_ID, member.id, ChannelRole.ADMIN)).status,
+    ).toBe(204);
+    expect(
+      (await patchRole(channel.id, member.id, DEFAULT_AUTHOR_ID, ChannelRole.MEMBER)).status,
+    ).toBe(204);
+
+    const lastAdmin = await patchRole(channel.id, member.id, member.id, ChannelRole.MEMBER);
+    expect(lastAdmin.status).toBe(409);
+    expect(await lastAdmin.json()).toMatchObject({ code: 'channel.last_admin' });
+    expect(
+      await stand.prisma.channelMember.findMany({
+        where: { channelId: channel.id, role: ChannelRole.ADMIN },
+        select: { userId: true },
+      }),
+    ).toEqual([{ userId: member.id }]);
+  });
+
+  it('keeps one admin when two private channel admins demote themselves concurrently', async () => {
+    const { member, channel, path } = await setupInvite();
+    expect((await api(member.id, path, { body: {} })).status).toBe(200);
+    expect(
+      (await patchRole(channel.id, DEFAULT_AUTHOR_ID, member.id, ChannelRole.ADMIN)).status,
+    ).toBe(204);
+
+    const attempts = await Promise.all([
+      patchRole(channel.id, DEFAULT_AUTHOR_ID, DEFAULT_AUTHOR_ID, ChannelRole.MEMBER),
+      patchRole(channel.id, member.id, member.id, ChannelRole.MEMBER),
+    ]);
+
+    expect(attempts.map(({ status }) => status).sort()).toEqual([204, 409]);
+    expect(await attempts.find(({ status }) => status === 409)?.json()).toMatchObject({
+      code: 'channel.last_admin',
+    });
+    expect(
+      await stand.prisma.channelMember.count({
+        where: { channelId: channel.id, role: ChannelRole.ADMIN },
+      }),
+    ).toBe(1);
+  });
+
+  it('denies a project admin who is only a member of the private channel', async () => {
+    const { member, channel, path, project } = await setupInvite();
+    expect((await api(member.id, path, { body: {} })).status).toBe(200);
+    await stand.prisma.projectMember.updateMany({
+      where: { projectId: project.id, userId: member.id },
+      data: { role: ProjectRole.ADMIN },
+    });
+
+    const denied = await patchRole(channel.id, member.id, member.id, ChannelRole.ADMIN);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'channel.member_role_change_forbidden' });
+  });
+
+  it('lets a public channel project admin promote a project member without a channel row', async () => {
+    const { member, project, wsMember } = await setupProject();
+    const channel = await createChannel(DEFAULT_AUTHOR_ID);
+    await stand.prisma.projectMember.updateMany({
+      where: { projectId: project.id, userId: member.id },
+      data: { role: ProjectRole.ADMIN },
+    });
+
+    expect((await patchRole(channel.id, member.id, wsMember.id, ChannelRole.ADMIN)).status).toBe(
+      404,
+    );
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: wsMember.id, role: ProjectRole.MEMBER },
+    });
+
+    const roster = `${byId(channel.id)}/members`;
+    const before = await api(wsMember.id, roster);
+    expect(before.status).toBe(200);
+    const beforeRoster = ChannelMembersResponseSchema.parse(await before.json());
+    expect(beforeRoster.canInvite).toBe(false);
+    expect(beforeRoster.members.find(({ userId }) => userId === wsMember.id)).toMatchObject({
+      role: 'MEMBER',
+      canRemove: false,
+    });
+
+    expect((await patchRole(channel.id, member.id, wsMember.id, ChannelRole.ADMIN)).status).toBe(
+      204,
+    );
+    const promoted = await stand.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId: channel.id, userId: wsMember.id } },
+    });
+    expect(promoted?.role).toBe(ChannelRole.ADMIN);
+    const after = await api(wsMember.id, roster);
+    expect(after.status).toBe(200);
+    const afterRoster = ChannelMembersResponseSchema.parse(await after.json());
+    expect(afterRoster.members.find(({ userId }) => userId === wsMember.id)).toMatchObject({
+      role: 'ADMIN',
+      canRemove: false,
+    });
+  });
+});
+
 describe('private channel boundary on the channel endpoints (ADR-0002 §4)', () => {
   /**
    * A PRIVATE channel created by `member` (its only channel member and ADMIN), plus every admin
