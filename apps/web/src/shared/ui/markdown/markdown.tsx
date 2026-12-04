@@ -146,8 +146,10 @@ function Markdown({ content, className, softBreaks = false }: MarkdownProps) {
         remarkPlugins={[
           remarkGfm,
           remarkLinkedImages,
-          ...(softBreaks ? [remarkSoftBreaks] : []),
           remarkLimitDepth,
+          // After the depth limit: it turns over-deep subtrees back into source text, newlines
+          // included, which would drop break nodes made earlier.
+          ...(softBreaks ? [remarkSoftBreaks] : []),
         ]}
         remarkRehypeOptions={{ clobberPrefix: '' }}
         rehypePlugins={[

@@ -151,4 +151,11 @@ describe('Markdown: GFM extras', () => {
     expect(container.querySelector('pre')?.textContent).toBe('line 1\nline 2\n');
     expect(container.querySelector('pre br')).toBeNull();
   });
+
+  it('keeps soft breaks in text that the depth limit turned back into source', () => {
+    const deep = `${'> '.repeat(30)}line 1\nline 2`;
+    const { container } = render(<Markdown softBreaks content={deep} />);
+    expect(container.textContent).toContain('line 1');
+    expect(container.querySelectorAll('br')).toHaveLength(1);
+  });
 });
