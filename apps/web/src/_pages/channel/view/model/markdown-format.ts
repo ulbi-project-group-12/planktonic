@@ -33,6 +33,50 @@ function unwrapInline(
   };
 }
 
+/** Length of the longest run of backticks in the text (0 when there is none). */
+function longestBacktickRun(text: string): number {
+  let longest = 0;
+  for (const run of text.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
+  return longest;
+}
+
+function trailingBackticks(text: string): number {
+  return /`*$/.exec(text)?.[0].length ?? 0;
+}
+
+function leadingBackticks(text: string): number {
+  return /^`*/.exec(text)?.[0].length ?? 0;
+}
+
+/**
+ * Removes an inline code span that sits right around the selection: a backtick run of the same
+ * length on both sides, optionally padded with one space (the padding wrapCode adds when the
+ * code itself starts or ends with a backtick).
+ */
+function unwrapCode(
+  before: string,
+  selected: string,
+  after: string,
+  selectionStart: number,
+): MarkdownFormatResult | null {
+  for (const pad of ['', ' ']) {
+    if (pad !== '' && !(before.endsWith(pad) && after.startsWith(pad))) continue;
+    const outerBefore = before.slice(0, before.length - pad.length);
+    const outerAfter = after.slice(pad.length);
+    const ticks = trailingBackticks(outerBefore);
+    if (ticks === 0 || leadingBackticks(outerAfter) !== ticks) continue;
+    const cut = ticks + pad.length;
+    const start = selectionStart - cut;
+    return {
+      value: `${before.slice(0, -cut)}${selected}${after.slice(cut)}`,
+      selectionStart: start,
+      selectionEnd: start + selected.length,
+      unwrapped: true,
+    };
+  }
+  return null;
+}
+
 /**
  * Applies a Markdown formatting action to a text selection without touching the DOM.
  * Returns the new value and the selection range to restore after the update.
@@ -73,8 +117,10 @@ export function applyMarkdownFormat(
       if (selected.includes('\n')) {
         const needsLeadingNewline = before !== '' && !before.endsWith('\n');
         const needsTrailingNewline = after !== '' && !after.startsWith('\n');
-        const open = `${needsLeadingNewline ? '\n' : ''}\`\`\`\n`;
-        const close = `${selected.endsWith('\n') ? '' : '\n'}\`\`\`${needsTrailingNewline ? '\n' : ''}`;
+        // The fence must be longer than any backtick run inside, or an inner ``` closes it early.
+        const fence = '`'.repeat(Math.max(3, longestBacktickRun(selected) + 1));
+        const open = `${needsLeadingNewline ? '\n' : ''}${fence}\n`;
+        const close = `${selected.endsWith('\n') ? '' : '\n'}${fence}${needsTrailingNewline ? '\n' : ''}`;
         const nextValue = `${before}${open}${selected}${close}${after}`;
         return {
           value: nextValue,
@@ -82,14 +128,19 @@ export function applyMarkdownFormat(
           selectionEnd: selectionStart + open.length + selected.length,
         };
       }
-      const marker = '`';
-      const unwrapped = unwrapInline(before, selected, after, selectionStart, marker);
+      const unwrapped = unwrapCode(before, selected, after, selectionStart);
       if (unwrapped) return unwrapped;
-      const nextValue = `${before}${marker}${selected}${marker}${after}`;
+      // A code span is closed by a backtick run of the same length, so the delimiter is longer
+      // than any run inside; a space pads code that starts or ends with a backtick (CommonMark
+      // strips one space from each side).
+      const marker = '`'.repeat(longestBacktickRun(selected) + 1);
+      const pad = selected.startsWith('`') || selected.endsWith('`') ? ' ' : '';
+      const open = `${marker}${pad}`;
+      const nextValue = `${before}${open}${selected}${pad}${marker}${after}`;
       return {
         value: nextValue,
-        selectionStart: selectionStart + marker.length,
-        selectionEnd: selectionStart + marker.length + selected.length,
+        selectionStart: selectionStart + open.length,
+        selectionEnd: selectionStart + open.length + selected.length,
       };
     }
     case 'list': {

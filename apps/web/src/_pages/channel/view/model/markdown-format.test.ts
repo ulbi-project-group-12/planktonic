@@ -146,6 +146,41 @@ describe('applyMarkdownFormat', () => {
 
   it('does not treat a longer marker run as the inline marker', () => {
     expect(applyMarkdownFormat('***x***', 3, 4, 'bold').value).toBe('*****x*****');
-    expect(applyMarkdownFormat('``x``', 2, 3, 'code').value).toBe('```x```');
+  });
+
+  it('fences multi-line code that contains ``` with a longer fence', () => {
+    const selected = 'see:\n```js\nx\n```';
+    const result = applyMarkdownFormat(selected, 0, selected.length, 'code');
+    expect(result.value).toBe(`\`\`\`\`\n${selected}\n\`\`\`\``);
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe(selected);
+  });
+
+  it('keeps a ``` fence for multi-line code without backticks', () => {
+    expect(applyMarkdownFormat('a\nb', 0, 3, 'code').value).toBe('```\na\nb\n```');
+  });
+
+  it('wraps inline code that contains a backtick in a longer delimiter', () => {
+    const result = applyMarkdownFormat('a`b', 0, 3, 'code');
+    expect(result.value).toBe('``a`b``');
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('a`b');
+  });
+
+  it('pads inline code that starts or ends with a backtick and unwraps it again', () => {
+    const wrapped = applyMarkdownFormat('`x`', 0, 3, 'code');
+    expect(wrapped.value).toBe('`` `x` ``');
+    expect(wrapped.value.slice(wrapped.selectionStart, wrapped.selectionEnd)).toBe('`x`');
+    const result = applyMarkdownFormat(
+      wrapped.value,
+      wrapped.selectionStart,
+      wrapped.selectionEnd,
+      'code',
+    );
+    expect(result).toEqual({ value: '`x`', selectionStart: 0, selectionEnd: 3, unwrapped: true });
+  });
+
+  it('unwraps an inline code span with a longer delimiter', () => {
+    const result = applyMarkdownFormat('``a`b``', 2, 5, 'code');
+    expect(result.value).toBe('a`b');
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('a`b');
   });
 });
