@@ -376,3 +376,35 @@ describe('mail settings (UL-458)', () => {
     expect(appPublicUrl({})).toBe('http://localhost:3000');
   });
 });
+
+describe('validateEnv GitHub OAuth pairing', () => {
+  it('accepts both variables unset and both set', () => {
+    expect(validateEnv({ DATABASE_URL, REDIS_URL }).GITHUB_OAUTH_CLIENT_ID).toBeUndefined();
+    const paired = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      GITHUB_OAUTH_CLIENT_ID: 'Iv1.example',
+      GITHUB_OAUTH_CLIENT_SECRET: 'secret',
+    });
+    expect(paired.GITHUB_OAUTH_CLIENT_ID).toBe('Iv1.example');
+    expect(paired.GITHUB_OAUTH_CLIENT_SECRET).toBe('secret');
+  });
+
+  it('treats empty values as unset', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      GITHUB_OAUTH_CLIENT_ID: '',
+      GITHUB_OAUTH_CLIENT_SECRET: '',
+    });
+    expect(env.GITHUB_OAUTH_CLIENT_ID).toBeUndefined();
+    expect(env.GITHUB_OAUTH_CLIENT_SECRET).toBeUndefined();
+  });
+
+  it.each([
+    ['id without secret', { GITHUB_OAUTH_CLIENT_ID: 'Iv1.example' }],
+    ['secret without id', { GITHUB_OAUTH_CLIENT_SECRET: 'secret' }],
+  ])('rejects %s, naming the variable', (_name, patch) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, ...patch })).toContain('GITHUB_OAUTH_CLIENT');
+  });
+});
