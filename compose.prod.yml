@@ -103,6 +103,13 @@ services:
     <<: *defaults
     image: ${IMAGE_PREFIX:-app}-web:${APP_VERSION:-local}
     init: true
+    environment:
+      # Browser and server errors to GlitchTip (UL-177). Read when the container starts, not baked
+      # into the image, so staging and production get their own DSN from one image. Empty turns
+      # the SDK off. The browser posts to /monitoring on this origin; the server forwards to the
+      # DSN host, envelopes for this DSN only.
+      SENTRY_DSN: ${SENTRY_WEB_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
     cap_drop:
       - ALL
     networks:

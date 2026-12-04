@@ -24,7 +24,21 @@ RUN pnpm install --frozen-lockfile --ignore-pnpmfile --filter "@app/web..."
 RUN pnpm --filter @app/contracts build
 # Plain next build. It type-checks on its own (Next runs tsc unless ignoreBuildErrors is set), so
 # a type error fails the image too; ESLint runs only in CI through Turbo, not in the image.
-RUN pnpm --filter @app/web build
+# Source maps for GlitchTip (UL-177): with the optional `sentry_auth_token` BuildKit secret and the
+# SENTRY_URL/ORG/PROJECT build args, next.config.ts uploads the browser source maps and deletes
+# them. Without them (local builds, forks, a repo without the secret) nothing is uploaded and no
+# browser maps are emitted. The secret is mounted for this step only and never lands in a layer.
+# APP_VERSION names the release, the same value the runtime reports. Last, any .map left under
+# .next/static is deleted, so the image cannot serve source maps whatever the build did.
+ARG APP_VERSION=dev
+ARG SENTRY_URL=""
+ARG SENTRY_ORG=""
+ARG SENTRY_PROJECT=""
+RUN --mount=type=secret,id=sentry_auth_token,required=false \
+    SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null || true)" \
+    APP_VERSION="$APP_VERSION" SENTRY_URL="$SENTRY_URL" SENTRY_ORG="$SENTRY_ORG" SENTRY_PROJECT="$SENTRY_PROJECT" \
+    pnpm --filter @app/web build \
+    && find apps/web/.next/static -name '*.map' -type f -delete
 
 # --- runtime: the standalone server, its static assets and public files, non-root ---
 FROM node:26.13.0-alpine3.24@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216 AS runtime

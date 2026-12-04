@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import { THEME_STORAGE_KEY } from '@/features/theme-switch';
 import { LOCALE_TAGS } from '@/shared/i18n';
 import { getRequestOrigin } from '@/shared/lib';
+import { readSentryConfig, SENTRY_META_NAME, serializeSentryConfig } from '@/shared/lib/sentry';
 import { Toaster } from '@/shared/ui/toast';
 import { TooltipProvider } from '@/shared/ui/tooltip';
 import '../../styles/globals.css';
@@ -35,9 +36,13 @@ export async function generateMetadata(): Promise<Metadata> {
 export async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   // The request's language (UL-450): profile → switcher cookie → Accept-Language → en.
   const locale = await getLocale();
+  // Read per request from the server's environment, so one image serves staging and production
+  // with their own DSN (UL-177). instrumentation-client.ts reads it before hydration.
+  const sentry = readSentryConfig(process.env);
   return (
     <html lang={LOCALE_TAGS[locale].lang} suppressHydrationWarning>
       <head>
+        {sentry ? <meta name={SENTRY_META_NAME} content={serializeSentryConfig(sentry)} /> : null}
         {/* The inline script must execute before the first paint to avoid a theme flash.
             It is generated from a static, self-contained function and contains no user input. */}
         <script

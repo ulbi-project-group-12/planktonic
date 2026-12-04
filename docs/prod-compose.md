@@ -118,6 +118,12 @@ file: a missing one stops `up` and names the variable.
   end up inside connection URLs, so keep to letters, digits, `-` and `_`.
 - `API_LOG_LEVEL` sets the level of the api's JSON log (empty means `info`); see
   [Logs](../apps/api/README.md#logs) for the line format.
+- `SENTRY_WEB_DSN` is the DSN of the web project in GlitchTip (UL-177); empty or unset leaves
+  error reporting off. `SENTRY_ENVIRONMENT` (default `production`; `staging` in the staging
+  stack's `.env`) tags every event. Both are read when the web container starts, so the one image
+  serves both stacks. The browser sends its events to `/monitoring` on the app's own origin and
+  the web server forwards them to the DSN host, so the web container needs outbound HTTPS to
+  `errors.<domain>`.
 - `STICKY_COOKIE_SECURE` is required: `false` on plain HTTP, `true` once the site is on HTTPS.
   A browser drops a `Secure` cookie on plain HTTP, and long-polling then fails.
 - Only `.env.example` (dev) and `.env.prod.example` are committed.

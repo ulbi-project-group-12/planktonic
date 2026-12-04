@@ -182,6 +182,13 @@ jobs:
           build-args: |
             APP_VERSION=sha-${{ needs.resolve.outputs.sha }}
             PRODUCT_NAME=${{ steps.names.outputs.product }}
+            SENTRY_URL=${{ matrix.app == 'web' && vars.SENTRY_URL || '' }}
+            SENTRY_ORG=${{ matrix.app == 'web' && vars.SENTRY_ORG || '' }}
+            SENTRY_PROJECT=${{ matrix.app == 'web' && vars.SENTRY_WEB_PROJECT || '' }}
+          # UL-177: browser source maps go to GlitchTip only when the SENTRY_AUTH_TOKEN secret exists;
+          # empty otherwise, and the web build then skips the upload.
+          secrets: |
+            sentry_auth_token=${{ matrix.app == 'web' && secrets.SENTRY_AUTH_TOKEN || '' }}
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
 

@@ -251,9 +251,49 @@ These addresses have no route and no builder in `routes.ts` yet. Add both with t
     `/workspaces/:slug/settings` and `/workspaces/:slug/projects/create`.
     The sidebar itself reads the current workspace from `useParams().workspaceSlug` when present.
 - `app/not-found.tsx` shows the 404 page for any unknown address.
-- `app/error.tsx` shows the error digest, never the raw message. `app/global-error.tsx` covers
-  errors in the root layout; it lives in `src/_app/global-error`, renders its own `<html>` and
-  imports the global styles itself.
+- `app/error.tsx` shows the error digest, never the raw message; its "Refresh" button calls
+  Next's `retry()`, which re-fetches and re-renders the segment. `app/global-error.tsx` covers
+  errors in the root layout; it lives in `src/_app/global-error`, renders its own `<html>`,
+  imports the global styles itself, and its button reloads the whole page (a root-layout failure
+  is often a chunk of an older release that a reload replaces). Both report the error to Sentry.
+
+## Error reporting (Sentry SDK → GlitchTip, UL-177)
+
+`@sentry/nextjs` sends errors to self-hosted GlitchTip (ADR-0004). It is **off unless the server
+has `SENTRY_DSN`**: local dev, CI and e2e send nothing.
+
+- **Runtime config, one image.** Staging and production run the same image, so the DSN is not a
+  `NEXT_PUBLIC_*` build value. `instrumentation.ts` → `sentry.server.config.ts` reads
+  `SENTRY_DSN`, `SENTRY_ENVIRONMENT` (default `production`) and `APP_VERSION` (the release) when
+  the server starts. The root layout writes the same values into
+  `<meta name="sentry-config">`, and `instrumentation-client.ts` reads that tag before
+  hydration. The DSN's public key is meant to be public; nothing else is in the tag.
+- **Tunnel.** The browser posts envelopes to `/monitoring` on our own origin
+  (`app/monitoring/route.ts` → `handleTunnelRequest`), so ad blockers don't drop them and the
+  page never talks to the GlitchTip host. The server forwards only envelopes for its own DSN
+  (403 otherwise), without the request's cookies.
+- **What is sent.** Errors only: `sendDefaultPii: false`, no tracing (no `tracesSampleRate`, and
+  the tracing code is dropped from the bundle), no replay. Server errors come from
+  `onRequestError`; client ones from the error boundaries (`reportError`) and the SDK's global
+  handlers.
+- **Source maps.** `next.config.ts` uploads browser source maps only when the build has
+  `SENTRY_AUTH_TOKEN` plus `SENTRY_URL`, `SENTRY_ORG`, `SENTRY_PROJECT`; then it deletes them.
+  Without them no browser maps are emitted at all. The Dockerfile deletes any `*.map` left under
+  `.next/static` either way, so the image never serves them. A failed upload warns and does not
+  fail the build.
+
+What the repository needs for source maps (GitHub → Settings → Secrets and variables → Actions):
+
+| Kind     | Name                 | Value                                                                |
+| -------- | -------------------- | -------------------------------------------------------------------- |
+| Secret   | `SENTRY_AUTH_TOKEN`  | GlitchTip auth token with `project:releases` (Profile → Auth Tokens) |
+| Variable | `SENTRY_URL`         | `https://errors.<domain>`                                            |
+| Variable | `SENTRY_ORG`         | GlitchTip organization slug                                          |
+| Variable | `SENTRY_WEB_PROJECT` | GlitchTip project slug of the web app                                |
+
+`staging.yml` and `release.yml` pass them to the web image build only (a BuildKit secret, never in
+a layer). Without the secret the build skips the upload silently. On the server, each stack's
+`.env` sets `SENTRY_WEB_DSN` and `SENTRY_ENVIRONMENT` (docs/prod-compose.md).
 
 ## FSD lint (Steiger)
 
