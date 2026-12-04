@@ -44,10 +44,24 @@ fi
 [[ -f .env ]] || { echo "deploy: no .env in $PWD" >&2; exit 2; }
 
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
-F=(-f compose.prod.yml -f compose.prod.server.yml)
-dc() { docker compose "${F[@]}" "$@"; }
 log() { printf '%s deploy: %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 env_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
+
+# The compose files. A stack that runs overlays (error tracking, observability) lists all its
+# files in COMPOSE_FILE in .env (docs/server-setup.md), and a deploy must use the same list:
+# otherwise the new api replicas are created without the overlays' `metrics` network and
+# `prometheus.*` labels, and Prometheus loses them (UL-472). Without COMPOSE_FILE: the two base files.
+F=(-f compose.prod.yml -f compose.prod.server.yml)
+compose_file=$(env_value COMPOSE_FILE)
+if [[ -n "$compose_file" ]]; then
+  F=()
+  IFS=: read -r -a compose_files <<<"$compose_file"
+  for file in "${compose_files[@]}"; do
+    [[ -f "$file" ]] || { echo "deploy: COMPOSE_FILE names a missing file: $file" >&2; exit 2; }
+    F+=(-f "$file")
+  done
+fi
+dc() { docker compose "${F[@]}" "$@"; }
 
 project=$(env_value COMPOSE_PROJECT_NAME)
 [[ -n "$project" ]] || { echo "deploy: set COMPOSE_PROJECT_NAME in .env" >&2; exit 2; }
