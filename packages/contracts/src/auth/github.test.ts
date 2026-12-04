@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import {
+  GITHUB_OAUTH_ERROR_CODES,
+  GithubAccountNotLinkedResponseSchema,
+  GithubAccountTakenResponseSchema,
+  GithubCompleteRequestSchema,
+  GithubCompleteResponseSchema,
+  GithubLinkCompleteRequestSchema,
+  GithubLinkStartResponseSchema,
+  GithubOAuthErrorCodeSchema,
+  GithubRateLimitResponseSchema,
+  GithubTicketInvalidResponseSchema,
+  LinkedAccountSchema,
+  LinkedAccountsResponseSchema,
+} from './github.js';
+
+// 32 random bytes as unpadded base64url, as github.secrets.ts generates them.
+const TICKET = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+
+const linkedAccount = {
+  provider: 'github',
+  login: 'octocat',
+  email: 'octocat@example.com',
+  linkedAt: '2026-12-04T10:00:00.000Z',
+};
+
+describe('GithubCompleteRequestSchema', () => {
+  it('accepts a 43-character base64url ticket', () => {
+    expect(GithubCompleteRequestSchema.parse({ ticket: TICKET })).toEqual({ ticket: TICKET });
+    expect(GithubLinkCompleteRequestSchema.parse({ ticket: TICKET })).toEqual({ ticket: TICKET });
+  });
+
+  it.each([
+    ['a shorter ticket', { ticket: 'abc' }],
+    ['characters outside base64url', { ticket: `${TICKET.slice(0, 42)}+` }],
+    ['an extra field', { ticket: TICKET, code: 'smuggled' }],
+  ])('rejects %s', (_name, body) => {
+    expect(GithubCompleteRequestSchema.safeParse(body).success).toBe(false);
+    expect(GithubLinkCompleteRequestSchema.safeParse(body).success).toBe(false);
+  });
+});
+
+describe('GithubCompleteResponseSchema', () => {
+  it('accepts a session answer with and without the return address', () => {
+    expect(GithubCompleteResponseSchema.parse({ accessToken: 'jwt' })).toEqual({
+      accessToken: 'jwt',
+    });
+    expect(GithubCompleteResponseSchema.parse({ accessToken: 'jwt', next: '/invite/abc' })).toEqual(
+      { accessToken: 'jwt', next: '/invite/abc' },
+    );
+  });
+});
+
+describe('GithubLinkStartResponseSchema', () => {
+  it('accepts the GitHub authorization address', () => {
+    const authorizeUrl = 'https://github.com/login/oauth/authorize?client_id=iv1 abc'.replace(
+      ' ',
+      '%20',
+    );
+    expect(GithubLinkStartResponseSchema.parse({ authorizeUrl })).toEqual({ authorizeUrl });
+  });
+
+  it('rejects a value that is not a URL', () => {
+    expect(GithubLinkStartResponseSchema.safeParse({ authorizeUrl: '/login/oauth' }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('LinkedAccountSchema', () => {
+  it('accepts an account and a list of accounts', () => {
+    expect(LinkedAccountSchema.parse(linkedAccount)).toEqual(linkedAccount);
+    expect(LinkedAccountsResponseSchema.parse([linkedAccount])).toEqual([linkedAccount]);
+  });
+
+  it('accepts an unknown linking address', () => {
+    expect(LinkedAccountSchema.parse({ ...linkedAccount, email: null })).toEqual({
+      ...linkedAccount,
+      email: null,
+    });
+  });
+
+  it.each([
+    ['a provider that is not github', { provider: 'gitlab' }],
+    ['a local time without an offset', { linkedAt: '2026-12-04T10:00:00' }],
+    ['an empty login', { login: '' }],
+  ])('rejects %s', (_name, patch) => {
+    expect(LinkedAccountSchema.safeParse({ ...linkedAccount, ...patch }).success).toBe(false);
+  });
+});
+
+describe('GithubOAuthErrorCodeSchema', () => {
+  it('accepts every documented redirect error', () => {
+    for (const code of GITHUB_OAUTH_ERROR_CODES) {
+      expect(GithubOAuthErrorCodeSchema.parse(code)).toBe(code);
+    }
+  });
+
+  it('rejects a code the done page must not try to translate as a flow error', () => {
+    expect(GithubOAuthErrorCodeSchema.safeParse('server.internal').success).toBe(false);
+  });
+});
+
+describe('error response schemas', () => {
+  const base = { message: 'text', error: 'Bad Request' };
+
+  it('pins the ticket failure to 400 auth.github_ticket_invalid', () => {
+    const body = { ...base, statusCode: 400, code: 'auth.github_ticket_invalid' };
+    expect(GithubTicketInvalidResponseSchema.parse(body)).toEqual(body);
+    expect(GithubTicketInvalidResponseSchema.safeParse({ ...body, statusCode: 401 }).success).toBe(
+      false,
+    );
+  });
+
+  it('pins the linking conflict to 409 auth.github_account_taken', () => {
+    const body = { ...base, statusCode: 409, code: 'auth.github_account_taken' };
+    expect(GithubAccountTakenResponseSchema.parse(body)).toEqual(body);
+    expect(
+      GithubAccountTakenResponseSchema.safeParse({ ...body, code: 'request.conflict' }).success,
+    ).toBe(false);
+  });
+
+  it('pins the missing link to 404 auth.account_not_linked', () => {
+    const body = { ...base, statusCode: 404, code: 'auth.account_not_linked' };
+    expect(GithubAccountNotLinkedResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it('pins the rate limit to 429 with the wait in seconds', () => {
+    const body = {
+      statusCode: 429,
+      code: 'auth.too_many_github_requests',
+      message: 'Too many GitHub sign-in attempts',
+      retryAfterSeconds: 42,
+    };
+    expect(GithubRateLimitResponseSchema.parse(body)).toEqual(body);
+    expect(GithubRateLimitResponseSchema.safeParse({ ...body, retryAfterSeconds: 0 }).success).toBe(
+      false,
+    );
+  });
+});
