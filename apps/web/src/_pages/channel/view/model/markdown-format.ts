@@ -1,5 +1,38 @@
 export type MarkdownFormat = 'bold' | 'list' | 'link' | 'code';
 
+export interface MarkdownFormatResult {
+  value: string;
+  selectionStart: number;
+  selectionEnd: number;
+  /** The action removed existing markers instead of adding new ones (bold, inline code). */
+  unwrapped?: boolean;
+}
+
+/**
+ * Removes inline markers that sit right around the selection, so pressing the same button
+ * twice undoes it. `exact` guards against a longer run of the marker character (`**` inside
+ * a fenced block, or `` `x` `` inside a ``` fence).
+ */
+function unwrapInline(
+  before: string,
+  selected: string,
+  after: string,
+  selectionStart: number,
+  marker: string,
+): MarkdownFormatResult | null {
+  const char = marker[0] ?? '';
+  const exactBefore = before.endsWith(marker) && !before.slice(0, -marker.length).endsWith(char);
+  const exactAfter = after.startsWith(marker) && !after.slice(marker.length).startsWith(char);
+  if (!exactBefore || !exactAfter) return null;
+  const start = selectionStart - marker.length;
+  return {
+    value: `${before.slice(0, -marker.length)}${selected}${after.slice(marker.length)}`,
+    selectionStart: start,
+    selectionEnd: start + selected.length,
+    unwrapped: true,
+  };
+}
+
 /**
  * Applies a Markdown formatting action to a text selection without touching the DOM.
  * Returns the new value and the selection range to restore after the update.
@@ -9,7 +42,7 @@ export function applyMarkdownFormat(
   selectionStart: number,
   selectionEnd: number,
   format: MarkdownFormat,
-): { value: string; selectionStart: number; selectionEnd: number } {
+): MarkdownFormatResult {
   const before = value.slice(0, selectionStart);
   const selected = value.slice(selectionStart, selectionEnd);
   const after = value.slice(selectionEnd);
@@ -17,6 +50,8 @@ export function applyMarkdownFormat(
   switch (format) {
     case 'bold': {
       const marker = '**';
+      const unwrapped = unwrapInline(before, selected, after, selectionStart, marker);
+      if (unwrapped) return unwrapped;
       const nextValue = `${before}${marker}${selected}${marker}${after}`;
       return {
         value: nextValue,
@@ -48,6 +83,8 @@ export function applyMarkdownFormat(
         };
       }
       const marker = '`';
+      const unwrapped = unwrapInline(before, selected, after, selectionStart, marker);
+      if (unwrapped) return unwrapped;
       const nextValue = `${before}${marker}${selected}${marker}${after}`;
       return {
         value: nextValue,

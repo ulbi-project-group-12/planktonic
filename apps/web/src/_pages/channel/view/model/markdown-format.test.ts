@@ -109,4 +109,43 @@ describe('applyMarkdownFormat', () => {
     expect(result.selectionStart).toBe(2);
     expect(result.selectionEnd).toBe(2);
   });
+
+  it('removes bold markers around the selection when bold is applied again', () => {
+    const wrapped = applyMarkdownFormat('Hello world', 6, 11, 'bold');
+    const result = applyMarkdownFormat(
+      wrapped.value,
+      wrapped.selectionStart,
+      wrapped.selectionEnd,
+      'bold',
+    );
+    expect(result).toEqual({
+      value: 'Hello world',
+      selectionStart: 6,
+      selectionEnd: 11,
+      unwrapped: true,
+    });
+  });
+
+  it('removes empty bold markers when bold is pressed twice with no selection', () => {
+    const first = applyMarkdownFormat('Hi ', 3, 3, 'bold');
+    const result = applyMarkdownFormat(
+      first.value,
+      first.selectionStart,
+      first.selectionEnd,
+      'bold',
+    );
+    expect(result.value).toBe('Hi ');
+    expect(result.selectionStart).toBe(3);
+  });
+
+  it('removes inline code backticks around the selection', () => {
+    const result = applyMarkdownFormat('run `npm i` now', 5, 10, 'code');
+    expect(result.value).toBe('run npm i now');
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('npm i');
+  });
+
+  it('does not treat a longer marker run as the inline marker', () => {
+    expect(applyMarkdownFormat('***x***', 3, 4, 'bold').value).toBe('*****x*****');
+    expect(applyMarkdownFormat('``x``', 2, 3, 'code').value).toBe('```x```');
+  });
 });
