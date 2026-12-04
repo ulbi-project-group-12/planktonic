@@ -10,7 +10,7 @@ model ExternalAccount {
   providerAccountId String   @map("provider_account_id")
   /// The provider's username at link time (GitHub `login`), for display only: it can change on
   /// the provider's side without touching the link.
-  providerLogin     String?  @map("provider_login")
+  providerLogin     String   @map("provider_login")
   /// The verified address the account was linked with, for display only. Sign-in never trusts
   /// it: every OAuth callback re-checks verification on the provider.
   email             String?

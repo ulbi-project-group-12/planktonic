@@ -27,7 +27,7 @@ const stateData: GithubOAuthStateData = {
 describe('GithubOAuthStore', () => {
   it('returns the saved state once', async () => {
     const redis = fakeRedis();
-    const store = new GithubOAuthStore(redis);
+    const store = new GithubOAuthStore(redis as never);
 
     await store.saveState('the-state', stateData, 600_000);
 
@@ -42,13 +42,13 @@ describe('GithubOAuthStore', () => {
   });
 
   it('reads an unknown state as absent', async () => {
-    const store = new GithubOAuthStore(fakeRedis());
+    const store = new GithubOAuthStore(fakeRedis() as never);
     await expect(store.takeState('no-such-state')).resolves.toBeNull();
   });
 
   it('keeps states, sign-in tickets and link tickets in separate namespaces', async () => {
     const redis = fakeRedis();
-    const store = new GithubOAuthStore(redis);
+    const store = new GithubOAuthStore(redis as never);
 
     await store.saveState('same', stateData, 1000);
     await store.saveSigninTicket('same', { userId: 'u1', next: null }, 1000);
@@ -75,7 +75,7 @@ describe('GithubOAuthStore', () => {
       'oauth:github:signin-ticket:wrong-shape',
       JSON.stringify({ unexpected: true }),
     );
-    const store = new GithubOAuthStore(redis);
+    const store = new GithubOAuthStore(redis as never);
 
     await expect(store.takeState('bad')).resolves.toBeNull();
     await expect(store.takeSigninTicket('wrong-shape')).resolves.toBeNull();
@@ -84,7 +84,7 @@ describe('GithubOAuthStore', () => {
   it('reads a null ticket payload as absent', async () => {
     const redis = fakeRedis();
     redis.entries.set('oauth:github:signin-ticket:nullish', 'null');
-    const store = new GithubOAuthStore(redis);
+    const store = new GithubOAuthStore(redis as never);
 
     await expect(store.takeSigninTicket('nullish')).resolves.toBeNull();
   });

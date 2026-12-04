@@ -1,0 +1,381 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  USER_NAME_MAX_LENGTH,
+  USER_NAME_MIN_LENGTH,
+  type LinkedAccount,
+  type Locale,
+} from '@app/contracts';
+import { appPublicUrl, type Env } from '../../../core/config/env.js';
+import { apiError } from '../../../core/errors/api-error.js';
+import { SessionIssuer } from '../session/session-issuer.js';
+import { GithubClient, GithubUpstreamError } from './github.client.js';
+import { GithubOAuthConnection } from './github.connection.js';
+import { GithubOAuthRepository } from './github.repository.js';
+import {
+  clearOauthNonceCookie,
+  generateCodeVerifier,
+  generateNonce,
+  generateState,
+  generateTicket,
+  oauthNonceCookieValue,
+  s256Challenge,
+} from './github.secrets.js';
+
+const STATE_TTL_MS = 10 * 60 * 1000;
+/** The web app must spend a ticket at once: it only has to survive the redirect. */
+const TICKET_TTL_MS = 120 * 1000;
+
+/** Where a login flow lands in the web app; the page reads the fragment after hydration. */
+const LOGIN_DONE_PATH = '/login/github';
+/** Where a linking flow lands; the settings screen reads the fragment. */
+const LINK_DONE_PATH = '/settings/linked-accounts';
+
+/** A flow start: the GitHub authorization address and the browser-binding cookie to set. */
+export interface FlowStart {
+  authorizeUrl: string;
+  nonceCookie: string;
+}
+
+/** Every callback answer is a redirect; `cookies` always clears the nonce cookie. */
+export interface CallbackResult {
+  redirectUrl: string;
+  cookies: string[];
+}
+
+export interface CompletedLogin {
+  accessToken: string;
+  refreshToken: string;
+  sessionId: string;
+  next?: string;
+}
+
+/**
+ * The GitHub sign-in flow (UL-160). Two defenses, against two different attacks:
+ * - the random `state` plus the browser-binding nonce cookie stop login CSRF — a flow one
+ *   person starts cannot end in another person's browser, because that browser's cookie does
+ *   not match the state record;
+ * - PKCE (S256) stops code interception — a stolen `code` cannot be exchanged without the
+ *   verifier, which never leaves the server.
+ * Neither covers the other's attack, so both are required.
+ *
+ * The callback never starts the session itself: it resolves the identity, stores a one-time
+ * ticket and redirects to the web app with the ticket in the URL fragment (invisible to access
+ * logs). The web app spends the ticket in `completeLogin`, which is where the ordinary UL-141
+ * session begins.
+ */
+@Injectable()
+export class GithubOAuthService {
+  constructor(
+    private readonly client: GithubClient,
+    private readonly connection: GithubOAuthConnection,
+    private readonly repository: GithubOAuthRepository,
+    private readonly sessionIssuer: SessionIssuer,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  /** `GET /api/auth/github`: the start of a sign-in flow, or null when OAuth is not configured. */
+  async startLogin(next: string | null, locale: Locale): Promise<FlowStart | null> {
+    if (!this.client.isConfigured()) return null;
+    return this.prepareFlow('login', next, null, locale);
+  }
+
+  /** `POST /api/auth/github/link`: a signed-in user starts linking; null when not configured. */
+  async startLink(userId: string, locale: Locale): Promise<FlowStart | null> {
+    if (!this.client.isConfigured()) return null;
+    return this.prepareFlow('link', null, userId, locale);
+  }
+
+  /**
+   * `GET /api/auth/github/callback`. Whatever happens, the answer is a redirect: the browser is
+   * mid-navigation from GitHub, and a JSON error here would be a dead end. Failures go to the
+   * flow's landing page with the error code in the fragment, where the web app can explain.
+   */
+  async handleCallback(
+    params: { code?: string; state?: string; error?: string },
+    nonceCookie: string | undefined,
+  ): Promise<CallbackResult> {
+    const secure = this.secure();
+    const cookies = [clearOauthNonceCookie(secure)];
+    const failure = (path: string, code: string): CallbackResult => ({
+      redirectUrl: `${this.appUrl()}${path}#error=${code}`,
+      cookies,
+    });
+
+    // A declined or failed authorization comes back with `error` instead of `code`. The person
+    // simply did not sign in; there is nothing to explain, so they return quietly. The state is
+    // still consumed when present — the flow is over either way.
+    if (params.error !== undefined) {
+      const record = params.state ? await this.takeState(params.state) : null;
+      return {
+        redirectUrl: `${this.appUrl()}${record?.mode === 'link' ? LINK_DONE_PATH : '/login'}`,
+        cookies,
+      };
+    }
+
+    if (!this.client.isConfigured()) return failure(LOGIN_DONE_PATH, 'auth.github_unavailable');
+    if (!params.code || !params.state) return failure(LOGIN_DONE_PATH, 'auth.github_state_invalid');
+
+    const record = await this.takeState(params.state);
+    // A state that is unknown, spent or expired proves nothing about this browser: refuse.
+    // A state whose nonce is not the browser's cookie is one started in *another* browser —
+    // the login-CSRF case — and is refused with the same code (the tests of the ticket).
+    if (!record || record.nonce !== nonceCookie) {
+      return failure(LOGIN_DONE_PATH, 'auth.github_state_invalid');
+    }
+    const donePath = record.mode === 'link' ? LINK_DONE_PATH : LOGIN_DONE_PATH;
+
+    let token: string;
+    let ghUser: { id: number; login: string; name: string | null };
+    let emails: { email: string; primary: boolean; verified: boolean }[];
+    try {
+      token = await this.client.exchangeCode(params.code, record.verifier);
+      ghUser = await this.client.fetchUser(token);
+      emails = await this.client.fetchEmails(token);
+    } catch (error) {
+      if (error instanceof GithubUpstreamError) return failure(donePath, 'auth.github_upstream');
+      throw error;
+    }
+
+    // Only the primary address counts, and only when GitHub itself verifies it: a secondary
+    // verified address can belong to a mailbox the person controls loosely, while the primary
+    // is the account's identity. Unverified primary means GitHub proves nothing — refuse, even
+    // if some secondary row is verified.
+    const primary = emails.find((row) => row.primary);
+    if (!primary?.verified) return failure(donePath, 'auth.github_no_verified_email');
+
+    const providerAccountId = String(ghUser.id);
+    if (record.mode === 'link') {
+      // A link flow always names its user at the start; a record without one is not a real one.
+      if (!record.userId) return failure(donePath, 'auth.github_state_invalid');
+      return this.finishLink(
+        record.userId,
+        providerAccountId,
+        ghUser.login,
+        primary.email,
+        cookies,
+        failure,
+      );
+    }
+    return this.finishLogin(
+      providerAccountId,
+      ghUser,
+      primary.email,
+      record.next,
+      record.locale,
+      cookies,
+      failure,
+    );
+  }
+
+  /**
+   * `POST /api/auth/github/complete`: spends the sign-in ticket. This is a JSON route, so its
+   * failures are ordinary error responses, not redirects.
+   */
+  async completeLogin(
+    ticket: string,
+    userAgent: string | undefined,
+    locale: Locale,
+  ): Promise<CompletedLogin> {
+    const data = await this.connection.run((store) => store.takeSigninTicket(ticket));
+    if (!data) {
+      throw apiError(400, 'auth.github_ticket_invalid', {
+        message: 'The sign-in ticket is unknown, spent or expired',
+      });
+    }
+    const session = await this.sessionIssuer.issue(data.userId, userAgent, locale);
+    return { ...session, next: data.next ?? undefined };
+  }
+
+  /**
+   * `POST /api/auth/github/link/complete`: the settings UI confirms the linking. The ticket
+   * names the account it was issued to, so a ticket leaking into another person's browser is
+   * useless there — the anti-CSRF confirmation of the link flow.
+   */
+  async completeLink(ticket: string, userId: string): Promise<LinkedAccount> {
+    const data = await this.connection.run((store) => store.takeLinkTicket(ticket));
+    if (data?.userId !== userId) {
+      throw apiError(400, 'auth.github_ticket_invalid', {
+        message: 'The link ticket is unknown, spent or expired',
+      });
+    }
+    const result = await this.repository.upsertLink(
+      userId,
+      data.providerAccountId,
+      data.login,
+      data.email,
+    );
+    if (result.outcome === 'taken') {
+      throw apiError(409, 'auth.github_account_taken', {
+        message: 'This GitHub account is already linked to another user',
+      });
+    }
+    return toLinkedAccount(result.row);
+  }
+
+  /** `GET /api/auth/linked-accounts`. */
+  async listLinked(userId: string): Promise<LinkedAccount[]> {
+    const rows = await this.repository.listLinks(userId);
+    return rows.map(toLinkedAccount);
+  }
+
+  /**
+   * `DELETE /api/auth/linked-accounts/github`. Unlinking never locks the user out: a link is
+   * only ever created for a verified address, and a verified address always has the email-link
+   * sign-in (UL-458) even when the account has no password.
+   */
+  async unlinkGithub(userId: string): Promise<void> {
+    if (!(await this.repository.deleteLink(userId))) {
+      throw apiError(404, 'auth.account_not_linked', { message: 'No GitHub account is linked' });
+    }
+  }
+
+  private async prepareFlow(
+    mode: 'login' | 'link',
+    next: string | null,
+    userId: string | null,
+    locale: Locale,
+  ): Promise<FlowStart> {
+    const state = generateState();
+    const nonce = generateNonce();
+    const verifier = generateCodeVerifier();
+    await this.connection.run((store) =>
+      store.saveState(state, { verifier, nonce, next, mode, userId, locale }, STATE_TTL_MS),
+    );
+    return {
+      authorizeUrl: this.client.authorizeUrl(state, s256Challenge(verifier)),
+      nonceCookie: oauthNonceCookieValue(nonce, this.secure()),
+    };
+  }
+
+  /** The identity matrix of the ticket, in order: known link → verified match → new account. */
+  private async finishLogin(
+    providerAccountId: string,
+    ghUser: { login: string; name: string | null },
+    email: string,
+    next: string | null,
+    locale: Locale,
+    cookies: string[],
+    failure: (path: string, code: string) => CallbackResult,
+  ): Promise<CallbackResult> {
+    const link = await this.repository.findLinkWithUser(providerAccountId);
+    if (link) {
+      if (link.user.deactivatedAt) return failure(LOGIN_DONE_PATH, 'auth.unauthorized');
+      return this.signinRedirect(link.userId, next, cookies);
+    }
+
+    const existing = await this.repository.findActiveUserByEmail(email);
+    if (existing) {
+      // The address matches, but its owner never proved it locally: linking now would hand the
+      // account to whoever controls the GitHub — the pre-hijacking the ticket asks about. The
+      // owner can prove the address first (email-link sign-in) and link afterwards.
+      if (!existing.emailVerifiedAt)
+        return failure(LOGIN_DONE_PATH, 'auth.github_email_unverified');
+      const linked = await this.repository.upsertLink(
+        existing.id,
+        providerAccountId,
+        ghUser.login,
+        email,
+      );
+      if (linked.outcome === 'taken') return failure(LOGIN_DONE_PATH, 'auth.github_account_taken');
+      return this.signinRedirect(existing.id, next, cookies);
+    }
+
+    const created = await this.repository.createUserWithLink({
+      name: deriveName(ghUser.login, ghUser.name, providerAccountId),
+      email,
+      locale,
+      providerAccountId,
+      providerLogin: ghUser.login,
+    });
+    // The address belongs to a deactivated account: no sign-in, and nothing is created.
+    if (!created) return failure(LOGIN_DONE_PATH, 'auth.unauthorized');
+    return this.signinRedirect(created.id, next, cookies);
+  }
+
+  /** The end of a linking callback: never links directly, only issues the confirmation ticket. */
+  private async finishLink(
+    userId: string,
+    providerAccountId: string,
+    providerLogin: string,
+    email: string,
+    cookies: string[],
+    failure: (path: string, code: string) => CallbackResult,
+  ): Promise<CallbackResult> {
+    const existing = await this.repository.findLink(providerAccountId);
+    if (existing && existing.userId !== userId) {
+      return failure(LINK_DONE_PATH, 'auth.github_account_taken');
+    }
+    const ticket = generateTicket();
+    await this.connection.run((store) =>
+      store.saveLinkTicket(
+        ticket,
+        { userId, providerAccountId, login: providerLogin, email },
+        TICKET_TTL_MS,
+      ),
+    );
+    return { redirectUrl: `${this.appUrl()}${LINK_DONE_PATH}#ticket=${ticket}`, cookies };
+  }
+
+  private async signinRedirect(
+    userId: string,
+    next: string | null,
+    cookies: string[],
+  ): Promise<CallbackResult> {
+    const ticket = generateTicket();
+    await this.connection.run((store) =>
+      store.saveSigninTicket(ticket, { userId, next }, TICKET_TTL_MS),
+    );
+    return { redirectUrl: `${this.appUrl()}${LOGIN_DONE_PATH}#ticket=${ticket}`, cookies };
+  }
+
+  /**
+   * Reads the state record, treating a dead Redis as an absent one: the callback must answer a
+   * redirect even then, and `auth.github_unavailable`… — no: an absent state is indistinguishable
+   * from a forged one, so both are `auth.github_state_invalid`. The flow is simply retried.
+   */
+  private async takeState(state: string) {
+    try {
+      return await this.connection.run((store) => store.takeState(state));
+    } catch {
+      return null;
+    }
+  }
+
+  private appUrl(): string {
+    const APP_PUBLIC_URL = this.config.get('APP_PUBLIC_URL', { infer: true });
+    return appPublicUrl({ APP_PUBLIC_URL });
+  }
+
+  private secure(): boolean {
+    return process.env.NODE_ENV === 'production';
+  }
+}
+
+function toLinkedAccount(row: {
+  providerLogin: string;
+  email: string | null;
+  createdAt: Date;
+}): LinkedAccount {
+  return {
+    provider: 'github',
+    login: row.providerLogin,
+    email: row.email,
+    linkedAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * The display name of a GitHub-created account. GitHub names are free-form (up to the users
+ * table's limit of 15 characters they often are not), so the profile name, then the login, then
+ * a synthetic fallback are tried until one fits the contract's rules.
+ */
+export function deriveName(login: string, ghName: string | null, accountId: string): string {
+  const fallback = `gh${accountId}`;
+  for (const candidate of [ghName?.trim(), login, fallback]) {
+    if (!candidate) continue;
+    const clean = candidate.replaceAll('\u0000', '').trim().slice(0, USER_NAME_MAX_LENGTH);
+    if (clean.length >= USER_NAME_MIN_LENGTH) return clean;
+  }
+  return fallback.slice(0, USER_NAME_MAX_LENGTH);
+}
