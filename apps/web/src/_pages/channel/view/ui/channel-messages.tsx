@@ -1,8 +1,10 @@
-import { useFormatter, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
+import { MessageRow } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
-import { Button, Markdown, Skeleton, Typography } from '@/shared/ui';
+import { useAuthMe } from '@/shared/api';
+import { Button, Skeleton, Typography } from '@/shared/ui';
 import { useChannelMessages, useLiveChannelMessages } from '../model/messages';
 
 interface ChannelMessagesProps {
@@ -26,10 +28,10 @@ function isAtBottom(list: HTMLElement): boolean {
 export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
-  const format = useFormatter();
   const messages = useChannelMessages(channelId);
   useLiveChannelMessages(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
+  const me = useAuthMe();
   const listRef = useRef<HTMLOListElement>(null);
   const newestId = messages.data?.messages.at(-1)?.id;
   // Whether the reader was at the newest end before the latest change. Updated on scroll, so it
@@ -125,20 +127,12 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
         }}
       >
         {messages.data.messages.map((message) => (
-          <li key={message.id} className="rounded-button px-3 py-2 hover:bg-sunken">
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <Typography weight="700" className="wrap-anywhere">
-                {memberNames.get(message.authorId) ?? t('unknownAuthor')}
-              </Typography>
-              <Typography as="span" size="caption" color="text-muted">
-                <time dateTime={message.createdAt}>
-                  {format.dateTime(new Date(message.createdAt), 'dateTime')}
-                </time>
-              </Typography>
-            </div>
-            {/* Shift+Enter line breaks are soft breaks in Markdown: keep them inside paragraphs only,
-                so the newlines react-markdown puts between blocks do not show as blank lines. */}
-            <Markdown content={message.body} className="wrap-anywhere [&_p]:whitespace-pre-wrap" />
+          <li key={message.id}>
+            <MessageRow
+              message={message}
+              authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
+              isOwnMessage={message.authorId === me.data?.id}
+            />
           </li>
         ))}
       </ol>
