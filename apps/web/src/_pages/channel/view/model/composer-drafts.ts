@@ -1,5 +1,5 @@
 import { createStore, useStore } from 'zustand';
-import { sessionStore } from '@/shared/api';
+import { getSessionGeneration, sessionStore } from '@/shared/api';
 
 interface ComposerDraftsState {
   drafts: Record<string, string>;
@@ -12,10 +12,16 @@ const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
 }));
 
 // Drafts and idempotency keys belong to the signed-in session only. When the
-// session changes (sign-in, sign-out, or a sign-in in another tab) drop them so
-// the next user never sees the previous user's unsent text.
+// session ends (sign-out, here or in another tab, or a rejected refresh) or a new
+// one starts (sign-in bumps the session generation) drop them so the next user
+// never sees the previous user's unsent text. A routine token refresh swaps the
+// access token within the same session and must keep the drafts.
+let draftsGeneration = getSessionGeneration();
 sessionStore.subscribe((state, prevState) => {
-  if (state.accessToken !== prevState.accessToken) {
+  const generation = getSessionGeneration();
+  const sessionEnded = prevState.accessToken !== undefined && state.accessToken === undefined;
+  if (sessionEnded || generation !== draftsGeneration) {
+    draftsGeneration = generation;
     composerDraftsStore.setState({ drafts: {}, clientMsgIds: {} }, true);
   }
 });

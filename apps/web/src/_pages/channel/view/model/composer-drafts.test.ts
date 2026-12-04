@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '@/shared/api';
 import {
   clearChannelClientMsgId,
@@ -10,6 +10,13 @@ import {
   useChannelClientMsgId,
   useComposerDraft,
 } from './composer-drafts';
+
+// Sign-in bumps the session generation inside shared/api; the test drives it directly.
+const session = vi.hoisted(() => ({ generation: 0 }));
+vi.mock('@/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/api')>()),
+  getSessionGeneration: () => session.generation,
+}));
 
 const CHANNEL_A = 'channel-a';
 const CHANNEL_B = 'channel-b';
@@ -106,17 +113,49 @@ describe('composer-drafts store', () => {
     expect(idB.current).toBe('id-b');
   });
 
-  it('clears drafts and client message ids when the access token changes', () => {
+  it('keeps drafts when the access token is refreshed within the same session', () => {
+    act(() => {
+      sessionStore.setState({ accessToken: 'token-1' });
+    });
     const { result: draft } = renderHook(() => useComposerDraft(CHANNEL_A));
     const { result: id } = renderHook(() => useChannelClientMsgId(CHANNEL_A));
 
     act(() => {
       setChannelDraft(CHANNEL_A, 'draft A');
       setChannelClientMsgId(CHANNEL_A, 'id-a');
+      sessionStore.setState({ accessToken: 'token-2' });
+    });
+
+    expect(draft.current).toBe('draft A');
+    expect(id.current).toBe('id-a');
+  });
+
+  it('clears drafts and client message ids when the session ends', () => {
+    act(() => {
       sessionStore.setState({ accessToken: 'token-1' });
+    });
+    const { result: draft } = renderHook(() => useComposerDraft(CHANNEL_A));
+    const { result: id } = renderHook(() => useChannelClientMsgId(CHANNEL_A));
+
+    act(() => {
+      setChannelDraft(CHANNEL_A, 'draft A');
+      setChannelClientMsgId(CHANNEL_A, 'id-a');
+      sessionStore.setState({ accessToken: undefined });
     });
 
     expect(draft.current).toBe('');
     expect(id.current).toBeUndefined();
+  });
+
+  it('clears drafts when a new session starts', () => {
+    const { result: draft } = renderHook(() => useComposerDraft(CHANNEL_A));
+
+    act(() => {
+      setChannelDraft(CHANNEL_A, 'draft A');
+      session.generation += 1;
+      sessionStore.setState({ accessToken: 'token-other-user' });
+    });
+
+    expect(draft.current).toBe('');
   });
 });
