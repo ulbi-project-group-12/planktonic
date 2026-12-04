@@ -5,3 +5,4 @@ export { AppLayout } from './app-layout';
 export { InviteLayout } from './invite-layout';
 export { WorkspaceLayout } from './workspace-layout';
 export { ProjectLayout } from './project-layout';
+export { PrototypeLayout } from './prototype-layout';
