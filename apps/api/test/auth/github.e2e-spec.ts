@@ -137,7 +137,7 @@ async function beginFlow(next?: string): Promise<{ state: string; cookie: string
     throw new Error(`expected a GitHub redirect, got ${location}`);
   }
   const state = new URL(location).searchParams.get('state') ?? '';
-  const cookie = (response.headers.get('set-cookie') ?? '').split(';')[0];
+  const cookie = (response.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
   expect(state).toHaveLength(43);
   expect(cookie).toContain('oauth_github_nonce=');
   return { state, cookie };
