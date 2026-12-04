@@ -8,6 +8,8 @@ const recommended = fsd.configs.recommended as unknown as Parameters<typeof defi
 export default defineConfig([
   ...recommended,
   {
+    // One consumer today (the channel feed); UL-195, UL-243, UL-246 and others plug into the same row
+    // and menu, so the slice is kept instead of being inlined into the page.
     files: ['./src/entities/message/**'],
     rules: { 'fsd/insignificant-slice': 'off' },
   },
