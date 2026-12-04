@@ -29,6 +29,8 @@ import {
 } from '@app/contracts';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import { apiError } from '../../../core/errors/api-error.js';
+import { appPublicUrl, type Env } from '../../../core/config/env.js';
+import { ConfigService } from '@nestjs/config';
 import { requestLocale } from '../../../core/i18n/request-locale.js';
 import { Public } from '../decorators/public.decorator.js';
 import { CurrentUser } from '../decorators/current-user.decorator.js';
@@ -71,7 +73,17 @@ async function withRetryAfter<T>(response: FlowResponse, run: () => Promise<T>):
  */
 @Controller('auth/github')
 export class GithubController {
-  constructor(private readonly service: GithubOAuthService) {}
+  constructor(
+    private readonly service: GithubOAuthService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  /** Error redirects of the GET chain are absolute, like the service's: the api may be
+   *  reached on its own host in development, where a relative target would strand the browser. */
+  private doneRedirect(code: string): string {
+    const APP_PUBLIC_URL = this.config.get('APP_PUBLIC_URL', { infer: true });
+    return `${appPublicUrl({ APP_PUBLIC_URL })}/login/github#error=${code}`;
+  }
 
   @Get()
   @Public()
@@ -93,13 +105,13 @@ export class GithubController {
       flow = await this.service.startLogin(safeNextPath(next), locale, ip);
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
-        response.redirect(302, '/login/github#error=auth.too_many_github_requests');
+        response.redirect(302, this.doneRedirect('auth.too_many_github_requests'));
         return;
       }
       throw error;
     }
     if (!flow) {
-      response.redirect(302, '/login/github#error=auth.github_unavailable');
+      response.redirect(302, this.doneRedirect('auth.github_unavailable'));
       return;
     }
     response.setHeader('Set-Cookie', flow.nonceCookie);
