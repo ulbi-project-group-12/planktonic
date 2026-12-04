@@ -87,11 +87,16 @@ function MessageRow({
           </Typography>
           {timeAccessories}
         </div>
-        <Markdown content={message.body} className="mt-0.5" />
+        {/* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; keep them inside
+            paragraphs only, so the newlines between blocks do not add blank lines. */}
+        <Markdown
+          content={message.body}
+          className="mt-0.5 wrap-anywhere [&_p]:whitespace-pre-wrap"
+        />
         {children ? <div className="mt-1 flex flex-col gap-1">{children}</div> : null}
       </div>
       {visibleActions.length > 0 ? (
-        <div className="pointer-events-none absolute top-1 right-2 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 max-desktop-s:pointer-events-auto max-desktop-s:opacity-100">
+        <div className="pointer-events-none absolute top-1 right-2 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100 max-desktop-s:pointer-events-auto max-desktop-s:opacity-100">
           <Dropdown>
             <DropdownTrigger>
               <Button

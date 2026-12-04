@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
@@ -112,6 +112,50 @@ describe('MessageRow', () => {
     await user.click(screen.getByRole('button', { name: 'Message actions' }));
     expect(screen.getByRole('menuitem', { name: 'Reply in thread' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Copy link' })).toBeInTheDocument();
+  });
+
+  it('keeps plain-text line breaks inside a paragraph', () => {
+    const { container } = renderWithIntl(
+      row({ message: { ...message, body: 'first line\nsecond line' } }),
+    );
+
+    const paragraph = container.querySelector('[data-slot="markdown"] p');
+    expect(paragraph?.textContent).toBe('first line\nsecond line');
+    expect(container.querySelector('[data-slot="markdown"]')).toHaveClass(
+      '[&_p]:whitespace-pre-wrap',
+    );
+  });
+
+  it('opens and runs an action from the keyboard and returns focus to the trigger', async () => {
+    const onReply = vi.fn();
+    const user = userEvent.setup();
+    renderWithIntl(
+      row({
+        actions: [
+          { id: 'reply', label: 'Reply in thread', onSelect: onReply },
+          { id: 'copy-link', label: 'Copy link', onSelect: vi.fn() },
+        ],
+      }),
+    );
+
+    await user.tab();
+    const trigger = screen.getByRole('button', { name: 'Message actions' });
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(trigger).toHaveAttribute('data-state', 'open');
+    await waitFor(() => {
+      expect(screen.getByRole('menuitem', { name: 'Reply in thread' })).toHaveFocus();
+    });
+
+    await user.keyboard('{Enter}');
+    expect(onReply).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
   });
 
   it('keeps the row usable with an empty menu', () => {
