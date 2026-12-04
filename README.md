@@ -74,6 +74,15 @@ development-only.
 | `owner@users.invalid`  | `owner-dev-password`  | `OWNER`              | `ADMIN`            |
 | `member@users.invalid` | `member-dev-password` | `MEMBER`             | `MEMBER`           |
 
+### Long-history channel (UL-188)
+
+`pnpm db:seed:long-history` fills the `long-history` channel of workspace `dev` with
+`SEED_MESSAGE_COUNT` messages (default 5000, `seq` 1..N gapless, `last_seq` updated). It is
+idempotent — a re-run replaces the channel's messages inside one transaction — and refuses to
+touch any other channel. It needs `pnpm db:seed` first and the same `NODE_ENV` guard; it is a
+development fixture for the virtualization spike, the demo and the load seed (UL-425), never for
+production.
+
 ## Local services
 
 `compose.yaml` (dev only; the production compose arrives in Phase 4) runs these services. The
