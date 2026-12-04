@@ -347,8 +347,9 @@ sed -i "s|^GLITCHTIP_TRUSTED_PROXIES=\$|GLITCHTIP_TRUSTED_PROXIES=$(docker netwo
 ```
 
 From now on pass the overlay to every compose command of this stack. To make plain
-`docker compose` commands do that, set it once in `.env` (`scripts/deploy.sh` names its files
-itself and does not need it):
+`docker compose` commands do that, set it once in `.env`. `scripts/deploy.sh` uses the same list
+when `COMPOSE_FILE` is set (UL-472), so a release recreates the api replicas with the overlays'
+networks and labels:
 
 ```bash
 echo 'COMPOSE_FILE=compose.prod.yml:compose.prod.server.yml:compose.prod.errors.yml' >> .env
