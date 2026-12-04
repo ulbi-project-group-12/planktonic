@@ -152,8 +152,10 @@ jobs:
             SENTRY_URL=${{ matrix.app == 'web' && vars.SENTRY_URL || '' }}
             SENTRY_ORG=${{ matrix.app == 'web' && vars.SENTRY_ORG || '' }}
             SENTRY_PROJECT=${{ matrix.app == 'web' && vars.SENTRY_WEB_PROJECT || '' }}
+            SENTRY_BUILD_ATTEMPT=${{ matrix.app == 'web' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
           # UL-177: browser source maps go to GlitchTip only when the SENTRY_AUTH_TOKEN secret exists;
-          # empty otherwise, and the web build then skips the upload.
+          # empty otherwise, and the web build then skips the upload. SENTRY_BUILD_ATTEMPT changes on
+          # every run, so the build step reruns instead of a cached build that skipped the upload.
           secrets: |
             sentry_auth_token=${{ matrix.app == 'web' && secrets.SENTRY_AUTH_TOKEN || '' }}
           cache-from: type=gha,scope=${{ matrix.app }}

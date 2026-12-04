@@ -25,6 +25,24 @@ describe('readSentryConfig', () => {
     expect(readSentryConfig({ SENTRY_DSN: 'ftp://public@errors.example.com/3' })).toBeNull();
   });
 
+  it('is off for a DSN the SDK cannot parse, so /monitoring answers 404 and not 500', () => {
+    // @sentry/core 11 takes only word characters in the public key.
+    expect(readSentryConfig({ SENTRY_DSN: 'https://pub-lic@errors.example.com/3' })).toBeNull();
+    expect(readSentryConfig({ SENTRY_DSN: 'https://pub.lic@errors.example.com/3' })).toBeNull();
+    expect(readSentryConfig({ SENTRY_DSN: 'https://public@errors.example.com/abc' })).toBeNull();
+    expect(readSentryConfig({ SENTRY_DSN: 'https://public@errors.example.com/3 x' })).toBeNull();
+  });
+
+  it('accepts the DSN forms the SDK accepts: a path prefix, a port, a secret', () => {
+    for (const dsn of [
+      'https://0123abcdef@errors.example.com/sentry/3',
+      'http://public@localhost:8000/12',
+      'https://public:secret@errors.example.com/3',
+    ]) {
+      expect(readSentryConfig({ SENTRY_DSN: dsn })?.dsn).toBe(dsn);
+    }
+  });
+
   it('takes the environment and the image version from the runtime environment', () => {
     expect(
       readSentryConfig({
@@ -115,6 +133,29 @@ describe('scrubEvent', () => {
       },
     });
     expect(event.request).toEqual({ url: 'https://app.example.com/invite/[token]' });
+  });
+
+  it('scrubs the request path the server SDK copies into contexts.nextjs', () => {
+    const event = scrubEvent({
+      type: undefined,
+      contexts: {
+        nextjs: {
+          request_path: '/invite/abc123?token=1',
+          router_kind: 'App Router',
+          route_type: 'render',
+        },
+      },
+    });
+    expect(event.contexts?.nextjs).toEqual({
+      request_path: '/invite/[token]',
+      router_kind: 'App Router',
+      route_type: 'render',
+    });
+  });
+
+  it('leaves an event without the nextjs context alone', () => {
+    const event = scrubEvent({ type: undefined, contexts: { os: { name: 'Linux' } } });
+    expect(event.contexts).toEqual({ os: { name: 'Linux' } });
   });
 });
 

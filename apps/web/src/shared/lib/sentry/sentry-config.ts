@@ -32,18 +32,23 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 const DEFAULT_ENVIRONMENT = 'production';
 
-/** A DSN is `<scheme>://<public key>@<host>/<project id>`; anything else would only fail later. */
+// The DSN grammar of @sentry/core 11 (utils/dsn.ts, DSN_REGEX): scheme, a public key before `@`
+// (word characters only), a host, an optional port, then a path whose last segment is the project
+// id. Kept here instead of calling dsnFromString, which prints the rejected DSN to the console;
+// the same rules as the api's isUsableDsn (UL-176).
+const DSN_PATTERN = /^(\w+):\/\/\w+(?::\w*)?@(?:\[[:.%\w]+\]|[\w.-]+)(?::\d+)?\/(.+)$/;
+
+/**
+ * Whether the SDK accepts this DSN: http(s), a public key and a numeric project id (a path prefix
+ * before it is allowed). A DSN the SDK rejects would leave the client unset while the layout still
+ * ships the config, so it counts as no DSN at all.
+ */
 function isDsn(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (
-      (url.protocol === 'https:' || url.protocol === 'http:') &&
-      url.username !== '' &&
-      /^\/(?:.*\/)?\d+$/.test(url.pathname)
-    );
-  } catch {
-    return false;
-  }
+  const match = DSN_PATTERN.exec(value);
+  if (!match) return false;
+  const [, protocol = '', path = ''] = match;
+  const projectId = path.split('/').pop() ?? '';
+  return (protocol === 'http' || protocol === 'https') && /^\d+$/.test(projectId);
 }
 
 function clean(value: string | undefined): string | undefined {
@@ -105,11 +110,19 @@ export function scrubUrl(url: string): string {
   return parsed.origin === 'http://relative.invalid' ? path : `${parsed.origin}${path}`;
 }
 
-/** Scrubs the event's request URL and drops its query string and cookies, whatever collected them. */
+/**
+ * Scrubs the event's request URL and drops its query string and cookies, whatever collected them.
+ * The server SDK also copies the request path into `contexts.nextjs.request_path`
+ * (captureRequestError), so that one is scrubbed the same way.
+ */
 export function scrubEvent(event: ErrorEvent): ErrorEvent {
   if (event.request) {
     const { url } = event.request;
     event.request = url === undefined ? {} : { url: scrubUrl(url) };
+  }
+  const nextjs = event.contexts?.nextjs;
+  if (event.contexts && nextjs && typeof nextjs.request_path === 'string') {
+    event.contexts.nextjs = { ...nextjs, request_path: scrubUrl(nextjs.request_path) };
   }
   return event;
 }

@@ -34,8 +34,13 @@ ARG APP_VERSION=dev
 ARG SENTRY_URL=""
 ARG SENTRY_ORG=""
 ARG SENTRY_PROJECT=""
+# BuildKit leaves secrets out of the cache key, so a rerun after SENTRY_AUTH_TOKEN was added would
+# reuse the cached build without uploading. CI passes a per-run value (run id and attempt) here to
+# make this step run again; the token itself stays a secret. Local builds leave it empty.
+ARG SENTRY_BUILD_ATTEMPT=""
 RUN --mount=type=secret,id=sentry_auth_token,required=false \
     SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null || true)" \
+    SENTRY_BUILD_ATTEMPT="$SENTRY_BUILD_ATTEMPT" \
     APP_VERSION="$APP_VERSION" SENTRY_URL="$SENTRY_URL" SENTRY_ORG="$SENTRY_ORG" SENTRY_PROJECT="$SENTRY_PROJECT" \
     pnpm --filter @app/web build \
     && find apps/web/.next/static -name '*.map' -type f -delete
