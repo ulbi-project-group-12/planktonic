@@ -1,5 +1,4 @@
 import { Locale } from '@app/contracts';
-import type { RedisClientType } from 'redis';
 import { z } from 'zod';
 
 /**
@@ -39,6 +38,12 @@ export type LinkTicketData = z.infer<typeof LinkTicketDataSchema>;
 
 type KeyPrefix = 'state' | 'signin-ticket' | 'link-ticket';
 
+/** The two Redis commands this store needs, in the exact narrow shape its tests can fake safely. */
+export interface GithubOAuthRedis {
+  set(key: string, value: string, options: { PX: number }): Promise<unknown>;
+  getDel(key: string): Promise<string | null>;
+}
+
 const key = (prefix: KeyPrefix, secret: string) => `oauth:github:${prefix}:${secret}`;
 
 /**
@@ -48,7 +53,7 @@ const key = (prefix: KeyPrefix, secret: string) => `oauth:github:${prefix}:${sec
  * GithubOAuthConnection, the parsing is exercised against a fake in the spec.
  */
 export class GithubOAuthStore {
-  constructor(private readonly redis: Pick<RedisClientType, 'set' | 'getDel'>) {}
+  constructor(private readonly redis: GithubOAuthRedis) {}
 
   saveState(state: string, data: GithubOAuthStateData, ttlMs: number): Promise<unknown> {
     return this.save('state', state, data, ttlMs);
