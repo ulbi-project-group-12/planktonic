@@ -158,16 +158,17 @@ for stack in edge staging prod; do git clone https://github.com/<owner>/<repo>.g
 
 **Edge** (`/opt/app/edge/.env`, mode 600):
 
-| Variable          | Value                                               |
-| ----------------- | --------------------------------------------------- |
-| `CLOUDFLARE_IPS`  | the line from `.env.prod.example`                   |
-| `EDGE_STACKS`     | `staging,prod,errors` — every stack behind the edge |
-| `STAGING_HOSTS`   | `staging.<domain>,<domain>` (comma-separated)       |
-| `PROD_HOSTS`      | `app.<domain>`                                      |
-| `ERRORS_HOSTS`    | `errors.<domain>` (GlitchTip, see "Error tracking") |
-| `ERRORS_UPSTREAM` | `http://app-prod-glitchtip:8000`                    |
-| `<NAME>_UPSTREAM` | optional; default `http://app-<name>-traefik:80`    |
-| `ACME_CA_SERVER`  | Let's Encrypt staging first (step 8), then empty    |
+| Variable          | Value                                            |
+| ----------------- | ------------------------------------------------ |
+| `CLOUDFLARE_IPS`  | the line from `.env.prod.example`                |
+| `EDGE_STACKS`     | `staging,prod` — every stack behind the edge     |
+| `STAGING_HOSTS`   | `staging.<domain>,<domain>` (comma-separated)    |
+| `PROD_HOSTS`      | `app.<domain>`                                   |
+| `<NAME>_UPSTREAM` | optional; default `http://app-<name>-traefik:80` |
+| `ACME_CA_SERVER`  | Let's Encrypt staging first (step 8), then empty |
+
+GlitchTip (`errors`) is added to the edge later, only after its admin account exists: see
+"Error tracking (GlitchTip)".
 
 Another service on the same server (not part of this repo) gets behind the edge the same way:
 join the `edge` network, add its name to `EDGE_STACKS`, set `<NAME>_HOSTS` and
@@ -324,7 +325,8 @@ itself is unreachable from Russia. The choice is recorded in ADR-0004 (UL-167).
   certificate like every other host, and app deploys (`scripts/deploy.sh`) never touch it.
 - **Sign-up:** closed (`ENABLE_USER_REGISTRATION=false`). GlitchTip still lets the very first
   account register while it has no users, so the admin is created from the command line
-  **before** the host is added to the edge. Everyone else joins by invite.
+  **before** the host is added to the edge. Everyone else also gets an account from the command
+  line first, then an invite (see step 4 below).
 - **Retention:** 30 days (`GLITCHTIP_RETENTION_DAYS`) for events, transactions, uploaded files
   and logs, then deleted; no cold storage is configured. Releases: 365 days.
 - **Memory:** limit 768M. Measured locally: about 180 MiB idle and after 200 events in a burst.
@@ -358,9 +360,21 @@ docker compose up -d --wait glitchtip
 docker compose exec glitchtip ./manage.py createsuperuser --email <admin email>
 ```
 
-Then route it: in `/opt/app/edge/.env` add `errors` to `EDGE_STACKS` and set `ERRORS_HOSTS` and
-`ERRORS_UPSTREAM` (step 5), add the DNS record (step 7), and recreate the edge:
-`cd /opt/app/edge && docker compose -f compose.edge.yml up -d`.
+Only now route it. In `/opt/app/edge/.env`:
+
+| Variable          | Value                                    |
+| ----------------- | ---------------------------------------- |
+| `EDGE_STACKS`     | add `errors`, e.g. `staging,prod,errors` |
+| `ERRORS_HOSTS`    | `errors.<domain>`                        |
+| `ERRORS_UPSTREAM` | `http://app-prod-glitchtip:8000`         |
+
+Add the DNS record for `errors.<domain>` (step 7) and recreate the edge, in a subshell so the
+shell stays in `/opt/app/prod`:
+
+```bash
+(cd /opt/app/edge && docker compose -f compose.edge.yml up -d)
+```
+
 `curl -sI https://errors.<domain>/_health/ | head -1` answers `HTTP/2 200`.
 
 ### Organisation, projects and DSNs
@@ -375,8 +389,23 @@ Then route it: in `/opt/app/edge/.env` add `errors` to `EDGE_STACKS` and set `ER
    - **web:** its DSN ends up in the browser bundle, so it is public by design; it goes where
      UL-177 builds the web image. A source map upload token (UL-177) is a real secret: a
      GitHub Actions secret, created under **Profile → Auth Tokens** with `project:releases` only.
-4. Invite the team under **Organisation → Members**. Invites are mailed only once
-   `GLITCHTIP_EMAIL_URL` is set; until then the link is in `docker compose logs glitchtip`.
+4. Add the team. With sign-up closed GlitchTip invites only existing accounts (inviting any
+   other address answers 403 "Only existing users may be invited"), and 6.2.6 has no
+   user-creation command besides `createsuperuser`. So create each person's account on the
+   server first: an ordinary user, not a superuser. In `/opt/app/prod`:
+
+   ```bash
+   docker compose exec glitchtip ./manage.py shell -c \
+     "from apps.users.models import User; User.objects.create_user('<email>', None)"
+   docker compose exec glitchtip ./manage.py changepassword '<email>'
+   ```
+
+   The first command creates the account with no usable password. The second asks for a
+   temporary one (it never lands in the shell history), which you pass to the person
+   privately. They change it under **Profile** after signing in. Once `GLITCHTIP_EMAIL_URL`
+   is set they can use "Forgot password" instead, and you can skip the second command.
+   Then invite the account under **Organisation → Members**. The invite is mailed only once
+   `GLITCHTIP_EMAIL_URL` is set; until then its link is in `docker compose logs glitchtip`.
 
 ### Test event
 
