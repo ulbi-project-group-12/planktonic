@@ -269,11 +269,16 @@ has `SENTRY_DSN`**: local dev, CI and e2e send nothing.
   `<meta name="sentry-config">`, and `instrumentation-client.ts` reads that tag before
   hydration. The DSN's public key is meant to be public; nothing else is in the tag.
 - **Tunnel.** The browser posts envelopes to `/monitoring` on our own origin
-  (`app/monitoring/route.ts` → `handleTunnelRequest`), so ad blockers don't drop them and the
+  (`app/monitoring/route.ts` → `createSentryTunnelRoute` from `@sentry/nextjs/tunnel`), so ad blockers don't drop them and the
   page never talks to the GlitchTip host. The server forwards only envelopes for its own DSN
-  (403 otherwise), without the request's cookies.
-- **What is sent.** Errors only: `sendDefaultPii: false`, no tracing (no `tracesSampleRate`, and
-  the tracing code is dropped from the bundle), no replay. Server errors come from
+  (403 otherwise; 404 while the SDK is off), without the request's cookies.
+- **What is sent.** Errors only. SDK 11 has no `sendDefaultPii`; its `dataCollection` defaults
+  collect cookies, headers, bodies, query params and frame variables, so every category is off
+  (the same set as the api, UL-176). `beforeSend`/`beforeBreadcrumb` strip URL queries and
+  fragments and the token of invite links, and drop console breadcrumbs; the server also drops
+  the Console, LocalVariables and ProcessSession integrations, the browser BrowserSession. No
+  tracing (no `tracesSampleRate`: even `0` turns spans on, and the tracing code is dropped from the
+  bundle), no replay. Server errors come from
   `onRequestError`; client ones from the error boundaries (`reportError`) and the SDK's global
   handlers.
 - **Source maps.** `next.config.ts` uploads browser source maps only when the build has

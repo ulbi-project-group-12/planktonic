@@ -3,6 +3,9 @@ import {
   baseInitOptions,
   parseSentryConfig,
   readSentryConfig,
+  scrubBreadcrumb,
+  scrubEvent,
+  scrubUrl,
   serializeSentryConfig,
 } from './sentry-config';
 
@@ -57,10 +60,75 @@ describe('the <meta> round trip', () => {
 });
 
 describe('baseInitOptions', () => {
-  it('never sends default PII and sets no tracing', () => {
+  it('collects no personal data and sets no tracing or replay', () => {
     const options = baseInitOptions({ dsn: DSN, environment: 'production' });
-    expect(options.sendDefaultPii).toBe(false);
+    expect(options.dataCollection).toEqual({
+      userInfo: false,
+      cookies: false,
+      httpHeaders: false,
+      httpBodies: [],
+      urlQueryParams: false,
+      graphQL: { document: false, variables: false },
+      genAI: { inputs: false, outputs: false },
+      mcp: { inputs: false, outputs: false },
+      databaseQueryData: false,
+      queues: false,
+      stackFrameVariables: false,
+    });
+    // SDK 11 treats even tracesSampleRate: 0 as tracing on, so the key must be absent.
     expect(options).not.toHaveProperty('tracesSampleRate');
     expect(options).not.toHaveProperty('replaysSessionSampleRate');
+  });
+});
+
+describe('scrubUrl', () => {
+  it('drops the query and the fragment, where email-link and reset tokens travel', () => {
+    expect(scrubUrl('https://app.example.com/reset-password?token=s3cret#x')).toBe(
+      'https://app.example.com/reset-password',
+    );
+    expect(scrubUrl('/login/link#token=s3cret')).toBe('/login/link');
+  });
+
+  it('hides the token segment of invite links', () => {
+    expect(scrubUrl('https://app.example.com/invite/abc123')).toBe(
+      'https://app.example.com/invite/[token]',
+    );
+    expect(scrubUrl('/channel-invite/acme/0195-ch/0195-inv?x=1')).toBe(
+      '/channel-invite/acme/0195-ch/[invite]',
+    );
+  });
+
+  it('keeps ordinary paths', () => {
+    expect(scrubUrl('/workspaces/acme/channels/42')).toBe('/workspaces/acme/channels/42');
+  });
+});
+
+describe('scrubEvent', () => {
+  it('keeps only the scrubbed URL of the request', () => {
+    const event = scrubEvent({
+      type: undefined,
+      request: {
+        url: 'https://app.example.com/invite/abc?token=1',
+        query_string: 'token=1',
+        cookies: { session: 'x' },
+        headers: { cookie: 'session=x' },
+      },
+    });
+    expect(event.request).toEqual({ url: 'https://app.example.com/invite/[token]' });
+  });
+});
+
+describe('scrubBreadcrumb', () => {
+  it('drops console breadcrumbs', () => {
+    expect(scrubBreadcrumb({ category: 'console', message: 'secret message text' })).toBeNull();
+  });
+
+  it('scrubs navigation and fetch URLs', () => {
+    expect(
+      scrubBreadcrumb({ category: 'navigation', data: { from: '/invite/abc', to: '/a?b=c' } }),
+    ).toEqual({ category: 'navigation', data: { from: '/invite/[token]', to: '/a' } });
+    expect(
+      scrubBreadcrumb({ category: 'fetch', data: { url: '/api/x?q=1', status_code: 500 } }),
+    ).toEqual({ category: 'fetch', data: { url: '/api/x', status_code: 500 } });
   });
 });

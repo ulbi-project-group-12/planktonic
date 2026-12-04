@@ -1,3 +1,7 @@
+import type { Breadcrumb, BrowserOptions, ErrorEvent } from '@sentry/nextjs';
+
+type DataCollection = NonNullable<BrowserOptions['dataCollection']>;
+
 /**
  * Runtime Sentry settings of the web app (UL-177), shared by the server, the browser and the root
  * layout. Errors go to self-hosted GlitchTip (ADR-0004), which speaks the Sentry protocol.
@@ -83,15 +87,81 @@ export function parseSentryConfig(content: string | null | undefined): SentryRun
 }
 
 /**
- * The `Sentry.init` options every runtime shares. No tracing (no `tracesSampleRate`), no replay:
- * the ticket is about errors, and GlitchTip on a small VPS should not ingest spans. No default
- * PII: no IP addresses, cookies or request bodies in events.
+ * Strips what a URL may carry about a person or a secret before it leaves in an event: the query
+ * and the fragment (email-link, verification and reset tokens travel there) and the token segment
+ * of invite links (`/invite/<token>`, `/channel-invite/<slug>/<channel>/<invite>`). Relative and
+ * absolute URLs keep their form; anything unparsable becomes `[url]`.
+ */
+export function scrubUrl(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url, 'http://relative.invalid');
+  } catch {
+    return '[url]';
+  }
+  const path = parsed.pathname
+    .replace(/^\/invite\/[^/]+/, '/invite/[token]')
+    .replace(/^(\/channel-invite\/[^/]+\/[^/]+)\/[^/]+/, '$1/[invite]');
+  return parsed.origin === 'http://relative.invalid' ? path : `${parsed.origin}${path}`;
+}
+
+/** Scrubs the event's request URL and drops its query string and cookies, whatever collected them. */
+export function scrubEvent(event: ErrorEvent): ErrorEvent {
+  if (event.request) {
+    const { url } = event.request;
+    event.request = url === undefined ? {} : { url: scrubUrl(url) };
+  }
+  return event;
+}
+
+/**
+ * Drops console breadcrumbs (a logged value may be anyone's message text) and scrubs the URLs of
+ * navigation and fetch/XHR breadcrumbs.
+ */
+export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
+  if (breadcrumb.category === 'console') return null;
+  const data = breadcrumb.data;
+  if (data === undefined) return breadcrumb;
+  const scrubbed: Record<string, unknown> = { ...data };
+  for (const key of ['url', 'from', 'to']) {
+    const value = scrubbed[key];
+    if (typeof value === 'string') scrubbed[key] = scrubUrl(value);
+  }
+  return { ...breadcrumb, data: scrubbed };
+}
+
+/**
+ * What the SDK may collect. SDK 11 replaced `sendDefaultPii` with `dataCollection`, whose defaults
+ * collect cookies, headers, bodies, query params and frame variables; every category is off here,
+ * the same set as the api (UL-176).
+ */
+const DATA_COLLECTION: DataCollection = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: false,
+  httpBodies: [],
+  urlQueryParams: false,
+  graphQL: { document: false, variables: false },
+  genAI: { inputs: false, outputs: false },
+  mcp: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  queues: false,
+  stackFrameVariables: false,
+};
+
+/**
+ * The `Sentry.init` options every runtime shares. No tracing (no `tracesSampleRate`: even `0`
+ * counts as tracing on in SDK 11), no replay: the ticket is about errors, and GlitchTip on a
+ * small VPS should not ingest spans. No personal data (see {@link DATA_COLLECTION}).
  */
 export function baseInitOptions(config: SentryRuntimeConfig) {
   return {
     dsn: config.dsn,
     environment: config.environment,
     release: config.release,
-    sendDefaultPii: false,
-  } as const;
+    dataCollection: DATA_COLLECTION,
+    beforeSend: scrubEvent,
+    beforeBreadcrumb: scrubBreadcrumb,
+    // `satisfies` rejects an option the SDK does not know (as `sendDefaultPii` is in SDK 11).
+  } satisfies BrowserOptions;
 }

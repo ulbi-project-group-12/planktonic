@@ -1,4 +1,8 @@
-import { getClient, handleTunnelRequest } from '@sentry/nextjs';
+import { getClient } from '@sentry/nextjs';
+import { createSentryTunnelRoute } from '@sentry/nextjs/tunnel';
+
+// Accepts only envelopes for the server SDK's own DSN (no allowedDsns).
+const tunnel = createSentryTunnelRoute();
 
 /**
  * The browser SDK posts its envelopes here (SENTRY_TUNNEL_PATH), on our own origin, and the
@@ -8,5 +12,5 @@ import { getClient, handleTunnelRequest } from '@sentry/nextjs';
  */
 export function sentryTunnelRoute(request: Request): Promise<Response> {
   if (getClient() === undefined) return Promise.resolve(new Response(null, { status: 404 }));
-  return handleTunnelRequest(request);
+  return tunnel.POST(request);
 }
