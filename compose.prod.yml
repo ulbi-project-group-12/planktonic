@@ -112,6 +112,10 @@ services:
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
     cap_drop:
       - ALL
+    environment:
+      # Prototype and demo routes (UL-471): staging's .env sets true; empty (production) means
+      # they answer 404. Read per request, so one image serves both stacks.
+      ENABLE_PROTOTYPES: ${ENABLE_PROTOTYPES:-}
     networks:
       - edge
     labels:
