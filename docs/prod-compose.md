@@ -126,6 +126,11 @@ file: a missing one stops `up` and names the variable.
   hands it to the api as `SENTRY_DSN`. It is the GlitchTip `api` project's DSN, under
   **Settings → Client Keys (DSN)**; see [Errors](../apps/api/README.md#errors). Events go out over
   the `edge` bridge to `https://errors.<domain>` (`data` and `metrics` are internal, no route out).
+- `SENTRY_WEB_DSN` is the DSN of the web project in GlitchTip (UL-177); empty or unset leaves
+  error reporting off, and compose hands it to web as `SENTRY_DSN`. It is read when the web
+  container starts, so the one image serves both stacks. The browser sends its events to
+  `/monitoring` on the app's own origin and the web server forwards them to the DSN host, so the
+  web container needs outbound HTTPS to `errors.<domain>` (web is on `edge` too).
 - `SENTRY_ENVIRONMENT` is shared by web and api and names the stack in their events: `staging` in
   the staging stack, `production` in the production one. Empty means `production`.
 - `STICKY_COOKIE_SECURE` is required: `false` on plain HTTP, `true` once the site is on HTTPS.

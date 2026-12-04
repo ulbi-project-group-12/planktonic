@@ -388,9 +388,14 @@ shell stays in `/opt/app/prod`:
    `https://<key>@errors.<domain>/<project id>`. A DSN only allows sending events, but keep the
    api one out of git anyway:
    - **api:** into `/opt/app/prod/.env` (the variable name comes with UL-176);
-   - **web:** its DSN ends up in the browser bundle, so it is public by design; it goes where
-     UL-177 builds the web image. A source map upload token (UL-177) is a real secret: a
-     GitHub Actions secret, created under **Profile → Auth Tokens** with `project:releases` only.
+   - **web:** into `SENTRY_WEB_DSN` in each stack's `.env` (`/opt/app/prod/.env`, and the
+     staging stack's with `SENTRY_ENVIRONMENT=staging`). It is read when the container starts,
+     not baked into the image, and the browser gets it per page; it is public by design, since the
+     browser sends with it (through the `/monitoring` tunnel on the app's own origin, UL-177).
+     The source map upload token is a real secret: the `SENTRY_AUTH_TOKEN` GitHub Actions secret,
+     created under **Profile → Auth Tokens** with `project:releases` only, next to the
+     `SENTRY_URL`, `SENTRY_ORG` and `SENTRY_WEB_PROJECT` repository variables
+     (`apps/web/README.md`, "Error reporting").
 4. Add the team. With sign-up closed GlitchTip invites only existing accounts (inviting any
    other address answers 403 "Only existing users may be invited"), and 6.2.6 has no
    user-creation command besides `createsuperuser`. So create each person's account on the
@@ -505,4 +510,5 @@ The checks are `scripts/check-metrics.sh` and `scripts/check-logs.sh`; see prod-
 - **GlitchTip records the Cloudflare node's address**, not the visitor's: it trusts
   X-Forwarded-For only from the edge network (`GLITCHTIP_TRUSTED_PROXIES`), and the edge puts the
   Cloudflare address last. Appending the `CLOUDFLARE_IPS` ranges to `GLITCHTIP_TRUSTED_PROXIES`
-  would record visitor IPs; the SDKs (UL-176, UL-177) decide first whether IPs are wanted at all.
+  would record visitor IPs. The web SDK (UL-177) sends no IP or user data (`dataCollection`
+  off), and its browser events reach GlitchTip from the web server through the tunnel anyway.

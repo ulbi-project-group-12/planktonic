@@ -3,13 +3,13 @@
     "title": "Something went wrong",
     "description": "{product} couldn’t load the page.",
     "digest": "Error code: {digest}",
-    "retry": "Try again"
+    "retry": "Refresh"
   },
   "errorPage": {
     "title": "Something went wrong",
     "description": "{product} couldn’t load this page.",
     "digest": "Error code: {digest}",
-    "retry": "Try again"
+    "retry": "Refresh"
   },
   "notFound": {
     "metaTitle": "Page not found",

@@ -10,6 +10,8 @@ vi.mock('next/headers', () => ({
   headers: () => Promise.resolve(state.headers),
 }));
 
+vi.mock('next/server', () => ({ connection: () => Promise.resolve() }));
+
 vi.mock('next-intl/server', async () => {
   const { translatorFor } = await import('@/shared/lib/testing');
   return {
@@ -17,6 +19,17 @@ vi.mock('next-intl/server', async () => {
     getTranslations: (namespace: string) => Promise.resolve(translatorFor(state.locale, namespace)),
   };
 });
+
+async function renderLayout() {
+  return RootLayout({ children: null });
+}
+
+function sentryMeta(element: Awaited<ReturnType<typeof renderLayout>>) {
+  const head = (element.props as { children: unknown[] }).children[0] as {
+    props: { children: unknown[] };
+  };
+  return head.props.children[0] as { props: { name: string; content: string } } | null;
+}
 
 async function htmlLang() {
   const element = await RootLayout({ children: null });
@@ -33,6 +46,23 @@ describe('RootLayout', () => {
     expect(await htmlLang()).toBe('en');
     state.locale = 'ru';
     expect(await htmlLang()).toBe('ru');
+  });
+
+  it('hands the runtime Sentry config to the browser only when the server has a DSN', async () => {
+    vi.stubEnv('SENTRY_DSN', '');
+    expect(sentryMeta(await renderLayout())).toBeNull();
+
+    vi.stubEnv('SENTRY_DSN', 'https://public@errors.example.com/3');
+    vi.stubEnv('SENTRY_ENVIRONMENT', 'staging');
+    vi.stubEnv('APP_VERSION', 'sha-abc');
+    const meta = sentryMeta(await renderLayout());
+    expect(meta?.props.name).toBe('sentry-config');
+    expect(JSON.parse(meta?.props.content ?? '')).toEqual({
+      dsn: 'https://public@errors.example.com/3',
+      environment: 'staging',
+      release: 'sha-abc',
+    });
+    vi.unstubAllEnvs();
   });
 
   it('describes the app in the request language', async () => {

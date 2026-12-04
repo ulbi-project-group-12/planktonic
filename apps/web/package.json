@@ -19,6 +19,7 @@
   "dependencies": {
     "@app/contracts": "workspace:*",
     "@hookform/resolvers": "catalog:",
+    "@sentry/nextjs": "catalog:",
     "@tanstack/react-query": "catalog:",
     "class-variance-authority": "catalog:",
     "clsx": "catalog:",
