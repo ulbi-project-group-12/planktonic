@@ -1,5 +1,6 @@
 import {
   type AuthSession,
+  ChannelMessageParams,
   EMAIL_LINK_TTL_MINUTES,
   EmailLinkRequestSchema,
   EmailLinkVerifyRequestSchema,
@@ -1392,15 +1393,31 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
     http.patch<{ channelId: string; messageId: string }>(
       '*/api/channels/:channelId/messages/:messageId',
       async ({ params, request }) => {
-        const channelId = params.channelId;
-        if (!channels.has(channelId)) return channelNotFound();
+        const parsedParams = ChannelMessageParams.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { channelId, messageId } = parsedParams.data;
         const parsed = UpdateMessageBody.safeParse(await request.json());
         if (!parsed.success) {
           return validationFailed(parsed.error.issues);
         }
 
+        const channel = channels.get(channelId);
+        if (!channel) return channelNotFound();
+        if (channel.archivedAt !== null) {
+          return HttpResponse.json(
+            {
+              statusCode: 403,
+              code: 'message.edit_forbidden',
+              message: 'Message editing forbidden',
+              error: 'Forbidden',
+            },
+            { status: 403 },
+          );
+        }
         const list = messagesByChannel.get(channelId) ?? [];
-        const message = list.find((item) => item.id === params.messageId);
+        const message = list.find((item) => item.id === messageId);
         if (!message) {
           return HttpResponse.json(
             {

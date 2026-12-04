@@ -83,7 +83,7 @@ export type ChannelMessageParams = z.infer<typeof ChannelMessageParams>;
  */
 export const UpdateMessageBody = z.object({
   body: z.string().min(1).max(MESSAGE_BODY_MAX_LENGTH),
-  version: z.number().int().min(1),
+  version: z.number().int().min(1).max(2147483647),
 });
 
 export type UpdateMessageBody = z.infer<typeof UpdateMessageBody>;

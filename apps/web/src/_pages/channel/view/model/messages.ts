@@ -201,8 +201,9 @@ export function useEditMessage(channelId: string) {
   const queryClient = useQueryClient();
   return useMessagesUpdate({
     mutation: {
-      onSuccess: (message) => {
+      onSuccess: async (message) => {
         const queryKey = messagesQueryKey(channelId);
+        await queryClient.cancelQueries({ queryKey });
         queryClient.setQueryData<MessagesList200>(queryKey, (current) => {
           if (!current) return current;
           const index = current.messages.findIndex((item) => item.id === message.id);

@@ -1352,7 +1352,7 @@ describe('ChannelView', () => {
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
       const list = await screen.findByRole('list', { name: 'Channel messages' });
-      expect(within(list).getByText('after').tagName).toBe('STRONG');
+      expect((await within(list).findByText('after')).tagName).toBe('STRONG');
       expect(screen.getByText('edited')).toBeInTheDocument();
 
       first.unmount();

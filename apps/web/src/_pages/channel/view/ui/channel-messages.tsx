@@ -43,8 +43,14 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   // so switching channels never carries the button over.
   const [unseenIn, setUnseenIn] = useState<string | null>(null);
   const hasUnseen = unseenIn === channelId;
-  // The id of the message currently being edited inline; switching channels clears it.
-  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  // The draft of the message currently being edited inline. It is kept separately from the page
+  // feed so the editor stays mounted and editable even if the message drops off the 50-row cache.
+  // Switching channels clears it.
+  const [editingDraft, setEditingDraft] = useState<{
+    messageId: string;
+    body: string;
+    version: number;
+  } | null>(null);
 
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
@@ -67,7 +73,7 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   // Opening another channel cancels any inline edit; the edited message lives in the cache.
   useEffect(() => {
     // eslint-disable-next-line @eslint-react/set-state-in-effect -- resetting this local UI state on channel switch is intentional and avoids stale editor state.
-    setEditingMessageId(null);
+    setEditingDraft(null);
   }, [channelId]);
 
   // A new newest message (live, or one's own) follows the reader only while they are at the end,
@@ -137,18 +143,17 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
       >
         {messages.data.messages.map((message) => (
           <li key={message.id}>
-            {editingMessageId === message.id ? (
+            {editingDraft?.messageId === message.id ? (
               <MessageEditor
-                key={message.id}
                 channelId={channelId}
                 messageId={message.id}
-                body={message.body}
-                version={message.version}
+                body={editingDraft.body}
+                version={editingDraft.version}
                 onSaved={() => {
-                  setEditingMessageId(null);
+                  setEditingDraft(null);
                 }}
                 onCancel={() => {
-                  setEditingMessageId(null);
+                  setEditingDraft(null);
                 }}
               />
             ) : (
@@ -163,7 +168,11 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
                     icon: <Pencil className="size-3.5 text-fg-muted" />,
                     visible: ({ isOwnMessage }) => isOwnMessage,
                     onSelect: () => {
-                      setEditingMessageId(message.id);
+                      setEditingDraft({
+                        messageId: message.id,
+                        body: message.body,
+                        version: message.version,
+                      });
                     },
                   },
                 ]}
@@ -178,6 +187,23 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
             )}
           </li>
         ))}
+        {editingDraft &&
+        !messages.data.messages.some((message) => message.id === editingDraft.messageId) ? (
+          <li key={editingDraft.messageId}>
+            <MessageEditor
+              channelId={channelId}
+              messageId={editingDraft.messageId}
+              body={editingDraft.body}
+              version={editingDraft.version}
+              onSaved={() => {
+                setEditingDraft(null);
+              }}
+              onCancel={() => {
+                setEditingDraft(null);
+              }}
+            />
+          </li>
+        ) : null}
       </ol>
       {hasUnseen ? (
         <Button

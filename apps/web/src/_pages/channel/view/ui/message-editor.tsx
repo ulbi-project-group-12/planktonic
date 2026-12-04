@@ -32,6 +32,7 @@ export function MessageEditor({
   const errorText = useApiErrorText();
   const edit = useEditMessage(channelId);
   const [text, setText] = useState(body);
+  const [baseVersion] = useState(version);
   const [touched, setTouched] = useState(false);
 
   const overLimit = text.length > MESSAGE_BODY_MAX_LENGTH;
@@ -59,7 +60,10 @@ export function MessageEditor({
   const handleSave = () => {
     setTouched(true);
     if (!canSave) return;
-    edit.mutate({ channelId, messageId, data: { body: text, version } }, { onSuccess: onSaved });
+    edit.mutate(
+      { channelId, messageId, data: { body: text, version: baseVersion } },
+      { onSuccess: onSaved },
+    );
   };
 
   return (
