@@ -1,0 +1,148 @@
+# Error tracking overlay for the production stack (UL-175): GlitchTip 6, the self-hosted,
+# Sentry-compatible error tracker (Sentry SaaS is unreachable from Russia; ADR-0004 (UL-167)).
+# Runbook: docs/server-setup.md, "Error tracking (GlitchTip)".
+#
+#   docker compose -f compose.prod.yml -f compose.prod.server.yml -f compose.prod.errors.yml up -d glitchtip
+#
+# Production only: staging sends nothing here. A separate file, so it stays apart from the
+# metrics and logs overlay (compose.prod.observability.yml) and a small server can run the app
+# without it. Always pass it once it is in use: a `down` without it leaves GlitchTip running and
+# attached to the `data` network.
+#
+# - One all-in-one container (web and the background worker in one process, Granian on :8000).
+#   No Valkey: with VALKEY_URL empty GlitchTip keeps its queue, cache and sessions in Postgres.
+# - Its own database and role (`glitchtip`) in the stack's Postgres instead of a second Postgres
+#   container: one Postgres on a 12 GB server shared by staging and production costs less RAM.
+#   `glitchtip-db-init` creates both and is safe to re-run on every `up`.
+# - Routed by the edge, not by the stack's Traefik: GlitchTip joins the external `edge` network
+#   as <project>-glitchtip, and the edge .env lists it as its own stack (EDGE_STACKS=...,errors,
+#   ERRORS_HOSTS, ERRORS_UPSTREAM). So deploys of the app never touch it, and TLS comes from the
+#   edge like every other host. Nothing here publishes a port.
+# - Images follow the rule of compose.prod.yml: at least 14 days old, pinned by index digest.
+
+x-defaults: &defaults
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '5'
+
+services:
+  # One-shot job: creates the `glitchtip` role and database in the stack's Postgres if they are
+  # missing and (re)sets the role's password from GLITCHTIP_DB_PASSWORD, so rotating it is an
+  # edit of .env and an `up`. The password reaches psql through the environment (`\getenv`),
+  # never through the command line, so it does not show in the host's process list.
+  glitchtip-db-init:
+    image: pgvector/pgvector:0.8.6-pg18@sha256:2ba9ca5f2e7daa0f0e7723cba1ee9167bab54efd3640516a44ac1a928dd67e7a # built 2026-08-13
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:?set POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:?set POSTGRES_DB}
+      GLITCHTIP_DB_PASSWORD: ${GLITCHTIP_DB_PASSWORD:?set GLITCHTIP_DB_PASSWORD}
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - data
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        set -eu
+        psql -v ON_ERROR_STOP=1 -q <<'SQL'
+        \getenv glitchtip_password GLITCHTIP_DB_PASSWORD
+        SELECT 'CREATE ROLE glitchtip'
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'glitchtip') \gexec
+        ALTER ROLE glitchtip WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'glitchtip_password';
+        SELECT 'CREATE DATABASE glitchtip OWNER glitchtip'
+          WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'glitchtip') \gexec
+        -- Only its owner (and superusers) may connect to it; the app's role is a superuser.
+        REVOKE CONNECT, TEMPORARY ON DATABASE glitchtip FROM PUBLIC;
+        -- And the glitchtip role may not connect to the app's database.
+        SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', current_database()) \gexec
+        SQL
+        echo "glitchtip-db-init: ready"
+    restart: 'no'
+
+  glitchtip:
+    <<: *defaults
+    image: glitchtip/glitchtip:6.2.6@sha256:a3d8eb1b36c1e1603d55ab32711ea3dd8115874742a781a57391a62a16e0dff6 # built 2026-08-08
+    # Web and worker in one process. On every start it runs its migrations first (bin/start.sh ->
+    # bin/run-all-in-one.sh), so an image update is `pull` + `up -d glitchtip`.
+    environment:
+      SERVER_ROLE: all_in_one
+      DATABASE_URL: postgres://glitchtip:${GLITCHTIP_DB_PASSWORD:?set GLITCHTIP_DB_PASSWORD}@postgres:5432/glitchtip
+      # Empty: no Valkey, Postgres carries the task queue, the cache and sessions.
+      VALKEY_URL: ''
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?set GLITCHTIP_SECRET_KEY}
+      # Public origin, used in links and DSNs, e.g. https://errors.<domain>.
+      GLITCHTIP_DOMAIN: https://${GLITCHTIP_HOST:?set GLITCHTIP_HOST}
+      # `localhost` for the container's own health check.
+      ALLOWED_HOSTS: ${GLITCHTIP_HOST:?set GLITCHTIP_HOST},localhost
+      CSRF_TRUSTED_ORIGINS: https://${GLITCHTIP_HOST:?set GLITCHTIP_HOST}
+      # X-Forwarded-For and X-Forwarded-Proto are honoured only from these addresses: the edge
+      # network's subnet (`docker network inspect edge`), not the default `*`. The edge keeps
+      # X-Forwarded-For only from Cloudflare, so the client address GlitchTip records is the
+      # Cloudflare node's, not the visitor's (see "Known gaps" in the runbook).
+      TRUSTED_PROXIES: ${GLITCHTIP_TRUSTED_PROXIES:?set GLITCHTIP_TRUSTED_PROXIES to the subnet of the edge network}
+      # No open sign-up and no organisations created by ordinary users: the admin account is
+      # created from the command line (runbook) and invites everyone else.
+      ENABLE_USER_REGISTRATION: 'false'
+      ENABLE_ORGANIZATION_CREATION: 'false'
+      # Retention: events, transactions, uploaded files and logs are kept 30 days in Postgres,
+      # then deleted (no cold storage is configured, so nothing is archived). Releases: 365 days.
+      GLITCHTIP_RETENTION_DAYS: ${GLITCHTIP_RETENTION_DAYS:-30}
+      GLITCHTIP_EVENT_HOT_DAYS: ${GLITCHTIP_RETENTION_DAYS:-30}
+      # Mail for invites and alerts. Default: printed to the container log, nothing is sent.
+      # With Resend: smtp+tls://resend:<api key>@smtp.resend.com:587 (docs/mail.md).
+      EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}
+      DEFAULT_FROM_EMAIL: ${GLITCHTIP_FROM_EMAIL:-glitchtip@localhost}
+      # Uploaded source maps and debug files (UL-177), on the volume below.
+      MEDIA_ROOT: /code/uploads
+      # One Granian worker. The start script would recycle it only at 1 GiB RSS, above the
+      # memory limit, so the limit here is lower: a recycled worker briefly runs next to its
+      # replacement, and both must fit under the 768M limit.
+      GRANIAN_WORKERS: '1'
+      GRANIAN_WORKERS_MAX_RSS: '320'
+    depends_on:
+      glitchtip-db-init:
+        condition: service_completed_successfully
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - glitchtip-uploads:/code/uploads
+    networks:
+      data:
+      public:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:?set COMPOSE_PROJECT_NAME}-glitchtip
+    healthcheck:
+      test: ['CMD', 'python', 'healthcheck.py']
+      interval: 15s
+      timeout: 6s
+      retries: 3
+      # The first start runs every migration before Granian listens.
+      start_period: 120s
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+networks:
+  # The edge's network (compose.edge.yml). Joined only by GlitchTip here; compose.prod.server.yml
+  # joins the stack's Traefik to it under the same compose name.
+  public:
+    name: edge
+    external: true
+
+volumes:
+  glitchtip-uploads:

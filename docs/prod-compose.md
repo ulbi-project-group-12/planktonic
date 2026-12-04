@@ -17,6 +17,10 @@ tried on a laptop first. The server (UL-163) and the release deploy (UL-164) bui
 | `seaweedfs` | `chrislusf/seaweedfs:4.51`           | `data`         | S3 gateway on 8333. Volume `s3data`. Unused until files. |
 | `s3-init`   | same image as `seaweedfs`            | `data`         | One-shot: creates `S3_BUCKET` if it is missing.          |
 
+GlitchTip (error tracking, UL-175) is a production-only overlay, `compose.prod.errors.yml`:
+`glitchtip` and the one-shot `glitchtip-db-init`, routed by the edge on its own host. See
+[server-setup.md](server-setup.md#error-tracking-glitchtip).
+
 Routing on one origin (`APP_HOST`): `/api`, `/api/*` and `/socket.io/*` go to the api replicas,
 everything else goes to web. A request for any other host name gets 404.
 
