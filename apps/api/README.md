@@ -343,6 +343,8 @@ else, so it is set up before Nest, Express and Prisma load. It reads `SENTRY_DSN
 `SENTRY_ENVIRONMENT`, `NODE_ENV` and `APP_VERSION` itself, because it runs before ConfigModule:
 exported variables first, then the repo-root `.env` in development.
 
+- **In the prod stack** the stack `.env` holds `SENTRY_API_DSN` and compose passes it as
+  `SENTRY_DSN` (docs/prod-compose.md); `SENTRY_ENVIRONMENT` is shared with web.
 - **Off** without `SENTRY_DSN` and always under `NODE_ENV=test`: the SDK is never initialised and
   every capture is a no-op.
 - **What is reported:** an error the global `ApiExceptionFilter` answers with 500 (and a 5xx
