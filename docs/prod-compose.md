@@ -328,7 +328,8 @@ encodes one.
 
 ```bash
 P=app-prod-prometheus-1
-loki() { docker exec "$P" wget -q -O - "http://loki:3100/loki/api/v1/$1"; }
+# `loki.` with the dot: busybox wget does not resolve a bare name under `search .` (the server).
+loki() { docker exec "$P" wget -q -O - "http://loki.:3100/loki/api/v1/$1"; }
 
 loki 'labels'                                  # label names
 loki 'label/instance/values'                   # one value per container
