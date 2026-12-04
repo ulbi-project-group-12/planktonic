@@ -361,9 +361,21 @@ describe('MessageComposer', () => {
     const keys: string[] = [];
     server.use(
       http.post(`*/api/channels/${CHANNEL_A}/messages`, async ({ request }) => {
-        const body = (await request.clone().json()) as { clientMsgId: string };
+        const body = (await request.json()) as { clientMsgId: string; body: string };
         keys.push(body.clientMsgId);
-        return keys.length === 1 ? HttpResponse.error() : undefined;
+        if (keys.length === 1) return HttpResponse.error();
+        return HttpResponse.json(
+          {
+            id: `msg-${String(keys.length)}`,
+            seq: String(keys.length),
+            channelId: CHANNEL_A,
+            authorId: 'user',
+            clientMsgId: body.clientMsgId,
+            body: body.body,
+            createdAt: new Date().toISOString(),
+          },
+          { status: 201 },
+        );
       }),
     );
     const user = userEvent.setup();
@@ -375,11 +387,13 @@ describe('MessageComposer', () => {
     await waitFor(() => expect(screen.getByText(/Couldn't send/)).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: 'Send' }));
+    // The retry succeeds: the draft is cleared, so Send is disabled until new text is typed.
     await waitFor(() => {
       expect(keys).toHaveLength(2);
-      expect(keys[1]).toBe(keys[0]);
-      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+      expect(textarea).toHaveValue('');
     });
+    expect(keys[1]).toBe(keys[0]);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
 
     fireEvent.change(textarea, { target: { value: 'Once more' } });
     await user.click(screen.getByRole('button', { name: 'Send' }));
