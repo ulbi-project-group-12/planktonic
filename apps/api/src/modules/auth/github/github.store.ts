@@ -1,0 +1,100 @@
+import { Locale } from '@app/contracts';
+import type { RedisClientType } from 'redis';
+import { z } from 'zod';
+
+/**
+ * What a started flow needs until the callback: the PKCE verifier and the browser-binding nonce
+ * (both secrets a presented `state` must match), the validated in-app return address, and for a
+ * linking flow the account it belongs to. Keys are the random states themselves: they are not
+ * user data, and access-log exposure of a state is harmless without the nonce cookie.
+ */
+const StateDataSchema = z.object({
+  verifier: z.string().min(1),
+  nonce: z.string().min(1),
+  next: z.string().nullable(),
+  mode: z.enum(['login', 'link']),
+  userId: z.string().nullable(),
+  locale: Locale,
+});
+
+export type GithubOAuthStateData = z.infer<typeof StateDataSchema>;
+
+/** The sign-in waiting for the web app to spend it: who the session is for, and where to return. */
+const SigninTicketDataSchema = z.object({
+  userId: z.string().min(1),
+  next: z.string().nullable(),
+});
+
+export type SigninTicketData = z.infer<typeof SigninTicketDataSchema>;
+
+/** A verified GitHub identity waiting for the settings UI to confirm the linking. */
+const LinkTicketDataSchema = z.object({
+  userId: z.string().min(1),
+  providerAccountId: z.string().min(1),
+  login: z.string().min(1),
+  email: z.string().nullable(),
+});
+
+export type LinkTicketData = z.infer<typeof LinkTicketDataSchema>;
+
+type KeyPrefix = 'state' | 'signin-ticket' | 'link-ticket';
+
+const key = (prefix: KeyPrefix, secret: string) => `oauth:github:${prefix}:${secret}`;
+
+/**
+ * Ephemeral OAuth flow data in Redis, so every api replica sees the same flows. Everything here
+ * is single-use (`GETDEL`) and short-lived; a lost entry only means the person starts over.
+ * The store is a plain class over a minimal redis interface: the connection lifecycle lives in
+ * GithubOAuthConnection, the parsing is exercised against a fake in the spec.
+ */
+export class GithubOAuthStore {
+  constructor(private readonly redis: Pick<RedisClientType, 'set' | 'getDel'>) {}
+
+  saveState(state: string, data: GithubOAuthStateData, ttlMs: number): Promise<unknown> {
+    return this.save('state', state, data, ttlMs);
+  }
+
+  takeState(state: string): Promise<GithubOAuthStateData | null> {
+    return this.take('state', state, StateDataSchema);
+  }
+
+  saveSigninTicket(ticket: string, data: SigninTicketData, ttlMs: number): Promise<unknown> {
+    return this.save('signin-ticket', ticket, data, ttlMs);
+  }
+
+  takeSigninTicket(ticket: string): Promise<SigninTicketData | null> {
+    return this.take('signin-ticket', ticket, SigninTicketDataSchema);
+  }
+
+  saveLinkTicket(ticket: string, data: LinkTicketData, ttlMs: number): Promise<unknown> {
+    return this.save('link-ticket', ticket, data, ttlMs);
+  }
+
+  takeLinkTicket(ticket: string): Promise<LinkTicketData | null> {
+    return this.take('link-ticket', ticket, LinkTicketDataSchema);
+  }
+
+  private save(prefix: KeyPrefix, secret: string, data: object, ttlMs: number): Promise<unknown> {
+    return this.redis.set(key(prefix, secret), JSON.stringify(data), { PX: ttlMs });
+  }
+
+  /**
+   * Reads and spends the entry in one command: two browsers (or a double-click) cannot both
+   * complete the same flow. A payload that does not parse counts as absent — it can only have
+   * been written by this same code, so corruption means the entry is worthless anyway.
+   */
+  private async take<T>(
+    prefix: KeyPrefix,
+    secret: string,
+    schema: z.ZodType<T>,
+  ): Promise<T | null> {
+    const raw = await this.redis.getDel(key(prefix, secret));
+    if (typeof raw !== 'string') return null;
+    try {
+      const parsed = schema.safeParse(JSON.parse(raw));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  }
+}
