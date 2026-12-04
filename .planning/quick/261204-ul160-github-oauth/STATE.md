@@ -45,3 +45,16 @@ contracts / migration+NOT NULL / secrets+store / client+env / service / routes+e
 - Финальный check:all запущен в фоне (/tmp/checkfinal3.log). Если зелёный: push + PR.
 - PR: ответы на 3 вопроса выше + отметка «ИИ — агент» + ревью prisma/security с BE-саблидом.
 - Dead-Redis callback проверен: takeState ловит ошибку → null → 302 #error (не 500). ✔
+
+## Ревью-фиксы (2026-12-04, вторая итерация)
+
+Все 19 тредов ревью закрыты коммитом `463ae2b` (запушен):
+login CSRF через browser-bound tickets, per-state nonce cookies, rollback
+транзакции upsertLink (+integration test), tombstone при отвязке, redirect-стиль
+ошибок start/finish, canonical host, APP_PUBLIC_URL обязателен в prod,
+redaction invite в логах, копии без гарантий, accepted:false уводит на логин,
+microcopy про terms на регистрации. Ответы на все треды оставлены в PR #136.
+Открыто: интерстишл согласия с условиями в OAuth-ветке — продуктовое решение,
+кандидат на отдельный тикет. Полный check:all после ревью-фиксов не прогонялся —
+изменённые области проверены точечно (217 unit api, 9/9 e2e, 4/4 integration,
+typecheck обоих приложений чистый).
