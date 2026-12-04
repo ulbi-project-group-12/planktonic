@@ -13,9 +13,22 @@
     "form": "Send a message",
     "label": "Message",
     "placeholder": "Write a message",
+    "placeholderInChannel": "Message in {channel}",
     "archived": "This channel is archived. Sending messages is disabled.",
     "send": "Send",
-    "failed": "Couldn't send the message. Try again."
+    "sending": "Sending…",
+    "failed": "Couldn't send the message. Try again.",
+    "toolbar": "Formatting",
+    "bold": "Bold",
+    "boldTooltip": "Bold · Ctrl+B",
+    "list": "List",
+    "listTooltip": "List · Ctrl+Shift+8",
+    "link": "Link",
+    "linkTooltip": "Link · Ctrl+K",
+    "code": "Code",
+    "codeTooltip": "Code · Ctrl+E",
+    "keyboardHint": "Enter — send · Shift+Enter — new line",
+    "tooLong": "Shorten the message to {max} characters"
   },
   "connection": {
     "status": "Connection: {state}",

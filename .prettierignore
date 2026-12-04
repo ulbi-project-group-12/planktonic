@@ -7,3 +7,4 @@ coverage/
 .turbo/
 .devin/
 infra/edge/routes.yml
+.kimi-code/

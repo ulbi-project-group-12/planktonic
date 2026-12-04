@@ -13,6 +13,7 @@ import {
   sessionStore,
 } from '@/shared/api';
 import { CHANNEL_MESSAGES_LIMIT, FEED_RECOVERY_INTERVAL_MS } from '../model/messages';
+import { resetComposerDrafts } from '../model/composer-drafts';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
@@ -78,6 +79,7 @@ describe('ChannelView', () => {
     // The leave redirect checks that the browser is still on the channel that was left.
     window.history.replaceState(null, '', `/workspaces/${SLUG}/channels/${CHANNEL_ID}`);
     sessionStore.setState({ accessToken: undefined });
+    resetComposerDrafts();
     await postWorkspace({ name: 'Alpha Team', slug: SLUG });
     await postProject({ name: 'Web Project', key: KEY });
   });
@@ -830,6 +832,20 @@ describe('ChannelView', () => {
     first.unmount();
     renderWithApi(view(channel.id));
     expect(await screen.findByText('First message')).toBeInTheDocument();
+  });
+
+  it('renders sent Markdown formatting in the feed', async () => {
+    const channel = await postChannel({ name: 'markdown' });
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, '**bold** and `code`');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    expect(within(list).getByText('bold').tagName).toBe('STRONG');
+    expect(within(list).getByText('code').tagName).toBe('CODE');
   });
 
   it('shows a message whose live event was lost, on the next focus and on the recovery interval', async () => {

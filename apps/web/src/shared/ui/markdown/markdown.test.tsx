@@ -132,4 +132,30 @@ describe('Markdown: GFM extras', () => {
     expect(done).toBeDisabled();
     expect(todo).not.toBeChecked();
   });
+
+  it('keeps soft line breaks as collapsible whitespace by default', () => {
+    const { container } = render(<Markdown content={'one\ntwo'} />);
+    expect(container.querySelector('br')).toBeNull();
+  });
+
+  it('turns soft line breaks into <br> with softBreaks, in paragraphs and tight list items', () => {
+    const { container } = render(<Markdown softBreaks content={'one\ntwo\n\n- a\n  b'} />);
+    expect(container.querySelector('p')?.innerHTML).toBe('one<br>\ntwo');
+    expect(container.querySelector('li')?.innerHTML).toBe('a<br>\nb');
+  });
+
+  it('leaves code blocks and inline code alone with softBreaks', () => {
+    const { container } = render(
+      <Markdown softBreaks content={'```\nline 1\nline 2\n```\n\n`x`'} />,
+    );
+    expect(container.querySelector('pre')?.textContent).toBe('line 1\nline 2\n');
+    expect(container.querySelector('pre br')).toBeNull();
+  });
+
+  it('keeps soft breaks in text that the depth limit turned back into source', () => {
+    const deep = `${'> '.repeat(30)}line 1\nline 2`;
+    const { container } = render(<Markdown softBreaks content={deep} />);
+    expect(container.textContent).toContain('line 1');
+    expect(container.querySelectorAll('br')).toHaveLength(1);
+  });
 });

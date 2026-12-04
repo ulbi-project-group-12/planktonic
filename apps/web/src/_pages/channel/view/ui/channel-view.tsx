@@ -26,8 +26,8 @@ const chatColumnClass =
   'mx-auto flex h-[calc(100svh-4rem)] w-full max-w-3xl flex-col gap-3 px-4 py-4 desktop-s:px-8';
 
 /**
- * Channel page (UL-178/UL-180/UL-183): the channel header, its newest messages, the temporary
- * one-line composer and the settings button for managers. The api answers 404 both for a missing
+ * Channel page (UL-178/UL-180/UL-183/UL-192): the channel header, its newest messages, the
+ * Markdown composer and the settings button for managers. The api answers 404 both for a missing
  * channel and for one the caller may not read — the page shows a single "not found or no access"
  * state, so it does not leak which of the two it was. Other failures offer a retry.
  */
@@ -86,6 +86,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   const peer = channel.data.directMessagePeer;
   const Icon = isDirectMessage ? Mail : isPrivate ? Lock : Hash;
   const title = isDirectMessage ? (peer?.name ?? t('directMessage')) : channel.data.name;
+  const channelDisplayName = isDirectMessage ? title : `# ${title}`;
   const isArchived = channel.data.archivedAt !== null;
 
   return (
@@ -155,6 +156,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
       ) : (
         <MessageComposer
           channelId={channelId}
+          channelName={channelDisplayName}
           isArchived={isArchived}
           onSent={() => {
             setSentCount((count) => count + 1);
