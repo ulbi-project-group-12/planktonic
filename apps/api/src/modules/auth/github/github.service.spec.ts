@@ -368,7 +368,7 @@ describe('handleCallback — link mode', () => {
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
 
     expect(result.redirectUrl).toMatch(
-      /^http:\/\/localhost:3000\/settings\/linked-accounts#ticket=.{43}$/,
+      /^http:\/\/localhost:3000\/settings\/linked-accounts#ticket=.{43}&login=octocat$/,
     );
     const ticketKey = [...h.redis.data.keys()].find((k) => k.includes('link-ticket'));
     const data = JSON.parse(h.redis.data.get(ticketKey!)!) as Record<string, string>;

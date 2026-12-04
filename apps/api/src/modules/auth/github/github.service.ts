@@ -370,7 +370,13 @@ export class GithubOAuthService {
         TICKET_TTL_MS,
       ),
     );
-    return { redirectUrl: `${this.appUrl()}${LINK_DONE_PATH}#ticket=${ticket}`, cookies };
+    // The login rides in the fragment so the settings screen can ask "link @octocat?": the
+    // confirmation is only worth anything when the person can see what is being linked. It is
+    // display-only — the ticket's server-side record decides what actually links.
+    return {
+      redirectUrl: `${this.appUrl()}${LINK_DONE_PATH}#ticket=${ticket}&login=${encodeURIComponent(providerLogin)}`,
+      cookies,
+    };
   }
 
   private async signinRedirect(

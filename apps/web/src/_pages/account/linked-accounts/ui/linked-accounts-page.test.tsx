@@ -1,0 +1,133 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sessionStore, setAccessTokenProvider } from '@/shared/api';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
+import { LinkedAccountsPage } from './linked-accounts-page';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+// Radix uses ResizeObserver, which jsdom lacks.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+
+const LINKED = {
+  provider: 'github',
+  login: 'octocat',
+  email: 'octocat@example.com',
+  linkedAt: '2026-12-01T10:00:00.000Z',
+};
+
+function listAccounts(body: unknown[] = []) {
+  server.use(http.get('*/api/auth/linked-accounts', () => HttpResponse.json(body)));
+}
+
+function openPage(hash: string) {
+  window.history.replaceState(null, '', `/settings/linked-accounts${hash}`);
+}
+
+beforeEach(() => {
+  sessionStore.setState({ accessToken: 'the-access-token' });
+  setAccessTokenProvider(undefined);
+  openPage('');
+});
+
+afterEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+
+describe('LinkedAccountsPage', () => {
+  it('offers linking when nothing is linked, and navigates to the authorize address', async () => {
+    listAccounts([]);
+    const start = vi.fn(() =>
+      HttpResponse.json({ authorizeUrl: 'https://github.com/login/oauth/authorize?state=x' }),
+    );
+    server.use(http.post('*/api/auth/github/link', start));
+    const user = userEvent.setup();
+    renderWithApi(<LinkedAccountsPage />, { locale: 'en' });
+
+    const button = await screen.findByRole('button', { name: 'Link account' });
+    // The click ends in window.location.assign, which jsdom only logs as not implemented.
+    await user.click(button);
+
+    await waitFor(() => {
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('shows the linked account and unlinks it after the confirmation', async () => {
+    listAccounts([LINKED]);
+    const unlinkMock = vi.fn(() => new HttpResponse(null, { status: 200 }));
+    server.use(http.delete('*/api/auth/linked-accounts/github', unlinkMock));
+    const user = userEvent.setup();
+    renderWithApi(<LinkedAccountsPage />, { locale: 'en' });
+
+    expect(await screen.findByText('@octocat · linked Dec 1, 2026')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Unlink GitHub account @octocat' }));
+
+    // The confirmation explains the email-link fallback before the destructive button.
+    expect(await screen.findByText('Unlink the GitHub account?')).toBeInTheDocument();
+    expect(screen.getByText(/email-link sign-in always works/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Unlink' }));
+
+    await waitFor(() => {
+      expect(unlinkMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('confirms a fragment ticket with the account name, then spends it', async () => {
+    listAccounts([]);
+    const complete = vi.fn(async ({ request }: { request: Request }) => {
+      expect(await request.json()).toEqual({ ticket: 'A'.repeat(43) });
+      return HttpResponse.json(LINKED);
+    });
+    server.use(http.post('*/api/auth/github/link/complete', complete));
+    openPage(`#ticket=${'A'.repeat(43)}&login=octocat`);
+    const user = userEvent.setup();
+    renderWithApi(<LinkedAccountsPage />, { locale: 'en' });
+
+    // The fragment is gone at once, and the dialog names the account being linked.
+    expect(window.location.hash).toBe('');
+    expect(await screen.findByText('Link GitHub account @octocat?')).toBeInTheDocument();
+    expect(complete).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Link account' }));
+    await waitFor(() => {
+      expect(complete).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('does not spend the ticket when the dialog is cancelled', async () => {
+    listAccounts([]);
+    const complete = vi.fn(() => HttpResponse.json(LINKED));
+    server.use(http.post('*/api/auth/github/link/complete', complete));
+    openPage(`#ticket=${'A'.repeat(43)}&login=octocat`);
+    const user = userEvent.setup();
+    renderWithApi(<LinkedAccountsPage />, { locale: 'en' });
+
+    expect(await screen.findByText('Link GitHub account @octocat?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it('explains a fragment error', async () => {
+    listAccounts([]);
+    openPage('#error=auth.github_account_taken');
+    renderWithApi(<LinkedAccountsPage />, { locale: 'en' });
+
+    expect(
+      await screen.findByText('This GitHub account is already linked to another user.'),
+    ).toBeInTheDocument();
+  });
+});
