@@ -180,15 +180,15 @@ Take a database backup before a release that carries a risky migration.
 ## Metrics
 
 `compose.prod.observability.yml` is an overlay with Prometheus, node_exporter and cAdvisor
-(UL-171). It is a separate file, so a small server can run the app without it; Loki, Alloy and
-Grafana (UL-170, UL-172) will join it. Once it is in use, pass both files to every command:
+(UL-171) and Grafana (UL-172, see "Dashboards (Grafana)"). It is a separate file, so a small
+server can run the app without it; Loki and Alloy (UL-170) will join it. Once it is in use, pass both files to every command:
 
 ```bash
 docker compose --env-file .env.prod -f compose.prod.yml -f compose.prod.observability.yml up -d
 scripts/check-metrics.sh        # project name as the argument, default app-prod
 ```
 
-It needs `DOCKER_GID` in the env file and `infra/prometheus/prometheus.yml` next to the compose
+It needs `DOCKER_GID` and `GRAFANA_ADMIN_PASSWORD` in the env file and `infra/prometheus/prometheus.yml` next to the compose
 files (the server needs that file too). Leave `API_METRICS_ENABLED` at `true` (the default of
 `compose.prod.yml`): with `false` the api replicas have no metrics listener, their targets are
 down and `scripts/check-metrics.sh` fails. Without the overlay `false` is safe and saves the
@@ -221,7 +221,7 @@ listener.
 
 `scripts/check-metrics.sh` asks Prometheus from inside its container and exits 0 only when
 every target is UP, `EXPECTED_API_REPLICAS` (default 2) api replicas are scraped as separate
-`api` targets, cAdvisor reports those containers, and neither the three observability services
+`api` targets, cAdvisor reports those containers, and neither the observability services (Grafana included)
 nor the api publishes a port. For api it also checks that the Traefik service still points at
 port 3001, not the metrics port. Exit codes are those of the sticky check.
 
@@ -250,11 +250,105 @@ Host access of the overlay, all mounts read-only:
   so it can read every root-owned file of the host. Besides `/metrics` its port serves
   cAdvisor's own UI and API; only Prometheus can reach it.
 
+## Dashboards (Grafana)
+
+Grafana (UL-172) is part of `compose.prod.observability.yml`. Everything it shows comes from
+`infra/grafana/` in git, read on every start; a fresh volume needs no clicks:
+
+| Path                                       | What                                                                                           |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `provisioning/datasources/datasources.yml` | `Prometheus` (uid `prometheus`, default) and `Loki` (uid `loki`, `http://loki:3100`, UL-170)   |
+| `provisioning/dashboards/dashboards.yml`   | The provider: every `*.json` in `infra/grafana/dashboards/` goes into the folder Observability |
+| `dashboards/host.json`                     | Host: node_exporter (job `node`). Community dashboard 1860 rev 46, Apache-2.0                  |
+| `dashboards/containers.json`               | Containers: cAdvisor CPU, memory (also as % of the limit), OOM kills, network, disk, PSI       |
+| `dashboards/api-logs.json`                 | API logs from Loki: lines and errors per `instance`, a regex search, the log lines             |
+
+- **Variables.** Containers: `Stack` (`compose_project`) and `Container` (`name`, e.g.
+  `app-prod-api-2`). API logs: `Instance` (the Loki stream label `instance`, the container
+  name; every replica by default) and `Search`, a case-insensitive regular expression over the
+  whole line, so a `requestId` finds every line of one request. The api logs pino JSON:
+  `"level":50` is an error, `40` a warning.
+- **Changing a dashboard.** Git is the source of truth (`allowUiUpdates: false`): a provisioned
+  dashboard cannot be saved in the UI. Edit it there, then Export > Export as JSON with the
+  **Classic** model and without "Export for sharing externally", replace the file here and
+  commit. Keep the `uid`; data sources are referenced by their uids `prometheus` and `loki`.
+  Grafana picks up a changed or new file within 30 s; a removed file removes the dashboard.
+  A new dashboard is just a new JSON file in `infra/grafana/dashboards/`.
+- **Data sources** are read-only in the UI; edit `datasources.yml` and restart Grafana.
+- **Networks.** Grafana sits on two internal networks: `dashboards` (with Prometheus) and
+  `logs` (with Loki). It is not on `metrics`, so it cannot reach the api or Traefik.
+- **Memory.** 512 MB limit; Grafana 13 uses about 300 MB and was OOM-killed at 256 MB during its
+  first start.
+
+### Access and the admin password
+
+The team opens Grafana in the browser at `https://grafana.<domain>`, behind Grafana's own login.
+No anonymous access, no sign-up, no organisations made by users, no external snapshots and no
+public dashboards. Grafana counts failed logins and blocks brute force on its own.
+
+- **Admin password.** `GRAFANA_ADMIN_PASSWORD` in the stack's env file (`openssl rand -hex 24`).
+  Compose hands it to Grafana as the file `/run/secrets/grafana_admin_password`
+  (`GF_SECURITY_ADMIN_PASSWORD__FILE`), so it is not in the container's environment. Grafana
+  takes it **only on the first start with an empty volume**. To change it later:
+
+  ```bash
+  docker exec -it app-prod-grafana-1 grafana cli admin reset-admin-password '<new password>'
+  ```
+
+  then update `GRAFANA_ADMIN_PASSWORD`, so a rebuilt volume gets the same one.
+
+- **Team accounts.** The admin creates one account per person (Administration > Users and
+  access > Users > New user, role Viewer or Editor), or invites them. Nobody shares the admin
+  login.
+
+On the server Grafana is routed by the edge, like GlitchTip: `compose.prod.observability.server.yml`
+adds it to the external network `edge` as `<project>-grafana` and sets `GF_SERVER_ROOT_URL` and
+secure cookies. Nothing publishes a port, and app deploys never touch it.
+
+```bash
+# /opt/app/prod, with GRAFANA_ADMIN_PASSWORD and GRAFANA_HOST=grafana.<domain> in .env
+docker compose -f compose.prod.yml -f compose.prod.server.yml \
+  -f compose.prod.observability.yml -f compose.prod.observability.server.yml up -d
+```
+
+The edge `.env` gets one more stack, then recreate the edge (`docker compose -f compose.edge.yml up -d`):
+
+| Variable           | Value                          |
+| ------------------ | ------------------------------ |
+| `EDGE_STACKS`      | append `,grafana`              |
+| `GRAFANA_HOSTS`    | `grafana.<domain>`             |
+| `GRAFANA_UPSTREAM` | `http://app-prod-grafana:3000` |
+
+DNS: an A record `grafana.<domain>` → the server IP, proxied through Cloudflare, like the other
+hosts. Log in as admin and create the team's accounts **before** adding the edge route if you
+want no window with only the admin account; the login page itself is safe to expose.
+
+Without the edge route, an SSH tunnel works too (Grafana is on internal networks only):
+
+```bash
+# On the server:
+docker inspect app-prod-grafana-1 \
+  --format '{{(index .NetworkSettings.Networks "app-prod_dashboards").IPAddress}}'
+# On your machine, then open http://localhost:3000:
+ssh -N -L 3000:<address>:3000 <server>
+```
+
+### Check it
+
+```bash
+# Both data sources healthy, three dashboards in the folder Observability (more after UL-174):
+docker exec app-prod-grafana-1 sh -c 'P=$(cat /run/secrets/grafana_admin_password);
+  for ds in prometheus loki; do curl -s -u "admin:$P" http://127.0.0.1:3000/api/datasources/uid/$ds/health; echo; done;
+  curl -s -u "admin:$P" "http://127.0.0.1:3000/api/search?type=dash-db" | grep -o "\"title\":\"[^\"]*\""'
+```
+
+Expect `"status":"OK"` twice. Loki answers only once UL-170 runs `loki` on the `logs` network.
+
 ## Limits and health
 
 - Memory limits: api 512 MB per replica, web 512 MB, Postgres 1 GB, SeaweedFS 512 MB, Redis
   384 MB, Traefik 256 MB. Raise them in the compose file when cAdvisor shows a need. The
-  overlay adds Prometheus 384 MB, cAdvisor 128 MB and node_exporter 64 MB.
+  overlay adds Prometheus 384 MB, Grafana 512 MB, cAdvisor 128 MB and node_exporter 64 MB.
 - Container logs are capped at 5 × 10 MB per container.
 - Every long-running service has a healthcheck and `restart: unless-stopped`. An `unhealthy`
   status alone does not restart a container.
@@ -271,6 +365,12 @@ Host access of the overlay, all mounts read-only:
 - Prometheus and cAdvisor mount the Docker socket as well, and cAdvisor the containerd socket:
   the same gap. They are not reachable from outside, and the api cannot reach cAdvisor. The
   socket proxy would serve all three.
+- Grafana's root filesystem is writable (it runs as uid 472 with no capabilities): compose
+  copies the `environment` secret with the admin password into the container, which a
+  read-only root filesystem refuses. A `file` secret would allow `read_only`, at the cost of a
+  password file on the server readable by uid 472.
+- Grafana is reachable from the internet behind its login only (no SSO, no second factor in
+  Grafana OSS). Cloudflare Access in front of `grafana.<domain>` would add one; not set up.
 - Prometheus has no authentication: anything on the `metrics` network (Traefik, the api) can
   read every metric and the Docker labels of this project's containers, so never put a secret
   in a label. Its admin API is off.
