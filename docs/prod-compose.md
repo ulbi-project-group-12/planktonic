@@ -184,8 +184,8 @@ Take a database backup before a release that carries a risky migration.
 ## Metrics
 
 `compose.prod.observability.yml` is an overlay with Prometheus, node_exporter and cAdvisor
-(UL-171). It is a separate file, so a small server can run the app without it; Loki, Alloy and
-Grafana (UL-170, UL-172) will join it. Once it is in use, pass both files to every command:
+(UL-171), and Loki with Grafana Alloy (UL-170, see "Logs"). It is a separate file, so a small
+server can run the app without it; Grafana (UL-172) will join it. Once it is in use, pass both files to every command:
 
 ```bash
 docker compose --env-file .env.prod -f compose.prod.yml -f compose.prod.observability.yml up -d
@@ -211,7 +211,7 @@ listener.
   replica is found within 15 s. The overlay labels every api replica with `prometheus.job=api`
   and `prometheus.port=${API_METRICS_PORT:-9464}`, so replicas appear as separate targets.
 - **Labels.** Every series has `service` (the compose service) and `instance` (the container
-  name, e.g. `app-prod-api-2`); logs will use the same two (UL-170). cAdvisor series name the
+  name, e.g. `app-prod-api-2`); log streams in Loki carry the same two (see "Logs"). cAdvisor series name the
   container they describe in `name`, `compose_service` and `compose_project`; a container
   sets the last two itself, so trust `name`. cAdvisor timestamps its samples: a removed
   container stays in query results for 5 more minutes.
@@ -254,11 +254,108 @@ Host access of the overlay, all mounts read-only:
   so it can read every root-owned file of the host. Besides `/metrics` its port serves
   cAdvisor's own UI and API; only Prometheus can reach it.
 
+## Logs
+
+Grafana Alloy ships the stdout and stderr of every container of the compose project to Loki
+(UL-170). Alloy replaces the end-of-life Promtail the ТЗ names; see
+[ADR-0004](adr/0004-observability-alloy-glitchtip.md). Both are in the observability overlay,
+so the commands of "Metrics" start them, and `scripts/check-logs.sh` checks them.
+
+| Service | Image                   | Config                     | Data                                     |
+| ------- | ----------------------- | -------------------------- | ---------------------------------------- |
+| `loki`  | `grafana/loki:3.7.10`   | `infra/loki/loki.yml`      | `lokidata`: chunks, TSDB index           |
+| `alloy` | `grafana/alloy:v1.21.3` | `infra/alloy/config.alloy` | `alloydata`: read position per container |
+
+- **Pipeline.** `discovery.docker` lists the containers whose `com.docker.compose.project` is
+  this project (so staging and prod on one host never mix), `loki.source.docker` reads their
+  logs through the Docker API, `loki.process` parses the api's JSON, `loki.write` pushes to
+  `http://loki:3100`. A new container is picked up within 15 s. The read positions live in
+  `alloydata`, so a restart of Alloy does not send lines twice.
+- **Labels** (the stream selector), few and bounded:
+  - `service`: the compose service (`api`, `web`, `traefik`, `postgres`, `migrate`, ...).
+  - `instance`: the container name, e.g. `app-prod-api-2`, the same value as in Prometheus.
+  - `level`: api lines only, Pino's number as a name (`info`, `warn`, `error`, ...).
+  - `service_name`: added by Loki itself, a copy of `service`.
+- **Structured metadata**, not labels: `requestId` and `userId` of the api's request record
+  (`req.requestId`, `req.userId`). They are stored with each line, are not indexed, and are
+  filtered after the selector. Never make them labels: every value would be a new stream.
+- **The line is kept as written,** so LogQL's `| json` reaches every field (`msg`,
+  `res_statusCode`, `responseTime`, `req_url`, ...).
+- **Retention:** 14 days (`limits_config.retention_period`); the compactor deletes older chunks
+  every 10 minutes, with a 2-hour delay. Loki keeps logs forever without it. There is no size
+  cap like Prometheus has; Docker's own copy stays capped at 5 × 10 MB per container.
+- **Not published.** No host port, no Traefik router. Loki, Alloy and Prometheus share the
+  internal network `logs`; the api is not on it. Prometheus scrapes both (jobs `loki` and
+  `alloy`), which is also Loki's health signal: its image has no shell, so it has no Docker
+  healthcheck.
+
+### Querying logs
+
+Until Grafana arrives (UL-172), ask Loki's HTTP API from inside the Prometheus container, which
+is on the `logs` network and has busybox `wget`. The query goes URL-encoded into the query
+string; `python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))' '<query>'`
+encodes one.
+
+```bash
+P=app-prod-prometheus-1
+loki() { docker exec "$P" wget -q -O - "http://loki:3100/loki/api/v1/$1"; }
+
+loki 'labels'                                  # label names
+loki 'label/instance/values'                   # one value per container
+# The last 20 lines of one api replica in the last hour ({service="api",instance="app-prod-api-2"}):
+loki 'query_range?query=%7Bservice%3D%22api%22%2Cinstance%3D%22app-prod-api-2%22%7D&since=1h&limit=20'
+# The lines of one request, whichever replica served it ({service="api"} | requestId="<id>"),
+# oldest first:
+loki 'query_range?query=%7Bservice%3D%22api%22%7D%20%7C%20requestId%3D%22<id>%22&since=24h&limit=1000&direction=forward'
+```
+
+`limit` caps the lines of one answer (Loki's default is 100, this stack's ceiling 5000). When an
+answer has exactly `limit` lines there are more: ask again with `start` set to the timestamp of
+the last line plus one nanosecond (with `direction=forward`), or narrow `since`/`start`/`end`.
+
+The answer is JSON: one entry in `data.result` per stream, its labels (and the structured
+metadata) under `stream`, the lines under `values` as `[<ns timestamp>, <line>]`. A browser view
+is one SSH tunnel away, as for Prometheus: `logcli` or Grafana on your machine against
+`http://localhost:3100` with `ssh -N -L 3100:<loki address on app-prod_logs>:3100 <server>`.
+
+Useful LogQL:
+
+| Query                                                       | Shows                                   |
+| ----------------------------------------------------------- | --------------------------------------- |
+| `{service="api", instance="app-prod-api-1"}`                | one replica                             |
+| `{service="api"} \| requestId="<id>"`                       | one request (the `x-request-id` header) |
+| `{service="api"} \| userId="<id>"`                          | one user's authenticated requests       |
+| `{service="api", level=~"error\|fatal"}`                    | api errors                              |
+| `{service="api"} \| json \| res_statusCode >= 500`          | 5xx responses                           |
+| `sum by (instance) (count_over_time({service="api"} [5m]))` | lines per replica                       |
+
+`migrate` is not in the table on purpose: `scripts/deploy.sh` runs it with `run --rm`, and Alloy
+discovers running containers every 15 s, so a migration that finishes between two discoveries is
+never collected (nor is the exited `migrate` of a first `up`). Its output is the output of
+`scripts/deploy.sh` (or of `docker compose ... run --rm migrate`); keep that, not Loki, as the
+migration record.
+
+### The logs check
+
+```bash
+scripts/check-logs.sh [PROJECT] [BASE_URL]   # e.g. scripts/check-logs.sh app-prod http://localhost:58180
+```
+
+It exits 0 only when Loki and Alloy are ready; every running api replica has its own stream
+`{service="api", instance="<container>"}` with lines since it started; with `BASE_URL`, 20
+requests to `GET /api/health/ready`, each with its own `x-request-id` and no cookie, are all
+found by `{service="api"} | requestId="..."` across both replicas; `requestId` and `userId` are
+not labels; and neither Loki nor Alloy publishes a port. A fresh Loki answers 503 on `/ready`
+for a minute or two until its ingester joins the ring; the script waits `WAIT_SECONDS` (60).
+Exit codes are those of the other checks.
+
 ## Limits and health
 
 - Memory limits: api 512 MB per replica, web 512 MB, Postgres 1 GB, SeaweedFS 512 MB, Redis
   384 MB, Traefik 256 MB. Raise them in the compose file when cAdvisor shows a need. The
-  overlay adds Prometheus 384 MB, cAdvisor 128 MB and node_exporter 64 MB.
+  overlay adds Prometheus 384 MB, cAdvisor 128 MB, node_exporter 64 MB, Loki 512 MB and Alloy
+  256 MB. Loki and Alloy also get `GOMEMLIMIT` (400 MiB, 200 MiB), so the Go runtime collects
+  garbage harder before the container limit is reached.
 - Container logs are capped at 5 × 10 MB per container.
 - Every long-running service has a healthcheck and `restart: unless-stopped`. An `unhealthy`
   status alone does not restart a container.
@@ -272,9 +369,14 @@ Host access of the overlay, all mounts read-only:
   every container's environment and start containers. A socket proxy limited to read-only
   container and network queries closes this; no release of one was old enough for the 14-day
   rule when this file was written.
-- Prometheus and cAdvisor mount the Docker socket as well, and cAdvisor the containerd socket:
-  the same gap. They are not reachable from outside, and the api cannot reach cAdvisor. The
-  socket proxy would serve all three.
+- Prometheus, cAdvisor and Alloy mount the Docker socket as well, and cAdvisor the containerd
+  socket: the same gap. Alloy reads every container's logs through it, which a read-only socket
+  proxy allows too. They are not reachable from outside, and the api can reach none of cAdvisor,
+  Loki and Alloy. The socket proxy would serve all four.
+- Loki and Alloy have no authentication: anything on the `logs` network (today only Prometheus,
+  later Grafana) can read every log line, push lines, and call Alloy's `/-/reload`. The api is
+  kept off that network. Logs hold request paths and user ids, never bodies or headers (see the
+  api README, "Logs").
 - Prometheus has no authentication: anything on the `metrics` network (Traefik, the api) can
   read every metric and the Docker labels of this project's containers, so never put a secret
   in a label. Its admin API is off.
