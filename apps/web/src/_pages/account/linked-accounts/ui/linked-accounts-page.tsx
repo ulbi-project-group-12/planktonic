@@ -129,7 +129,7 @@ export function LinkedAccountsPage() {
             <span className="flex min-w-0 items-center gap-3">
               <GithubMark className="size-8 shrink-0 text-fg-muted" />
               <span className="flex min-w-0 flex-col">
-                <Typography as="span" size="body-m" weight="700">
+                <Typography as="span" size="body" weight="700">
                   {t('providerName')}
                 </Typography>
                 {githubAccount ? (

@@ -7,6 +7,7 @@ import {
   type LinkedAccountsResponse,
   LinkedAccountsResponseSchema,
 } from '@app/contracts';
+import { RequireAccess } from '../../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth.request.js';
 import { CurrentUser } from '../decorators/current-user.decorator.js';
@@ -19,6 +20,7 @@ export class LinkedAccountsController {
   constructor(private readonly service: GithubOAuthService) {}
 
   @Get()
+  @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({
     summary: 'List linked external accounts',
     operationId: 'Auth_listLinkedAccounts',
@@ -29,6 +31,7 @@ export class LinkedAccountsController {
   }
 
   @Delete('github')
+  @RequireAccess({ kind: 'authenticated' })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Unlink the GitHub account',

@@ -32,6 +32,7 @@ import { apiError } from '../../../core/errors/api-error.js';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
 import { ConfigService } from '@nestjs/config';
 import { requestLocale } from '../../../core/i18n/request-locale.js';
+import { RequireAccess } from '../../../core/access/access.decorator.js';
 import { Public } from '../decorators/public.decorator.js';
 import { CurrentUser } from '../decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth.request.js';
@@ -176,6 +177,7 @@ export class GithubController {
   }
 
   @Post('link')
+  @RequireAccess({ kind: 'authenticated' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({
@@ -210,6 +212,7 @@ export class GithubController {
   }
 
   @Post('link/complete')
+  @RequireAccess({ kind: 'authenticated' })
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({
