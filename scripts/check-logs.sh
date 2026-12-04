@@ -104,9 +104,15 @@ urlencode() {
 }
 
 # GET http://<host:port><path> from inside the Prometheus container; only printable
-# characters reach the caller.
+# characters reach the caller. The host gets a trailing dot (an absolute name): busybox wget
+# does not resolve a bare service name when the host's resolv.conf, which Docker copies into
+# the container, says `search .` (Ubuntu with systemd-resolved, as on the server). Docker's DNS
+# answers `loki.` the same as `loki`.
 fetch() {
-  docker exec "$prometheus" wget -q -T 10 -O - "http://$1" 2> /dev/null | LC_ALL=C tr -cd '[:print:]\n'
+  local hostport=${1%%/*}
+  local path=${1#"$hostport"}
+  docker exec "$prometheus" wget -q -T 10 -O - "http://${hostport%%:*}.:${hostport#*:}${path}" 2> /dev/null |
+    LC_ALL=C tr -cd '[:print:]\n'
 }
 
 # Streams of a LogQL query since $2 (RFC 3339), reading at most $3 lines (default 1000), one
