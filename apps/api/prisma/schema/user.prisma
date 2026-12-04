@@ -22,6 +22,7 @@ model User {
   createdInvites         Invite[]
   projectMemberships     ProjectMember[]
   sessions               Session[]
+  externalAccounts       ExternalAccount[]
   signInLinks            SignInLink[]
   emailVerifications     EmailVerification[]
   createdChannels        Channel[]
