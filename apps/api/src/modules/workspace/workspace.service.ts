@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
+  CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
   DIRECT_MESSAGES_CHANGED_EVENT,
   type AcceptInviteOutcome,
@@ -147,6 +148,7 @@ export class WorkspaceService {
       });
     }
     if (readableBefore) await this.announceLostChannels(workspaceId, userId, readableBefore);
+    this.announceHandedOverChannels(workspace.slug, outcome.handedOver);
     await this.announceDirectMessagesChanged(workspaceId, workspace.slug, userId);
   }
 
@@ -185,6 +187,35 @@ export class WorkspaceService {
     const channelIds = readableBefore.filter((id) => !stillReadable.has(id));
     if (channelIds.length === 0) return;
     this.realtime.publish(userRoom(userId), CHANNEL_REMOVED_EVENT, { channelIds });
+  }
+
+  /**
+   * After a committed removal, tells each member who got the admin role of a PRIVATE channel the
+   * removed user administrated (ADR-0002 §6) that the channel changed (`channel:changed`), as a
+   * promotion through the roster or a hand-over on leave does: their open tabs refetch the channel
+   * and its roster. Only a UI hint, like `channel:removed`.
+   */
+  private announceHandedOverChannels(
+    workspaceSlug: string,
+    handedOver: readonly { channelId: string; userId: string }[],
+  ): void {
+    if (handedOver.length === 0) return;
+    let slug: WorkspaceSlug;
+    try {
+      slug = WorkspaceSlug.parse(workspaceSlug);
+    } catch (error) {
+      this.logger.error(
+        `Failed to announce handed-over channels in workspace:${workspaceSlug}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return;
+    }
+    for (const { channelId, userId } of handedOver) {
+      this.realtime.publish(userRoom(userId), CHANNEL_CHANGED_EVENT, {
+        workspaceSlug: slug,
+        channelId,
+      });
+    }
   }
 
   /**

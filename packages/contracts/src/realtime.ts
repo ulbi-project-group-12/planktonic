@@ -57,9 +57,10 @@ export const SocketHandshakeAuth = z.object({
 
 export type SocketHandshakeAuth = z.infer<typeof SocketHandshakeAuth>;
 
-/** Why the server refused a handshake. Both codes are ordinary {@link ErrorCode}s. */
+/** Why the server refused a handshake. Every code is an ordinary {@link ErrorCode}. */
 export const SOCKET_CONNECT_ERROR_CODES = [
   'auth.unauthorized',
+  'auth.email_not_verified',
   'service.unavailable',
 ] as const satisfies readonly ErrorCode[];
 
@@ -102,6 +103,7 @@ export type ConnectionState = (typeof CONNECTION_STATES)[number];
 export const MESSAGE_NEW_EVENT = 'message:new';
 export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
+export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -147,6 +149,19 @@ export const DirectMessagesChangedEvent = z.object({
 export type DirectMessagesChangedEvent = z.infer<typeof DirectMessagesChangedEvent>;
 
 /**
+ * `channel:changed`: what this user may do in a channel changed while they keep reading it (UL-464:
+ * their channel role was granted or taken away). Sent to `user:{id}` after the commit (ADR-0006).
+ * The client refetches that channel and its roster, so the admin controls appear or disappear
+ * without a reload. At most once and only a UI hint: every action is checked by the server.
+ */
+export const ChannelChangedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  channelId: z.uuid(),
+});
+
+export type ChannelChangedEvent = z.infer<typeof ChannelChangedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -154,6 +169,7 @@ export interface ServerToClientEvents {
   [MESSAGE_NEW_EVENT]: (event: MessageNewEvent) => void;
   [CHANNEL_REMOVED_EVENT]: (event: ChannelRemovedEvent) => void;
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
+  [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

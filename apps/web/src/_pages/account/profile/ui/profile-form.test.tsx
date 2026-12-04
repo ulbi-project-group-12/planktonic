@@ -17,6 +17,7 @@ const ada: ProfileMe = {
   email: 'ada@example.com',
   tz: 'Europe/Berlin',
   locale: 'ru',
+  emailVerified: true,
 };
 
 function clearCookies() {
@@ -194,7 +195,15 @@ describe('ProfileForm', () => {
 
   it('falls back to the browser zone when the profile has none', () => {
     renderWithApi(
-      <ProfileForm initial={{ id: ada.id, name: ada.name, email: ada.email, locale: 'ru' }} />,
+      <ProfileForm
+        initial={{
+          id: ada.id,
+          name: ada.name,
+          email: ada.email,
+          locale: 'ru',
+          emailVerified: true,
+        }}
+      />,
       { locale: 'ru' },
     );
 

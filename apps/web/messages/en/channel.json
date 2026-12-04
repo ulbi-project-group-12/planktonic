@@ -61,6 +61,14 @@
     }
   },
   "privateChannel": "Private channel",
+  "leave": {
+    "button": "Leave channel",
+    "title": "Are you sure you want to leave this channel?",
+    "description": "You’ll lose access to the channel and its message history.",
+    "confirm": "Leave",
+    "pending": "Leaving…",
+    "failed": "Couldn’t leave the channel. Try again."
+  },
   "members": "Members",
   "membersTitle": "Channel members",
   "loadingMembers": "Loading members",
@@ -69,6 +77,13 @@
   "removeFailed": "Couldn’t remove the member",
   "admin": "Channel admin",
   "member": "Member",
+  "roleChange": {
+    "menu": "Change role for {name}",
+    "promote": "Make channel admin",
+    "demote": "Remove admin role",
+    "failed": "Could not change the channel member role",
+    "lastAdmin": "The last channel admin cannot be demoted"
+  },
   "removeMember": "Remove {name}",
   "remove": "Remove",
   "removeConfirm": {

@@ -24,7 +24,7 @@ describe('UsersRepository.updateProfile', () => {
     expect(update).toHaveBeenCalledExactlyOnceWith({
       where: { id: userId },
       data: patch,
-      select: { id: true, name: true, email: true, tz: true, locale: true },
+      select: { id: true, name: true, email: true, tz: true, locale: true, emailVerifiedAt: true },
     });
   });
 });

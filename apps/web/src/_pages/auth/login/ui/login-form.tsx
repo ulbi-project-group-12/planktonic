@@ -19,7 +19,7 @@ import {
   isApiError,
   useApiErrorText,
 } from '@/shared/api';
-import { routes } from '@/shared/config';
+import { consumeVerificationContinuation, routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Link } from '@/shared/ui';
 import { useSignIn } from '../api/sign-in';
 import { validationMessage, type LoginField } from '../model/messages';
@@ -83,13 +83,16 @@ export function LoginForm({ next }: { next?: string } = {}) {
         queryClient.removeQueries();
         const destination = routes.afterLogin(next);
         if (destination !== routes.workspaces()) {
+          consumeVerificationContinuation(destination);
           router.push(destination);
           return;
         }
         const workspaces = await queryClient
           .query(getWorkspaceListQueryOptions())
           .catch(() => undefined);
-        router.push(workspaces?.length === 0 ? routes.workspaceCreate() : destination);
+        const fallback = workspaces?.length === 0 ? routes.workspaceCreate() : destination;
+        consumeVerificationContinuation(fallback);
+        router.push(fallback);
       } catch (error) {
         if (hasApiStatus(error, 401)) {
           if (editsRef.current === editsAtSubmit)

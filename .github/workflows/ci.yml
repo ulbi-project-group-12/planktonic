@@ -185,6 +185,16 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping | grep -q PONG"
           --health-interval 5s --health-timeout 5s --health-retries 20 --health-start-period 5s
+      # The e2e api is pinned to smtp against this box (scripts/e2e.mjs): letters never leave the
+      # runner, and the tests read them back through the HTTP API on 58025.
+      mailpit:
+        image: axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+        ports:
+          - 51025:1025
+          - 58025:8025
+        options: >-
+          --health-cmd "/mailpit readyz"
+          --health-interval 5s --health-timeout 5s --health-retries 20 --health-start-period 5s
     env:
       E2E_DATABASE_URL: postgresql://app:app_ci_password@127.0.0.1:5432/app_e2e
       E2E_REDIS_URL: redis://127.0.0.1:6379/2

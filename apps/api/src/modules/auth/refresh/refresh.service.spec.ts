@@ -220,6 +220,7 @@ describe('RefreshService.refresh', () => {
       email: 'ada@example.com',
       tz: 'Europe/Moscow',
       locale: null,
+      emailVerifiedAt: null,
     });
     const token = makeRefreshToken(jwt);
     await expect(service.refresh(token)).rejects.toBeInstanceOf(UnauthorizedException);
@@ -259,6 +260,7 @@ describe('RefreshService.refresh', () => {
       email: 'ada@example.com',
       tz: 'Europe/Moscow',
       locale: null,
+      emailVerifiedAt: null,
     });
     rotateRefreshToken.mockResolvedValue(true);
 
@@ -307,6 +309,7 @@ describe('RefreshService.refresh', () => {
       email: 'ada@example.com',
       tz: 'Europe/Moscow',
       locale: null,
+      emailVerifiedAt: null,
     });
     rotateRefreshToken.mockResolvedValue(false);
 

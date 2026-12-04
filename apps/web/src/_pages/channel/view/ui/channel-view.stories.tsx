@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { HttpResponse, delay, http } from 'msw';
 import type { RequestHandler } from 'msw';
+import { UpdateChannelMemberRoleRequestSchema } from '@app/contracts';
 import { startApiMocks } from '@/shared/api-mocks';
 import { ChannelView } from './channel-view';
 
@@ -103,43 +104,132 @@ export const Default: Story = {
   ),
 };
 
-export const PrivateChannel: Story = {
-  loaders: withApiMocks(
-    workspaceDetailsHandler,
-    membersHandler,
-    messagesHandler,
-    http.get(channelUrl, () =>
-      HttpResponse.json({
-        id: CHANNEL_ID,
-        name: 'релизы',
-        description: 'Подготовка релизов команды.',
-        type: 'PRIVATE',
-        archivedAt: null,
-        canManageChannel: true,
-      }),
-    ),
-    http.post(`${channelUrl}/invites`, async ({ request }) => {
-      const { recipientId } = (await request.json()) as { recipientId: string };
-      return HttpResponse.json(
-        {
-          id: '019a8f00-0000-7000-8000-000000000401',
-          recipientId,
-          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-        },
-        { status: 201 },
-      );
-    }),
-    http.get(`${channelUrl}/members`, () =>
-      HttpResponse.json({
-        canInvite: true,
-        inviteCandidates: [{ userId: '019a8f00-0000-7000-8000-000000000202', name: 'Борис' }],
-        members: [
-          { userId: ADA_ID, name: 'Ada', role: 'ADMIN', canRemove: false },
-          { userId: MARIA_ID, name: 'Мария Соколова', role: 'MEMBER', canRemove: true },
+function privateChannelStory(canManageChannel: boolean): Story {
+  return {
+    loaders: [
+      async () => {
+        let left = false;
+        await startApiMocks({
+          workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+          handlers: [
+            workspaceDetailsHandler,
+            membersHandler,
+            messagesHandler,
+            http.get(channelUrl, () =>
+              left
+                ? new HttpResponse(null, { status: 404 })
+                : HttpResponse.json({
+                    id: CHANNEL_ID,
+                    name: 'релизы',
+                    description: 'Подготовка релизов команды.',
+                    type: 'PRIVATE',
+                    archivedAt: null,
+                    canManageChannel,
+                  }),
+            ),
+            http.post(`${channelUrl}/leave`, async () => {
+              await delay(800);
+              left = true;
+              return new HttpResponse(null, { status: 204 });
+            }),
+            http.post(`${channelUrl}/invites`, async ({ request }) => {
+              const { recipientId } = (await request.json()) as { recipientId: string };
+              return HttpResponse.json(
+                {
+                  id: '019a8f00-0000-7000-8000-000000000401',
+                  recipientId,
+                  expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+                },
+                { status: 201 },
+              );
+            }),
+            http.get(`${channelUrl}/members`, () =>
+              HttpResponse.json({
+                canInvite: canManageChannel,
+                inviteCandidates: canManageChannel
+                  ? [{ userId: '019a8f00-0000-7000-8000-000000000202', name: 'Борис' }]
+                  : [],
+                members: [
+                  {
+                    userId: ADA_ID,
+                    name: 'Ada',
+                    role: canManageChannel ? 'ADMIN' : 'MEMBER',
+                    canRemove: false,
+                  },
+                  {
+                    userId: MARIA_ID,
+                    name: 'Мария Соколова',
+                    role: canManageChannel ? 'MEMBER' : 'ADMIN',
+                    canRemove: canManageChannel,
+                  },
+                ],
+              }),
+            ),
+          ],
+        });
+        return {};
+      },
+    ],
+  };
+}
+
+export const PrivateChannel: Story = privateChannelStory(true);
+export const LeavePrivateChannel: Story = privateChannelStory(false);
+
+export const ManageChannelRoles: Story = {
+  loaders: [
+    async () => {
+      const members: { userId: string; name: string; role: 'ADMIN' | 'MEMBER' }[] = [
+        { userId: ADA_ID, name: 'Ada', role: 'ADMIN' },
+        { userId: MARIA_ID, name: 'Мария Соколова', role: 'MEMBER' },
+      ];
+      await startApiMocks({
+        workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+        handlers: [
+          workspaceDetailsHandler,
+          membersHandler,
+          messagesHandler,
+          http.get(channelUrl, () =>
+            HttpResponse.json({
+              id: CHANNEL_ID,
+              name: 'релизы',
+              description: 'Подготовка релизов команды.',
+              type: 'PUBLIC',
+              archivedAt: null,
+              canManageChannel: true,
+            }),
+          ),
+          http.get(`${channelUrl}/members`, () =>
+            HttpResponse.json({
+              canInvite: false,
+              inviteCandidates: [],
+              members: members.map((member) => ({ ...member, canRemove: false })),
+            }),
+          ),
+          http.patch(`${channelUrl}/members/:userId`, async ({ params, request }) => {
+            const member = members.find(({ userId }) => userId === params.userId);
+            if (!member) return new HttpResponse(null, { status: 404 });
+
+            const { role } = UpdateChannelMemberRoleRequestSchema.parse(await request.json());
+            if (
+              member.role === 'ADMIN' &&
+              role === 'MEMBER' &&
+              !members.some((other) => other !== member && other.role === 'ADMIN')
+            ) {
+              return HttpResponse.json(
+                { statusCode: 409, code: 'channel.last_admin', message: 'Last channel admin' },
+                { status: 409 },
+              );
+            }
+
+            member.role = role;
+            return new HttpResponse(null, { status: 204 });
+          }),
         ],
-      }),
-    ),
-  ),
+      });
+      return {};
+    },
+  ],
 };
 
 export const Loading: Story = {

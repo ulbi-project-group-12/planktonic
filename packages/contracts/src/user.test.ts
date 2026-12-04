@@ -99,6 +99,7 @@ describe('MeResponseSchema', () => {
     email: 'ada@example.com',
     tz: 'Europe/Berlin',
     locale: 'ru',
+    emailVerified: false,
   };
 
   it('accepts a profile with an IANA zone', () => {

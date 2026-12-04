@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@playwright/test": "catalog:",
-    "pg": "catalog:"
+    "pg": "catalog:",
+    "redis": "catalog:"
   },
   "devDependencies": {
     "@app/config": "workspace:*",

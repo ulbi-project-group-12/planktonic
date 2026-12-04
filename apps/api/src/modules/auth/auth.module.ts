@@ -7,6 +7,9 @@ import { JwtModule } from '@nestjs/jwt';
 import { EmailLinkController } from './email-link/email-link.controller.js';
 import { EmailLinkRepository } from './email-link/email-link.repository.js';
 import { EmailLinkService } from './email-link/email-link.service.js';
+import { EmailVerificationController } from './email-verification/email-verification.controller.js';
+import { EmailVerificationRepository } from './email-verification/email-verification.repository.js';
+import { EmailVerificationService } from './email-verification/email-verification.service.js';
 import { AccessTokenVerifier } from './access-token.verifier.js';
 import { AuthRepository } from './auth.repository.js';
 import { AuthGuard } from './guards/auth.guard.js';
@@ -21,6 +24,8 @@ import { RefreshController } from './refresh/refresh.controller.js';
 import { RefreshService } from './refresh/refresh.service.js';
 import { SessionIssuer } from './session/session-issuer.js';
 import { SessionRepository } from './session/session.repository.js';
+import { SessionsController } from './session/sessions.controller.js';
+import { SessionsService } from './session/sessions.service.js';
 import { PasswordBreachService } from './register/password-breach.service.js';
 import { RegisterController } from './register/register.controller.js';
 import { RegisterRepository } from './register/register.repository.js';
@@ -35,6 +40,8 @@ import { RegisterService } from './register/register.service.js';
     RefreshController,
     LogoutController,
     EmailLinkController,
+    EmailVerificationController,
+    SessionsController,
   ],
   providers: [
     RegisterService,
@@ -48,9 +55,12 @@ import { RegisterService } from './register/register.service.js';
     RefreshService,
     LogoutService,
     SessionRepository,
+    SessionsService,
     SessionIssuer,
     EmailLinkService,
     EmailLinkRepository,
+    EmailVerificationService,
+    EmailVerificationRepository,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
   // The socket handshake checks the same access token as the REST guard (UL-184).

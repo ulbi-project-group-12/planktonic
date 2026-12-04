@@ -9,7 +9,12 @@ const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
 function createUser(name: string) {
   return stand.prisma.user.create({
-    data: { name, email: `${name.toLowerCase()}@users.invalid`, passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name,
+      email: `${name.toLowerCase()}@users.invalid`,
+      passwordHash: '!',
+    },
   });
 }
 
@@ -44,6 +49,7 @@ it('stores the new name and time zone and serves them from GET /api/auth/me', as
     email: ada.email,
     tz: 'Asia/Tokyo',
     locale: null,
+    emailVerified: true,
   };
   const body: unknown = await response.json();
   expect(body).toEqual(expected);
@@ -125,6 +131,7 @@ it('changes nothing but name and time zone, whatever else the body carries', asy
     email: ada.email,
     tz: ada.tz,
     locale: null,
+    emailVerified: true,
   });
 
   await expect(stand.prisma.user.findUniqueOrThrow({ where: { id: ada.id } })).resolves.toEqual({

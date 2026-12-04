@@ -67,6 +67,11 @@
       "too_many_email_link_requests": "Too many emails requested. Try again later.",
       "too_many_email_link_attempts": "Too many sign-in attempts. Try again later.",
       "email_link_unavailable": "Signing in by email isn’t available right now. Use your password.",
+      "email_verification_invalid": "This confirmation link is invalid or has expired.",
+      "email_verification_used": "This confirmation link has already been used.",
+      "too_many_email_verification_requests": "Too many confirmation emails requested. Try again later.",
+      "email_verification_unavailable": "Email confirmation isn’t available right now. Try again later.",
+      "email_not_verified": "Confirm your email address to continue.",
       "session_not_found": "This session has already ended or doesn’t exist."
     },
     "user": {
@@ -102,6 +107,8 @@
       "invite_already_member": "This person already belongs to the channel.",
       "member_not_found": "This person is no longer a channel member.",
       "member_remove_forbidden": "Only a channel admin can remove another member.",
+      "member_role_change_forbidden": "You cannot change this channel member’s role.",
+      "last_admin": "The last channel admin cannot be demoted.",
       "update_forbidden": "You cannot manage this channel."
     },
     "message": {
@@ -119,6 +126,7 @@
       "accept_forbidden": "You cannot accept this invitation."
     },
     "task": {
+      "not_found": "Task not found.",
       "read_forbidden": "You cannot see the tasks of this project.",
       "write_forbidden": "Only project members can create tasks."
     }

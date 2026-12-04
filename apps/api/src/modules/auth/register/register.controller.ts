@@ -1,4 +1,4 @@
-import { Body, Controller, Headers, Post } from '@nestjs/common';
+import { Body, Controller, Headers, Ip, Post } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import {
   RegisterConflictResponseSchema,
@@ -25,10 +25,14 @@ export class RegisterController {
   @ApiZodResponse(409, 'Email is already in use', RegisterConflictResponseSchema)
   register(
     @Body({ schema: RegisterRequestSchema }) body: RegisterRequest,
+    @Ip() ip: string,
     @Headers('accept-language') acceptLanguage?: string,
   ): Promise<RegisterResponse> {
     // The account keeps the language it was created in (UL-451); the web sends its interface
     // language as Accept-Language.
-    return this.registerService.register(body, requestLocale(acceptLanguage));
+    return this.registerService.register(body, requestLocale(acceptLanguage), {
+      ip,
+      acceptLanguage,
+    });
   }
 }

@@ -16,4 +16,5 @@ export type UsersUpdateMe200 = {
   tz: string;
   /** @nullable */
   locale: UsersUpdateMe200Locale;
+  emailVerified: boolean;
 };
