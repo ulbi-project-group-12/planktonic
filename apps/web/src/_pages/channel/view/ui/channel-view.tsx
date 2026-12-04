@@ -36,8 +36,8 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
   const workspace = useWorkspace(workspaceSlug);
-  // Counts this user's sends, so the feed follows to the message they just posted.
-  const [sentCount, setSentCount] = useState(0);
+  // Counts this user's submits, so the feed follows to the optimistic row they just created.
+  const [sendCount, setSendCount] = useState(0);
 
   if (channel.isPending) {
     return (
@@ -148,7 +148,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           </Typography>
         ) : null}
       </header>
-      <ChannelMessages workspaceSlug={workspaceSlug} channelId={channelId} sentCount={sentCount} />
+      <ChannelMessages workspaceSlug={workspaceSlug} channelId={channelId} sendCount={sendCount} />
       {isDirectMessage && peer?.active !== true ? (
         <Typography color="text-secondary" role="status">
           {t('directMessageUnavailable')}
@@ -158,8 +158,8 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           channelId={channelId}
           channelName={channelDisplayName}
           isArchived={isArchived}
-          onSent={() => {
-            setSentCount((count) => count + 1);
+          onSend={() => {
+            setSendCount((count) => count + 1);
           }}
         />
       )}

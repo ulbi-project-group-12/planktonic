@@ -4,11 +4,12 @@ import { useTranslations } from 'next-intl';
 import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Lock, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
-import { getApiErrorCode, useApiErrorText } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
 import { Button } from '@/shared/ui';
 import {
+  addPendingChannelSend,
   clearChannelClientMsgId,
+  confirmPendingChannelSend,
   setChannelClientMsgId,
   setChannelDraft,
   useChannelClientMsgId,
@@ -27,8 +28,8 @@ interface MessageComposerProps {
   channelId: string;
   channelName: string;
   isArchived: boolean;
-  /** Called after a message was accepted (the feed then follows to it). */
-  onSent?: () => void;
+  /** Called when a message is submitted and the optimistic row is created. */
+  onSend?: () => void;
 }
 
 /**
@@ -39,10 +40,9 @@ export function MessageComposer({
   channelId,
   channelName,
   isArchived,
-  onSent,
+  onSend,
 }: MessageComposerProps) {
   const t = useTranslations('chat.composer');
-  const errorText = useApiErrorText();
   const draft = useComposerDraft(channelId);
   const storedClientMsgId = useChannelClientMsgId(channelId);
   const send = useSendMessage(channelId);
@@ -56,21 +56,11 @@ export function MessageComposer({
   const overLimit = length > MESSAGE_BODY_MAX_LENGTH;
   const showCounter = length >= COUNTER_THRESHOLD;
   const trimmed = draft.trim();
-  const sendDisabled = isArchived || trimmed === '' || overLimit || send.isPending;
-  const inputDisabled = isArchived || send.isPending;
-
-  const apiErrorMessage = !send.isError
-    ? undefined
-    : getApiErrorCode(send.error)?.code
-      ? errorText(send.error)
-      : t('failed');
+  const sendDisabled = isArchived || trimmed === '' || overLimit;
+  const inputDisabled = isArchived;
 
   const lengthErrorId = `${textareaId}-length`;
-  const apiErrorId = `${textareaId}-api`;
-  const describedBy =
-    [overLimit ? lengthErrorId : undefined, apiErrorMessage ? apiErrorId : undefined]
-      .filter(Boolean)
-      .join(' ') || undefined;
+  const describedBy = overLimit ? lengthErrorId : undefined;
 
   const adjustHeight = () => {
     const textarea = textareaRef.current;
@@ -99,7 +89,6 @@ export function MessageComposer({
     if (next !== draft) clearChannelClientMsgId(channelId);
     setChannelDraft(channelId, next);
     setActiveFormat(null);
-    if (send.isError) send.reset();
   };
 
   const handleSubmit = (event?: SubmitEvent<HTMLFormElement>) => {
@@ -109,14 +98,20 @@ export function MessageComposer({
     if (storedClientMsgId === undefined) {
       setChannelClientMsgId(channelId, clientMsgId);
     }
+    const body = draft;
+    const createdAt = Date.now();
     send.mutate(
-      { channelId, data: { clientMsgId, body: draft } },
+      { channelId, data: { clientMsgId, body } },
       {
         onSuccess: () => {
-          onSent?.();
+          confirmPendingChannelSend(channelId, clientMsgId);
         },
       },
     );
+    addPendingChannelSend(channelId, { clientMsgId, body, createdAt, status: 'pending' });
+    setChannelDraft(channelId, '');
+    clearChannelClientMsgId(channelId);
+    onSend?.();
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -163,12 +158,11 @@ export function MessageComposer({
       clearChannelClientMsgId(channelId);
       setChannelDraft(channelId, result.value);
       setActiveFormat(result.unwrapped ? null : format);
-      if (send.isError) send.reset();
     }
     pendingSelectionRef.current = { start: result.selectionStart, end: result.selectionEnd };
   };
 
-  const containerInvalid = overLimit || send.isError;
+  const containerInvalid = overLimit;
 
   return (
     <form aria-label={t('form')} className="flex flex-col gap-1.5" onSubmit={handleSubmit}>
@@ -246,11 +240,6 @@ export function MessageComposer({
       {overLimit ? (
         <p id={lengthErrorId} className="text-caption text-danger">
           {t('tooLong', { max: MESSAGE_BODY_MAX_LENGTH })}
-        </p>
-      ) : null}
-      {apiErrorMessage ? (
-        <p id={apiErrorId} className="text-caption text-danger">
-          {apiErrorMessage}
         </p>
       ) : null}
     </form>

@@ -1,14 +1,20 @@
+import { useMemo } from 'react';
 import { createStore, useStore } from 'zustand';
 import { getSessionGeneration, sessionStore } from '@/shared/api';
+import { keyOf, type OutgoingMessage, type OutgoingMessageFailure } from './outgoing-messages';
 
 interface ComposerDraftsState {
   drafts: Record<string, string>;
   clientMsgIds: Record<string, string>;
+  /** Backup of sends that have not been confirmed by the server yet. Kept outside the query cache
+   * so a failed or pending send can be restored even if the channel page is evicted from the cache. */
+  pendingSends: Record<string, OutgoingMessage[]>;
 }
 
 const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
   drafts: {},
   clientMsgIds: {},
+  pendingSends: {},
 }));
 
 // Drafts and idempotency keys belong to the signed-in session only. When the
@@ -22,7 +28,7 @@ sessionStore.subscribe((state, prevState) => {
   const sessionEnded = prevState.accessToken !== undefined && state.accessToken === undefined;
   if (sessionEnded || generation !== draftsGeneration) {
     draftsGeneration = generation;
-    composerDraftsStore.setState({ drafts: {}, clientMsgIds: {} }, true);
+    composerDraftsStore.setState({ drafts: {}, clientMsgIds: {}, pendingSends: {} }, true);
   }
 });
 
@@ -59,12 +65,67 @@ export function clearChannelClientMsgId(channelId: string): void {
   });
 }
 
+/** Backed-up sends for one channel that have not been confirmed by the server yet. */
+export function usePendingChannelSends(channelId: string): readonly OutgoingMessage[] {
+  const state = useStore(composerDraftsStore);
+  return useMemo(() => state.pendingSends[channelId] ?? [], [state.pendingSends, channelId]);
+}
+
 /**
- * Clears one channel's draft and idempotency key after a send succeeded, but only if the stored
+ * Backs up one outgoing send outside the query cache. If a row with the same `clientMsgId` already
+ * exists, its `createdAt` is preserved so retries keep the original position in the feed.
+ */
+export function addPendingChannelSend(channelId: string, row: OutgoingMessage): void {
+  composerDraftsStore.setState((state) => {
+    const existing = state.pendingSends[channelId] ?? [];
+    const index = existing.findIndex((r) => keyOf(r.clientMsgId) === keyOf(row.clientMsgId));
+    if (index === -1) {
+      return {
+        pendingSends: { ...state.pendingSends, [channelId]: [...existing, row] },
+      };
+    }
+    const next = [...existing];
+    const old = existing[index];
+    if (!old) return state;
+    next[index] = { ...row, createdAt: old.createdAt };
+    return { pendingSends: { ...state.pendingSends, [channelId]: next } };
+  });
+}
+
+/** Removes a confirmed send from the backup store. */
+export function confirmPendingChannelSend(channelId: string, clientMsgId: string): void {
+  composerDraftsStore.setState((state) => {
+    const existing = state.pendingSends[channelId] ?? [];
+    const next = existing.filter((r) => keyOf(r.clientMsgId) !== keyOf(clientMsgId));
+    if (next.length === existing.length) return state;
+    return { pendingSends: { ...state.pendingSends, [channelId]: next } };
+  });
+}
+
+/** Marks a backed-up send as failed. */
+export function failPendingChannelSend(
+  channelId: string,
+  clientMsgId: string,
+  failure: OutgoingMessageFailure,
+): void {
+  composerDraftsStore.setState((state) => {
+    const existing = state.pendingSends[channelId] ?? [];
+    const index = existing.findIndex((r) => keyOf(r.clientMsgId) === keyOf(clientMsgId));
+    if (index === -1) return state;
+    const next = [...existing];
+    const row = next[index];
+    if (!row) return state;
+    next[index] = { ...row, status: 'failed', failure };
+    return { pendingSends: { ...state.pendingSends, [channelId]: next } };
+  });
+}
+
+/**
+ * Clears one channel's draft and idempotency key after a send was submitted, but only if the stored
  * key is still the one that send used. A send that finishes late (the composer was unmounted and
  * the user has typed a new draft since) must not wipe the new text.
  */
-export function clearSentChannelDraft(channelId: string, clientMsgId: string): void {
+export function clearSubmittedChannelDraft(channelId: string, clientMsgId: string): void {
   composerDraftsStore.setState((state) => {
     if (state.clientMsgIds[channelId] !== clientMsgId) return state;
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -75,7 +136,7 @@ export function clearSentChannelDraft(channelId: string, clientMsgId: string): v
   });
 }
 
-/** Test-only: drops every channel draft and idempotency key. Not re-exported from the page slice. */
+/** Test-only: drops every channel draft, idempotency key and pending-send backup. Not re-exported from the page slice. */
 export function resetComposerDrafts(): void {
-  composerDraftsStore.setState({ drafts: {}, clientMsgIds: {} }, true);
+  composerDraftsStore.setState({ drafts: {}, clientMsgIds: {}, pendingSends: {} }, true);
 }
