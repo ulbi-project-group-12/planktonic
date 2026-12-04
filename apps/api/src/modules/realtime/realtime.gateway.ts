@@ -10,6 +10,7 @@ import {
   SocketHandshakeAuth,
 } from '@app/contracts';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
+import { reportSocketError } from '../../core/errors/report-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
@@ -72,6 +73,7 @@ export class RealtimeGateway implements OnGatewayInit {
             `Failed to admit socket ${socket.id}`,
             error instanceof Error ? error.stack : String(error),
           );
+          reportSocketError(error, 'handshake');
           // Not a verdict on the token: the client keeps its session and retries later, instead
           // of getting a connection that silently misses events.
           next(connectError('service.unavailable'));
@@ -112,6 +114,7 @@ export class RealtimeGateway implements OnGatewayInit {
         `Failed to re-check socket ${socket.id}; disconnecting it`,
         error instanceof Error ? error.stack : String(error),
       );
+      reportSocketError(error, 'recheck');
     }
     if (!live) socket.disconnect(true);
   }

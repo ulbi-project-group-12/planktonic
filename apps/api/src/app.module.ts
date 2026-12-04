@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { SentryModule } from '@sentry/nestjs/setup';
 import { mayReadEnvFile, ROOT_ENV_FILE } from './core/config/env-file.js';
 import { validateEnv } from './core/config/env.js';
 import { InstanceModule } from './core/instance/instance.module.js';
@@ -17,6 +18,9 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
 
 @Module({
   imports: [
+    // Names an error event by its route pattern (`GET /api/channels/:channelId`), never the raw
+    // url. The SDK itself starts in instrument.ts; without SENTRY_DSN this module does nothing.
+    SentryModule.forRoot(),
     ConfigModule.forRoot({
       isGlobal: true,
       cache: true,

@@ -2,6 +2,7 @@
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
 import { z } from 'zod';
+import { isUsableDsn } from '../errors/error-reporting.js';
 import { productNameFromFile } from '../mail/product-name.js';
 
 /** `.env.example` documents `NAME=` (empty) as "use the default", so empty means unset. */
@@ -76,6 +77,23 @@ export const envSchema = z.object({
       })
       .optional(),
   ),
+  // Error reporting (UL-176, docs/prod-compose.md "Errors"): the DSN of the GlitchTip `api`
+  // project. Empty means off. instrument.ts reads both before this schema runs; listing them here
+  // makes a DSN the SDK cannot parse (no public key, no project id) stop the api at startup
+  // instead of silently dropping every error.
+  SENTRY_DSN: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine(isUsableDsn, {
+        message: 'must be a DSN like https://<key>@<host>/<project id>',
+      })
+      .optional(),
+  ),
+  // The environment events are filed under; empty means NODE_ENV (staging and prod both run
+  // NODE_ENV=production, so the server stacks set it).
+  SENTRY_ENVIRONMENT: z.preprocess(emptyAsUnset, z.string().trim().min(1).max(64).optional()),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(

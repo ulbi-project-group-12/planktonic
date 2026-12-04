@@ -123,21 +123,23 @@ A database health ping goes controller → service → an indicator in `src/core
 `src/core/config/env.ts` validates the environment with zod at startup. A failure names the
 variable and the rule, never the value, and the process exits 1.
 
-| Variable              | Rule                                                   | Default       |
-| --------------------- | ------------------------------------------------------ | ------------- |
-| `NODE_ENV`            | `development`, `test` or `production`                  | `development` |
-| `API_PORT`            | integer 1–65535                                        | `3001`        |
-| `API_HOST`            | interface to bind; image: `0.0.0.0`                    | `127.0.0.1`   |
-| `API_METRICS_ENABLED` | `true` or `false`: metrics listener; image: `true`     | `false`       |
-| `API_METRICS_PORT`    | integer 1–65535; not `API_PORT` while metrics are on   | `9464`        |
-| `API_METRICS_HOST`    | metrics interface to bind; image: `0.0.0.0`            | `127.0.0.1`   |
-| `API_LOG_LEVEL`       | pino level name or `silent` (the default in tests)     | `info`        |
-| `API_BEHIND_TRAEFIK`  | `true` or `false`: trust one proxy's `X-Forwarded-For` | `false`       |
-| `DATABASE_URL`        | `postgres://` or `postgresql://` URL                   | required      |
-| `REDIS_URL`           | Redis connection URL (`redis://` or `rediss://`)       | required      |
-| `JWT_ACCESS_SECRET`   | at least 32 characters, signs access tokens            | required      |
-| `JWT_REFRESH_SECRET`  | at least 32 characters, not the access secret          | required      |
-| `REALTIME_DEBUG`      | `true` or `false`: diagnostic room and ping endpoint   | `false`       |
+| Variable              | Rule                                                           | Default       |
+| --------------------- | -------------------------------------------------------------- | ------------- |
+| `NODE_ENV`            | `development`, `test` or `production`                          | `development` |
+| `API_PORT`            | integer 1–65535                                                | `3001`        |
+| `API_HOST`            | interface to bind; image: `0.0.0.0`                            | `127.0.0.1`   |
+| `API_METRICS_ENABLED` | `true` or `false`: metrics listener; image: `true`             | `false`       |
+| `API_METRICS_PORT`    | integer 1–65535; not `API_PORT` while metrics are on           | `9464`        |
+| `API_METRICS_HOST`    | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`   |
+| `API_LOG_LEVEL`       | pino level name or `silent` (the default in tests)             | `info`        |
+| `API_BEHIND_TRAEFIK`  | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`       |
+| `SENTRY_DSN`          | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off           |
+| `SENTRY_ENVIRONMENT`  | environment the events are filed under                         | `NODE_ENV`    |
+| `DATABASE_URL`        | `postgres://` or `postgresql://` URL                           | required      |
+| `REDIS_URL`           | Redis connection URL (`redis://` or `rediss://`)               | required      |
+| `JWT_ACCESS_SECRET`   | at least 32 characters, signs access tokens                    | required      |
+| `JWT_REFRESH_SECRET`  | at least 32 characters, not the access secret                  | required      |
+| `REALTIME_DEBUG`      | `true` or `false`: diagnostic room and ping endpoint           | `false`       |
 
 An empty value counts as unset. In development the api reads the repo-root `.env` only, found from
 the module's location rather than the current directory, so it works however the api is started.
@@ -332,6 +334,43 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
 - A request the body parser rejects (malformed JSON, a body over the size limit) is answered
   before the logging middleware runs: it gets no `x-request-id` and no log line.
 - A failure before the logger exists (an invalid environment) is printed by Nest's text logger.
+
+## Errors
+
+Unhandled errors go to the self-hosted GlitchTip through the Sentry SDK `@sentry/nestjs`
+(UL-176, ADR-0004). `src/instrument.ts` starts the SDK; `main.ts` imports it before anything
+else, so it is set up before Nest, Express and Prisma load. It reads `SENTRY_DSN`,
+`SENTRY_ENVIRONMENT`, `NODE_ENV` and `APP_VERSION` itself, because it runs before ConfigModule:
+exported variables first, then the repo-root `.env` in development.
+
+- **In the prod stack** the stack `.env` holds `SENTRY_API_DSN` and compose passes it as
+  `SENTRY_DSN` (docs/prod-compose.md); `SENTRY_ENVIRONMENT` is shared with web.
+- **Off** without `SENTRY_DSN` and always under `NODE_ENV=test`: the SDK is never initialised and
+  every capture is a no-op.
+- **What is reported:** an error the global `ApiExceptionFilter` answers with 500 (and a 5xx
+  `http-errors` error), a non-`WsException` error of a socket handler, a startup failure, and an
+  uncaught exception or unhandled rejection of the process. `HttpException`s (404, 401, 400, the
+  deliberate 503 of disabled mail) are answers, not faults, and are not reported.
+- **Tags:** `requestId` (the same id as the request's log lines and its `x-request-id` response
+  header, so one search in Loki shows the whole request), `instanceId` (the replica, as in the
+  logs) and `context` (`http`, `ws`). The event's transaction is the route pattern,
+  `POST /api/channels/:channelId/messages`, not the URL. `environment` is `SENTRY_ENVIRONMENT` or
+  `NODE_ENV`; `release` is the image's `APP_VERSION` (the release tag).
+- **Privacy, the logs' rule (UL-169):** SDK 11 has no `sendDefaultPii`; its `dataCollection`
+  defaults collect bodies, headers, cookies and query params, so every category is switched off
+  in `src/core/errors/error-reporting.ts`. `beforeSend` (`scrubEvent`) is the second net: the
+  request keeps only its method and the URL as the logs filter it (no `token`/`X-Amz-*` param, no
+  invite token), user, breadcrumbs, extra data and frame variables are removed, and an exception
+  message keeps only its first line, at most 300 characters, with bearer values and JWTs replaced
+  by `[redacted]` (Prisma lists a call's arguments, message text among them, from line two on).
+  No breadcrumbs are recorded at all, and the console, local-variables and session integrations
+  are off.
+- **No tracing:** `tracesSampleRate` is not set. Even `0` would switch on the SDK's span
+  machinery and tracing integrations; GlitchTip needs errors only.
+- **Test:** `test/error-reporting.e2e-spec.ts` runs a Nest app with the production options and a
+  fake transport, throws from a handler with a message text body, a bearer token, a cookie and a
+  query token, and checks the sent event: `requestId` and `instanceId` present, none of those
+  values anywhere in it.
 
 ## Health endpoints
 
