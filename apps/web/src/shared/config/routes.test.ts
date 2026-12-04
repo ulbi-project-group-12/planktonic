@@ -58,6 +58,14 @@ describe('routes', () => {
     expect(routes.emailLinkSignIn()).toBe('/login/email');
     expect(routes.emailLinkSignIn('/workspaces/a')).toBe('/login/email?next=%2Fworkspaces%2Fa');
     expect(routes.emailLinkSignIn('//evil.example')).toBe('/login/email');
+  });
+
+  it('targets the api sign-in start with the same next rule, plus the flow pages', () => {
+    expect(routes.githubSignIn()).toBe('/api/auth/github');
+    expect(routes.githubSignIn('/workspaces/a')).toBe('/api/auth/github?next=%2Fworkspaces%2Fa');
+    expect(routes.githubSignIn('//evil.example')).toBe('/api/auth/github');
+    expect(routes.githubCallback()).toBe('/login/github');
+    expect(routes.linkedAccountsSettings()).toBe('/settings/linked-accounts');
     expect(routes.emailLinkLanding()).toBe('/login/link');
   });
 

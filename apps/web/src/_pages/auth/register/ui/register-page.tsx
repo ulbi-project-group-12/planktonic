@@ -1,6 +1,7 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { useTranslations } from 'next-intl';
 import { routes } from '@/shared/config';
+import { buttonClassName } from '@/shared/ui/button';
 import { Link } from '@/shared/ui/link';
 import { Typography } from '@/shared/ui/typography';
 import { RegisterForm } from './register-form';
@@ -34,6 +35,24 @@ export function RegisterPage({ next }: { next?: string } = {}) {
           </Typography>
         </div>
         <RegisterForm next={next} />
+        <div aria-hidden className="flex w-full items-center gap-3">
+          <div className="h-px flex-1 bg-line" />
+          <span className="text-body-xs leading-6 text-fg-muted">{t('register.or')}</span>
+          <div className="h-px flex-1 bg-line" />
+        </div>
+        {/* A plain anchor, never the router: the api's start route answers with a redirect
+            chain to GitHub and back, and only a full navigation can follow it. */}
+        <a
+          href={routes.githubSignIn(next)}
+          className={buttonClassName({
+            variant: 'secondary',
+            size: 'l',
+            fullWidth: true,
+            className: 'text-[15px] leading-6',
+          })}
+        >
+          {t('register.github')}
+        </a>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
           {t('register.hasAccount')}{' '}
           <Link href={routes.login(next)} className="font-bold">
