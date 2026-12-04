@@ -118,6 +118,10 @@ file: a missing one stops `up` and names the variable.
   end up inside connection URLs, so keep to letters, digits, `-` and `_`.
 - `API_LOG_LEVEL` sets the level of the api's JSON log (empty means `info`); see
   [Logs](../apps/api/README.md#logs) for the line format.
+- `SENTRY_DSN` turns on error reporting from the api to GlitchTip (empty means off), and
+  `SENTRY_ENVIRONMENT` names the stack in its events (`staging`, `production`); see
+  [Errors](../apps/api/README.md#errors). The DSN is the GlitchTip `api` project's, under
+  **Settings → Client Keys (DSN)**.
 - `STICKY_COOKIE_SECURE` is required: `false` on plain HTTP, `true` once the site is on HTTPS.
   A browser drops a `Secure` cookie on plain HTTP, and long-polling then fails.
 - Only `.env.example` (dev) and `.env.prod.example` are committed.

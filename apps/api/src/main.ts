@@ -2,9 +2,12 @@
 // code reads it from PRODUCT_NAME, which the image exports (core/mail/product-name.ts); only dev
 // and tests may import @app/config/product, a dev dependency that is not in the image.
 
+// First: the error-reporting SDK is set up before any other module is evaluated (UL-176).
+import './instrument.js';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import * as Sentry from '@sentry/nestjs';
 import { Logger as PinoAppLogger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import { configureApp } from './app.setup.js';
@@ -63,6 +66,9 @@ bootstrap().catch((error: unknown) => {
     error instanceof Error ? error.stack : undefined,
     'Bootstrap',
   );
+  // A no-op without SENTRY_DSN. The pending send keeps the process alive until it is out.
+  Sentry.captureException(error);
+  void Sentry.flush(2000);
 
   process.exitCode = 1;
 });

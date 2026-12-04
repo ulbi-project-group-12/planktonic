@@ -155,6 +155,10 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
+      # Errors to GlitchTip (UL-176, apps/api/README.md "Errors"). Empty DSN: nothing is reported.
+      # The release is the image's APP_VERSION; the environment defaults to NODE_ENV.
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
       # S3_* (endpoint http://seaweedfs:8333) join here with the files feature in Phase 7.
     depends_on:
       postgres:

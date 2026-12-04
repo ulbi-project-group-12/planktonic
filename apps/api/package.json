@@ -38,6 +38,7 @@
     "@nestjs/websockets": "catalog:",
     "@prisma/adapter-pg": "catalog:",
     "@prisma/client": "catalog:",
+    "@sentry/nestjs": "catalog:",
     "@socket.io/redis-streams-adapter": "catalog:",
     "argon2": "catalog:",
     "nestjs-pino": "catalog:",
