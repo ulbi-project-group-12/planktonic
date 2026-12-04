@@ -231,7 +231,7 @@ The api's own series (UL-173, UL-174), on every replica:
   delivery through Redis are not in it; retries and refused sends are not observed. p95 per
   replica: `histogram_quantile(0.95, sum by (le, instance) (rate(message_send_latency_seconds_bucket[5m])))`.
 
-The dashboard "App (api by instance)" (`infra/grafana/dashboards/app.json`) shows them per
+The dashboard "App by instance" (`infra/grafana/dashboards/app.json`) shows them per
 replica, with an `instance` variable: up, open connections, request rate, request p95, 5xx share,
 send p95 and send rate.
 

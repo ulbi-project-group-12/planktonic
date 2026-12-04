@@ -1,8 +1,8 @@
 {
-  "uid": "planktonic-app",
-  "title": "App (api by instance)",
+  "uid": "app-by-instance",
+  "title": "App by instance",
   "description": "UL-174: realtime connections, HTTP rate/duration/5xx and message send latency per api instance. Provisioned from infra/grafana/dashboards/app.json: edit there, not in the UI.",
-  "tags": ["planktonic", "api"],
+  "tags": ["app", "api"],
   "editable": false,
   "graphTooltip": 1,
   "refresh": "30s",
