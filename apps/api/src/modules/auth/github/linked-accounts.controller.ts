@@ -36,7 +36,7 @@ export class LinkedAccountsController {
   @ApiOperation({
     summary: 'Unlink the GitHub account',
     description:
-      'Never locks the user out: linking requires a verified address, and a verified address always signs in with an email link even without a password.',
+      'With configured mail this cannot lock the user out: linking requires a verified address, and a verified address signs in with an email link even without a password.',
     operationId: 'Auth_unlinkGithub',
   })
   @ApiZodResponse(200, 'The link is removed', GithubUnlinkResponseSchema)

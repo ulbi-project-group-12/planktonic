@@ -165,6 +165,10 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
+      # GitHub sign-in (UL-160). Unset means unavailable: the button explains instead of failing.
+      # Production needs APP_PUBLIC_URL set for the flow to start (validated at boot).
+      GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
+      GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
       # Errors to GlitchTip (UL-176, apps/api/README.md "Errors"). The stack .env holds one DSN
       # per GlitchTip project; the api's is SENTRY_API_DSN (web: SENTRY_WEB_DSN, UL-177). Empty:
       # nothing is reported. Events leave over the `edge` bridge to https://errors.<domain>; `data`

@@ -109,29 +109,63 @@ export class GithubOAuthRepository {
     providerLogin: string,
     email: string | null,
   ): Promise<LinkOutcome> {
-    return this.prisma.$transaction(async (tx) => {
-      const inserted = await insertLink(tx, userId, providerAccountId, providerLogin, email);
-      if (inserted) return { outcome: 'created', row: inserted };
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const inserted = await insertLink(tx, userId, providerAccountId, providerLogin, email);
+        if (inserted) {
+          // A deliberate re-link lifts the revocation of this account for this user.
+          await tx.externalAccountTombstone.deleteMany({
+            where: { userId, provider: GITHUB_PROVIDER, providerAccountId },
+          });
+          return { outcome: 'created', row: inserted };
+        }
 
-      const existing = await tx.externalAccount.findFirst({
-        where: { provider: GITHUB_PROVIDER, providerAccountId },
-        select: { id: true, userId: true, providerLogin: true, email: true, createdAt: true },
+        const existing = await tx.externalAccount.findFirst({
+          where: { provider: GITHUB_PROVIDER, providerAccountId },
+          select: { id: true, userId: true, providerLogin: true, email: true, createdAt: true },
+        });
+        if (existing) {
+          return existing.userId === userId
+            ? { outcome: 'exists', row: existing }
+            : { outcome: 'taken' };
+        }
+
+        // Nothing holds this account, so the conflict was (user_id, provider): the user is
+        // switching from another GitHub account. Replace it — they proved this session and the
+        // new account, and the settings screen offers unlinking anyway. The replaced account is
+        // tombstoned like an explicit unlink: it must not silently sign in again either.
+        const removed = await tx.externalAccount.findFirst({
+          where: { userId, provider: GITHUB_PROVIDER },
+          select: { providerAccountId: true },
+        });
+        await tx.externalAccount.deleteMany({ where: { userId, provider: GITHUB_PROVIDER } });
+        if (removed) {
+          await upsertTombstone(tx, userId, removed.providerAccountId);
+        }
+        const replaced = await insertLink(tx, userId, providerAccountId, providerLogin, email);
+        if (!replaced) {
+          // A once-in-a-career race (the account was linked elsewhere mid-transaction): throwing
+          // rolls the delete back — the answer "taken" must not cost the user their old link.
+          throw new ReplacementConflictError();
+        }
+        await tx.externalAccountTombstone.deleteMany({
+          where: { userId, provider: GITHUB_PROVIDER, providerAccountId },
+        });
+        return { outcome: 'created', row: replaced };
       });
-      if (existing) {
-        return existing.userId === userId
-          ? { outcome: 'exists', row: existing }
-          : { outcome: 'taken' };
-      }
+    } catch (error) {
+      if (error instanceof ReplacementConflictError) return { outcome: 'taken' };
+      throw error;
+    }
+  }
 
-      // Nothing holds this account, so the conflict was (user_id, provider): the user is
-      // switching from another GitHub account. Replace it — they proved this session and the
-      // new account, and the settings screen offers unlinking anyway.
-      await tx.externalAccount.deleteMany({ where: { userId, provider: GITHUB_PROVIDER } });
-      const replaced = await insertLink(tx, userId, providerAccountId, providerLogin, email);
-      // A once-in-a-career race (the account was linked elsewhere mid-transaction) is reported
-      // as taken: safe, and a retry gives a clean answer.
-      return replaced ? { outcome: 'created', row: replaced } : { outcome: 'taken' };
+  /** The revocation marker of an unlinked account: must this GitHub identity not auto-sign-in. */
+  async findTombstone(userId: string, providerAccountId: string): Promise<boolean> {
+    const row = await this.prisma.externalAccountTombstone.findFirst({
+      where: { userId, provider: GITHUB_PROVIDER, providerAccountId },
+      select: { userId: true },
     });
+    return row !== null;
   }
 
   /** Every linked account of the user, newest first — the settings screen's list. */
@@ -143,16 +177,38 @@ export class GithubOAuthRepository {
     });
   }
 
-  /** Removes the user's link for the provider; false when there was none. */
+  /**
+   * Removes the user's link for the provider; false when there was none. The unlink is a
+   * revocation, so the removed account is tombstoned in the same transaction: the verified-email
+   * auto-link must not silently restore it at the next GitHub sign-in — re-linking is always
+   * possible, but only as a deliberate act in the settings, which lifts the tombstone.
+   */
   async deleteLink(userId: string): Promise<boolean> {
-    const { count } = await this.prisma.externalAccount.deleteMany({
-      where: { userId, provider: GITHUB_PROVIDER },
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.externalAccount.findFirst({
+        where: { userId, provider: GITHUB_PROVIDER },
+        select: { providerAccountId: true },
+      });
+      if (!existing) return false;
+      await tx.externalAccount.deleteMany({ where: { userId, provider: GITHUB_PROVIDER } });
+      await upsertTombstone(tx, userId, existing.providerAccountId);
+      return true;
     });
-    return count > 0;
   }
 }
 
+/** Marker for the replacement race inside upsertLink: thrown to force the rollback. */
+class ReplacementConflictError extends Error {}
+
 type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+
+/** The revocation is idempotent: unlinking twice, or a replacement over a tombstone, changes nothing. */
+async function upsertTombstone(tx: Tx, userId: string, providerAccountId: string): Promise<void> {
+  await tx.$executeRaw`
+    INSERT INTO external_account_tombstones (user_id, provider, provider_account_id)
+    VALUES (${userId}::uuid, ${GITHUB_PROVIDER}, ${providerAccountId})
+    ON CONFLICT DO NOTHING`;
+}
 
 /** INSERT that swallows either unique conflict; the caller inspects what happened. */
 async function insertLink(

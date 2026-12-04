@@ -77,7 +77,7 @@ describe('LinkedAccountsPage', () => {
 
     // The confirmation explains the email-link fallback before the destructive button.
     expect(await screen.findByText('Unlink the GitHub account?')).toBeInTheDocument();
-    expect(screen.getByText(/email-link sign-in always works/)).toBeInTheDocument();
+    expect(screen.getByText(/sign in with a link sent to your address/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Unlink' }));
 
     await waitFor(() => {

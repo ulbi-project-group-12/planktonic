@@ -22,3 +22,19 @@ model ExternalAccount {
   @@unique([userId, provider])
   @@map("external_accounts")
 }
+
+// The revocation marker of an unlinked provider account (UL-160 review): while a row exists,
+// the sign-in's verified-email auto-link refuses this provider account for this user. Rows are
+// written together with the unlink (or the replacement of one account by another) and deleted
+// when the user deliberately re-links the account in the settings.
+model ExternalAccountTombstone {
+  userId            String   @map("user_id") @db.Uuid
+  provider          String
+  providerAccountId String   @map("provider_account_id")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, provider, providerAccountId])
+  @@map("external_account_tombstones")
+}

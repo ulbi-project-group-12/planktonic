@@ -38,11 +38,16 @@ import { CurrentUser } from '../decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth.request.js';
 import { refreshCookieValue } from '../session/session.cookie.js';
 import { safeNextPath } from '../email-link/next-path.js';
-import { parseOauthNonceCookie } from './github.secrets.js';
+import { clearOauthNonceCookie, parseOauthNonceCookie } from './github.secrets.js';
 import { GithubOAuthService } from './github.service.js';
 
 interface HeaderRequest {
-  headers: { 'user-agent'?: string; 'accept-language'?: string; cookie?: string };
+  headers: {
+    'user-agent'?: string;
+    'accept-language'?: string;
+    cookie?: string;
+    host?: string;
+  };
 }
 
 interface FlowResponse {
@@ -82,8 +87,12 @@ export class GithubController {
   /** Error redirects of the GET chain are absolute, like the service's: the api may be
    *  reached on its own host in development, where a relative target would strand the browser. */
   private doneRedirect(code: string): string {
+    return `${this.appUrl()}/login/github#error=${code}`;
+  }
+
+  private appUrl(): string {
     const APP_PUBLIC_URL = this.config.get('APP_PUBLIC_URL', { infer: true });
-    return `${appPublicUrl({ APP_PUBLIC_URL })}/login/github#error=${code}`;
+    return appPublicUrl({ APP_PUBLIC_URL });
   }
 
   @Get()
@@ -100,6 +109,24 @@ export class GithubController {
     @Req() request: HeaderRequest,
     @Res() response: FlowResponse,
   ): Promise<void> {
+    // The flow binds the browser with a host-only cookie and ends on the canonical app host
+    // (the redirect_uri registered at GitHub), so it must also *start* there: a deployment that
+    // serves the app on two hosts would otherwise set the nonce on one host and check it on
+    // the other. A start on any other host is first moved to the canonical one — no state is
+    // spent, no cookie is set — and only that second, same-host pass begins the real flow.
+    const appUrl = this.appUrl();
+    const canonicalHost = new URL(appUrl).host;
+    const requestHost = request.headers.host?.split(':')[0];
+    const canonicalName = canonicalHost.split(':')[0];
+    if (
+      this.config.get('APP_PUBLIC_URL', { infer: true }) !== undefined &&
+      requestHost !== undefined &&
+      requestHost !== canonicalName
+    ) {
+      const query = next ? `?next=${encodeURIComponent(next)}` : '';
+      response.redirect(302, `${appUrl}/api/auth/github${query}`);
+      return;
+    }
     const locale = requestLocale(request.headers['accept-language']);
     let flow;
     try {
@@ -107,6 +134,12 @@ export class GithubController {
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         response.redirect(302, this.doneRedirect('auth.too_many_github_requests'));
+        return;
+      }
+      // A dead Redis must not end a browser navigation in a JSON error: same treatment as an
+      // unconfigured OAuth — the landing page explains.
+      if (error instanceof HttpException && error.getStatus() === 503) {
+        response.redirect(302, this.doneRedirect('auth.github_unavailable'));
         return;
       }
       throw error;
@@ -134,7 +167,7 @@ export class GithubController {
     @Req() request: HeaderRequest,
     @Res() response: FlowResponse,
   ): Promise<void> {
-    const nonce = parseOauthNonceCookie(request.headers.cookie);
+    const nonce = state ? parseOauthNonceCookie(request.headers.cookie, state) : undefined;
     const result = await this.service.handleCallback({ code, state, error }, nonce);
     response.setHeader('Set-Cookie', result.cookies);
     response.redirect(302, result.redirectUrl);
@@ -164,14 +197,18 @@ export class GithubController {
     @Res({ passthrough: true }) response: FlowResponse,
   ): Promise<GithubCompleteResponse> {
     return withRetryAfter(response, async () => {
-      const { accessToken, refreshToken, next } = await this.service.completeLogin(
+      const { accessToken, refreshToken, next, cookieState } = await this.service.completeLogin(
         body.ticket,
+        request.headers.cookie,
         request.headers['user-agent'],
         requestLocale(request.headers['accept-language']),
         ip,
       );
       const secure = process.env.NODE_ENV === 'production';
-      response.setHeader('Set-Cookie', refreshCookieValue(refreshToken, secure));
+      response.setHeader('Set-Cookie', [
+        refreshCookieValue(refreshToken, secure),
+        clearOauthNonceCookie(cookieState, secure),
+      ]);
       return next ? { accessToken, next } : { accessToken };
     });
   }
@@ -232,8 +269,19 @@ export class GithubController {
     @Body({ schema: GithubLinkCompleteRequestSchema }) body: GithubLinkCompleteRequest,
     @CurrentUser() user: AuthenticatedUser,
     @Ip() ip: string,
+    @Req() request: HeaderRequest,
     @Res({ passthrough: true }) response: FlowResponse,
   ) {
-    return withRetryAfter(response, () => this.service.completeLink(body.ticket, user.id, ip));
+    return withRetryAfter(response, async () => {
+      const linked = await this.service.completeLink(
+        body.ticket,
+        user.id,
+        request.headers.cookie,
+        ip,
+      );
+      const secure = process.env.NODE_ENV === 'production';
+      response.setHeader('Set-Cookie', clearOauthNonceCookie(linked.cookieState, secure));
+      return linked.account;
+    });
   }
 }

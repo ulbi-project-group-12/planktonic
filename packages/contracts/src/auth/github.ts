@@ -24,6 +24,7 @@ export const GITHUB_OAUTH_ERROR_CODES = [
   'auth.github_upstream',
   'auth.github_no_verified_email',
   'auth.github_email_unverified',
+  'auth.github_unlinked',
   'auth.github_account_taken',
   'auth.too_many_github_requests',
   'auth.unauthorized',

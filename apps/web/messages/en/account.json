@@ -79,7 +79,7 @@
     },
     "confirmUnlink": {
       "title": "Unlink the GitHub account?",
-      "body": "You will no longer be able to sign in with it. Your email stays confirmed, so the email-link sign-in always works — even if you have no password.",
+      "body": "You can link it again at any time. As long as email sign-in works on this server, you can also sign in with a link sent to your address — even without a password.",
       "submit": "Unlink"
     },
     "errors": {

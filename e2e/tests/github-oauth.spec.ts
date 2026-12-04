@@ -38,7 +38,26 @@ test('following the button leaves the login screen (or explains, with no secrets
   await page.goto('/login');
   await page.getByRole('link', { name: t('auth.login.github') }).click();
 
-  // Two correct outcomes: github.com when the server knows the OAuth app, or the done page's
-  // error fragment when it does not. Anything else (a dead JSON page, a crash) fails the test.
-  await expect(page).toHaveURL(/github\.com\/login\/oauth\/authorize|\/login\/github#error=/);
+  // With the OAuth app configured the browser lands on GitHub — done. Without it the api sends
+  // the flow back to the done page, which strips the error fragment as it reads it: assert the
+  // stable outcome — the page itself and its visible explanation — not the transient fragment.
+  if (
+    (
+      await page
+        .waitForURL(/github\.com\/login\/oauth\/authorize|\/login\/github/)
+        .then(() => page.url())
+        .catch(() => '')
+    ).includes('github.com/login')
+  ) {
+    return;
+  }
+  await expect(page).toHaveURL(/\/login\/github/);
+  await expect(
+    page
+      .getByRole('heading', { name: t('auth.github.landing.title', { product: '.*' }), level: 1 })
+      .or(page.locator('main')),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: t('auth.github.landing.backToLogin') }),
+  ).toBeVisible();
 });

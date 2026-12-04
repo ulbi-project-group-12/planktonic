@@ -57,6 +57,7 @@ const repository = {
   upsertLink: vi.fn(),
   listLinks: vi.fn(),
   deleteLink: vi.fn(),
+  findTombstone: vi.fn(),
 };
 
 let app: INestApplication | undefined;
@@ -114,6 +115,7 @@ beforeEach(() => {
   repository.findLinkWithUser.mockResolvedValue(null);
   repository.findActiveUserByEmail.mockResolvedValue(null);
   repository.createUserWithLink.mockResolvedValue({ id: 'new-user-id' });
+  repository.findTombstone.mockResolvedValue(false);
 });
 
 afterAll(async () => {
@@ -139,7 +141,7 @@ async function beginFlow(next?: string): Promise<{ state: string; cookie: string
   const state = new URL(location).searchParams.get('state') ?? '';
   const cookie = (response.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
   expect(state).toHaveLength(43);
-  expect(cookie).toContain('oauth_github_nonce=');
+  expect(cookie).toContain(`oauth_github_nonce_${state}=`);
   return { state, cookie };
 }
 
@@ -202,31 +204,52 @@ describe('the full circle of a new user', () => {
     const ticket = /#ticket=(.{43})$/.exec(location)?.[1];
     expect(ticket).toBeTruthy();
     expect(location.startsWith('http://localhost:3000/login/github#ticket=')).toBe(true);
-    // The nonce cookie is cleared with the callback.
-    expect(callback.headers.get('set-cookie')).toContain('Max-Age=0');
+    // The nonce cookie survives the callback: the completion still proves the browser with it.
+    expect(callback.headers.get('set-cookie') ?? '').not.toContain('Max-Age=0');
 
     const complete = await fetch(`${baseUrl}/api/auth/github/complete`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', cookie },
       body: JSON.stringify({ ticket }),
     });
     expect(complete.status).toBe(200);
     const body = GithubCompleteResponseSchema.parse(await complete.json());
     expect(body.next).toBe('/invite/abc');
     expect(body.accessToken.length).toBeGreaterThan(20);
-    // The ordinary UL-141 session cookie, scoped to the auth routes.
-    const sessionCookie = complete.headers.get('set-cookie') ?? '';
-    expect(sessionCookie).toContain('refresh_token=');
-    expect(sessionCookie).toContain('Path=/api/auth');
+    // The ordinary UL-141 session cookie, scoped to the auth routes — and the flow's cookie cleared.
+    const setCookies = complete.headers.getSetCookie().join('\n');
+    expect(setCookies).toContain('refresh_token=');
+    expect(setCookies).toContain('Path=/api/auth');
+    expect(setCookies).toContain(`oauth_github_nonce_${state}=`);
+    expect(setCookies).toContain('Max-Age=0');
 
     // Single use: spending the ticket again is a 400.
     const replay = await fetch(`${baseUrl}/api/auth/github/complete`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', cookie },
       body: JSON.stringify({ ticket }),
     });
     expect(replay.status).toBe(400);
     expect(((await replay.json()) as { code: string }).code).toBe('auth.github_ticket_invalid');
+  });
+
+  it('refuses the ticket spent in a browser without the nonce cookie — login CSRF', async () => {
+    // The attacker finishes their own GitHub authorization and hands the victim the ticket
+    // link. The victim's browser auto-spends it — but carries no cookie of the attacker's
+    // flow, so there is no session: the ticket alone must never sign anyone in.
+    const { state, cookie } = await beginFlow();
+    const callback = await get(`/api/auth/github/callback?code=c&state=${state}`, cookie);
+    const ticket = /#ticket=(.{43})$/.exec(callback.headers.get('location') ?? '')?.[1];
+    expect(ticket).toBeTruthy();
+
+    const victim = await fetch(`${baseUrl}/api/auth/github/complete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket }),
+    });
+
+    expect(victim.status).toBe(400);
+    expect(((await victim.json()) as { code: string }).code).toBe('auth.github_ticket_invalid');
   });
 
   it('creates the account with the verified email', async () => {

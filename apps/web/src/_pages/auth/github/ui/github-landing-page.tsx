@@ -60,8 +60,13 @@ export function GithubLandingPage() {
     const spend = async () => {
       try {
         const result = await complete.mutateAsync({ ticket: fragment.ticket });
-        // A sign-out in another tab won the race: this tab has no session, so nothing to go to.
-        if (!result.accepted || !isActive()) return;
+        // A sign-out in another tab won the race: this tab has no session, so there is nothing
+        // to go to — but an endless spinner is no answer either, so the page starts over.
+        if (!isActive()) return;
+        if (!result.accepted) {
+          router.push(routes.login());
+          return;
+        }
         const destination = await destinationAfterSignIn(queryClient, result.next);
         if (isActive()) router.push(destination);
       } catch (error) {
