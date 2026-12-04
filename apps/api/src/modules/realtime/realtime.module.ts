@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { AccessModule } from '../../core/access/access.module.js';
+import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
 import { RedisConnectionLifecycle } from '../../core/realtime/redis-connection.lifecycle.js';
@@ -14,7 +15,7 @@ import { RealtimeService } from './realtime.service.js';
  */
 @Global()
 @Module({
-  imports: [AccessModule, AuthModule],
+  imports: [AccessModule, AuthModule, MetricsModule],
   controllers: [RealtimeDebugController],
   providers: [
     RealtimeGateway,

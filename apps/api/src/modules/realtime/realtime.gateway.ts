@@ -10,6 +10,7 @@ import {
   SocketHandshakeAuth,
 } from '@app/contracts';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
+import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { DEBUG_ROOM, RealtimeService } from './realtime.service.js';
@@ -50,6 +51,7 @@ export class RealtimeGateway implements OnGatewayInit {
   constructor(
     private readonly realtime: RealtimeService,
     private readonly verifier: AccessTokenVerifier,
+    private readonly metrics: MetricsService,
   ) {}
 
   afterInit(server: Server): void {
@@ -81,7 +83,20 @@ export class RealtimeGateway implements OnGatewayInit {
     // up there. So the session is checked once more here, after registration: a revocation that
     // committed before this check is caught by it, one that commits later finds the socket.
     server.on('connection', (socket: AppSocket) => {
+      this.countConnection(socket);
       void this.confirm(socket);
+    });
+  }
+
+  /**
+   * `ws_connections` (MetricsService): only admitted sockets reach `connection`, so a refused
+   * handshake is never counted, and every counted socket emits `disconnect` exactly once, also when
+   * the server drops it (`confirm`, a revoked session) or shuts down.
+   */
+  private countConnection(socket: AppSocket): void {
+    this.metrics.wsConnections.inc();
+    socket.once('disconnect', () => {
+      this.metrics.wsConnections.dec();
     });
   }
 

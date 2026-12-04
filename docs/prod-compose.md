@@ -200,7 +200,7 @@ listener.
 | `node`         | `node-exporter` | The host: CPU, memory, disks, filesystems, load.            |
 | `cadvisor`     | `cadvisor`      | Every container: CPU, memory, network, disk I/O, OOM kills. |
 | `traefik`      | `traefik`       | Requests per router and service (entrypoint 8082).          |
-| `api`          | `api`           | Node.js runtime and HTTP durations of every api replica.    |
+| `api`          | `api`           | Node.js runtime, HTTP durations, sockets and send latency.  |
 
 - **Discovery.** Prometheus lists this project's containers through the Docker API and scrapes
   those labelled `prometheus.job` and `prometheus.port` (optionally `prometheus.path`). A new
@@ -218,6 +218,22 @@ listener.
   the internal network `metrics`; the exporters sit with Prometheus on the internal network
   `exporters`, out of the api's reach. Neither network has a route out. A process on the
   server itself can still reach the containers' addresses; the tunnel below relies on it.
+
+The api's own series (UL-173, UL-174), on every replica:
+
+- `http_request_duration_seconds` (histogram; `method`, `route` template, `status`): every
+  HTTP response except Socket.IO's. Its `_count` is the request rate.
+- `ws_connections` (gauge, no labels): Socket.IO connections the replica holds now. When a
+  replica dies nothing lowers it; its series goes stale and `up{instance="..."} == 0`, so read a
+  line that ends together with `up`, not as zero connections.
+- `message_send_latency_seconds` (histogram, no labels): server-side time of a new message, from
+  the send reaching the service to the commit and the `message:new` emit. Network time and the
+  delivery through Redis are not in it; retries and refused sends are not observed. p95 per
+  replica: `histogram_quantile(0.95, sum by (le, instance) (rate(message_send_latency_seconds_bucket[5m])))`.
+
+The dashboard "App (api by instance)" (`infra/grafana/dashboards/app.json`) shows them per
+replica, with an `instance` variable: up, open connections, request rate, request p95, 5xx share,
+send p95 and send rate.
 
 `scripts/check-metrics.sh` asks Prometheus from inside its container and exits 0 only when
 every target is UP, `EXPECTED_API_REPLICAS` (default 2) api replicas are scraped as separate
