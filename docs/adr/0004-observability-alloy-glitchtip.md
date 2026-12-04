@@ -35,8 +35,14 @@ to record the decision here instead; the research behind it is in the lead's rep
 - A reviewer checking the ТЗ against the stack sees «promtail» → Alloy; this ADR is the link to give.
 - Alloy's own metrics differ from Promtail's, so community «Promtail» dashboards don't apply; Grafana
   provisioning (UL-172) uses Loki/Alloy dashboards.
-- Alloy needs read-only access to the Docker socket (log discovery) and a persistent `--storage.path`
-  for its positions file, or logs are re-ingested after a restart.
+- Alloy needs the Docker socket (container discovery and log reading). Mounting it `:ro` only
+  protects the socket file: the Docker API behind it stays fully usable, so a compromised Alloy
+  could read every container's environment and start containers. This is the same accepted gap as
+  Traefik, Prometheus and cAdvisor ([prod-compose.md, «Known gaps»](../prod-compose.md#known-gaps)):
+  Alloy is not reachable from outside, and the planned socket proxy limited to read-only container
+  queries will serve it too. UL-170 lists Alloy in that section.
+- Alloy needs a persistent `--storage.path` for its positions file, or logs are re-ingested after a
+  restart.
 - GlitchTip implements the Sentry ingest API but not every Sentry product feature (performance,
   replays); UL-176/UL-177 rely only on error events, releases and source maps.
 
