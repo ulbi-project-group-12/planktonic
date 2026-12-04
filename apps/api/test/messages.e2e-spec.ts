@@ -22,6 +22,7 @@ const USER = {
 };
 const create = vi.fn().mockResolvedValue({ message: { id: 'created' }, created: true });
 const list = vi.fn().mockResolvedValue({ messages: [], hasMore: false });
+const update = vi.fn().mockResolvedValue({ id: 'updated' });
 
 let app: INestApplication;
 let baseUrl: string;
@@ -30,7 +31,7 @@ beforeAll(async () => {
   const moduleRef = await Test.createTestingModule({
     controllers: [MessagesController],
     providers: [
-      { provide: MessagesService, useValue: { create, list } },
+      { provide: MessagesService, useValue: { create, list, update } },
       {
         provide: APP_GUARD,
         useValue: {
@@ -54,6 +55,14 @@ afterAll(async () => {
 function post(path: string, body: unknown) {
   return fetch(`${baseUrl}${path}`, {
     method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function patch(path: string, body: unknown) {
+  return fetch(`${baseUrl}${path}`, {
+    method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
@@ -159,5 +168,60 @@ describe('GET /api/channels/:channelId/messages query validation', () => {
     const response = await get(query);
     expect(response.status).toBe(400);
     expect(list).not.toHaveBeenCalled();
+  });
+});
+
+const MESSAGE = '019a8f00-0000-7000-8000-000000000003';
+
+describe('PATCH /api/channels/:channelId/messages/:messageId validation', () => {
+  it('returns 200 for a valid body', async () => {
+    update.mockClear();
+    const response = await patch(`/api/channels/${CHANNEL}/messages/${MESSAGE}`, {
+      body: 'edited',
+      version: 1,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ id: 'updated' });
+    expect(update).toHaveBeenCalledWith(CHANNEL, MESSAGE, USER.id, 'edited', 1);
+  });
+
+  it.each([
+    {},
+    { body: 'edited' },
+    { version: 1 },
+    { body: '', version: 1 },
+    { body: 'edited', version: '1' },
+    { body: 'edited', version: 0 },
+    { body: 1, version: 1 },
+    { body: 'x'.repeat(4001), version: 1 },
+  ])('returns 400 for body %j', async (body) => {
+    const response = await patch(`/api/channels/${CHANNEL}/messages/${MESSAGE}`, body);
+    expect(response.status).toBe(400);
+  });
+
+  it('returns 400 with a channelId issue for a non-uuid channel id', async () => {
+    const response = await patch('/api/channels/nope/messages/' + MESSAGE, {
+      body: 'edited',
+      version: 1,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      statusCode: 400,
+      message: 'Validation failed',
+      issues: [{ path: 'channelId' }],
+    });
+  });
+
+  it('returns 400 with a messageId issue for a non-uuid message id', async () => {
+    const response = await patch(`/api/channels/${CHANNEL}/messages/nope`, {
+      body: 'edited',
+      version: 1,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      statusCode: 400,
+      message: 'Validation failed',
+      issues: [{ path: 'messageId' }],
+    });
   });
 });

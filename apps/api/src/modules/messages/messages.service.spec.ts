@@ -20,6 +20,8 @@ const row: MessageRow = {
   clientMsgId: KEY,
   body: 'hello',
   createdAt: new Date('2026-11-16T10:00:00.000Z'),
+  editedAt: null,
+  version: 1,
 };
 
 const publish = vi.fn();
@@ -84,6 +86,8 @@ describe('MessagesService', () => {
         clientMsgId: KEY,
         body: 'hello',
         createdAt: '2026-11-16T10:00:00.000Z',
+        version: 1,
+        editedAt: null,
       },
       created: true,
     });
@@ -372,4 +376,94 @@ describe('MessagesService', () => {
       expect(publish).not.toHaveBeenCalled();
     },
   );
+
+  describe('update', () => {
+    const updatedRow: MessageRow = {
+      ...row,
+      body: 'edited',
+      version: 2,
+      editedAt: new Date('2026-11-16T12:00:00.000Z'),
+    };
+
+    it('returns the updated message when the repository reports success', async () => {
+      const update = vi.fn().mockResolvedValue(updatedRow);
+      const service = await setup({ update });
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).resolves.toEqual({
+        id: row.id,
+        seq: '7',
+        channelId: CHANNEL,
+        authorId: AUTHOR,
+        clientMsgId: KEY,
+        body: 'edited',
+        createdAt: '2026-11-16T10:00:00.000Z',
+        version: 2,
+        editedAt: '2026-11-16T12:00:00.000Z',
+      });
+      expect(update).toHaveBeenCalledWith(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        'edited',
+        1,
+        expect.any(Function),
+      );
+    });
+
+    it('forwards the in-transaction send check to the access service', async () => {
+      const update = vi.fn().mockResolvedValue(updatedRow);
+      const service = await setup({ update });
+
+      await service.update(CHANNEL, row.id, AUTHOR, 'edited', 1);
+      const passedChecker = update.mock.calls[0]?.[5] as (facts: unknown) => boolean;
+      passedChecker({});
+      expect(canSendMessageFacts).toHaveBeenCalled();
+    });
+
+    it('throws 403 when the channel denies editing (archived or no write access)', async () => {
+      const service = await setup({}, { can: vi.fn().mockResolvedValue(false) });
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('throws 404 when the repository cannot find the message', async () => {
+      const update = vi.fn().mockResolvedValue('not_found');
+      const service = await setup({ update });
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it('throws 403 when the message belongs to someone else', async () => {
+      const update = vi.fn().mockResolvedValue('forbidden');
+      const service = await setup({ update });
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('throws 409 when the version is stale', async () => {
+      const update = vi.fn().mockResolvedValue('conflict');
+      const service = await setup({ update });
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    });
+
+    it('propagates 404 for a channel the caller cannot read', async () => {
+      const access = {
+        assertCanRead: vi.fn().mockRejectedValue(new NotFoundException('Channel not found')),
+      };
+      const service = await setup({}, access);
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
 });

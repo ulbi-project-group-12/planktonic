@@ -25,11 +25,12 @@ describe('Textarea', () => {
     expect(textarea).toHaveValue('Привет');
   });
 
-  it('shows an error message, links it and sets aria-invalid', () => {
+  it('shows an error message, links it, sets aria-invalid and role alert', () => {
     render(<Textarea label="Описание" status="error" message="Текст слишком короткий" />);
     const textarea = screen.getByLabelText('Описание');
     expect(textarea).toHaveAttribute('aria-invalid', 'true');
     expect(textarea).toHaveAccessibleDescription('Текст слишком короткий');
+    expect(screen.getByRole('alert')).toHaveTextContent('Текст слишком короткий');
   });
 
   it('links the hint to the field', () => {

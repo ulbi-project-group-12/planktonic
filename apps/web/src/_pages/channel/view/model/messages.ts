@@ -10,12 +10,14 @@ import {
 } from '@app/contracts';
 import {
   type AppSocket,
+  getApiErrorCode,
   getMessagesListQueryKey,
   getSocket,
   type MessagesList200,
   messagesList,
   useMessagesCreate,
   useMessagesList,
+  useMessagesUpdate,
 } from '@/shared/api';
 import { clearSentChannelDraft } from './composer-drafts';
 
@@ -184,6 +186,36 @@ export function useSendMessage(channelId: string) {
       onSuccess: (message, variables) => {
         applyMessage(queryClient, channelId, message);
         clearSentChannelDraft(channelId, variables.data.clientMsgId);
+      },
+    },
+  });
+}
+
+/**
+ * Edits one of the caller's own messages. On success the cached newest page is patched in place:
+ * only the matching message is replaced by the canonical response, order and `hasMore` stay.
+ * On a version conflict the page is invalidated so a background refetch updates the rest of the
+ * feed, but the editor keeps its local draft.
+ */
+export function useEditMessage(channelId: string) {
+  const queryClient = useQueryClient();
+  return useMessagesUpdate({
+    mutation: {
+      onSuccess: (message) => {
+        const queryKey = messagesQueryKey(channelId);
+        queryClient.setQueryData<MessagesList200>(queryKey, (current) => {
+          if (!current) return current;
+          const index = current.messages.findIndex((item) => item.id === message.id);
+          if (index === -1) return current;
+          const next = [...current.messages];
+          next[index] = message;
+          return { ...current, messages: next };
+        });
+      },
+      onError: (error) => {
+        if (getApiErrorCode(error)?.code === 'message.version_conflict') {
+          void queryClient.invalidateQueries({ queryKey: messagesQueryKey(channelId) });
+        }
       },
     },
   });

@@ -24,6 +24,8 @@ function msg(seq: number | string, body = `m${String(seq)}`): MessageResponse {
     clientMsgId: `019a8f00-0000-7000-8000-${n}`,
     body,
     createdAt: '2026-11-18T10:00:00.000Z',
+    version: 1,
+    editedAt: null,
   };
 }
 

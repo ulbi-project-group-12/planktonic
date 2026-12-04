@@ -17,6 +17,8 @@ const MESSAGE: MessageResponse = {
   clientMsgId: '01900000-0000-7000-9000-000000000001',
   body: 'hello',
   createdAt: '2026-11-18T12:00:00.000Z',
+  version: 1,
+  editedAt: null,
 };
 
 const PAYLOAD = { clientMsgId: MESSAGE.clientMsgId, body: 'hello' };
