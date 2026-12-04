@@ -34,6 +34,11 @@ import {
   type FeedRow,
   type SendAnnouncement,
 } from './outgoing-messages';
+import {
+  addPendingChannelSend,
+  confirmPendingChannelSend,
+  failPendingChannelSend,
+} from './composer-drafts';
 
 /** The simple channel page of UL-183 shows the newest fifty messages. */
 export const CHANNEL_MESSAGES_LIMIT = 50;
@@ -215,12 +220,14 @@ export function useSendMessage(channelId: string) {
         const { clientMsgId, body } = variables.data;
         await queryClient.cancelQueries({ queryKey });
         const previous = queryClient.getQueryData<ChannelFeedPage>(queryKey);
+        const createdAt = Date.now();
+        addPendingChannelSend(channelId, { clientMsgId, body, createdAt, status: 'pending' });
         queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) => {
           if (!current) {
             return {
               messages: [],
               hasMore: false,
-              outgoing: [{ clientMsgId, body, createdAt: Date.now(), status: 'pending' }],
+              outgoing: [{ clientMsgId, body, createdAt, status: 'pending' }],
             };
           }
           return {
@@ -228,13 +235,20 @@ export function useSendMessage(channelId: string) {
             outgoing: addPendingOutgoing(current.outgoing, clientMsgId, body),
           };
         });
+        // If this was the first load of the channel, the cancelled in-flight read may never resolve,
+        // so start a fresh fetch so history is loaded even if the send later fails.
+        if (!previous) {
+          void queryClient.invalidateQueries({ queryKey });
+        }
         return previous;
       },
       onSuccess: (message) => {
         applyMessage(queryClient, channelId, message);
+        confirmPendingChannelSend(channelId, message.clientMsgId);
       },
       onError: (error, variables) => {
         const failure = classifySendError(error);
+        failPendingChannelSend(channelId, variables.data.clientMsgId, failure);
         queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) => {
           if (!current) return current;
           return {
@@ -248,7 +262,7 @@ export function useSendMessage(channelId: string) {
 }
 
 export { sendAnnouncement, type SendAnnouncement };
-export { type FeedRow, type OutgoingMessage } from './outgoing-messages';
+export { buildFeedRows, keyOf, type FeedRow, type OutgoingMessage } from './outgoing-messages';
 
 /** The rows shown in the feed: confirmed messages followed by outgoing rows. */
 export function useChannelFeedRows(channelId: string): readonly FeedRow[] {

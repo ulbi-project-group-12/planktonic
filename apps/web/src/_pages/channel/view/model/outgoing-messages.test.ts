@@ -112,11 +112,22 @@ describe('failOutgoing', () => {
 });
 
 describe('buildFeedRows', () => {
-  it('places confirmed rows before outgoing rows', () => {
-    const conf = [confirmed('msg-1', OTHER_ID)];
+  function confirmedAt(id: string, clientMsgId: string, createdAt: number): MessageResponse {
+    return { ...confirmed(id, clientMsgId), createdAt: new Date(createdAt).toISOString() };
+  }
+
+  it('places earlier confirmed rows before later outgoing rows', () => {
+    const conf = [confirmedAt('msg-1', OTHER_ID, 1)];
     const outgoing = [pending(CLIENT_MSG_ID, 'hi', 2)];
     const rows = buildFeedRows(conf, outgoing);
     expect(rows.map((row) => row.key)).toEqual(['msg-1', `unsent:${CLIENT_MSG_ID}`]);
+  });
+
+  it('places earlier outgoing rows before later confirmed rows', () => {
+    const outgoing = [pending(CLIENT_MSG_ID, 'hi', 1)];
+    const conf = [confirmedAt('msg-1', OTHER_ID, 2)];
+    const rows = buildFeedRows(conf, outgoing);
+    expect(rows.map((row) => row.key)).toEqual([`unsent:${CLIENT_MSG_ID}`, 'msg-1']);
   });
 
   it('keeps outgoing rows in send order', () => {

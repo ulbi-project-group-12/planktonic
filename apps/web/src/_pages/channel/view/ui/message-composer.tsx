@@ -7,8 +7,9 @@ import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { cn, uuidv7 } from '@/shared/lib';
 import { Button } from '@/shared/ui';
 import {
+  addPendingChannelSend,
   clearChannelClientMsgId,
-  clearSubmittedChannelDraft,
+  confirmPendingChannelSend,
   setChannelClientMsgId,
   setChannelDraft,
   useChannelClientMsgId,
@@ -98,8 +99,18 @@ export function MessageComposer({
       setChannelClientMsgId(channelId, clientMsgId);
     }
     const body = draft;
-    send.mutate({ channelId, data: { clientMsgId, body } });
-    clearSubmittedChannelDraft(channelId, clientMsgId);
+    const createdAt = Date.now();
+    send.mutate(
+      { channelId, data: { clientMsgId, body } },
+      {
+        onSuccess: () => {
+          confirmPendingChannelSend(channelId, clientMsgId);
+        },
+      },
+    );
+    addPendingChannelSend(channelId, { clientMsgId, body, createdAt, status: 'pending' });
+    setChannelDraft(channelId, '');
+    clearChannelClientMsgId(channelId);
     onSend?.();
   };
 

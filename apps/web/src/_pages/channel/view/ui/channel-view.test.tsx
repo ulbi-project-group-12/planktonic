@@ -912,12 +912,14 @@ describe('ChannelView', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     const list = await screen.findByRole('list', { name: 'Channel messages' });
-    const row = await within(list).findByText('Did not send');
-    expect(row.closest('article')).toHaveTextContent(/Not sent/);
-    expect(within(row.closest('article')!).getByRole('alert')).toBeInTheDocument();
-    expect(
-      within(row.closest('article')!).getByRole('button', { name: 'Retry' }),
-    ).toBeInTheDocument();
+    await waitFor(async () => {
+      const row = await within(list).findByText('Did not send');
+      const article = row.closest('article');
+      expect(article).not.toBeNull();
+      expect(article).toHaveTextContent(/Not sent/);
+      expect(within(article!).getByRole('alert')).toBeInTheDocument();
+      expect(within(article!).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    });
     // The composer clears at once for the optimistic row.
     expect(input).toHaveValue('');
   });
@@ -1146,11 +1148,13 @@ describe('ChannelView', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     const list = await screen.findByRole('list', { name: 'Channel messages' });
-    const row = await within(list).findByText('hi');
-    expect(row.closest('article')).toHaveTextContent('You cannot send messages to this channel.');
-    expect(
-      within(row.closest('article')!).queryByRole('button', { name: 'Retry' }),
-    ).not.toBeInTheDocument();
+    await waitFor(async () => {
+      const row = await within(list).findByText('hi');
+      const article = row.closest('article');
+      expect(article).not.toBeNull();
+      expect(article).toHaveTextContent('You cannot send messages to this channel.');
+      expect(within(article!).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    });
   });
 
   it('shows a pending row while the POST is deferred', async () => {
@@ -1214,13 +1218,15 @@ describe('ChannelView', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     const list = await screen.findByRole('list', { name: 'Channel messages' });
-    const row = await within(list).findByText('dup');
-    expect(row.closest('article')).toHaveTextContent(
-      'This message key was already used in another channel. Change the text and send it again. (409)',
-    );
-    expect(
-      within(row.closest('article')!).queryByRole('button', { name: 'Retry' }),
-    ).not.toBeInTheDocument();
+    await waitFor(async () => {
+      const row = await within(list).findByText('dup');
+      const article = row.closest('article');
+      expect(article).not.toBeNull();
+      expect(article).toHaveTextContent(
+        'This message key was already used in another channel. Change the text and send it again. (409)',
+      );
+      expect(within(article!).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    });
   });
 
   it('announces send status to screen readers', async () => {

@@ -1,13 +1,18 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { MessageRow } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
-import { useApiErrorText, useAuthMe } from '@/shared/api';
+import { getMessagesListQueryKey, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import {
+  buildFeedRows,
+  CHANNEL_MESSAGES_LIMIT,
+  keyOf,
+  type ChannelFeedPage,
   type FeedRow,
   type OutgoingMessage,
   type SendAnnouncement,
@@ -16,6 +21,7 @@ import {
   useLiveChannelMessages,
   useSendMessage,
 } from '../model/messages';
+import { usePendingChannelSends } from '../model/composer-drafts';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
@@ -67,6 +73,8 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
   const messages = useChannelMessages(channelId);
   useLiveChannelMessages(channelId);
   const send = useSendMessage(channelId);
+  const queryClient = useQueryClient();
+  const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
   const me = useAuthMe();
   const listRef = useRef<HTMLOListElement>(null);
@@ -74,7 +82,37 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
   const page = messages.data;
   const confirmed = useMemo(() => page?.messages ?? [], [page]);
   const outgoing = useMemo(() => page?.outgoing ?? [], [page]);
-  const rows = useMemo(() => buildChannelRows(confirmed, outgoing), [confirmed, outgoing]);
+  const rows = useMemo(() => buildFeedRows(confirmed, outgoing), [confirmed, outgoing]);
+
+  // If the channel page was evicted from the query cache while a send was in flight, restore the
+  // backed-up pending/failed rows so the user still sees them and can retry.
+  const restoredKeysRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (pendingSends.length === 0) {
+      restoredKeysRef.current = new Set();
+      return;
+    }
+    const queryKey = getMessagesListQueryKey(channelId, { limit: String(CHANNEL_MESSAGES_LIMIT) });
+    const cached = queryClient.getQueryData<ChannelFeedPage>(queryKey);
+    const existingKeys = new Set([
+      ...(cached?.messages ?? []).map((message) => keyOf(message.clientMsgId)),
+      ...(cached?.outgoing ?? []).map((row) => keyOf(row.clientMsgId)),
+    ]);
+    const missing = pendingSends.filter(
+      (row) =>
+        !existingKeys.has(keyOf(row.clientMsgId)) &&
+        !restoredKeysRef.current.has(keyOf(row.clientMsgId)),
+    );
+    if (missing.length === 0) return;
+    for (const row of missing) {
+      restoredKeysRef.current.add(keyOf(row.clientMsgId));
+    }
+    queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) => {
+      if (!current) return { messages: [], hasMore: false, outgoing: missing };
+      return { ...current, outgoing: [...current.outgoing, ...missing] };
+    });
+  }, [channelId, pendingSends, queryClient]);
+
   const newestId = rows.at(-1)?.key;
 
   // Screen-reader announcements derived from outgoing changes, so a late failure after delivery
@@ -237,25 +275,6 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
       ) : null}
     </div>
   );
-}
-
-function buildChannelRows(
-  confirmed: readonly Extract<FeedRow, { status: 'confirmed' }>['message'][],
-  outgoing: readonly OutgoingMessage[],
-): FeedRow[] {
-  const rows: FeedRow[] = confirmed.map((message) => ({
-    status: 'confirmed',
-    key: message.id,
-    message,
-  }));
-  for (const row of outgoing) {
-    if (row.status === 'pending') {
-      rows.push({ ...row, status: 'pending', key: `unsent:${row.clientMsgId}` });
-    } else {
-      rows.push({ ...row, status: 'failed', key: `unsent:${row.clientMsgId}` });
-    }
-  }
-  return rows;
 }
 
 function renderRow(

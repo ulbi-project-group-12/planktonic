@@ -42,7 +42,7 @@ export type OutgoingMessage =
     };
 
 /** The match key for a `clientMsgId`. The server stores it lower-cased (UL-126). */
-function keyOf(clientMsgId: string): string {
+export function keyOf(clientMsgId: string): string {
   return clientMsgId.toLowerCase();
 }
 
@@ -114,8 +114,9 @@ function isConfirmed(confirmed: readonly MessageResponse[], clientMsgId: string)
 }
 
 /**
- * Confirmed messages in `seq` order, then local outgoing rows in send order. Outgoing rows never
- * participate in `seq` computations.
+ * Confirmed messages merged with local outgoing rows in chronological order by `createdAt`.
+ * Outgoing rows never participate in `seq` computations, but they keep their place among confirmed
+ * messages so that an earlier pending send stays before a later confirmed message.
  */
 export type FeedRow =
   | { readonly status: 'confirmed'; readonly key: string; readonly message: MessageResponse }
@@ -125,16 +126,39 @@ export function buildFeedRows(
   confirmed: readonly MessageResponse[],
   outgoing: readonly OutgoingMessage[],
 ): readonly FeedRow[] {
-  const outgoingRows: FeedRow[] = outgoing.map((row): FeedRow => {
-    if (row.status === 'pending') {
-      return { ...row, status: 'pending', key: `unsent:${row.clientMsgId}` };
+  const confirmedRows: FeedRow[] = confirmed.map((message) => ({
+    status: 'confirmed',
+    key: message.id,
+    message,
+  }));
+  const outgoingRows: FeedRow[] = outgoing.map((row) => ({
+    ...row,
+    key: `unsent:${row.clientMsgId}`,
+  }));
+
+  const createdAtOf = (row: FeedRow): number => {
+    if (row.status === 'confirmed') {
+      return new Date(row.message.createdAt).getTime();
     }
-    return { ...row, status: 'failed', key: `unsent:${row.clientMsgId}` };
-  });
-  return [
-    ...confirmed.map((message): FeedRow => ({ status: 'confirmed', key: message.id, message })),
-    ...outgoingRows,
-  ];
+    return row.createdAt;
+  };
+
+  const rows: FeedRow[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < confirmedRows.length && j < outgoingRows.length) {
+    const confirmedRow = confirmedRows[i];
+    const outgoingRow = outgoingRows[j];
+    if (!confirmedRow || !outgoingRow) break;
+    if (createdAtOf(confirmedRow) <= createdAtOf(outgoingRow)) {
+      rows.push(confirmedRow);
+      i += 1;
+    } else {
+      rows.push(outgoingRow);
+      j += 1;
+    }
+  }
+  return [...rows, ...confirmedRows.slice(i), ...outgoingRows.slice(j)];
 }
 
 /** What the "Send status" live region should announce. */
