@@ -1,0 +1,34 @@
+# Grafana data sources (UL-172), provisioned on every start from this file.
+# Runbook: docs/prod-compose.md, "Dashboards (Grafana)".
+#
+# The `uid`s are fixed: the dashboards in infra/grafana/dashboards/ refer to them. A data source
+# edited in the UI is reset to this file on the next start; change it here.
+apiVersion: 1
+
+# A data source that was removed from this file is deleted on the next start.
+prune: true
+
+datasources:
+  # Metrics (UL-171): every series has `job`, `service` and `instance` (the container name).
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: POST
+      # The scrape interval of infra/prometheus/prometheus.yml; $__rate_interval is based on it.
+      timeInterval: 15s
+      prometheusType: Prometheus
+
+  # Container logs collected by Alloy (UL-170), with the stream labels `service` and `instance`.
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000
