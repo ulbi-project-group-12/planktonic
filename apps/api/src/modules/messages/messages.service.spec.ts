@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException, NotFoundException } from '@nestj
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
+import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 import { MessagesService } from './messages.service.js';
@@ -53,9 +54,20 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         provide: AccessService,
         useValue: { assertCanRead, can, canSendMessageFacts, ...access },
       },
+      MetricsService,
     ],
   }).compile();
+  metrics = moduleRef.get(MetricsService);
   return moduleRef.get(MessagesService);
+}
+
+/** The registry of the last setup(): each one builds a fresh MetricsService. */
+let metrics: MetricsService;
+
+/** How many sends `message_send_latency_seconds` has observed since the last setup(). */
+async function observedSends(): Promise<number | undefined> {
+  const { values } = await metrics.messageSendLatency.get();
+  return values.find((value) => value.metricName === 'message_send_latency_seconds_count')?.value;
 }
 
 describe('MessagesService', () => {
@@ -207,6 +219,30 @@ describe('MessagesService', () => {
     expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:new', {
       message,
     });
+  });
+
+  it('observes message_send_latency_seconds once for a fresh send, after the emit', async () => {
+    const create = vi.fn().mockResolvedValue({ row, created: true });
+    const service = await setup({ create });
+    let observedBeforeEmit: number | undefined;
+    publish.mockImplementation(async () => {
+      observedBeforeEmit = await observedSends();
+    });
+
+    await service.create(CHANNEL, AUTHOR, KEY, 'hello');
+
+    expect(observedBeforeEmit).toBe(0);
+    expect(await observedSends()).toBe(1);
+  });
+
+  it('does not observe the send latency for a retry or a refused send', async () => {
+    const retry = await setup({ findByKey: vi.fn().mockResolvedValue(row) });
+    await retry.create(CHANNEL, AUTHOR, KEY, 'hello');
+    expect(await observedSends()).toBe(0);
+
+    const refused = await setup({ create: vi.fn().mockResolvedValue('forbidden') });
+    await expect(refused.create(CHANNEL, AUTHOR, KEY, 'hello')).rejects.toThrow(ForbiddenException);
+    expect(await observedSends()).toBe(0);
   });
 
   it('publishes nothing for a retry (created: false)', async () => {

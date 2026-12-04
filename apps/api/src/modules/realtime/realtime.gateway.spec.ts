@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import type { Server, Socket } from 'socket.io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
+import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
@@ -71,9 +72,11 @@ async function realtimeWith(
       { provide: AccessTokenVerifier, useValue: verifier },
       { provide: INSTANCE_ID, useValue: 'test-api-1' },
       { provide: ConfigService, useValue: { get: (key: keyof typeof env) => env[key] } },
+      MetricsService,
     ],
   }).compile();
   const gateway = moduleRef.get(RealtimeGateway);
+  const metrics = moduleRef.get(MetricsService);
   const controller = moduleRef.get(RealtimeDebugController);
   const emit = vi.fn();
   const to = vi.fn(() => ({ emit }));
@@ -85,12 +88,20 @@ async function realtimeWith(
   const nextError = await new Promise<Error | undefined>((resolve) => {
     (use.mock.calls[0]![0] as Middleware)(socket as unknown as Socket, resolve);
   });
+  /** The socket's own `disconnect` listeners, which Socket.IO runs once it is gone. */
+  const disconnectListeners: (() => void)[] = [];
+  const disconnected = () => {
+    for (const listener of disconnectListeners.splice(0)) listener();
+  };
   /** Runs the `connection` handler, as Socket.IO does once the socket is registered. */
   const connected = async () => {
     const onConnection = on.mock.calls.find(([event]) => event === 'connection')?.[1] as
       ((socket: unknown) => void) | undefined;
     const disconnect = vi.fn();
-    onConnection?.({ ...socket, disconnect });
+    const once = (event: string, listener: () => void) => {
+      if (event === 'disconnect') disconnectListeners.push(listener);
+    };
+    onConnection?.({ ...socket, disconnect, once });
     await vi.waitFor(() => {
       expect(verifier.verify.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
@@ -108,6 +119,8 @@ async function realtimeWith(
     verifier,
     accessProvider,
     connected,
+    disconnected,
+    metrics,
   };
 }
 
@@ -240,6 +253,39 @@ describe('Rooms on connect', () => {
       const disconnect = await connected();
       expect(verifier.verify.mock.calls).toEqual([[TOKEN], [TOKEN]]);
       expect(disconnect).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('counts an admitted socket in ws_connections until it disconnects', async () => {
+    const { moduleRef, connected, disconnected, metrics } = await realtimeWith({
+      NODE_ENV: 'production',
+    });
+    const open = async () => (await metrics.wsConnections.get()).values[0]?.value;
+    try {
+      expect(await open()).toBe(0);
+      await connected();
+      expect(await open()).toBe(1);
+      disconnected();
+      expect(await open()).toBe(0);
+      // Socket.IO emits `disconnect` once; a second one must not take the gauge below zero.
+      disconnected();
+      expect(await open()).toBe(0);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('does not count a socket the handshake refused', async () => {
+    const { moduleRef, nextError, metrics } = await realtimeWith(
+      { NODE_ENV: 'production' },
+      { auth: {} },
+    );
+    try {
+      expect(nextError).toBeDefined();
+      // Socket.IO never emits `connection` for it, so nothing was counted.
+      expect((await metrics.wsConnections.get()).values[0]?.value).toBe(0);
     } finally {
       await moduleRef.close();
     }

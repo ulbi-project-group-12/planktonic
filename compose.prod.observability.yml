@@ -1,15 +1,17 @@
-# Observability overlay for compose.prod.yml (UL-171): Prometheus, node_exporter and cAdvisor.
-# Runbook: docs/prod-compose.md, "Metrics".
+# Observability overlay for compose.prod.yml: Prometheus, node_exporter and cAdvisor (UL-171),
+# Loki and Grafana Alloy (UL-170), Grafana (UL-172). Runbook: docs/prod-compose.md, "Metrics",
+# "Logs" and "Dashboards (Grafana)".
 #
 #   docker compose --env-file .env.prod -f compose.prod.yml -f compose.prod.observability.yml up -d
 #   scripts/check-metrics.sh                 # every target UP, both api replicas discovered
+#   scripts/check-logs.sh                    # every api replica's logs arrive in Loki
 #
 # A separate file, so a small server can run the app without it, and so the services that read
-# the host (see each service) stay in one place. Loki, Alloy and Grafana (UL-170, UL-172) join
-# this file. Always pass both files once the overlay is in use: a `down` without it leaves these
-# containers running.
+# the host (see each service) stay in one place. Always pass both files once the overlay is in
+# use: a `down` without it leaves these containers running.
 #
-# - Nothing here publishes a port or has a Traefik router. Both networks are `internal`.
+# - Nothing here publishes a port or has a Traefik router. Every network is `internal`. On the
+#   server, compose.prod.observability.server.yml puts Grafana (only) behind the edge.
 # - Images follow the rule of compose.prod.yml: at least 14 days old, pinned by index digest.
 
 x-defaults: &defaults
@@ -89,6 +91,10 @@ services:
     networks:
       - metrics
       - exporters
+      # Grafana's queries (UL-172). Not a scrape network: the relabelling drops its addresses.
+      - dashboards
+      # To scrape Loki and Alloy. Also where the logs runbook queries Loki from (busybox wget).
+      - logs
     labels:
       - prometheus.job=prometheus
       - prometheus.port=9090
@@ -190,6 +196,151 @@ services:
         limits:
           memory: 128M
 
+  # Log storage (UL-170). Single binary, filesystem storage in `lokidata`, 14-day retention; the
+  # settings are in infra/loki/loki.yml. The image is distroless (no shell, no HTTP client), so
+  # it has no Docker healthcheck: Prometheus scrapes it, and `up{job="loki"}` and
+  # scripts/check-logs.sh are its health signal.
+  loki:
+    <<: *defaults
+    image: grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7 # built 2026-11-13
+    command: ['-config.file=/etc/loki/loki.yml']
+    environment:
+      # The Go runtime collects garbage harder near this, below the container limit.
+      GOMEMLIMIT: 400MiB
+    # The image runs as uid 10001, which owns /loki in it (and so in a new volume).
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./infra/loki/loki.yml:/etc/loki/loki.yml:ro
+      - lokidata:/loki
+    networks:
+      - logs
+    labels:
+      - prometheus.job=loki
+      - prometheus.port=3100
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # Ships the logs of every container of this compose project to Loki, labelled `service` and
+  # `instance` (UL-170, ADR-0004); the pipeline is infra/alloy/config.alloy.
+  # Host access: the Docker socket, to list this project's containers and read their logs
+  # through the Docker API. `:ro` does not restrict the Docker API; see "Known gaps" in the
+  # runbook. It runs as the image's `alloy` user (473) in the socket's group, not as root.
+  alloy:
+    <<: *defaults
+    image: grafana/alloy:v1.21.3@sha256:8ab871206bd2d8f89277f53abffee5f452a293980788d52f85fa183a87a505a4 # built 2026-10-28
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      # The read positions of every container live here, so a restart does not resend logs.
+      - --storage.path=/var/lib/alloy/data
+      # Listens on the `logs` network for Prometheus. Its HTTP server (metrics, the debug UI,
+      # /-/reload) has no authentication; only Loki, Prometheus and Grafana share that network.
+      # No support bundles, no usage reports.
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --server.http.disable-support-bundle
+      - --disable-reporting
+    environment:
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
+      GOMEMLIMIT: 200MiB
+    user: '473:473'
+    group_add:
+      - '${DOCKER_GID:?set DOCKER_GID to the group id of /var/run/docker.sock}'
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - *docker-socket
+      # A new volume takes the owner of /var/lib/alloy/data in the image (473).
+      - alloydata:/var/lib/alloy/data
+    depends_on:
+      - loki
+    networks:
+      - logs
+    labels:
+      - prometheus.job=alloy
+      - prometheus.port=12345
+    healthcheck:
+      <<: *healthcheck
+      # No wget or curl in the image; bash ships in it.
+      test:
+        - CMD
+        - bash
+        - -c
+        - exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.0\r\n\r\n' >&3 && head -n 1 <&3 | grep -q ' 200 '
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  # Dashboards (UL-172): data sources and dashboards come from infra/grafana/ on every start,
+  # nothing is set up by hand. Only Grafana's own state (users, sessions, preferences) lives in
+  # the volume.
+  grafana:
+    <<: *defaults
+    # grafana/grafana is the OSS edition; grafana/grafana-oss stopped at 13.0.
+    image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf # built 2026-11-10
+    environment:
+      # The first admin's password, read from the secret below. It is applied only when the
+      # volume is empty; later changes go through the UI or `grafana cli` (runbook).
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      # Login only: no anonymous viewers, no sign-up, no organisations made by users, no
+      # snapshots sent to grafana.com, no public (shared) dashboards.
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_USERS_ALLOW_ORG_CREATE: 'false'
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: 'false'
+      GF_PUBLIC_DASHBOARDS_ENABLED: 'false'
+      GF_SECURITY_DISABLE_GRAVATAR: 'true'
+      # No calls home: usage stats, update checks, the news feed.
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_NEWS_NEWS_FEED_ENABLED: 'false'
+      # Grafana 13 otherwise downloads its "preinstalled" plugins (Loki and Prometheus among
+      # them) from grafana.com at every start and updates them to the latest release, which
+      # breaks the pinning rule. The versions bundled in the image are used instead.
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_PLUGINS_PREINSTALL_AUTO_UPDATE: 'false'
+      GF_LOG_MODE: console
+    secrets:
+      - grafana_admin_password
+    # Runs as the image's user `grafana` (uid 472) with no capabilities. The root filesystem
+    # stays writable: compose copies an `environment` secret into the container, which a
+    # read-only one refuses.
+    cap_drop:
+      - ALL
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    # Grafana starts without them too; its data sources then show as unreachable.
+    depends_on:
+      - prometheus
+      - loki
+    networks:
+      # Prometheus on `dashboards`, Loki on `logs`.
+      - dashboards
+      - logs
+    healthcheck:
+      <<: *healthcheck
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/api/health']
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          # 256 MB is not enough: Grafana 13 is OOM-killed during its first start (migrations).
+          memory: 512M
+
 networks:
   # Prometheus and the app services it scrapes (Traefik, the api). `internal`: no route out.
   metrics:
@@ -198,6 +349,22 @@ networks:
   # a compromised app container cannot talk to them.
   exporters:
     internal: true
+  # Grafana and Prometheus. Grafana is not on `metrics`, so it cannot reach the api or Traefik.
+  dashboards:
+    internal: true
+  # Loki, Alloy, Prometheus and Grafana. The api is not on it: Loki has no authentication, and
+  # the api must not read or write the logs.
+  logs:
+    internal: true
 
 volumes:
   promdata:
+  lokidata:
+  alloydata:
+  grafana-data:
+
+secrets:
+  # The Grafana admin password: GRAFANA_ADMIN_PASSWORD of the env file, handed to the container
+  # as a file, so it is not in Grafana's environment (`docker inspect`, /proc/1/environ).
+  grafana_admin_password:
+    environment: GRAFANA_ADMIN_PASSWORD
