@@ -18,7 +18,8 @@ import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-form
 import { useSendMessage } from '../model/messages';
 import { ComposerToolbar } from './composer-toolbar';
 
-const COUNTER_THRESHOLD = 3200;
+// The counter appears at 80% of the limit (3200 of 4000).
+const COUNTER_THRESHOLD = Math.floor(MESSAGE_BODY_MAX_LENGTH * 0.8);
 const MIN_HEIGHT_PX = 60;
 const MAX_HEIGHT_PX = 160;
 
@@ -119,14 +120,18 @@ export function MessageComposer({
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    // keyCode 229: Safari reports the Enter that confirms an IME candidate after
+    // compositionend, with isComposing already false.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- the only signal Safari gives here
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    if (event.key === 'Enter' && !event.shiftKey && !composing) {
       event.preventDefault();
       handleSubmit();
       return;
     }
 
     const withCtrl = event.ctrlKey || event.metaKey;
-    if (!withCtrl || event.nativeEvent.isComposing) return;
+    if (!withCtrl || composing) return;
 
     const format = ((): MarkdownFormat | null => {
       if (event.shiftKey && (event.code === 'Digit8' || event.key === '8' || event.key === '*')) {
@@ -157,7 +162,7 @@ export function MessageComposer({
     if (result.value !== draft) {
       clearChannelClientMsgId(channelId);
       setChannelDraft(channelId, result.value);
-      setActiveFormat(format);
+      setActiveFormat(result.unwrapped ? null : format);
       if (send.isError) send.reset();
     }
     pendingSelectionRef.current = { start: result.selectionStart, end: result.selectionEnd };

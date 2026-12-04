@@ -160,6 +160,30 @@ describe('MessageComposer', () => {
     expect(posts[0]).toBe('Hello');
   });
 
+  it('does not send on the Safari IME confirm Enter (keyCode 229)', () => {
+    const posts: string[] = [];
+    server.use(
+      http.post(`*/api/channels/${CHANNEL_A}/messages`, async ({ request }) => {
+        const body = (await request.json()) as { body: string };
+        posts.push(body.body);
+        return HttpResponse.json({ statusCode: 400 }, { status: 400 });
+      }),
+    );
+    renderWithApi(view(CHANNEL_A));
+
+    const textarea = screen.getByLabelText('Message');
+    fireEvent.input(textarea, { target: { value: '日本' } });
+    const notPrevented = fireEvent.keyDown(textarea, {
+      key: 'Enter',
+      keyCode: 229,
+      isComposing: false,
+    });
+
+    expect(notPrevented).toBe(true);
+    expect(textarea).toHaveValue('日本');
+    expect(posts).toHaveLength(0);
+  });
+
   it('does not send an empty or whitespace-only message', async () => {
     const posts: string[] = [];
     server.use(
@@ -457,6 +481,25 @@ describe('MessageComposer', () => {
     expect(bold).toHaveAttribute('aria-pressed', 'true');
 
     await user.type(textarea, 'x');
+    expect(bold).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('unwraps bold when the button is pressed again and clears its pressed state', async () => {
+    const user = userEvent.setup();
+    renderWithApi(view(CHANNEL_A));
+
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>('Message');
+    fireEvent.change(textarea, { target: { value: 'text' } });
+    textarea.setSelectionRange(0, 4);
+
+    const bold = screen.getByRole('button', { name: 'Bold' });
+    await user.click(bold);
+    expect(textarea).toHaveValue('**text**');
+    expect(bold).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(bold);
+    expect(textarea).toHaveValue('text');
+    expect(textarea.value.slice(textarea.selectionStart, textarea.selectionEnd)).toBe('text');
     expect(bold).toHaveAttribute('aria-pressed', 'false');
   });
 
