@@ -70,10 +70,14 @@ export async function postMessage(
   channelId: string,
   body: string,
   clientMsgId: string = randomUUIDv7(),
+  userId = DEFAULT_AUTHOR_ID,
 ): Promise<Response> {
   return fetch(`${await app.getUrl()}/api/channels/${channelId}/messages`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: await authorization(app) },
+    headers: {
+      'content-type': 'application/json',
+      authorization: await authorization(app, userId),
+    },
     body: JSON.stringify({ clientMsgId, body }),
   });
 }
@@ -94,5 +98,24 @@ export async function getMessages(
   const suffix = search === '' ? '' : `?${search}`;
   return fetch(`${await app.getUrl()}/api/channels/${channelId}/messages${suffix}`, {
     headers: { authorization: await authorization(app) },
+  });
+}
+
+/** `PATCH /api/channels/:id/messages/:messageId` as `userId` (default: the seeded author). */
+export async function patchMessage(
+  app: INestApplication,
+  channelId: string,
+  messageId: string,
+  body: string,
+  version: number,
+  userId = DEFAULT_AUTHOR_ID,
+): Promise<Response> {
+  return fetch(`${await app.getUrl()}/api/channels/${channelId}/messages/${messageId}`, {
+    method: 'PATCH',
+    headers: {
+      'content-type': 'application/json',
+      authorization: await authorization(app, userId),
+    },
+    body: JSON.stringify({ body, version }),
   });
 }

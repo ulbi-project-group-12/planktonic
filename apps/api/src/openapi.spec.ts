@@ -63,6 +63,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
+      'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
       'patch /api/users/me Users_updateMe',
       'patch /api/workspaces/{slug}/channels/{channelId} Channel_update',
       'patch /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_updateMemberRole',
@@ -136,6 +137,8 @@ describe('pnpm openapi:export', () => {
                   'clientMsgId',
                   'body',
                   'createdAt',
+                  'version',
+                  'editedAt',
                 ],
                 properties: { createdAt: { type: 'string', format: 'date-time' } },
               },
@@ -181,6 +184,57 @@ describe('pnpm openapi:export', () => {
     });
     expect(errorSchema(messages?.get, 400)).toMatchObject({
       required: ['statusCode', 'code', 'message', 'issues'],
+    });
+    const messageUpdate = document.paths['/api/channels/{channelId}/messages/{messageId}'];
+    expect(messageUpdate?.patch).toMatchObject({
+      parameters: [
+        { name: 'channelId', in: 'path', required: true, schema: { format: 'uuid' } },
+        { name: 'messageId', in: 'path', required: true, schema: { format: 'uuid' } },
+      ],
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              required: ['body', 'version'],
+              properties: {
+                body: { type: 'string', minLength: 1, maxLength: 4000 },
+                version: { type: 'integer', minimum: 1 },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        200: {
+          content: {
+            'application/json': {
+              schema: {
+                required: [
+                  'id',
+                  'seq',
+                  'channelId',
+                  'authorId',
+                  'clientMsgId',
+                  'body',
+                  'createdAt',
+                  'version',
+                  'editedAt',
+                ],
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(errorSchema(messageUpdate?.patch, 403)).toMatchObject({
+      required: ['statusCode', 'code', 'message', 'error'],
+    });
+    expect(errorSchema(messageUpdate?.patch, 404)).toMatchObject({
+      required: ['statusCode', 'code', 'message', 'error'],
+    });
+    expect(errorSchema(messageUpdate?.patch, 409)).toMatchObject({
+      required: ['statusCode', 'code', 'message', 'error'],
     });
     expect(document.paths['/api/health']?.get).toMatchObject({
       responses: {

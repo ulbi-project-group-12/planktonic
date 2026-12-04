@@ -26,6 +26,8 @@ function msg({ id, seq, body }: { id: number; seq: string; body?: string }): Mes
     clientMsgId: `01900000-0000-7000-9000-${tag}`,
     body: body ?? `message ${String(id)}`,
     createdAt: '2026-11-18T12:00:00.000Z',
+    version: 1,
+    editedAt: null,
   };
 }
 

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
+import { createApiHandlers } from '@/shared/api-mocks';
 import { CHANNEL_REMOVED_EVENT, DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import {
@@ -25,6 +26,7 @@ const SLUG = 'chan-view';
 const KEY = 'WEB';
 const CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
 const PEER_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e60';
+const CURRENT_USER_ID = '019a8f00-0000-7000-8000-000000000004';
 
 function postWorkspace(body: unknown): Promise<Response> {
   return fetch('http://api.example.invalid/api/workspaces', {
@@ -1256,5 +1258,170 @@ describe('ChannelView', () => {
     server.resetHandlers();
     await user.click(screen.getByRole('button', { name: 'Повторить' }));
     expect(await screen.findByRole('heading', { name: 'retries' })).toBeInTheDocument();
+  });
+
+  describe('editing messages', () => {
+    async function createOwnMessage(channelId: string, body: string) {
+      const response = await fetch(
+        `http://api.example.invalid/api/channels/${channelId}/messages`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ clientMsgId: uuidv7(), body }),
+        },
+      );
+      if (!response.ok) throw new Error('createOwnMessage failed');
+      return (await response.json()) as { id: string; version: number; body: string };
+    }
+
+    it('offers Edit on an own message and hides it on a message from someone else', async () => {
+      const channel = await postChannel({ name: 'own-edit' });
+      await createOwnMessage(channel.id, 'mine');
+      // Seed a message from another author by reloading the mock state from localStorage.
+      const messagesKey = 'api-mocks.messages';
+      const before = localStorage.getItem(messagesKey);
+      let seededOther: { id: string; body: string; authorId: string } | undefined;
+      try {
+        const map = new Map<string, unknown>(JSON.parse(before ?? '[]') as [string, unknown][]);
+        const list =
+          (map.get(channel.id) as { id: string; authorId: string; body: string }[] | undefined) ??
+          [];
+        const own = list.find((item) => item.authorId === CURRENT_USER_ID);
+        if (own) {
+          seededOther = {
+            ...own,
+            id: uuidv7(),
+            authorId: '00000000-0000-7000-8000-000000000009',
+            body: 'theirs',
+          };
+          list.push(seededOther);
+        }
+        localStorage.setItem(messagesKey, JSON.stringify([...map.entries()]));
+        server.resetHandlers(...createApiHandlers());
+
+        renderWithApi(view(channel.id));
+        const items = await screen.findAllByRole('listitem');
+        expect(items).toHaveLength(2);
+
+        const ownItem = screen.getByText('mine').closest('li')!;
+        await userEvent.click(within(ownItem).getByRole('button', { name: 'Message actions' }));
+        expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
+
+        const otherItem = screen.getByText(seededOther!.body).closest('li')!;
+        expect(
+          within(otherItem).queryByRole('button', { name: 'Message actions' }),
+        ).not.toBeInTheDocument();
+      } finally {
+        if (before === null) localStorage.removeItem(messagesKey);
+        else localStorage.setItem(messagesKey, before);
+        server.resetHandlers(...createApiHandlers());
+      }
+    });
+
+    it('opens the editor with the original text and cancels without sending', async () => {
+      const channel = await postChannel({ name: 'cancel-edit' });
+      await createOwnMessage(channel.id, 'original');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('original')).closest('li')!;
+      await user.click(within(item).getByRole('button', { name: 'Message actions' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+
+      const editor = screen.getByLabelText('Edit message');
+      expect(editor).toHaveValue('original');
+      await user.type(editor, ' changed');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+      expect(screen.getByText('original')).toBeInTheDocument();
+    });
+
+    it('saves the edit, shows the new text and the edited mark, and persists after remount', async () => {
+      const channel = await postChannel({ name: 'save-edit' });
+      await createOwnMessage(channel.id, 'before');
+      const user = userEvent.setup();
+      const first = renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('before')).closest('li')!;
+      await user.click(within(item).getByRole('button', { name: 'Message actions' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, '**after**');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      const list = await screen.findByRole('list', { name: 'Channel messages' });
+      expect(within(list).getByText('after').tagName).toBe('STRONG');
+      expect(screen.getByText('edited')).toBeInTheDocument();
+
+      first.unmount();
+      renderWithApi(view(channel.id));
+      expect(
+        within(await screen.findByRole('list', { name: 'Channel messages' })).getByText('after')
+          .tagName,
+      ).toBe('STRONG');
+      expect(screen.getByText('edited')).toBeInTheDocument();
+    });
+
+    it('shows a 409 error and keeps the typed text', async () => {
+      const channel = await postChannel({ name: 'conflict-edit' });
+      const message = await createOwnMessage(channel.id, 'before');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('before')).closest('li')!;
+      await user.click(within(item).getByRole('button', { name: 'Message actions' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, 'new');
+
+      server.use(
+        http.patch(`*/api/channels/${channel.id}/messages/${message.id}`, () =>
+          HttpResponse.json(
+            {
+              statusCode: 409,
+              code: 'message.version_conflict',
+              message: 'Conflict',
+              error: 'Conflict',
+            },
+            { status: 409 },
+          ),
+        ),
+      );
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The message was edited elsewhere. Review it and try again.',
+      );
+      expect(screen.getByLabelText('Edit message')).toHaveValue('new');
+    });
+
+    it('keeps the draft on a server error', async () => {
+      const channel = await postChannel({ name: 'error-edit' });
+      const message = await createOwnMessage(channel.id, 'before');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('before')).closest('li')!;
+      await user.click(within(item).getByRole('button', { name: 'Message actions' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, 'new');
+
+      server.use(
+        http.patch(`*/api/channels/${channel.id}/messages/${message.id}`, () =>
+          HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+        ),
+      );
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The server answered with an error. Try again a little later.',
+      );
+      expect(screen.getByLabelText('Edit message')).toHaveValue('new');
+    });
   });
 });

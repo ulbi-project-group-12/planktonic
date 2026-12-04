@@ -57,6 +57,13 @@ channel is a client bug and returns `409`. Run the `POST` above twice to see it.
 `MessagesService.create` also returns `created` (`true` for the insert, `false` for a retry),
 so the `message:new` broadcast (UL-127) goes out once.
 
+`PATCH /api/channels/:channelId/messages/:messageId` edits one of the caller's own messages
+(UL-195). The body carries the `version` the client read; the update is atomic on
+`(id, channelId, authorId, version)`, so a concurrent edit returns `409 message.version_conflict`
+instead of overwriting it. A missing or inaccessible message is `404`; editing a message the caller
+did not author is `403 message.edit_forbidden`. A successful edit increments `version`, fills
+`editedAt` and updates `body`/`bodyText` without touching `seq` or `channels.last_seq`.
+
 Rows that existed before the migration got their own `id` as the key.
 
 Two compiled replicas behind Traefik start only with the compose profile `realtime`:

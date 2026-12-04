@@ -8,6 +8,7 @@ import {
 import { expect, it, vi } from 'vitest';
 import { getAuthRegisterMockHandler409, getMessagesListResponseMock } from '.';
 import { ApiError, authRegister, messagesList } from '../api';
+import { uuidv7 } from '../lib';
 import { createApiHandlers, MOCK_EMAIL_LINK_CODE } from '.';
 import { server } from '../api-mocks-node';
 
@@ -93,6 +94,77 @@ it('stores posted messages, pages them and answers a retry with the same row', a
   expect(page.messages).toHaveLength(1);
   expect(page.messages[0]).toMatchObject({ id: message.id, body: 'hello' });
   expect(page.hasMore).toBe(false);
+});
+
+it('edits an own message, rejects edits by others and stale versions', async () => {
+  await postWorkspace({ name: 'Edit Team', slug: 'edit-team' });
+  await postProject('edit-team', { name: 'Web', key: 'WEB' });
+  const createdChannel = await fetch(
+    'http://api.example.invalid/api/workspaces/edit-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'general' }),
+    },
+  );
+  const channel = (await createdChannel.json()) as { id: string };
+  const post = () =>
+    fetch(`http://api.example.invalid/api/channels/${channel.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientMsgId: uuidv7(), body: 'hello' }),
+    });
+
+  const created = await post();
+  expect(created.status).toBe(201);
+  const message = (await created.json()) as { id: string; version: number };
+
+  const patch = (messageId: string, version: number, body: string) =>
+    fetch(`http://api.example.invalid/api/channels/${channel.id}/messages/${messageId}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ body, version }),
+    });
+
+  const edited = await patch(message.id, message.version, 'edited');
+  expect(edited.status).toBe(200);
+  const updated = (await edited.json()) as {
+    body: string;
+    version: number;
+    editedAt: string | null;
+  };
+  expect(updated.body).toBe('edited');
+  expect(updated.version).toBe(2);
+  expect(updated.editedAt).not.toBeNull();
+
+  const stale = await patch(message.id, message.version, 'again');
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({ code: 'message.version_conflict' });
+
+  // Simulate a message owned by someone else by reloading the handler set from localStorage
+  // with a changed authorId. This proves the stateful mock classifies authorship like the api.
+  const messagesKey = 'api-mocks.messages';
+  const before = localStorage.getItem(messagesKey);
+  try {
+    const map = new Map<string, unknown>(JSON.parse(before ?? '[]') as [string, unknown][]);
+    const list = (map.get(channel.id) as { authorId: string }[] | undefined) ?? [];
+    const hijacked = list.find((item) => item.authorId === ADA_ID);
+    if (hijacked) hijacked.authorId = '00000000-0000-7000-8000-000000000009';
+    localStorage.setItem(messagesKey, JSON.stringify([...map.entries()]));
+    server.resetHandlers(...createApiHandlers());
+
+    const forbidden = await patch(message.id, updated.version, 'hijacked');
+    expect(forbidden.status).toBe(403);
+    expect(await forbidden.json()).toMatchObject({ code: 'message.edit_forbidden' });
+  } finally {
+    if (before === null) localStorage.removeItem(messagesKey);
+    else localStorage.setItem(messagesKey, before);
+    server.resetHandlers(...createApiHandlers());
+  }
+
+  const list = await messagesList(channel.id, { limit: '50' });
+  expect(list.messages).toHaveLength(1);
+  expect(list.messages[0]).toMatchObject({ body: 'edited', version: 2 });
 });
 
 it('updates the public channel roster and protects its last admin (UL-464)', async () => {

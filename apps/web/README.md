@@ -69,6 +69,11 @@ a 4xx; mutations are never retried. Tests render through `renderWithApi(<Screen 
 `@/shared/lib/testing`: a fresh client per test with retries off. That module and
 `@/shared/api-mocks-node` are test-only, and ESLint rejects them outside `*.test.ts(x)` files.
 
+`useEditMessage` (channel page) patches the cached newest page in place after a successful `PATCH`:
+only the edited message is replaced by the server's canonical response, so order, `hasMore` and
+scroll position stay. On a `409 message.version_conflict` the page is invalidated to refresh the
+feed in the background, but the editor keeps its local draft and stays open.
+
 ### Mocks
 
 `src/shared/api-mocks/handlers.ts` is the default mock of every operation. Vitest, Storybook and

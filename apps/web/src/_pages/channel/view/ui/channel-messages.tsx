@@ -1,11 +1,12 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown } from 'lucide-react';
+import { ArrowDown, Pencil } from 'lucide-react';
 import { MessageRow } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { useAuthMe } from '@/shared/api';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { useChannelMessages, useLiveChannelMessages } from '../model/messages';
+import { MessageEditor } from './message-editor';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
@@ -42,6 +43,8 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   // so switching channels never carries the button over.
   const [unseenIn, setUnseenIn] = useState<string | null>(null);
   const hasUnseen = unseenIn === channelId;
+  // The id of the message currently being edited inline; switching channels clears it.
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
 
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
@@ -60,6 +63,12 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   useEffect(() => {
     scrollToNewest();
   }, [channelId, messages.isError]);
+
+  // Opening another channel cancels any inline edit; the edited message lives in the cache.
+  useEffect(() => {
+    // eslint-disable-next-line @eslint-react/set-state-in-effect -- resetting this local UI state on channel switch is intentional and avoids stale editor state.
+    setEditingMessageId(null);
+  }, [channelId]);
 
   // A new newest message (live, or one's own) follows the reader only while they are at the end,
   // or when they have just sent it (also once the page is full: 50 rows stay 50). Someone reading
@@ -128,11 +137,45 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
       >
         {messages.data.messages.map((message) => (
           <li key={message.id}>
-            <MessageRow
-              message={message}
-              authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
-              isOwnMessage={message.authorId === me.data?.id}
-            />
+            {editingMessageId === message.id ? (
+              <MessageEditor
+                key={message.id}
+                channelId={channelId}
+                messageId={message.id}
+                body={message.body}
+                version={message.version}
+                onSaved={() => {
+                  setEditingMessageId(null);
+                }}
+                onCancel={() => {
+                  setEditingMessageId(null);
+                }}
+              />
+            ) : (
+              <MessageRow
+                message={message}
+                authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
+                isOwnMessage={message.authorId === me.data?.id}
+                actions={[
+                  {
+                    id: 'edit',
+                    label: t('editAction'),
+                    icon: <Pencil className="size-3.5 text-fg-muted" />,
+                    visible: ({ isOwnMessage }) => isOwnMessage,
+                    onSelect: () => {
+                      setEditingMessageId(message.id);
+                    },
+                  },
+                ]}
+                timeAccessories={
+                  message.editedAt !== null ? (
+                    <Typography as="span" size="caption" color="text-muted">
+                      {t('edited')}
+                    </Typography>
+                  ) : null
+                }
+              />
+            )}
           </li>
         ))}
       </ol>

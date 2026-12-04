@@ -1,11 +1,13 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import {
+  ChannelMessageParams,
   ChannelMessagesParams,
   CreateMessageBody,
   GetMessagesQuery,
   GetMessagesResponse,
   HttpErrorResponse,
   MessageResponse,
+  UpdateMessageBody,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
@@ -53,5 +55,24 @@ export class MessagesController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<GetMessagesResponse> {
     return this.messagesService.list(channelId, user.id, query);
+  }
+
+  /** `PATCH` edits one of the caller's own messages, atomically on its current `version`. */
+  @Patch(':messageId')
+  @ApiZodResponse(200, 'The updated message with its new version and edit time', MessageResponse)
+  @ApiZodResponse(
+    400,
+    'The channel id, message id or the body failed its contract',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(403, 'Editing this message is forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'No such channel or message', HttpErrorResponse)
+  @ApiZodResponse(409, 'The message has been edited by someone else', HttpErrorResponse)
+  async update(
+    @Param({ schema: ChannelMessageParams }) { channelId, messageId }: ChannelMessageParams,
+    @Body({ schema: UpdateMessageBody }) body: UpdateMessageBody,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<MessageResponse> {
+    return this.messagesService.update(channelId, messageId, user.id, body.body, body.version);
   }
 }
