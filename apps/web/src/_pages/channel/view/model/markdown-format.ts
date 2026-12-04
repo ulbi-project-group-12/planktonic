@@ -9,6 +9,19 @@ export interface MarkdownFormatResult {
 }
 
 /**
+ * Whether the marker run that ends `before` opens a span rather than closing an earlier one:
+ * inline spans do not cross a blank line, so count the runs of exactly this length in the
+ * current paragraph; an odd count means the last one is still open. This keeps
+ * `**one**gap**two**` with `gap` selected from losing the markers of its neighbours.
+ */
+function endsWithOpener(before: string, marker: string): boolean {
+  const paragraph = before.slice(before.lastIndexOf('\n\n') + 1);
+  const char = marker.startsWith('`') ? '`' : '\\*';
+  const runs = paragraph.match(new RegExp(`${char}+`, 'g')) ?? [];
+  return runs.filter((run) => run.length === marker.length).length % 2 === 1;
+}
+
+/**
  * Removes inline markers that sit right around the selection, so pressing the same button
  * twice undoes it. `exact` guards against a longer run of the marker character (`**` inside
  * a fenced block, or `` `x` `` inside a ``` fence).
@@ -23,7 +36,7 @@ function unwrapInline(
   const char = marker[0] ?? '';
   const exactBefore = before.endsWith(marker) && !before.slice(0, -marker.length).endsWith(char);
   const exactAfter = after.startsWith(marker) && !after.slice(marker.length).startsWith(char);
-  if (!exactBefore || !exactAfter) return null;
+  if (!exactBefore || !exactAfter || !endsWithOpener(before, marker)) return null;
   const start = selectionStart - marker.length;
   return {
     value: `${before.slice(0, -marker.length)}${selected}${after.slice(marker.length)}`,
@@ -50,8 +63,8 @@ function leadingBackticks(text: string): number {
 
 /**
  * Removes an inline code span that sits right around the selection: a backtick run of the same
- * length on both sides, optionally padded with one space (the padding wrapCode adds when the
- * code itself starts or ends with a backtick).
+ * length on both sides that opens and closes one span, optionally padded with one space (the
+ * padding added when the code starts or ends with a backtick, or with a space on both sides).
  */
 function unwrapCode(
   before: string,
@@ -65,6 +78,7 @@ function unwrapCode(
     const outerAfter = after.slice(pad.length);
     const ticks = trailingBackticks(outerBefore);
     if (ticks === 0 || leadingBackticks(outerAfter) !== ticks) continue;
+    if (!endsWithOpener(outerBefore, '`'.repeat(ticks))) continue;
     const cut = ticks + pad.length;
     const start = selectionStart - cut;
     return {
@@ -96,11 +110,23 @@ export function applyMarkdownFormat(
       const marker = '**';
       const unwrapped = unwrapInline(before, selected, after, selectionStart, marker);
       if (unwrapped) return unwrapped;
-      const nextValue = `${before}${marker}${selected}${marker}${after}`;
+      // `** text**` is not bold in CommonMark: keep edge spaces outside the markers.
+      const core = selected.trim();
+      if (core === '') {
+        const nextValue = `${before}${marker}${selected}${marker}${after}`;
+        return {
+          value: nextValue,
+          selectionStart: selectionStart + marker.length,
+          selectionEnd: selectionStart + marker.length + selected.length,
+        };
+      }
+      const lead = selected.length - selected.trimStart().length;
+      const coreStart = selectionStart + lead;
+      const nextValue = `${value.slice(0, coreStart)}${marker}${core}${marker}${value.slice(coreStart + core.length)}`;
       return {
         value: nextValue,
-        selectionStart: selectionStart + marker.length,
-        selectionEnd: selectionStart + marker.length + selected.length,
+        selectionStart: coreStart + marker.length,
+        selectionEnd: coreStart + marker.length + core.length,
       };
     }
     case 'link': {
@@ -131,10 +157,13 @@ export function applyMarkdownFormat(
       const unwrapped = unwrapCode(before, selected, after, selectionStart);
       if (unwrapped) return unwrapped;
       // A code span is closed by a backtick run of the same length, so the delimiter is longer
-      // than any run inside; a space pads code that starts or ends with a backtick (CommonMark
-      // strips one space from each side).
+      // than any run inside. CommonMark strips one space from each side when both sides have
+      // one, so a space pads code that starts or ends with a backtick, or that has a space on
+      // both edges (` x ` would otherwise render as `x`).
       const marker = '`'.repeat(longestBacktickRun(selected) + 1);
-      const pad = selected.startsWith('`') || selected.endsWith('`') ? ' ' : '';
+      const spaceEdged =
+        selected.startsWith(' ') && selected.endsWith(' ') && selected.trim() !== '';
+      const pad = selected.startsWith('`') || selected.endsWith('`') || spaceEdged ? ' ' : '';
       const open = `${marker}${pad}`;
       const nextValue = `${before}${open}${selected}${pad}${marker}${after}`;
       return {

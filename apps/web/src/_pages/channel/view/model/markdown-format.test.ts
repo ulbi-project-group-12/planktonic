@@ -183,4 +183,44 @@ describe('applyMarkdownFormat', () => {
     expect(result.value).toBe('a`b');
     expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('a`b');
   });
+
+  it('does not unwrap the closing and opening markers of neighbouring spans', () => {
+    const bold = applyMarkdownFormat('**one**gap**two**', 7, 10, 'bold');
+    expect(bold.value).toBe('**one****gap****two**');
+    expect(bold.unwrapped).toBeUndefined();
+    const code = applyMarkdownFormat('`one`gap`two`', 5, 8, 'code');
+    expect(code.value).toBe('`one``gap``two`');
+    expect(code.unwrapped).toBeUndefined();
+  });
+
+  it('still unwraps a span that follows a closed one in the same paragraph', () => {
+    expect(applyMarkdownFormat('**one** and **two**', 14, 17, 'bold').value).toBe(
+      '**one** and two',
+    );
+    expect(applyMarkdownFormat('`one` and `two`', 11, 14, 'code').value).toBe('`one` and two');
+  });
+
+  it('keeps edge spaces outside the bold markers', () => {
+    const result = applyMarkdownFormat('hello world', 0, 6, 'bold');
+    expect(result.value).toBe('**hello** world');
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('hello');
+    const leading = applyMarkdownFormat('say  hi', 3, 7, 'bold');
+    expect(leading.value).toBe('say  **hi**');
+    expect(leading.value.slice(leading.selectionStart, leading.selectionEnd)).toBe('hi');
+  });
+
+  it('pads inline code with a space on both edges so the spaces survive', () => {
+    const wrapped = applyMarkdownFormat('a x b', 1, 4, 'code');
+    expect(wrapped.value).toBe('a`  x  `b');
+    expect(wrapped.value.slice(wrapped.selectionStart, wrapped.selectionEnd)).toBe(' x ');
+    const result = applyMarkdownFormat(
+      wrapped.value,
+      wrapped.selectionStart,
+      wrapped.selectionEnd,
+      'code',
+    );
+    expect(result.value).toBe('a x b');
+    // One-sided or all-space selections need no pad.
+    expect(applyMarkdownFormat(' x', 0, 2, 'code').value).toBe('` x`');
+  });
 });
