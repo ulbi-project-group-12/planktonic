@@ -197,14 +197,25 @@ const mailConfigured = distinctListenerPorts.superRefine((env, context) => {
 });
 
 // A half pair is dead weight that silently disables the flow, so it is a startup error instead.
-const githubOAuthPaired = mailConfigured.refine(
-  (env) =>
-    (env.GITHUB_OAUTH_CLIENT_ID === undefined) === (env.GITHUB_OAUTH_CLIENT_SECRET === undefined),
-  {
-    path: ['GITHUB_OAUTH_CLIENT_SECRET'],
-    message: 'is required together with GITHUB_OAUTH_CLIENT_ID',
-  },
-);
+// In production an enabled flow also needs the public origin: without it the callback URL and
+// every error redirect would fall back to the development localhost and strand users off the
+// deployed site. Local development keeps the localhost fallback deliberately.
+const githubOAuthPaired = mailConfigured
+  .refine(
+    (env) =>
+      (env.GITHUB_OAUTH_CLIENT_ID === undefined) === (env.GITHUB_OAUTH_CLIENT_SECRET === undefined),
+    {
+      path: ['GITHUB_OAUTH_CLIENT_SECRET'],
+      message: 'is required together with GITHUB_OAUTH_CLIENT_ID',
+    },
+  )
+  .refine(
+    (env) =>
+      env.NODE_ENV !== 'production' ||
+      env.GITHUB_OAUTH_CLIENT_ID === undefined ||
+      env.APP_PUBLIC_URL !== undefined,
+    { path: ['APP_PUBLIC_URL'], message: 'is required for GitHub sign-in in production' },
+  );
 
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {

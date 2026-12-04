@@ -152,12 +152,14 @@ export class GithubOAuthService {
     nonceCookie: string | undefined,
   ): Promise<CallbackResult> {
     const secure = this.secure();
-    // The flow's cookie is cleared on every terminal failure — the flow is over. A successful
-    // callback keeps it: the completion of the ticket still needs the browser binding.
+    // A successful callback keeps the flow's cookie: the completion of the ticket still needs
+    // the browser binding. A terminal failure clears it only after this browser proved ownership
+    // of the state with the matching nonce; a repeated callback or a foreign browser must never
+    // delete the cookie a live ticket still needs.
     const clear = params.state ? [clearOauthNonceCookie(params.state, secure)] : [];
-    const failure = (path: string, code: string): CallbackResult => ({
+    const failure = (path: string, code: string, clearNonce = false): CallbackResult => ({
       redirectUrl: `${this.appUrl()}${path}#error=${code}`,
-      cookies: clear,
+      cookies: clearNonce ? clear : [],
     });
 
     // A declined or failed authorization comes back with `error` instead of `code`. The person
@@ -168,16 +170,17 @@ export class GithubOAuthService {
     if (params.error !== undefined) {
       const record = params.state ? await this.takeState(params.state) : null;
       if (!record) {
-        return { redirectUrl: `${this.appUrl()}/login`, cookies: clear };
+        return { redirectUrl: `${this.appUrl()}/login`, cookies: [] };
       }
+      const cookies = record.nonce === nonceCookie ? clear : [];
       if (record.mode === 'link') {
-        return { redirectUrl: `${this.appUrl()}${LINK_DONE_PATH}`, cookies: clear };
+        return { redirectUrl: `${this.appUrl()}${LINK_DONE_PATH}`, cookies };
       }
       const continuation =
         record.nonce === nonceCookie && record.next
           ? `?next=${encodeURIComponent(record.next)}`
           : '';
-      return { redirectUrl: `${this.appUrl()}/login${continuation}`, cookies: clear };
+      return { redirectUrl: `${this.appUrl()}/login${continuation}`, cookies };
     }
 
     if (!this.client.isConfigured()) return failure(LOGIN_DONE_PATH, 'auth.github_unavailable');
@@ -200,7 +203,8 @@ export class GithubOAuthService {
       ghUser = await this.client.fetchUser(token);
       emails = await this.client.fetchEmails(token);
     } catch (error) {
-      if (error instanceof GithubUpstreamError) return failure(donePath, 'auth.github_upstream');
+      if (error instanceof GithubUpstreamError)
+        return failure(donePath, 'auth.github_upstream', true);
       throw error;
     }
 
@@ -209,7 +213,7 @@ export class GithubOAuthService {
     // is the account's identity. Unverified primary means GitHub proves nothing — refuse, even
     // if some secondary row is verified.
     const primary = emails.find((row) => row.primary);
-    if (!primary?.verified) return failure(donePath, 'auth.github_no_verified_email');
+    if (!primary?.verified) return failure(donePath, 'auth.github_no_verified_email', true);
 
     const providerAccountId = String(ghUser.id);
     // The finish can still fail after the identity resolved — a dead Redis cannot save the
@@ -218,7 +222,7 @@ export class GithubOAuthService {
     try {
       if (record.mode === 'link') {
         // A link flow always names its user at the start; a record without one is not a real one.
-        if (!record.userId) return failure(donePath, 'auth.github_state_invalid');
+        if (!record.userId) return failure(donePath, 'auth.github_state_invalid', true);
         return await this.finishLink(
           record.userId,
           providerAccountId,
@@ -239,7 +243,7 @@ export class GithubOAuthService {
       );
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 503) {
-        return failure(donePath, 'auth.github_unavailable');
+        return failure(donePath, 'auth.github_unavailable', true);
       }
       throw error;
     }

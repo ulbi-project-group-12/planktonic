@@ -233,7 +233,7 @@ describe('handleCallback — the state substitution tests of the ticket', () => 
     expect(second.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_state_invalid`);
   });
 
-  it('clears the flow’s own nonce cookie on a terminal failure', async () => {
+  it('keeps the nonce cookie when the callback never proved ownership of the state', async () => {
     const h = harness();
     const flow = await beginLogin(h);
     const result = await h.service.handleCallback(
@@ -241,8 +241,30 @@ describe('handleCallback — the state substitution tests of the ticket', () => 
       'a-foreign-nonce',
     );
 
+    expect(result.cookies).toEqual([]);
+  });
+
+  it('clears the nonce cookie on a terminal failure after the nonce proved ownership', async () => {
+    const h = harness();
+    h.client.exchangeCode.mockRejectedValue(new GithubUpstreamError('nope'));
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
     expect(result.cookies[0]).toContain(`oauth_github_nonce_${flow.state}=`);
     expect(result.cookies[0]).toContain('Max-Age=0');
+  });
+
+  it('keeps the nonce cookie on a repeated callback while the first ticket is still live', async () => {
+    const h = harness();
+    const flow = await beginLogin(h);
+    const first = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+    expect(first.redirectUrl).toContain('#ticket=');
+
+    const repeated = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(repeated.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_state_invalid`);
+    expect(repeated.cookies).toEqual([]);
   });
 
   it('keeps the nonce cookie past a successful callback: the completion still needs it', async () => {

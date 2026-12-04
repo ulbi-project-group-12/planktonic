@@ -390,6 +390,27 @@ describe('validateEnv GitHub OAuth pairing', () => {
     expect(paired.GITHUB_OAUTH_CLIENT_SECRET).toBe('secret');
   });
 
+  it('requires APP_PUBLIC_URL in production when the flow is enabled, not otherwise', () => {
+    const oauth = { GITHUB_OAUTH_CLIENT_ID: 'Iv1.example', GITHUB_OAUTH_CLIENT_SECRET: 'secret' };
+    const prod = { NODE_ENV: 'production', MAIL_TRANSPORT: 'disabled' };
+    // Production + OAuth + no public origin: the callback would be built on localhost.
+    expect(errorOf({ DATABASE_URL, REDIS_URL, ...prod, ...oauth })).toContain(
+      'APP_PUBLIC_URL: is required for GitHub sign-in in production',
+    );
+    // Production with the origin set, production without OAuth, and development with OAuth all pass.
+    expect(
+      validateEnv({
+        DATABASE_URL,
+        REDIS_URL,
+        ...prod,
+        APP_PUBLIC_URL: 'https://app.example.com',
+        ...oauth,
+      }).APP_PUBLIC_URL,
+    ).toBe('https://app.example.com');
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...prod })).toBeTruthy();
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...oauth })).toBeTruthy();
+  });
+
   it('treats empty values as unset', () => {
     const env = validateEnv({
       DATABASE_URL,
