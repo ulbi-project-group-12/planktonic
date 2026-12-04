@@ -300,9 +300,14 @@ loki 'labels'                                  # label names
 loki 'label/instance/values'                   # one value per container
 # The last 20 lines of one api replica in the last hour ({service="api",instance="app-prod-api-2"}):
 loki 'query_range?query=%7Bservice%3D%22api%22%2Cinstance%3D%22app-prod-api-2%22%7D&since=1h&limit=20'
-# Every line of one request, whichever replica served it ({service="api"} | requestId="<id>"):
-loki 'query_range?query=%7Bservice%3D%22api%22%7D%20%7C%20requestId%3D%22<id>%22&since=24h'
+# The lines of one request, whichever replica served it ({service="api"} | requestId="<id>"),
+# oldest first:
+loki 'query_range?query=%7Bservice%3D%22api%22%7D%20%7C%20requestId%3D%22<id>%22&since=24h&limit=1000&direction=forward'
 ```
+
+`limit` caps the lines of one answer (Loki's default is 100, this stack's ceiling 5000). When an
+answer has exactly `limit` lines there are more: ask again with `start` set to the timestamp of
+the last line plus one nanosecond (with `direction=forward`), or narrow `since`/`start`/`end`.
 
 The answer is JSON: one entry in `data.result` per stream, its labels (and the structured
 metadata) under `stream`, the lines under `values` as `[<ns timestamp>, <line>]`. A browser view
@@ -319,7 +324,12 @@ Useful LogQL:
 | `{service="api", level=~"error\|fatal"}`                    | api errors                              |
 | `{service="api"} \| json \| res_statusCode >= 500`          | 5xx responses                           |
 | `sum by (instance) (count_over_time({service="api"} [5m]))` | lines per replica                       |
-| `{service="migrate"}`                                       | the last migrations' output             |
+
+`migrate` is not in the table on purpose: `scripts/deploy.sh` runs it with `run --rm`, and Alloy
+discovers running containers every 15 s, so a migration that finishes between two discoveries is
+never collected (nor is the exited `migrate` of a first `up`). Its output is the output of
+`scripts/deploy.sh` (or of `docker compose ... run --rm migrate`); keep that, not Loki, as the
+migration record.
 
 ### The logs check
 

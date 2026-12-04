@@ -20,7 +20,8 @@
 #
 # Environment:
 #   EXPECTED_API_REPLICAS  number of api replicas (default 2)
-#   REQUESTS               requests sent in step 3 (default 20)
+#   REQUESTS               requests sent in step 3 (default 20, at most 1000: one query finds
+#                          them all)
 #   WAIT_SECONDS           how long to wait for steps 2 and 3 to hold (default 60; 0 = one look).
 #                          Alloy finds a new container within 15 s.
 #
@@ -49,6 +50,14 @@ for number in "$EXPECTED_API_REPLICAS" "$REQUESTS" "$WAIT_SECONDS"; do
       ;;
   esac
 done
+# Step 3 reads all request lines in one answer of at most MAX_LINES lines (Loki's
+# max_entries_limit_per_query is 5000); 5 lines per request leaves room for more than the request
+# record.
+MAX_LINES=5000
+if [[ "$REQUESTS" -gt $((MAX_LINES / 5)) ]]; then
+  echo "REQUESTS must be at most $((MAX_LINES / 5))" >&2
+  exit 2
+fi
 command -v docker > /dev/null || {
   echo "docker is required" >&2
   exit 2
@@ -100,13 +109,20 @@ fetch() {
   docker exec "$prometheus" wget -q -T 10 -O - "http://$1" 2> /dev/null | LC_ALL=C tr -cd '[:print:]\n'
 }
 
-# Streams of a LogQL query since $2 (RFC 3339), one line per stream: its label map as JSON.
-# Loki returns structured metadata among the stream labels, so a requestId filter gives one
-# stream per request id.
+# Streams of a LogQL query since $2 (RFC 3339), reading at most $3 lines (default 1000), one
+# line per stream: its label map as JSON. Loki returns structured metadata among the stream
+# labels, so a requestId filter gives one stream per request id.
 streams() {
-  fetch "loki:3100/loki/api/v1/query_range?query=$(urlencode "$1")&start=$(urlencode "$2")&limit=1000&direction=forward" |
+  fetch "loki:3100/loki/api/v1/query_range?query=$(urlencode "$1")&start=$(urlencode "$2")&limit=${3:-1000}&direction=forward" |
     grep -o '"stream":{[^}]*}' || true
 }
+
+# RFC 3339 UTC time $1 ago (a BSD or GNU date argument: 13d / "13 days").
+ago() { date -u -v-"$1" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -d "$2 ago" +%Y-%m-%dT%H:%M:%SZ; }
+
+# Loki refuses a range longer than 30 days (max_query_length) and keeps 14 (retention_period), so
+# no query starts before 13 days ago.
+oldest=$(ago 13d '13 days')
 
 # The value of label $1 in the label map on stdin.
 label() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
@@ -133,8 +149,13 @@ echo "2. A stream per api replica"
 read -r -a api_ids <<< "$(containers api | tr '\n' ' ')"
 : > "$work/replicas"
 if [[ "${#api_ids[@]}" -gt 0 ]]; then
-  docker inspect --format '{{.Name}} {{.State.StartedAt}}' "${api_ids[@]}" |
-    sed 's|^/||' | sort > "$work/replicas"
+  # The start of the range: when the container started, or `oldest` for an older container.
+  # Both are UTC RFC 3339, so they compare as strings.
+  docker inspect --format '{{.Name}} {{.State.StartedAt}}' "${api_ids[@]}" | sed 's|^/||' |
+    while read -r name started; do
+      [[ "$started" < "$oldest" ]] && started=$oldest
+      echo "$name $started"
+    done | sort > "$work/replicas"
 fi
 deadline=$((SECONDS + WAIT_SECONDS))
 while :; do
@@ -175,7 +196,7 @@ else
   done
   deadline=$((SECONDS + WAIT_SECONDS))
   while :; do
-    streams "{service=\"api\"} | requestId=~\"${prefix}-[0-9]+\"" "$since" > "$work/requests"
+    streams "{service=\"api\"} | requestId=~\"${prefix}-[0-9]+\"" "$since" "$MAX_LINES" > "$work/requests"
     found=$(label requestId < "$work/requests" | sort -u | grep -c . || true)
     [[ "$found" -lt "$sent" && "$SECONDS" -lt "$deadline" ]] || break
     sleep 3
@@ -200,7 +221,7 @@ fi
 
 # --- 4. no high-cardinality labels ---
 echo "4. Labels"
-labels=$(fetch "loki:3100/loki/api/v1/labels?start=$(urlencode "$(date -u -v-1H +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)")" |
+labels=$(fetch "loki:3100/loki/api/v1/labels?start=$(urlencode "$(ago 1H '1 hour')")" |
   sed -n 's/.*"data":\[\([^]]*\)\].*/\1/p' | tr -d '"' | tr ',' ' ')
 echo "        labels of the last hour: ${labels:-<none>}"
 if [[ -z "$labels" ]]; then
