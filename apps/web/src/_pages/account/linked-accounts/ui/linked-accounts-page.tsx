@@ -13,7 +13,10 @@ import {
 import { takeLinkFragment, type LinkFragment } from '../model/link-fragment';
 import { GithubMark } from './github-mark';
 
-interface LinkConfirm { ticket: string; login: string | null }
+interface LinkConfirm {
+  ticket: string;
+  login: string | null;
+}
 
 /**
  * The linked external accounts (UL-160). A linking flow started here returns with the ticket in
