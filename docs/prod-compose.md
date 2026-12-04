@@ -274,6 +274,10 @@ Grafana (UL-172) is part of `compose.prod.observability.yml`. Everything it show
   commit. Keep the `uid`; data sources are referenced by their uids `prometheus` and `loki`.
   Grafana picks up a changed or new file within 30 s; a removed file removes the dashboard.
   A new dashboard is just a new JSON file in `infra/grafana/dashboards/`.
+- **Plugins.** Only the plugins bundled in the image. Grafana 13 would otherwise download its
+  "preinstalled" plugins (Loki and Prometheus among them) from grafana.com at every start and
+  update them to the latest release (`GF_PLUGINS_PREINSTALL_DISABLED`,
+  `GF_PLUGINS_PREINSTALL_AUTO_UPDATE`). A Grafana upgrade is an image bump, like every image.
 - **Data sources** are read-only in the UI; edit `datasources.yml` and restart Grafana.
 - **Networks.** Grafana sits on two internal networks: `dashboards` (with Prometheus) and
   `logs` (with Loki). It is not on `metrics`, so it cannot reach the api or Traefik.
