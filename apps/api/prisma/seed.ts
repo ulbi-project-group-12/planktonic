@@ -3,14 +3,16 @@ import { argon2id, hash } from 'argon2';
 import { BASE_BOARD_COLUMNS } from '../src/core/prisma/base-board-columns.js';
 import { ChannelRole, ChannelType, ProjectRole, WsRole } from '../src/generated/prisma/client.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
+import {
+  MEMBER_USER_ID,
+  OWNER_USER_ID,
+  PROJECT_ID,
+  TEST_CHANNEL_ID,
+  WORKSPACE_ID,
+} from './seed-ids.js';
 
-// Fixed ids keep the seed idempotent: Channel.name is not unique. The workspace and project ids
-// predate the member user, so databases seeded before UL-156 are updated in place.
-const TEST_CHANNEL_ID = '00000000-0000-7000-8000-000000000001';
-const OWNER_USER_ID = '00000000-0000-7000-8000-000000000002';
-const WORKSPACE_ID = '00000000-0000-7000-8000-000000000003';
-const PROJECT_ID = '00000000-0000-7000-8000-000000000004';
-const MEMBER_USER_ID = '00000000-0000-7000-8000-000000000005';
+// The workspace and project ids predate the member user, so databases seeded before UL-156 are
+// updated in place by the upserts below.
 
 interface SeedUser {
   id: string;
