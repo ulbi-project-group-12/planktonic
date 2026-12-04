@@ -1,0 +1,102 @@
+// Grafana Alloy for the production stack (UL-170, ADR-0004). Mounted by
+// compose.prod.observability.yml; runbook: docs/prod-compose.md, "Logs".
+//
+// Docker discovery -> container logs -> api JSON parsing -> Loki. A native Alloy config: no
+// Promtail-format config at runtime (ADR-0004, decision 2).
+//
+// Stream labels are kept few and bounded, because every label value combination is a stream:
+//   service   the compose service (api, web, traefik, postgres, ...)
+//   instance  the container name, e.g. app-prod-api-2: one per replica, the same value the
+//             Prometheus series carry (infra/prometheus/prometheus.yml)
+//   level     api lines only: trace, debug, info, warn, error, fatal
+// requestId and userId are structured metadata, never labels: query them with a filter after
+// the selector, e.g. {service="api"} | requestId="...".
+
+logging {
+	level  = "warn"
+	format = "json"
+}
+
+// The containers of this compose project only, so a second stack on the host (staging) is not
+// collected by this one. COMPOSE_PROJECT_NAME is set by the compose file.
+discovery.docker "project" {
+	host             = "unix:///var/run/docker.sock"
+	refresh_interval = "15s"
+
+	filter {
+		name   = "label"
+		values = ["com.docker.compose.project=" + sys.env("COMPOSE_PROJECT_NAME")]
+	}
+}
+
+// Applied by loki.source.docker to every discovered container. Only labels without the `__`
+// prefix survive, so these two rules define the stream labels.
+discovery.relabel "streams" {
+	targets = []
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "service"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.+)"
+		target_label  = "instance"
+	}
+}
+
+// Reads stdout and stderr through the Docker API (the json-file driver keeps them). A container
+// on two networks is discovered twice; the component follows each container once. The read
+// position is kept under --storage.path, so a restart does not send lines twice.
+loki.source.docker "project" {
+	host          = "unix:///var/run/docker.sock"
+	targets       = discovery.docker.project.targets
+	relabel_rules = discovery.relabel.streams.rules
+	forward_to    = [loki.process.api.receiver]
+}
+
+loki.process "api" {
+	// The api writes one Pino JSON object per line (apps/api/README.md, "Logs"). Other services
+	// write text or their own formats and pass through unchanged. The line itself is kept as is,
+	// so `| json` works on it in LogQL.
+	stage.match {
+		selector = "{service=\"api\"}"
+
+		stage.json {
+			expressions = {
+				level     = "level",
+				requestId = "req.requestId",
+				userId    = "req.userId",
+			}
+		}
+
+		// Pino's numeric levels to names; anything else (a line that is not JSON) gets no label.
+		stage.template {
+			source   = "level"
+			template = `{{ if eq .Value "10" }}trace{{ else if eq .Value "20" }}debug{{ else if eq .Value "30" }}info{{ else if eq .Value "40" }}warn{{ else if eq .Value "50" }}error{{ else if eq .Value "60" }}fatal{{ end }}`
+		}
+
+		stage.labels {
+			values = {
+				level = "",
+			}
+		}
+
+		// Queryable without being indexed. A line without a request record has neither.
+		stage.structured_metadata {
+			values = {
+				requestId = "",
+				userId    = "",
+			}
+		}
+	}
+
+	forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

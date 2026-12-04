@@ -1,0 +1,80 @@
+# Loki for the production stack (UL-170). Mounted by compose.prod.observability.yml; runbook:
+# docs/prod-compose.md, "Logs".
+#
+# One process with every component (single binary), chunks and index on the local filesystem
+# in the volume `lokidata`. Grafana Alloy (infra/alloy/config.alloy) pushes to it; nothing
+# outside the internal `logs` network can reach it.
+
+# One tenant: there is one stack per Loki.
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9095
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+# Schema v13 with the TSDB index is what structured metadata (requestId, userId) needs. A later
+# schema change adds an entry with a future `from` date; never edit this one.
+schema_config:
+  configs:
+    - from: 2026-12-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+# Retention. Loki keeps logs forever unless the compactor deletes them, and the VPS disk is
+# small: lines older than `limits_config.retention_period` are deleted. Loki refuses to start
+# with retention on and no delete_request_store.
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  delete_request_store: filesystem
+
+limits_config:
+  retention_period: 336h # 14 days, next to the 15 days of Prometheus
+  allow_structured_metadata: true
+  # Lines older than a week are refused (a replayed position file, a wrong clock).
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  # Per-stack ceilings well above what this stack writes, so a log storm cannot fill the disk
+  # or the memory limit at full speed.
+  ingestion_rate_mb: 4
+  ingestion_burst_size_mb: 8
+  max_streams_per_user: 1000
+  max_label_names_per_series: 8
+  # Query limits for the memory limit of the container.
+  max_query_parallelism: 4
+  max_query_series: 1000
+  max_entries_limit_per_query: 5000
+  query_timeout: 1m
+
+query_range:
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 64
+
+querier:
+  max_concurrent: 4
+
+# No usage reports to Grafana Labs; the `logs` network has no route out anyway.
+analytics:
+  reporting_enabled: false
