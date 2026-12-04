@@ -4,12 +4,23 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useStore } from 'zustand';
-import { hasApiStatus, isApiError, sessionStore, useApiErrorText, useAuthMe } from '@/shared/api';
-import { routes } from '@/shared/config';
+import {
+  hasApiStatus,
+  isApiError,
+  restoreSession,
+  sessionStore,
+  useApiErrorText,
+  useAuthMe,
+} from '@/shared/api';
+import {
+  consumeVerificationContinuation,
+  readVerificationContinuation,
+  routes,
+} from '@/shared/config';
 import { Alert, Button, Link, Spinner, Typography } from '@/shared/ui';
 import {
-  DEFAULT_RESEND_AFTER_SEC,
-  getRetryAfterSec,
+  DEFAULT_RESEND_AFTER_SECONDS,
+  getRetryAfterSeconds,
   useResendVerification,
 } from '../api/email-verification';
 import { VerifyEmailCard } from './verify-email-card';
@@ -17,8 +28,11 @@ import { VerifyEmailCard } from './verify-email-card';
 /**
  * The "confirm your email" screen: the address from the profile, a resend button that locks for
  * the pause the api reports (success carries `resendAfterSec`, a 429 carries `retryAfterSec`),
- * and a spam hint, so there is little reason to press again. A guest (no access token, or one the
- * api no longer accepts) is asked to sign in and comes back here: resending needs a session.
+ * and a spam hint, so there is little reason to press again. Like the session gate it restores a
+ * session silently after a reload; a guest (no session, or one the api no longer accepts) is asked
+ * to sign in — with the password or by email link, the login page offers both. The link is
+ * usually opened in another tab, so the profile is asked again whenever this tab regains focus;
+ * confirming keeps the session (UL-468), so the confirmed profile then continues on its own.
  */
 export function ConfirmEmailCard() {
   const t = useTranslations('auth.verifyEmail');
@@ -28,7 +42,12 @@ export function ConfirmEmailCard() {
   // The profile is asked only with a session, as in the login gate: without an access token the
   // answer is known to be a 401, and the default mock would answer with a profile anyway.
   const accessToken = useStore(sessionStore, (state) => state.accessToken);
-  const me = useAuthMe({ query: { enabled: accessToken !== undefined } });
+  const restoreStatus = useStore(sessionStore, (state) => state.restoreStatus);
+  const restoring =
+    accessToken === undefined && (restoreStatus === 'idle' || restoreStatus === 'pending');
+  const me = useAuthMe({
+    query: { enabled: accessToken !== undefined, refetchOnWindowFocus: 'always' },
+  });
   const resend = useResendVerification();
   const [waitSec, setWaitSec] = useState(0);
   const [submitError, setSubmitError] = useState<string>();
@@ -36,6 +55,25 @@ export function ConfirmEmailCard() {
   // background tab throttles or suspends timers, and a countdown would then outlast the pause.
   const unlockAtRef = useRef(0);
   const waiting = waitSec > 0;
+
+  useEffect(() => {
+    if (accessToken === undefined && restoreStatus === 'idle') void restoreSession();
+  }, [accessToken, restoreStatus]);
+
+  // A session that already sees a confirmed address (an email-link sign-in in another tab gave this
+  // browser a new one) has nothing to confirm here: continue where the account was going.
+  const confirmed = me.isSuccess && me.data.emailVerified;
+  // StrictMode runs the mount effect twice: the first pass consumes the continuation, so without
+  // the guard the second pass would read an empty one and replace the destination with the
+  // default landing.
+  const redirectRef = useRef(false);
+  useEffect(() => {
+    if (!confirmed || redirectRef.current) return;
+    redirectRef.current = true;
+    const destination = routes.afterLogin(readVerificationContinuation());
+    consumeVerificationContinuation(destination);
+    router.replace(destination);
+  }, [confirmed, router]);
 
   const startWait = (seconds: number) => {
     unlockAtRef.current = Date.now() + seconds * 1000;
@@ -59,12 +97,12 @@ export function ConfirmEmailCard() {
   const onResend = async () => {
     setSubmitError(undefined);
     try {
-      const { resendAfterSec } = await resend.mutateAsync();
-      startWait(resendAfterSec);
+      const { resendAfterSeconds } = await resend.mutateAsync();
+      startWait(resendAfterSeconds);
     } catch (error) {
       if (hasApiStatus(error, 429)) {
         // The client timer was bypassed (reload, another tab): take the server's wait.
-        startWait(getRetryAfterSec(error) ?? DEFAULT_RESEND_AFTER_SEC);
+        startWait(getRetryAfterSeconds(error) ?? DEFAULT_RESEND_AFTER_SECONDS);
         return;
       }
       setSubmitError(
@@ -73,7 +111,7 @@ export function ConfirmEmailCard() {
     }
   };
 
-  const guest = accessToken === undefined || hasApiStatus(me.error, 401);
+  const guest = !restoring && (accessToken === undefined || hasApiStatus(me.error, 401));
 
   return (
     <VerifyEmailCard
@@ -92,7 +130,7 @@ export function ConfirmEmailCard() {
         me.isSuccess && !guest ? (
           <>
             {t('confirm.alreadyConfirmed')}{' '}
-            <Link href={routes.login()} className="font-bold">
+            <Link href={routes.login(readVerificationContinuation())} className="font-bold">
               {t('signIn')}
             </Link>
           </>
@@ -105,13 +143,12 @@ export function ConfirmEmailCard() {
           size="l"
           fullWidth
           onClick={() => {
-            // Back to this screen after signing in: the resend button is here.
-            router.push(routes.login(routes.verifyEmail()));
+            router.push(routes.login(readVerificationContinuation()));
           }}
         >
           {t('signIn')}
         </Button>
-      ) : me.isPending ? (
+      ) : me.isPending || confirmed ? (
         <div className="flex justify-center py-4">
           <Spinner />
         </div>

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { submitPasswordLogin, userMenu } from '../support/login.js';
+import { verificationLinkOf } from '../support/mailpit.js';
 import { t } from '../support/messages.js';
 
 // This test is the explicit check of the login form itself, so it intentionally starts as a
@@ -29,7 +30,31 @@ test('registration, sign-in, protected page and sign-out', async ({ page }) => {
   await expect(page).toHaveURL(/\/login/);
   await submitPasswordLogin(page, user);
 
-  // A new account has no workspace yet, so sign-in lands on the creation step behind the gate.
+  // The account is registered but its address is not confirmed yet (UL-158): the session gate
+  // sends it to the confirmation screen instead of the app, as the api would refuse the rest.
+  await expect(page).toHaveURL(/\/verify-email/);
+  await expect(
+    page.getByRole('heading', { name: t('auth.verifyEmail.confirm.title'), level: 1 }),
+  ).toBeVisible();
+
+  // The letter the registration sent carries the link; the token rides in its fragment.
+  const link = await verificationLinkOf(user.email);
+  await page.goto(link);
+
+  // Opening the letter's link spends nothing: the token goes only on the button press.
+  await page.getByRole('button', { name: t('auth.verifyEmail.link.submit'), exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: t('auth.verifyEmail.link.confirmedTitle'), level: 1 }),
+  ).toBeVisible();
+
+  // Confirming the registration letter affirms this registration (UL-468): the password the
+  // account registered with still signs in.
+  await page.getByRole('button', { name: t('auth.verifyEmail.signIn'), exact: true }).click();
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await submitPasswordLogin(page, user);
+
+  // Confirmed now: the gate lets the fresh session through, and a fresh account lands on workspace
+  // creation, as before.
   await expect(page).toHaveURL(/\/workspaces\/create/);
   await expect(
     page.getByRole('heading', { name: t('workspace.create.titleName'), level: 1 }),

@@ -20,11 +20,19 @@ describe('UsersService.updateMe', () => {
       email: 'ada@example.com',
       tz: 'Asia/Tokyo',
       locale: null,
+      emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
     };
     updateProfile.mockResolvedValue(stored);
 
     const patch = UpdateMeRequestSchema.parse({ tz: 'Asia/Tokyo' });
-    await expect(service.updateMe(userId, patch)).resolves.toEqual(stored);
+    await expect(service.updateMe(userId, patch)).resolves.toEqual({
+      id: userId,
+      name: 'Ada',
+      email: 'ada@example.com',
+      tz: 'Asia/Tokyo',
+      locale: null,
+      emailVerified: true,
+    });
     expect(updateProfile).toHaveBeenCalledExactlyOnceWith(userId, patch);
   });
 
@@ -36,6 +44,7 @@ describe('UsersService.updateMe', () => {
       email: 'ada@example.com',
       tz: 'Mars/Olympus',
       locale: null,
+      emailVerifiedAt: null,
     });
 
     await expect(service.updateMe(userId, { name: 'Ada' })).rejects.toThrow();

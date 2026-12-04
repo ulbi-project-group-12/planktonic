@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Locale } from '@app/contracts';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { claimEmailOwnership } from '../email-ownership.js';
 import type { CreateSessionData } from '../session/session.repository.js';
 
 export interface NewSignInLink {
@@ -52,10 +53,10 @@ type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
  * in with (first time only), and the device session starts.
  */
 async function startSession(tx: Tx, session: CreateSessionData, locale: Locale): Promise<void> {
-  await tx.user.updateMany({
-    where: { id: session.userId, emailVerifiedAt: null },
-    data: { emailVerifiedAt: new Date() },
-  });
+  // The first email-link sign-in into a never-confirmed account drops access planted before it
+  // (pre-hijacking, UL-468); the fresh row below is created after the sweep, so the person who
+  // used the letter still gets their session. An already confirmed account is left as it is.
+  await claimEmailOwnership(tx, session.userId);
   await tx.user.updateMany({ where: { id: session.userId, locale: null }, data: { locale } });
   await tx.session.create({ data: session });
 }

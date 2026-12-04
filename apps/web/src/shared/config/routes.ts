@@ -43,8 +43,11 @@ export const routes = {
   invite: (token: string) => `/invite/${encodeURIComponent(token)}`,
   channelInvite: (slug: string, channelId: string, inviteId: string) =>
     `/channel-invite/${encodeURIComponent(slug)}/${encodeURIComponent(channelId)}/${encodeURIComponent(inviteId)}`,
-  /** Without a token: the "confirm your email" screen. With a token: the link page. */
-  verifyEmail: (token?: string) => withQuery('/verify-email', { token }),
+  /**
+   * The "confirm your email" screen. The letter's link is this address with the token in the
+   * fragment — it never appears in the query, so nothing here builds it.
+   */
+  verifyEmail: () => '/verify-email',
 
   // Auth
   /** `next`: the in-app address to return to after signing in (see `afterLogin`). */
@@ -85,6 +88,7 @@ export const routes = {
   projectEdit: (slug: string, key: string) => `${project(slug, key)}/edit`,
   projectMembers: (slug: string, key: string) => `${project(slug, key)}/members`,
   projectTasks: (slug: string, key: string) => `${project(slug, key)}/tasks`,
+  task: (slug: string, key: string, taskKey: string) => `${project(slug, key)}/tasks/${taskKey}`,
 
   // Channels: a channel belongs to the workspace (ADR-0003), so its address has no project key.
   channelCreate: (slug: string, key: string) => `${project(slug, key)}/channels/create`,

@@ -23,6 +23,7 @@ describe('MessagesController', () => {
       email: 'ada@example.com',
       tz: 'UTC',
       locale: null,
+      emailVerified: true,
     };
     const response = await moduleRef
       .get(MessagesController)

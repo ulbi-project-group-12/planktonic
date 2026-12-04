@@ -33,6 +33,8 @@ const profile = {
   id: '019a8f00-0000-7000-8000-000000000004',
   name: 'Ада Лавлейс',
   email: 'ada@example.com',
+  // A confirmed account: the gate sends an unconfirmed one to /verify-email (UL-158).
+  emailVerified: true,
 };
 
 function renderLayout() {

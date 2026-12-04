@@ -80,7 +80,12 @@ describe('POST /api/workspaces/:slug/projects', () => {
   it('returns 403 to a regular workspace member', async () => {
     const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
     const user = await stand.prisma.user.create({
-      data: { name: 'Member', email: 'member@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Member',
+        email: 'member@users.invalid',
+        passwordHash: '!',
+      },
     });
     await stand.prisma.workspaceMember.create({
       data: { workspaceId: workspace.id, userId: user.id, role: WsRole.MEMBER },
@@ -93,7 +98,12 @@ describe('POST /api/workspaces/:slug/projects', () => {
 it('lists and opens only projects visible to the current workspace member', async () => {
   const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
   const member = await stand.prisma.user.create({
-    data: { name: 'Member', email: 'project-reader@users.invalid', passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'Member',
+      email: 'project-reader@users.invalid',
+      passwordHash: '!',
+    },
   });
   await stand.prisma.workspaceMember.create({
     data: { workspaceId: workspace.id, userId: member.id, role: WsRole.MEMBER },
@@ -146,7 +156,12 @@ it('lists and opens only projects visible to the current workspace member', asyn
 it('lets a project admin edit its name and description and rejects a project member', async () => {
   const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
   const member = await stand.prisma.user.create({
-    data: { name: 'Editor', email: 'project-editor@users.invalid', passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'Editor',
+      email: 'project-editor@users.invalid',
+      passwordHash: '!',
+    },
   });
   await stand.prisma.workspaceMember.create({
     data: { workspaceId: workspace.id, userId: member.id, role: WsRole.MEMBER },
@@ -226,7 +241,12 @@ it('lets a workspace admin outside the project edit it, hides it from other memb
   const [admin, outsider] = await Promise.all(
     ['ws-admin', 'outsider'].map((name) =>
       stand.prisma.user.create({
-        data: { name, email: `${name}@users.invalid`, passwordHash: '!' },
+        data: {
+          emailVerifiedAt: new Date(),
+          name,
+          email: `${name}@users.invalid`,
+          passwordHash: '!',
+        },
       }),
     ),
   );
@@ -325,7 +345,12 @@ describe('project refusals', () => {
   async function setupProject() {
     const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
     const user = await stand.prisma.user.create({
-      data: { name: 'Other', email: 'project-other@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Other',
+        email: 'project-other@users.invalid',
+        passwordHash: '!',
+      },
     });
     const project = await stand.prisma.project.create({
       data: { workspaceId: workspace.id, key: 'WEB', name: 'Website' },
@@ -497,6 +522,7 @@ it('preserves existing roles and consumes an invite for only one concurrent join
       name: `Joiner ${n}`,
       email: `joiner${n}@users.invalid`,
       passwordHash: '!',
+      emailVerifiedAt: new Date(),
     })),
   });
   const preview = async () =>
@@ -541,7 +567,12 @@ it('revokes workspace access immediately and removes only that workspace’s pro
     await (await createWorkspace({ name: 'Other team', slug: 'other-team' })).json(),
   );
   const member = await stand.prisma.user.create({
-    data: { name: 'Member', email: 'removed-member@users.invalid', passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'Member',
+      email: 'removed-member@users.invalid',
+      passwordHash: '!',
+    },
   });
   await stand.prisma.workspaceMember.createMany({
     data: [workspace.id, otherWorkspace.id].map((workspaceId) => ({
@@ -589,7 +620,12 @@ it('revokes workspace access immediately and removes only that workspace’s pro
 it('blocks project creation when the creator is removed after the permission check', async () => {
   const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
   const admin = await stand.prisma.user.create({
-    data: { name: 'Removed admin', email: 'removed-admin@users.invalid', passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'Removed admin',
+      email: 'removed-admin@users.invalid',
+      passwordHash: '!',
+    },
   });
   await stand.prisma.workspaceMember.create({
     data: { workspaceId: workspace.id, userId: admin.id, role: WsRole.ADMIN },
@@ -631,7 +667,12 @@ it('blocks project creation when the creator is removed after the permission che
 it('blocks project creation when the creator is demoted after the permission check', async () => {
   const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
   const admin = await stand.prisma.user.create({
-    data: { name: 'Demoted admin', email: 'demoted-admin@users.invalid', passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'Demoted admin',
+      email: 'demoted-admin@users.invalid',
+      passwordHash: '!',
+    },
   });
   await stand.prisma.workspaceMember.create({
     data: { workspaceId: workspace.id, userId: admin.id, role: WsRole.ADMIN },
@@ -679,6 +720,7 @@ it('lets an admin remove a member and protects admins and the owner from that ad
       name,
       email: `${name}@users.invalid`,
       passwordHash: '!',
+      emailVerifiedAt: new Date(),
     })),
   });
   const actor = users.find(({ name }) => name === 'acting-admin')!;
@@ -736,7 +778,12 @@ it('lets an admin remove a member and protects admins and the owner from that ad
 it('denies the next admin-only request after demotion with the same access token', async () => {
   const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
   const admin = await stand.prisma.user.create({
-    data: { name: 'Admin', email: 'demoted-admin@users.invalid', passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'Admin',
+      email: 'demoted-admin@users.invalid',
+      passwordHash: '!',
+    },
   });
   await stand.prisma.workspaceMember.create({
     data: { workspaceId: workspace.id, userId: admin.id, role: WsRole.ADMIN },
@@ -804,7 +851,12 @@ describe('workspace members', () => {
     const users: Record<string, string> = {};
     for (const [name, role] of Object.entries(roles)) {
       const user = await stand.prisma.user.create({
-        data: { name, email: `${name.toLowerCase()}@users.invalid`, passwordHash: '!' },
+        data: {
+          emailVerifiedAt: new Date(),
+          name,
+          email: `${name.toLowerCase()}@users.invalid`,
+          passwordHash: '!',
+        },
       });
       users[name] = user.id;
       if (role) {
@@ -1178,7 +1230,12 @@ describe('workspace members', () => {
 it('returns 403 when a regular member tries to create an invitation', async () => {
   const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
   const member = await stand.prisma.user.create({
-    data: { name: 'Member', email: 'member@users.invalid', passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'Member',
+      email: 'member@users.invalid',
+      passwordHash: '!',
+    },
   });
   await stand.prisma.workspaceMember.create({
     data: { workspaceId: workspace.id, userId: member.id, role: WsRole.MEMBER },
@@ -1231,6 +1288,13 @@ it('lets a guest register, sign in and join through the link, which then reads a
   const { accessToken } = LoginResponseSchema.parse(await login.json());
   const headers = { authorization: `Bearer ${accessToken}` };
 
+  // UL-158: the invite endpoints turn away unconfirmed accounts. The letter's token is a secret
+  // the test cannot recover from its hash, so the confirmation is written the way support would.
+  await stand.prisma.user.updateMany({
+    where: { email: credentials.email },
+    data: { emailVerifiedAt: new Date() },
+  });
+
   const preview = await fetch(inviteUrl, { headers });
   expect(preview.status).toBe(200);
   expect(await preview.json()).toEqual({
@@ -1276,7 +1340,12 @@ describe('invite refusals', () => {
     expect(created.status).toBe(201);
     const { token } = CreateInviteResponseSchema.parse(await created.json());
     const joiner = await stand.prisma.user.create({
-      data: { name: 'Joiner', email: 'joiner@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Joiner',
+        email: 'joiner@users.invalid',
+        passwordHash: '!',
+      },
     });
     const headers = { authorization: await authorization(app, joiner.id) };
     return {
@@ -1425,7 +1494,12 @@ describe('GET /api/workspaces', () => {
     expect(created.status).toBe(201);
     const workspace = WorkspaceResponseSchema.parse(await created.json());
     const otherUser = await stand.prisma.user.create({
-      data: { name: 'Other user', email: 'other@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Other user',
+        email: 'other@users.invalid',
+        passwordHash: '!',
+      },
     });
     const app = stand.apps[0]!;
     const url = `${await app.getUrl()}/api/workspaces`;
@@ -1450,7 +1524,12 @@ describe('GET /api/workspaces/:slug', () => {
     expect(created.status).toBe(201);
     const workspace = WorkspaceResponseSchema.parse(await created.json());
     const otherUser = await stand.prisma.user.create({
-      data: { name: 'Other user', email: 'other@users.invalid', passwordHash: '!' },
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'Other user',
+        email: 'other@users.invalid',
+        passwordHash: '!',
+      },
     });
     const app = stand.apps[0]!;
     const baseUrl = `${await app.getUrl()}/api/workspaces`;

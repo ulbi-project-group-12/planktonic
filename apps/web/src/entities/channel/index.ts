@@ -5,9 +5,11 @@ export {
   useChannels,
   useCreateChannel,
   useDirectMessages,
+  useLeaveChannel,
   useOpenDirectMessage,
   useRemoveChannelMember,
   useUpdateChannel,
+  useUpdateChannelMemberRole,
 } from './api/channels';
 export { channelFormSchema } from './model/form-schema';
 export type { ChannelFormValues, ChannelValidationKey } from './model/form-schema';

@@ -7,6 +7,7 @@ export class UsersService {
   constructor(private readonly repository: UsersRepository) {}
 
   async updateMe(userId: string, patch: UpdateMeRequest): Promise<MeResponse> {
-    return MeResponseSchema.parse(await this.repository.updateProfile(userId, patch));
+    const { emailVerifiedAt, ...stored } = await this.repository.updateProfile(userId, patch);
+    return MeResponseSchema.parse({ ...stored, emailVerified: emailVerifiedAt !== null });
   }
 }

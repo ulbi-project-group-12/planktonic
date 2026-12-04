@@ -196,6 +196,10 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   (`WorkspaceService.removeMember`) send `channel:removed { channelIds }` to the user's room, so
   their open tabs drop the channels. For the workspace it lists only channels the user could read
   before the removal. It is a UI hint; access does not depend on it;
+- a change of someone's channel role (`ChannelsService.updateMemberRole`, UL-464) sends
+  `channel:changed { workspaceSlug, channelId }` to that user's room, so their open tabs refetch
+  the channel and its roster and the admin controls follow the new role. Nothing is sent when the
+  role was already the requested one;
 - a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
   `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
   and that DM. Removing a member from the workspace and their joining back (an accepted invite)
@@ -498,7 +502,7 @@ The specs:
 - `message-new.int-spec.ts` (UL-185, ADR-0006), on two instances: a removed member never gets a
   later private message, whether the removal raced the handshake, a stale channel-named room was
   joined afterwards, or Redis publishes were failing during it; removal from the workspace too;
-  `channel:removed` reaches the user; logout disconnects the session's sockets on both instances.
+  `channel:removed` and `channel:changed` reach the user; logout disconnects the session's sockets on both instances.
 - `realtime.int-spec.ts` (UL-124): without the Redis Streams adapter a broadcast stays on its app;
   with it, a broadcast from either app reaches both, `POST /api/debug/realtime/ping` crosses
   instances, a socket outside the room gets nothing, and `app.close()` leaves no Redis connection.

@@ -3,7 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { z } from 'zod';
 import type { Env } from '../../core/config/env.js';
-import { AuthRepository } from './auth.repository.js';
 import type { AuthenticatedUser } from './auth.request.js';
 import { SessionRepository } from './session/session.repository.js';
 
@@ -30,7 +29,6 @@ export class AccessTokenVerifier {
   constructor(
     private readonly jwt: JwtService,
     private readonly config: ConfigService<Env>,
-    private readonly repository: AuthRepository,
     private readonly sessionRepository: SessionRepository,
   ) {}
 
@@ -52,13 +50,22 @@ export class AccessTokenVerifier {
     const claims = accessTokenClaims.safeParse(payload);
     if (!claims.success) return null;
 
-    const session = await this.sessionRepository.findActiveById(claims.data.sid);
+    // Session and profile must come from one database snapshot: the first email-link sign-in
+    // into a never-confirmed account verifies the address and revokes the earlier sessions in a
+    // single transaction, so for those sessions the pair
+    // "session active, address verified" never exists in the database. Two separate reads can
+    // still assemble it — the session from before, the profile from after the proof — and would
+    // admit a revoked session. The join reads both in one statement.
+    const session = await this.sessionRepository.findActiveByIdWithUser(claims.data.sid);
     if (session?.userId !== claims.data.sub) return null;
 
-    const user = await this.repository.findActiveById(claims.data.sub);
-    if (!user) return null;
+    const user = session.user;
+    if (user.deactivatedAt !== null) return null;
 
-    const { id, name, email, tz, locale } = user;
-    return { user: { id, name, email, tz, locale }, sessionId: session.id };
+    const { id, name, email, tz, locale, emailVerifiedAt } = user;
+    return {
+      user: { id, name, email, tz, locale, emailVerified: emailVerifiedAt !== null },
+      sessionId: session.id,
+    };
   }
 }

@@ -53,6 +53,11 @@ export const ERROR_MESSAGES = {
   'auth.too_many_email_link_requests': 'Too many sign-in letters requested',
   'auth.too_many_email_link_attempts': 'Too many sign-in attempts',
   'auth.email_link_unavailable': 'Sign-in by email is unavailable',
+  'auth.email_verification_invalid': 'This confirmation link is invalid or has expired',
+  'auth.email_verification_used': 'This confirmation link has already been used',
+  'auth.too_many_email_verification_requests': 'Too many confirmation letters requested',
+  'auth.email_verification_unavailable': 'Email confirmation is unavailable',
+  'auth.email_not_verified': 'Confirm your email address to continue',
   'auth.session_not_found': 'Session not found',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
@@ -72,7 +77,8 @@ export const ERROR_MESSAGES = {
   'project.create_forbidden': 'Project creation forbidden',
   'project.update_forbidden': 'Project update forbidden',
 
-  'task.read_forbidden': 'Task list forbidden',
+  'task.not_found': 'Task not found',
+  'task.read_forbidden': 'Task read forbidden',
   'task.write_forbidden': 'Task creation forbidden',
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
@@ -86,6 +92,8 @@ export const ERROR_MESSAGES = {
   'channel.invite_already_member': 'User already belongs to the channel',
   'channel.member_not_found': 'Channel member not found',
   'channel.member_remove_forbidden': 'Removing this channel member is forbidden',
+  'channel.member_role_change_forbidden': 'Changing this channel member role is forbidden',
+  'channel.last_admin': 'The last channel admin cannot be demoted',
   'channel.update_forbidden': 'Channel update forbidden',
 
   'message.client_msg_id_reused': 'clientMsgId was already used in another channel',

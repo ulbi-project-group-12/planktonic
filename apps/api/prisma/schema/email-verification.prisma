@@ -1,0 +1,19 @@
+// Emailed confirmation links (UL-158): registration sends one and the resend route sends more.
+// Only the token's sha256 is stored: a database dump cannot confirm an address. At most one live
+// token per user (unused, not superseded): email_verifications_live_user_key, a partial unique
+// index written in SQL because Prisma cannot express it.
+model EmailVerification {
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  tokenHash     String    @unique @map("token_hash")
+  requestIp     String?   @map("request_ip")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt        DateTime? @map("used_at") @db.Timestamptz(3)
+  supersededAt  DateTime? @map("superseded_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("email_verifications")
+}

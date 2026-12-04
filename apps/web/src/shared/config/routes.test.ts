@@ -13,6 +13,9 @@ describe('routes', () => {
       '/workspaces/my-team/projects/WEB/members',
     );
     expect(routes.projectTasks('my-team', 'WEB')).toBe('/workspaces/my-team/projects/WEB/tasks');
+    expect(routes.task('my-team', 'WEB', 'WEB-12')).toBe(
+      '/workspaces/my-team/projects/WEB/tasks/WEB-12',
+    );
     expect(routes.channelCreate('my-team', 'WEB')).toBe(
       '/workspaces/my-team/projects/WEB/channels/create',
     );
@@ -30,7 +33,6 @@ describe('routes', () => {
 
   it('adds the token to email links only when it is given', () => {
     expect(routes.verifyEmail()).toBe('/verify-email');
-    expect(routes.verifyEmail('t1')).toBe('/verify-email?token=t1');
     expect(routes.resetPassword()).toBe('/reset-password');
     expect(routes.resetPassword('t1')).toBe('/reset-password?token=t1');
   });

@@ -18,6 +18,7 @@ const USER = {
   email: 'e2e@x.io',
   tz: 'UTC',
   locale: null,
+  emailVerified: true,
 };
 const create = vi.fn().mockResolvedValue({ message: { id: 'created' }, created: true });
 const list = vi.fn().mockResolvedValue({ messages: [], hasMore: false });
