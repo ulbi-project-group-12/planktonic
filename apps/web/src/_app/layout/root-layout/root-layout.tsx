@@ -5,6 +5,7 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
+import { connection } from 'next/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
@@ -38,6 +39,9 @@ export async function RootLayout({ children }: Readonly<{ children: ReactNode }>
   const locale = await getLocale();
   // Read per request from the server's environment, so one image serves staging and production
   // with their own DSN (UL-177). instrumentation-client.ts reads it before hydration.
+  // `connection()` keeps every page dynamic even if the locale lookup above ever stops reading the
+  // request: a prerendered page would freeze the build machine's (empty) config into its HTML.
+  await connection();
   const sentry = readSentryConfig(process.env);
   return (
     <html lang={LOCALE_TAGS[locale].lang} suppressHydrationWarning>
