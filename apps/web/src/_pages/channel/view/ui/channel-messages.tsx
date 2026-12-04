@@ -136,7 +136,9 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
                 </time>
               </Typography>
             </div>
-            <Markdown content={message.body} className="wrap-anywhere whitespace-pre-wrap" />
+            {/* Shift+Enter line breaks are soft breaks in Markdown: keep them inside paragraphs only,
+                so the newlines react-markdown puts between blocks do not show as blank lines. */}
+            <Markdown content={message.body} className="wrap-anywhere [&_p]:whitespace-pre-wrap" />
           </li>
         ))}
       </ol>
