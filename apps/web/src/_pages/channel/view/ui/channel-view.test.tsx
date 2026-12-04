@@ -1,18 +1,14 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { focusManager } from '@tanstack/react-query';
+import { focusManager, type InfiniteData } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
+import { VirtuosoMockContext } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { CHANNEL_REMOVED_EVENT, DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
-import {
-  type AppSocket,
-  ensureSessionHandlers,
-  getMessagesListQueryKey,
-  sessionStore,
-} from '@/shared/api';
-import { CHANNEL_MESSAGES_LIMIT, FEED_RECOVERY_INTERVAL_MS } from '../model/messages';
+import { type AppSocket, ensureSessionHandlers, sessionStore } from '@/shared/api';
+import { FEED_RECOVERY_INTERVAL_MS, messagesQueryKey } from '../model/messages';
 import { resetComposerDrafts } from '../model/composer-drafts';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -68,10 +64,11 @@ async function postMessage(channelId: string, body: string): Promise<void> {
   }
 }
 
-const feedKey = (channelId: string) =>
-  getMessagesListQueryKey(channelId, { limit: String(CHANNEL_MESSAGES_LIMIT) });
-
-const view = (channelId = CHANNEL_ID) => <ChannelView workspaceSlug={SLUG} channelId={channelId} />;
+const view = (channelId = CHANNEL_ID) => (
+  <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
+    <ChannelView workspaceSlug={SLUG} channelId={channelId} />
+  </VirtuosoMockContext>
+);
 
 describe('ChannelView', () => {
   beforeEach(async () => {
@@ -811,7 +808,7 @@ describe('ChannelView', () => {
     renderWithApi(view(channel.id));
 
     const text = await screen.findByText('Hello from history');
-    const item = text.closest('li');
+    const item = text.closest('article');
     expect(item).toHaveTextContent('Ada');
     expect(item?.querySelector('time')).not.toBeNull();
     expect(screen.queryByText('No messages in this channel yet')).not.toBeInTheDocument();
@@ -843,8 +840,8 @@ describe('ChannelView', () => {
     await user.type(input, '**bold** and `code`');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
-    const list = await screen.findByRole('list', { name: 'Channel messages' });
-    expect(within(list).getByText('bold').tagName).toBe('STRONG');
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    expect((await within(list).findByText('bold')).tagName).toBe('STRONG');
     expect(within(list).getByText('code').tagName).toBe('CODE');
   });
 
@@ -857,7 +854,7 @@ describe('ChannelView', () => {
     // A message whose `message:new` never arrives (dropped during a Redis outage), and no later
     // message or reconnect to reveal the gap. The cached page is still fresh.
     await postMessage(channel.id, 'Lost on the wire');
-    expect(queryClient.getQueryState(feedKey(channel.id))?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(messagesQueryKey(channel.id))?.isInvalidated).toBe(false);
 
     // Coming back to the tab reads the page again, fresh cache or not.
     act(() => {
@@ -890,7 +887,9 @@ describe('ChannelView', () => {
 
     // Somebody posts meanwhile. The cached page is still fresh (staleTime 30 s).
     await postMessage(channel.id, 'Sent while away');
-    expect(first.queryClient.getQueryState(feedKey(channel.id))?.isInvalidated).toBe(false);
+    expect(first.queryClient.getQueryState(messagesQueryKey(channel.id))?.isInvalidated).toBe(
+      false,
+    );
 
     renderWithApi(view(channel.id), { queryClient: first.queryClient });
     expect(await screen.findByText('Sent while away')).toBeInTheDocument();
@@ -974,35 +973,86 @@ describe('ChannelView', () => {
     expect(await screen.findByText('early')).toBeInTheDocument();
   });
 
+  it('loads older messages on scroll and keeps the feed visible when the request fails', async () => {
+    const channel = await postChannel({ name: 'older-history' });
+    for (let i = 1; i <= 51; i += 1) await postMessage(channel.id, `old ${String(i)}`);
+    const historyRead = vi.fn();
+    server.use(
+      http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+        const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+        if (beforeSeq === null) return;
+        historyRead(beforeSeq);
+        if (historyRead.mock.calls.length === 1) {
+          return HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 });
+        }
+      }),
+    );
+    const restore = layOutFeed();
+    try {
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('old 51');
+      expect(historyRead).not.toHaveBeenCalled();
+      feed.scrollTop = 0;
+      fireEvent.scroll(feed);
+
+      const retry = await screen.findByRole('button', { name: 'Retry loading older messages' });
+      expect(within(feed).getByText('old 2')).toBeInTheDocument();
+      await user.click(retry);
+      expect(await within(feed).findByText('old 1')).toBeInTheDocument();
+      expect(within(feed).getByText('old 2')).toBeInTheDocument();
+      expect(historyRead.mock.calls).toEqual([['2'], ['2']]);
+    } finally {
+      restore();
+    }
+  });
+
   it('scrolls to a sent message also when the fifty-row page is already full', async () => {
     const channel = await postChannel({ name: 'full-page' });
     for (let i = 1; i <= 50; i += 1) await postMessage(channel.id, `old ${String(i)}`);
-    // jsdom lays nothing out: give lists a height so "scrolled to the end" is observable.
-    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const restore = layOutFeed();
     const user = userEvent.setup();
     renderWithApi(view(channel.id));
 
-    const list = await screen.findByRole('list', { name: 'Channel messages' });
-    expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    expect(await within(list).findByText('old 50')).toBeInTheDocument();
+    expect(within(list).queryByText('old 1')).not.toBeInTheDocument();
     // The sender had scrolled up to read: their own message still brings them to the end.
     list.scrollTop = 0;
     fireEvent.scroll(list);
+    expect(await within(list).findByText('old 1')).toBeInTheDocument();
+    expect(within(list).queryByText('old 50')).not.toBeInTheDocument();
     await user.type(screen.getByLabelText('Message'), 'newest');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     expect(await within(list).findByText('newest')).toBeInTheDocument();
-    expect(within(list).getAllByRole('listitem')).toHaveLength(50);
-    expect(list.scrollTop).toBe(1000);
-    height.mockRestore();
+    expect(within(list).queryByText('old 2')).not.toBeInTheDocument();
+    restore();
   });
 
   /** jsdom lays nothing out: a 1000 px feed in a 300 px window. */
   function layOutFeed() {
     const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
     const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    const previousScrollBy = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollBy');
+    Object.defineProperty(HTMLElement.prototype, 'scrollBy', {
+      configurable: true,
+      value(this: HTMLElement, options: ScrollToOptions) {
+        this.scrollTop = Math.max(0, this.scrollTop + (options.top ?? 0));
+        setTimeout(() => {
+          if (this.isConnected) this.dispatchEvent(new Event('scroll'));
+        }, 0);
+      },
+    });
     return () => {
       height.mockRestore();
       client.mockRestore();
+      if (previousScrollBy) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollBy', previousScrollBy);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollBy');
+      }
     };
   }
 
@@ -1011,40 +1061,39 @@ describe('ChannelView', () => {
     await postMessage(channel.id, 'first');
     const restore = layOutFeed();
     const { queryClient } = renderWithApi(view(channel.id));
-    const list = await screen.findByRole('list', { name: 'Channel messages' });
-    expect(list.scrollTop).toBe(1000);
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
     // At the end of a 1000 px feed in a 300 px window.
     list.scrollTop = 700;
     fireEvent.scroll(list);
 
     await postMessage(channel.id, 'from someone else');
-    await queryClient.refetchQueries({ queryKey: feedKey(channel.id) });
+    await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
 
     expect(await within(list).findByText('from someone else')).toBeInTheDocument();
-    await waitFor(() => {
-      expect(list.scrollTop).toBe(1000);
-    });
     expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
     restore();
   });
 
   it('keeps the place of a reader scrolled up and offers to jump to new messages', async () => {
     const channel = await postChannel({ name: 'reading-history' });
-    await postMessage(channel.id, 'old');
+    for (let i = 1; i <= 20; i += 1) await postMessage(channel.id, `old ${String(i)}`);
     const restore = layOutFeed();
     const user = userEvent.setup();
     const { queryClient } = renderWithApi(view(channel.id));
-    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    await within(list).findByText('old 20');
     list.scrollTop = 100;
     fireEvent.scroll(list);
+    expect(await within(list).findByText('old 3')).toBeInTheDocument();
 
     await postMessage(channel.id, 'arrived while reading');
-    await queryClient.refetchQueries({ queryKey: feedKey(channel.id) });
+    await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
 
+    const newer = await screen.findByRole('button', { name: 'New messages' });
+    expect(within(list).queryByText('arrived while reading')).not.toBeInTheDocument();
+    expect(within(list).getByText('old 3')).toBeInTheDocument();
+    await user.click(newer);
     expect(await within(list).findByText('arrived while reading')).toBeInTheDocument();
-    expect(list.scrollTop).toBe(100);
-    await user.click(await screen.findByRole('button', { name: 'New messages' }));
-    expect(list.scrollTop).toBe(1000);
     expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
     restore();
   });
@@ -1054,11 +1103,11 @@ describe('ChannelView', () => {
     await postMessage(channel.id, 'old');
     const restore = layOutFeed();
     const { queryClient } = renderWithApi(view(channel.id));
-    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
     list.scrollTop = 0;
     fireEvent.scroll(list);
     await postMessage(channel.id, 'new');
-    await queryClient.refetchQueries({ queryKey: feedKey(channel.id) });
+    await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
     expect(await screen.findByRole('button', { name: 'New messages' })).toBeInTheDocument();
 
     list.scrollTop = 690;
@@ -1070,15 +1119,10 @@ describe('ChannelView', () => {
     restore();
   });
 
-  it('lands on the newest message again after a failed refetch is retried', async () => {
+  it('opens at the newest message when an initial load succeeds on retry', async () => {
     const channel = await postChannel({ name: 'after-error' });
+    for (let i = 1; i <= 20; i += 1) await postMessage(channel.id, `old ${String(i)}`);
     await postMessage(channel.id, 'kept');
-    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
-    const user = userEvent.setup();
-    const { queryClient } = renderWithApi(view(channel.id));
-    await screen.findByText('kept');
-
-    // A background refetch fails: the error state replaces the list, the cached page stays.
     server.use(
       http.get(
         `*/api/channels/${channel.id}/messages`,
@@ -1086,14 +1130,68 @@ describe('ChannelView', () => {
         { once: true },
       ),
     );
-    await queryClient.refetchQueries();
-    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
 
-    const list = await screen.findByRole('list', { name: 'Channel messages' });
-    await waitFor(() => {
-      expect(list.scrollTop).toBe(1000);
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    expect(await within(list).findByText('kept')).toBeInTheDocument();
+    expect(within(list).queryByText('old 1')).not.toBeInTheDocument();
+  });
+
+  it('preserves the feed on a background history error and resumes a deferred prepend', async () => {
+    const channel = await postChannel({ name: 'deferred-history' });
+    for (let i = 1; i <= 101; i += 1) await postMessage(channel.id, `old ${String(i)}`);
+    const restore = layOutFeed();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
     });
-    height.mockRestore();
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('old 101');
+      feed.scrollTop = 0;
+      fireEvent.scroll(feed);
+      await waitFor(() => {
+        expect(
+          queryClient.getQueryData<InfiniteData<unknown>>(messagesQueryKey(channel.id))?.pages,
+        ).toHaveLength(2);
+      });
+
+      const backgroundHistoryRead = vi.fn();
+      const deferredRead = vi.fn();
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+          const cursor = new URL(request.url).searchParams.get('beforeSeq');
+          if (cursor === '52') {
+            backgroundHistoryRead();
+            await gate;
+            return HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 });
+          }
+          if (cursor === '2') deferredRead();
+        }),
+      );
+      const refresh = queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
+      await waitFor(() => {
+        expect(backgroundHistoryRead).toHaveBeenCalledOnce();
+      });
+      feed.scrollTop = 0;
+      fireEvent.scroll(feed);
+      expect(deferredRead).not.toHaveBeenCalled();
+
+      release();
+      await refresh;
+      await waitFor(() => {
+        expect(deferredRead).toHaveBeenCalledOnce();
+      });
+      expect(screen.getByRole('log', { name: 'Channel messages' })).toBe(feed);
+      expect(await within(feed).findByText('old 1')).toBeInTheDocument();
+      expect(within(feed).getByText('old 2')).toBeInTheDocument();
+    } finally {
+      release();
+      restore();
+    }
   });
 
   it('shows the api reason when sending is forbidden', async () => {
