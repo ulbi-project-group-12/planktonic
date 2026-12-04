@@ -7,6 +7,7 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 
@@ -41,6 +42,7 @@ export class MessagesService {
     private readonly repository: MessagesRepository,
     private readonly realtime: RealtimePublisher,
     private readonly access: AccessService,
+    private readonly metrics: MetricsService,
   ) {}
 
   /**
@@ -54,6 +56,8 @@ export class MessagesService {
    * commit, so a user whose access ended before it gets nothing. The repository's transaction has
    * committed by the time it resolves, so the event never describes a row a rollback undid (no
    * emit inside `$transaction`, STACK §4.3). A retry publishes nothing: the first request did.
+   *
+   * A fresh send is timed into `message_send_latency_seconds` (UL-174), up to the emit.
    */
   async create(
     channelId: string,
@@ -61,6 +65,7 @@ export class MessagesService {
     clientMsgId: string,
     body: string,
   ): Promise<CreateMessageResult> {
+    const endTimer = this.metrics.messageSendLatency.startTimer();
     const channel = await this.access.assertCanRead({ id: authorId }, channelId);
     // A retry is answered before the send permission: the message was accepted when it was
     // allowed, so a lost response stays recoverable after the channel is archived. Only a new
@@ -87,6 +92,9 @@ export class MessagesService {
     }
     const message = toResponse(result.row);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
+    // Only here: a retry or a refusal returns or throws above without observing, so they do not
+    // pull the quantiles of real sends down (or up).
+    endTimer();
     return { message, created: true };
   }
 

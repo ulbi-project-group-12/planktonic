@@ -14,6 +14,11 @@ describe('MetricsService', () => {
     expect(firstMetrics).toContain('# TYPE http_request_duration_seconds histogram');
     expect(firstMetrics).toContain('http_request_duration_seconds_count');
     expect(firstMetrics).toContain('process_cpu_user_seconds_total');
+    // UL-174: realtime series exist from the start, without labels (Prometheus adds `instance`).
+    expect(firstMetrics).toContain('# TYPE ws_connections gauge');
+    expect(firstMetrics).toMatch(/^ws_connections 0$/m);
+    expect(firstMetrics).toContain('# TYPE message_send_latency_seconds histogram');
+    expect(firstMetrics).toMatch(/^message_send_latency_seconds_bucket\{le="0\.025"\} 0$/m);
 
     const secondMetrics = await second.metrics();
     expect(secondMetrics).not.toContain('http_request_duration_seconds_count');
