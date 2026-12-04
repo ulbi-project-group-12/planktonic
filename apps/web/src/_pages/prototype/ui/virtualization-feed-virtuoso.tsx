@@ -10,7 +10,9 @@ import { VirtualizationMessageRow } from './virtualization-message-row';
 
 // EXPERIMENTAL (UL-188 spike): react-virtuoso candidate. Its chat idiom is `firstItemIndex`: a
 // prepend is announced by shrinking the index of the first row, and Virtuoso compensates the
-// scroll position internally. `initialTopMostItemIndex` opens on the newest row.
+// scroll position internally. `initialTopMostItemIndex: 'LAST'` opens on the newest row (the
+// option is a data index, not offset by `firstItemIndex`), and `computeItemKey` keys rows by
+// message id so a prepend never re-keys mounted rows.
 
 /** Any large base keeps every item index positive across ~45 prepends of 100. */
 const START_INDEX = 1_000_000;
@@ -78,7 +80,8 @@ export function VirtuosoSpikeFeed({ metrics, onScroller }: FeedProps) {
         className="min-h-0 flex-1"
         data={messages}
         firstItemIndex={firstItemIndex}
-        initialTopMostItemIndex={START_INDEX - 1}
+        initialTopMostItemIndex={{ index: 'LAST' }}
+        computeItemKey={(_, message) => message.id}
         startReached={loadOlder}
         scrollerRef={setScrollerRef}
         increaseViewportBy={{ top: 400, bottom: 400 }}
@@ -88,10 +91,7 @@ export function VirtuosoSpikeFeed({ metrics, onScroller }: FeedProps) {
           metrics.visibleFirstSeq = first?.seq;
           metrics.visibleLastSeq = last?.seq;
         }}
-        itemContent={(index) => {
-          const message = messages[index - firstItemIndex];
-          return message === undefined ? null : <VirtualizationMessageRow message={message} />;
-        }}
+        itemContent={(_, message) => <VirtualizationMessageRow message={message} />}
       />
     </div>
   );
