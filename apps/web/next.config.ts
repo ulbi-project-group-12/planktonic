@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { withSentryConfig } from '@sentry/nextjs/config';
 import type { NextConfig } from 'next';
 import createNextIntlPlugin from 'next-intl/plugin';
 
@@ -40,4 +41,52 @@ const nextConfig: NextConfig = {
 // next-intl reads the request's language and catalogs from the shared i18n segment (UL-450).
 const withNextIntl = createNextIntlPlugin('./src/shared/i18n/request.ts');
 
-export default withNextIntl(nextConfig);
+// Source maps for GlitchTip (UL-177). The upload runs only in a build that has the auth token
+// (the release image build in CI); every other build, local and CI checks included, skips it
+// silently and emits no browser source maps at all. When the token is there, the SDK turns browser
+// source maps on, uploads them with debug IDs and then deletes every .map under .next/static, so
+// the image never serves them; the Dockerfile deletes any leftover as a second guard.
+// The DSN is not read here: it is runtime config (see src/shared/lib/sentry).
+const sentryAuthToken =
+  process.env.SENTRY_AUTH_TOKEN === undefined || process.env.SENTRY_AUTH_TOKEN.trim() === ''
+    ? undefined
+    : process.env.SENTRY_AUTH_TOKEN.trim();
+const uploadSourceMaps =
+  sentryAuthToken !== undefined &&
+  Boolean(process.env.SENTRY_URL && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT);
+
+export default withSentryConfig(withNextIntl(nextConfig), {
+  sentryUrl: process.env.SENTRY_URL,
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: sentryAuthToken,
+  sourcemaps: uploadSourceMaps
+    ? { deleteSourcemapsAfterUpload: true, filesToDeleteAfterUpload: ['.next/static/**/*.map'] }
+    : { disable: true },
+  release: {
+    // The image's version (release tag or sha-<commit>), the same value the server reports.
+    name: process.env.APP_VERSION,
+    create: uploadSourceMaps,
+    finalize: uploadSourceMaps,
+    // No .git in the image build context.
+    setCommits: false,
+    deploy: false,
+  },
+  // A GlitchTip outage must not fail the release build: warn and ship without source maps.
+  errorHandler: (error) => {
+    console.warn(`[sentry] source map upload failed: ${error.message}`);
+  },
+  // No tracing and no replay in this app: drop their code from the browser bundle.
+  bundleSizeOptimizations: {
+    excludeDebugStatements: true,
+    excludeTracing: true,
+    excludeReplayIframe: true,
+    excludeReplayShadowDom: true,
+    excludeReplayWorker: true,
+  },
+  // Only error capture; no build-time instrumentation of server packages for spans.
+  buildTimeInstrumentation: false,
+  // Sentry's own build telemetry goes to sentry.io: off.
+  telemetry: false,
+  silent: !process.env.CI,
+});
