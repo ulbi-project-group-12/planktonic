@@ -64,6 +64,24 @@ function ChannelSwitch() {
   );
 }
 
+/** Unmounts and remounts the channel A composer, like leaving the channel and coming back. */
+function Toggle() {
+  const [shown, setShown] = useState(true);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setShown((value) => !value);
+        }}
+      >
+        Toggle
+      </button>
+      {shown ? view(CHANNEL_A) : null}
+    </>
+  );
+}
+
 describe('MessageComposer', () => {
   beforeEach(() => {
     resetComposerDrafts();
@@ -289,6 +307,54 @@ describe('MessageComposer', () => {
     await waitFor(() => expect(textarea).toHaveValue(''));
     await user.click(screen.getByRole('button', { name: 'B' }));
     expect(textarea).toHaveValue('B');
+  });
+
+  it('keeps a new draft when an earlier send finishes after the composer was reopened', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let answered = false;
+    server.use(
+      http.post(`*/api/channels/${CHANNEL_A}/messages`, async ({ request }) => {
+        const body = (await request.json()) as { clientMsgId: string; body: string };
+        await held;
+        answered = true;
+        return HttpResponse.json(
+          {
+            id: 'msg-late',
+            seq: '1',
+            channelId: CHANNEL_A,
+            authorId: 'user',
+            clientMsgId: body.clientMsgId,
+            body: body.body,
+            createdAt: new Date().toISOString(),
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<Toggle />);
+
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'first' } });
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    // Leave the channel while the send is in flight, come back and start another message.
+    await user.click(screen.getByRole('button', { name: 'Toggle' }));
+    await user.click(screen.getByRole('button', { name: 'Toggle' }));
+    const reopened = screen.getByLabelText('Message');
+    expect(reopened).toHaveValue('first');
+    fireEvent.change(reopened, { target: { value: 'second' } });
+
+    release();
+    await waitFor(() => {
+      expect(answered).toBe(true);
+    });
+    // Give the late success time to run its cache and draft updates.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getByLabelText('Message')).toHaveValue('second');
   });
 
   it('retries a failed send with the same clientMsgId, then uses a new one after the text changes', async () => {

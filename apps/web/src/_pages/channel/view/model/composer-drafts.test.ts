@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '@/shared/api';
 import {
   clearChannelClientMsgId,
-  clearChannelDraft,
+  clearSentChannelDraft,
   resetComposerDrafts,
   setChannelClientMsgId,
   setChannelDraft,
@@ -65,7 +65,9 @@ describe('composer-drafts store', () => {
     act(() => {
       setChannelDraft(CHANNEL_A, 'draft A');
       setChannelDraft(CHANNEL_B, 'draft B');
-      clearChannelDraft(CHANNEL_A);
+      setChannelClientMsgId(CHANNEL_A, 'id-a');
+      setChannelClientMsgId(CHANNEL_B, 'id-b');
+      clearSentChannelDraft(CHANNEL_A, 'id-a');
     });
 
     expect(draftA.current).toBe('');
@@ -111,6 +113,25 @@ describe('composer-drafts store', () => {
 
     expect(idA.current).toBeUndefined();
     expect(idB.current).toBe('id-b');
+  });
+
+  it('clears the sent draft only while its idempotency key is still stored', () => {
+    const { result: draft } = renderHook(() => useComposerDraft(CHANNEL_A));
+    const { result: id } = renderHook(() => useChannelClientMsgId(CHANNEL_A));
+
+    act(() => {
+      setChannelDraft(CHANNEL_A, 'new draft');
+      setChannelClientMsgId(CHANNEL_A, 'id-new');
+      clearSentChannelDraft(CHANNEL_A, 'id-old');
+    });
+    expect(draft.current).toBe('new draft');
+    expect(id.current).toBe('id-new');
+
+    act(() => {
+      clearSentChannelDraft(CHANNEL_A, 'id-new');
+    });
+    expect(draft.current).toBe('');
+    expect(id.current).toBeUndefined();
   });
 
   it('keeps drafts when the access token is refreshed within the same session', () => {

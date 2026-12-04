@@ -38,15 +38,6 @@ export function setChannelDraft(channelId: string, value: string): void {
   }));
 }
 
-/** Removes one channel's draft from the store. */
-export function clearChannelDraft(channelId: string): void {
-  composerDraftsStore.setState((state) => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { [channelId]: _removed, ...rest } = state.drafts;
-    return { drafts: rest };
-  });
-}
-
 /** Current idempotency key for one channel's pending send. */
 export function useChannelClientMsgId(channelId: string): string | undefined {
   return useStore(composerDraftsStore, (state) => state.clientMsgIds[channelId]);
@@ -65,6 +56,22 @@ export function clearChannelClientMsgId(channelId: string): void {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { [channelId]: _removed, ...rest } = state.clientMsgIds;
     return { clientMsgIds: rest };
+  });
+}
+
+/**
+ * Clears one channel's draft and idempotency key after a send succeeded, but only if the stored
+ * key is still the one that send used. A send that finishes late (the composer was unmounted and
+ * the user has typed a new draft since) must not wipe the new text.
+ */
+export function clearSentChannelDraft(channelId: string, clientMsgId: string): void {
+  composerDraftsStore.setState((state) => {
+    if (state.clientMsgIds[channelId] !== clientMsgId) return state;
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { [channelId]: _draft, ...drafts } = state.drafts;
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { [channelId]: _key, ...clientMsgIds } = state.clientMsgIds;
+    return { drafts, clientMsgIds };
   });
 }
 
