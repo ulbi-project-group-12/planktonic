@@ -8,6 +8,7 @@ import { LoginRepository } from '../login/login.repository.js';
 import { RegisterRepository } from '../register/register.repository.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { EmailLinkRepository } from '../email-link/email-link.repository.js';
+import { EmailVerificationRepository } from '../email-verification/email-verification.repository.js';
 
 it('documents the refresh request and responses', async () => {
   const moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
@@ -20,6 +21,8 @@ it('documents the refresh request and responses', async () => {
     .overrideProvider(SessionRepository)
     .useValue({})
     .overrideProvider(EmailLinkRepository)
+    .useValue({})
+    .overrideProvider(EmailVerificationRepository)
     .useValue({})
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });

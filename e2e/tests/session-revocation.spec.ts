@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { submitPasswordLogin } from '../support/login.js';
+import { verificationLinkOf } from '../support/mailpit.js';
 import { t } from '../support/messages.js';
 
 const DEVICES_PATH = '/settings/devices';
@@ -14,6 +15,19 @@ function uniqueUser(prefix: string) {
     email: `e2e-${prefix.toLowerCase()}-${id}@users.invalid`,
     password: `e2e-passphrase-${id}`,
   };
+}
+
+/**
+ * Confirms the address from the registration letter (UL-158), so the password login that follows
+ * passes the session gate; the confirmation flow itself is covered by auth-flow.spec.ts.
+ */
+async function confirmRegistration(page: Page, email: string): Promise<void> {
+  await page.goto(await verificationLinkOf(email));
+  await page.getByRole('button', { name: t('auth.verifyEmail.link.submit'), exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: t('auth.verifyEmail.link.confirmedTitle'), level: 1 }),
+  ).toBeVisible();
+  await page.goto('/login');
 }
 
 test('revoking a session immediately invalidates the other browser and prevents revoking foreign sessions', async ({
@@ -51,6 +65,7 @@ test('revoking a session immediately invalidates the other browser and prevents 
     await pageA.getByRole('checkbox', { name: t('auth.register.form.terms') }).click();
     await pageA.getByRole('button', { name: t('auth.register.form.submit') }).click();
     await expect(pageA).toHaveURL(/\/login/);
+    await confirmRegistration(pageA, victim.email);
     await submitPasswordLogin(pageA, victim);
     await expect(pageA).toHaveURL(/\/workspaces\/create/);
 
@@ -83,6 +98,7 @@ test('revoking a session immediately invalidates the other browser and prevents 
     await strangerPage.getByRole('checkbox', { name: t('auth.register.form.terms') }).click();
     await strangerPage.getByRole('button', { name: t('auth.register.form.submit') }).click();
     await expect(strangerPage).toHaveURL(/\/login/);
+    await confirmRegistration(strangerPage, stranger.email);
     await submitPasswordLogin(strangerPage, stranger);
     await expect(strangerPage).toHaveURL(/\/workspaces\/create/);
 

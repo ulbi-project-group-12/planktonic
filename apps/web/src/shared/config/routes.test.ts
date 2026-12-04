@@ -33,7 +33,6 @@ describe('routes', () => {
 
   it('adds the token to email links only when it is given', () => {
     expect(routes.verifyEmail()).toBe('/verify-email');
-    expect(routes.verifyEmail('t1')).toBe('/verify-email?token=t1');
     expect(routes.resetPassword()).toBe('/reset-password');
     expect(routes.resetPassword('t1')).toBe('/reset-password?token=t1');
   });

@@ -34,7 +34,7 @@ const two = (): INestApplication => apps[1]!;
 
 async function createUser(name: string): Promise<string> {
   const user = await stand.prisma.user.create({
-    data: { name, email: `${name}@users.invalid`, passwordHash: '!' },
+    data: { emailVerifiedAt: new Date(), name, email: `${name}@users.invalid`, passwordHash: '!' },
     select: { id: true },
   });
   return user.id;

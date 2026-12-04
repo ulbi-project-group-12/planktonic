@@ -18,7 +18,9 @@ import type { Env } from '../../src/core/config/env.js';
 import type { Socket } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
+  ChannelChangedEvent,
   ChannelRemovedEvent,
   ChannelDetailsResponseSchema,
   ChannelResponseSchema,
@@ -84,11 +86,21 @@ async function expectEvents(listener: Listener, expected: MessageResponse[]): Pr
 async function teamWithProject() {
   const unique = randomUUID().slice(0, 8);
   const member = await stand.prisma.user.create({
-    data: { name: 'member', email: `member-${unique}@users.invalid`, passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'member',
+      email: `member-${unique}@users.invalid`,
+      passwordHash: '!',
+    },
     select: { id: true },
   });
   const workspaceOnly = await stand.prisma.user.create({
-    data: { name: 'workspace-only', email: `ws-${unique}@users.invalid`, passwordHash: '!' },
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'workspace-only',
+      email: `ws-${unique}@users.invalid`,
+      passwordHash: '!',
+    },
     select: { id: true },
   });
   const workspace = await stand.prisma.workspace.create({
@@ -530,6 +542,22 @@ describe('message:new after commit, across instances', () => {
       before,
       events.events[1]!.message,
     ]);
+  });
+
+  it('tells a member on the other instance that their channel role changed (UL-464)', async () => {
+    const { workspace, member, channel } = await privateChannelWithMember();
+    const memberSocket = await stand.connect(apps[1]!, 'member', { as: member.id });
+    const changed = waitForEvent(memberSocket, CHANNEL_CHANGED_EVENT, {
+      parse: ChannelChangedEvent.parse,
+    });
+
+    const promoted = await request(
+      DEFAULT_AUTHOR_ID,
+      `/workspaces/${workspace.slug}/channels/${channel.id}/members/${member.id}`,
+      { method: 'PATCH', body: { role: 'ADMIN' } },
+    );
+    expect(promoted.status).toBe(204);
+    expect(await changed).toEqual({ workspaceSlug: workspace.slug, channelId: channel.id });
   });
 
   it('tells a member who leaves a private channel and stops delivering its messages', async () => {

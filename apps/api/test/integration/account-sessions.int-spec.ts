@@ -45,6 +45,9 @@ async function register(email: string): Promise<void> {
     body: JSON.stringify({ name: 'Ada', email, password, confirmPassword: password }),
   });
   expect(response.status).toBe(201);
+  // As if the registration letter was confirmed (UL-158): an unconfirmed account gets 403 from
+  // these endpoints and no socket, which is not what this file tests.
+  await stand.prisma.user.updateMany({ where: { email }, data: { emailVerifiedAt: new Date() } });
 }
 
 /** A real sign-in: a session row, its access token and the refresh cookie the browser keeps. */

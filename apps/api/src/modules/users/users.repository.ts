@@ -8,6 +8,7 @@ interface StoredProfile {
   email: string;
   tz: string;
   locale: string | null;
+  emailVerifiedAt: Date | null;
 }
 
 @Injectable()
@@ -18,7 +19,7 @@ export class UsersRepository {
     return this.prisma.user.update({
       where: { id },
       data: patch,
-      select: { id: true, name: true, email: true, tz: true, locale: true },
+      select: { id: true, name: true, email: true, tz: true, locale: true, emailVerifiedAt: true },
     });
   }
 }

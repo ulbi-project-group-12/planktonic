@@ -508,6 +508,63 @@ describe('ChannelView', () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
+  it('updates channel roles from the members menu and shows the last-admin conflict', async () => {
+    const channel = await postChannel({ name: 'releases', type: 'PRIVATE' });
+    const rosterUrl = `*/api/workspaces/${SLUG}/channels/${channel.id}/members`;
+    const adminId = uuidv7();
+    const memberId = uuidv7();
+    let memberRole: 'ADMIN' | 'MEMBER' = 'MEMBER';
+
+    server.use(
+      http.get(rosterUrl, () =>
+        HttpResponse.json({
+          canInvite: true,
+          inviteCandidates: [],
+          members: [
+            { userId: adminId, name: 'Ada', role: 'ADMIN', canRemove: false },
+            { userId: memberId, name: 'Maria', role: memberRole, canRemove: true },
+          ],
+        }),
+      ),
+      http.patch(`${rosterUrl}/${memberId}`, async ({ request }) => {
+        const { role } = (await request.json()) as { role: 'ADMIN' | 'MEMBER' };
+        memberRole = role;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.patch(`${rosterUrl}/${adminId}`, () =>
+        HttpResponse.json(
+          { statusCode: 409, code: 'channel.last_admin', message: 'Last channel admin' },
+          { status: 409 },
+        ),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+    await user.click(await screen.findByRole('button', { name: 'Members' }));
+    const roleButton = (name: string) =>
+      screen.getByRole('button', { name: `Change role for ${name}` });
+
+    await user.click(await screen.findByRole('button', { name: 'Change role for Maria' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Make channel admin' }));
+    await waitFor(() => {
+      expect(roleButton('Maria')).toHaveTextContent('Channel admin');
+      expect(roleButton('Maria')).toBeEnabled();
+    });
+
+    await user.click(roleButton('Maria'));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove admin role' }));
+    await waitFor(() => {
+      expect(roleButton('Maria')).toHaveTextContent('Member');
+      expect(roleButton('Ada')).toBeEnabled();
+    });
+
+    await user.click(roleButton('Ada'));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove admin role' }));
+    expect(await screen.findByText('The last channel admin cannot be demoted')).toBeInTheDocument();
+    expect(roleButton('Ada')).toHaveTextContent('Channel admin');
+  });
+
   it('leaves a private channel only after confirmation', async () => {
     const channelUrl = `*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`;
     let releaseResponse = () => {};

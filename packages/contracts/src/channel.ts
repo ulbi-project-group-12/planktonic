@@ -128,6 +128,8 @@ export const ChannelIdParamsSchema = WorkspaceSlugParamsSchema.extend({ channelI
 
 export type ChannelIdParams = z.infer<typeof ChannelIdParamsSchema>;
 
+const ChannelMemberRoleSchema = z.enum(['ADMIN', 'MEMBER']);
+
 export const ChannelMembersResponseSchema = z.object({
   canInvite: z.boolean(),
   inviteCandidates: z.array(z.object({ userId: z.uuid(), name: z.string() })),
@@ -135,7 +137,7 @@ export const ChannelMembersResponseSchema = z.object({
     z.object({
       userId: z.uuid(),
       name: z.string(),
-      role: z.enum(['ADMIN', 'MEMBER']),
+      role: ChannelMemberRoleSchema,
       canRemove: z.boolean(),
     }),
   ),
@@ -146,6 +148,12 @@ export type ChannelMembersResponse = z.infer<typeof ChannelMembersResponseSchema
 export const ChannelMemberParamsSchema = ChannelIdParamsSchema.extend({ userId: z.uuid() });
 
 export type ChannelMemberParams = z.infer<typeof ChannelMemberParamsSchema>;
+
+export const UpdateChannelMemberRoleRequestSchema = z.object({
+  role: ChannelMemberRoleSchema,
+});
+
+export type UpdateChannelMemberRoleRequest = z.infer<typeof UpdateChannelMemberRoleRequestSchema>;
 
 export const ChannelInviteParamsSchema = ChannelIdParamsSchema.extend({ inviteId: z.uuid() });
 

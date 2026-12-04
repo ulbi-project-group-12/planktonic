@@ -7,7 +7,9 @@ model User {
   passwordHash    String    @map("password_hash")
   tz              String    @default("Europe/Moscow")
   deactivatedAt   DateTime? @map("deactivated_at") @db.Timestamptz(3)
-  /// Set once the user proved they own the address (an email sign-in link or code, UL-458).
+  /// Set once the user proved they own the address: the confirmation link of UL-158 or an
+  /// email sign-in link or code (UL-458). Accounts that existed before UL-158 were set to the
+  /// migration's time (20261202183000_email_verifications): nobody had been asked to confirm.
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
   /// Interface and letter language, 'en' | 'ru' (checked by users_locale_check in SQL, UL-451).
   /// Set at registration from the request's language; null for an account created before
@@ -21,6 +23,7 @@ model User {
   projectMemberships     ProjectMember[]
   sessions               Session[]
   signInLinks            SignInLink[]
+  emailVerifications     EmailVerification[]
   createdChannels        Channel[]
   channelMemberships     ChannelMember[]
   receivedChannelInvites ChannelInvite[]   @relation("ChannelInviteRecipient")

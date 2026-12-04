@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { RegisterConflictResponseSchema, type RegisterRequest } from '@app/contracts';
 import { verify } from 'argon2';
 import { describe, expect, it, vi } from 'vitest';
+import { EmailVerificationService } from '../email-verification/email-verification.service.js';
 import { PasswordBreachService } from './password-breach.service.js';
 import { RegisterRepository } from './register.repository.js';
 import { RegisterService } from './register.service.js';
@@ -19,17 +20,33 @@ const user = {
   email: request.email,
 };
 
-async function setup() {
+type VerificationMock = Pick<EmailVerificationService, 'mailEnabled' | 'issueFirstLetter'>;
+
+async function setup(verification: Partial<VerificationMock> = {}) {
   const create = vi.fn<RegisterRepository['create']>();
   const isBlocked = vi.fn<PasswordBreachService['isBlocked']>().mockResolvedValue(false);
+  const issueFirstLetter = vi
+    .fn<EmailVerificationService['issueFirstLetter']>()
+    .mockResolvedValue();
+  const verificationService: VerificationMock = {
+    mailEnabled: false,
+    issueFirstLetter,
+    ...verification,
+  };
   const moduleRef = await Test.createTestingModule({
     providers: [
       RegisterService,
       { provide: RegisterRepository, useValue: { create } },
       { provide: PasswordBreachService, useValue: { isBlocked } },
+      { provide: EmailVerificationService, useValue: verificationService },
     ],
   }).compile();
-  return { service: moduleRef.get(RegisterService), create, isBlocked };
+  return {
+    service: moduleRef.get(RegisterService),
+    create,
+    isBlocked,
+    issueFirstLetter,
+  };
 }
 
 describe('RegisterService.register', () => {
@@ -82,6 +99,37 @@ describe('RegisterService.register', () => {
     expect(RegisterConflictResponseSchema.parse(error.getResponse()).issues).toEqual([
       { path: 'email', code: 'auth.email_taken', message: 'Email is already in use' },
     ]);
+  });
+
+  it('issues the first letter of a created account with the request context', async () => {
+    const { service, create, issueFirstLetter } = await setup({ mailEnabled: true });
+    create.mockResolvedValue(user);
+
+    await expect(
+      service.register(request, 'ru', { ip: '127.0.0.1', acceptLanguage: 'ru-RU' }),
+    ).resolves.toEqual(user);
+    expect(issueFirstLetter).toHaveBeenCalledExactlyOnceWith(
+      { id: user.id, email: user.email, locale: 'ru' },
+      { ip: '127.0.0.1', acceptLanguage: 'ru-RU' },
+    );
+  });
+
+  it('issues no first letter when mail is off', async () => {
+    const { service, create, issueFirstLetter } = await setup({ mailEnabled: false });
+    create.mockResolvedValue(user);
+
+    await service.register(request);
+    expect(issueFirstLetter).not.toHaveBeenCalled();
+  });
+
+  it('spends no first letter on a conflicted registration', async () => {
+    const { service, create, issueFirstLetter } = await setup({ mailEnabled: true });
+    create.mockResolvedValue(null);
+
+    await expect(service.register(request, 'en', { ip: '127.0.0.1' })).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(issueFirstLetter).not.toHaveBeenCalled();
   });
 
   it('propagates unexpected repository errors', async () => {

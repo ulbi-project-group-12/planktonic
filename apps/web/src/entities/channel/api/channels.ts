@@ -15,6 +15,7 @@ import {
   useChannelOpenDirectMessage,
   useChannelRemoveMember,
   useChannelUpdate,
+  useChannelUpdateMemberRole,
 } from '@/shared/api';
 import { applyChannelRemoved } from '../model/access-events';
 
@@ -128,6 +129,23 @@ export function useUpdateChannel(slug: string, channelId: string) {
 
 export function useChannelMembers(slug: string, channelId: string, enabled: boolean) {
   return useChannelListMembers(slug, channelId, { query: { enabled, staleTime: 0 } });
+}
+
+export function useUpdateChannelMemberRole(slug: string, channelId: string) {
+  const queryClient = useQueryClient();
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: getChannelListMembersQueryKey(slug, channelId) }),
+      queryClient.invalidateQueries({ queryKey: channelKeys.detail(slug, channelId) }),
+    ]);
+
+  return useChannelUpdateMemberRole({
+    mutation: {
+      onSuccess: refresh,
+      onError: (error) =>
+        [403, 404, 409].some((status) => hasApiStatus(error, status)) ? refresh() : undefined,
+    },
+  });
 }
 
 /**

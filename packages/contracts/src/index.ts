@@ -40,6 +40,8 @@ export {
   OpenDirectMessageRequestSchema,
   type OpenDirectMessageResponse,
   OpenDirectMessageResponseSchema,
+  type UpdateChannelMemberRoleRequest,
+  UpdateChannelMemberRoleRequestSchema,
   type UpdateChannelRequest,
   UpdateChannelRequestSchema,
 } from './channel.js';
@@ -162,7 +164,9 @@ export {
   syncedSeq,
 } from './feed-sync.js';
 export {
+  CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
+  ChannelChangedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
   ChannelRemovedEvent,
@@ -217,6 +221,19 @@ export {
   type EmailLinkVerifyResponse,
   EmailLinkVerifyResponseSchema,
 } from './auth/email-link.js';
+export {
+  EMAIL_VERIFICATION_RESEND_AFTER_SECONDS,
+  EMAIL_VERIFICATION_TOKEN_PATTERN,
+  EMAIL_VERIFICATION_TTL_HOURS,
+  type EmailVerificationConfirmRequest,
+  EmailVerificationConfirmRequestSchema,
+  type EmailVerificationConfirmResponse,
+  EmailVerificationConfirmResponseSchema,
+  type EmailVerificationRateLimitResponse,
+  EmailVerificationRateLimitResponseSchema,
+  type EmailVerificationResendResponse,
+  EmailVerificationResendResponseSchema,
+} from './auth/email-verification.js';
 export {
   type RefreshResponse,
   RefreshResponseSchema,

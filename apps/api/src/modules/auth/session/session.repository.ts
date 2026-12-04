@@ -2,6 +2,50 @@ import { Injectable } from '@nestjs/common';
 import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 
+/** The join row as postgres returns it, before camelCase mapping. */
+interface ActiveSessionJoinRow {
+  id: string;
+  user_id: string;
+  browser: string | null;
+  os: string | null;
+  refresh_token_hash: string;
+  created_at: Date;
+  last_used_at: Date;
+  expires_at: Date;
+  revoked_at: Date | null;
+  u_id: string;
+  u_name: string;
+  u_email: string;
+  u_tz: string;
+  u_locale: string | null;
+  u_password_hash: string;
+  u_email_verified_at: Date | null;
+  u_deactivated_at: Date | null;
+}
+
+/** The session of the consistency join, its owner nested as prisma's `include` would shape it. */
+export interface ActiveSessionWithUser {
+  id: string;
+  userId: string;
+  browser: string | null;
+  os: string | null;
+  refreshTokenHash: string;
+  createdAt: Date;
+  lastUsedAt: Date;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    tz: string;
+    locale: string | null;
+    passwordHash: string;
+    emailVerifiedAt: Date | null;
+    deactivatedAt: Date | null;
+  };
+}
+
 export interface CreateSessionData {
   id: string;
   userId: string;
@@ -31,6 +75,36 @@ export class SessionRepository {
     return session;
   }
 
+  /**
+   * Inserts a password login's session only if the account still has the password hash that was
+   * verified, read under the user-row lock. The first email-link sign-in into a never-confirmed
+   * account (claimEmailOwnership) replaces the hash and revokes every session under the same lock,
+   * so a login that verified the old password just before that sign-in cannot add a session the
+   * sweep never saw. Confirming from the registration letter keeps the hash, so it never refuses
+   * a login. Returns false, and
+   * writes nothing, when the hash changed meanwhile.
+   */
+  async createIfPasswordUnchanged(
+    data: CreateSessionData,
+    verifiedPasswordHash: string,
+    fillLocale?: Locale,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const [user] = await tx.$queryRaw<{ password_hash: string }[]>`
+        SELECT password_hash FROM users
+        WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
+      if (user?.password_hash !== verifiedPasswordHash) return false;
+      if (fillLocale) {
+        await tx.user.updateMany({
+          where: { id: data.userId, locale: null },
+          data: { locale: fillLocale },
+        });
+      }
+      await tx.session.create({ data });
+      return true;
+    });
+  }
+
   findActiveById(id: string) {
     return this.prisma.session.findFirst({
       where: {
@@ -41,15 +115,45 @@ export class SessionRepository {
     });
   }
 
-  findActiveByIdWithUser(id: string) {
-    return this.prisma.session.findFirst({
-      where: {
-        id,
-        revokedAt: null,
-        expiresAt: { gt: new Date() },
+  /**
+   * The session and its owner in one statement, hence in one database snapshot. The verifier
+   * needs the pair to be consistent: the first email-link sign-in into a never-confirmed account
+   * verifies the address and revokes the earlier sessions in a single transaction, so "session active, address verified" never exists in the
+   * database — but the separate queries of a prisma `include` could still assemble it, the
+   * session from before the proof and the profile from after it, and admit the revoked session.
+   */
+  async findActiveByIdWithUser(id: string): Promise<ActiveSessionWithUser | null> {
+    const rows = await this.prisma.$queryRaw<ActiveSessionJoinRow[]>`
+      SELECT s.id, s.user_id, s.browser, s.os, s.refresh_token_hash, s.created_at, s.last_used_at,
+             s.expires_at, s.revoked_at,
+             u.id AS u_id, u.name AS u_name, u.email AS u_email, u.tz AS u_tz, u.locale AS u_locale,
+             u.password_hash AS u_password_hash,
+             u.email_verified_at AS u_email_verified_at, u.deactivated_at AS u_deactivated_at
+      FROM sessions s JOIN users u ON u.id = s.user_id
+      WHERE s.id = ${id}::uuid AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()`;
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      userId: row.user_id,
+      browser: row.browser,
+      os: row.os,
+      refreshTokenHash: row.refresh_token_hash,
+      createdAt: row.created_at,
+      lastUsedAt: row.last_used_at,
+      expiresAt: row.expires_at,
+      revokedAt: row.revoked_at,
+      user: {
+        id: row.u_id,
+        name: row.u_name,
+        email: row.u_email,
+        tz: row.u_tz,
+        locale: row.u_locale,
+        passwordHash: row.u_password_hash,
+        emailVerifiedAt: row.u_email_verified_at,
+        deactivatedAt: row.u_deactivated_at,
       },
-      include: { user: true },
-    });
+    };
   }
 
   findActiveByUserId(userId: string) {

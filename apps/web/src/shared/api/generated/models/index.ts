@@ -5,6 +5,15 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './authConfirmEmailVerification200';
+export * from './authConfirmEmailVerification200Status';
+export * from './authConfirmEmailVerification400';
+export * from './authConfirmEmailVerification400Code';
+export * from './authConfirmEmailVerification400IssuesItem';
+export * from './authConfirmEmailVerification400StatusCode';
+export * from './authConfirmEmailVerification409';
+export * from './authConfirmEmailVerification410';
+export * from './authConfirmEmailVerificationBody';
 export * from './authListSessions200Item';
 export * from './authListSessions401';
 export * from './authLogin200';
@@ -62,6 +71,14 @@ export * from './authRequestEmailLink429Code';
 export * from './authRequestEmailLink429StatusCode';
 export * from './authRequestEmailLink503';
 export * from './authRequestEmailLinkBody';
+export * from './authResendEmailVerification202';
+export * from './authResendEmailVerification401';
+export * from './authResendEmailVerification401Message';
+export * from './authResendEmailVerification401StatusCode';
+export * from './authResendEmailVerification429';
+export * from './authResendEmailVerification429Code';
+export * from './authResendEmailVerification429StatusCode';
+export * from './authResendEmailVerification503';
 export * from './authRevokeOtherSessions200';
 export * from './authRevokeOtherSessions401';
 export * from './authRevokeSession200';
@@ -199,6 +216,16 @@ export * from './channelUpdate409IssuesItem';
 export * from './channelUpdate409IssuesItemPath';
 export * from './channelUpdate409StatusCode';
 export * from './channelUpdateBody';
+export * from './channelUpdateMemberRole400';
+export * from './channelUpdateMemberRole400Code';
+export * from './channelUpdateMemberRole400IssuesItem';
+export * from './channelUpdateMemberRole400StatusCode';
+export * from './channelUpdateMemberRole401';
+export * from './channelUpdateMemberRole403';
+export * from './channelUpdateMemberRole404';
+export * from './channelUpdateMemberRole409';
+export * from './channelUpdateMemberRoleBody';
+export * from './channelUpdateMemberRoleBodyRole';
 export * from './errorCode';
 export * from './errorParams';
 export * from './healthLive200';

@@ -2,19 +2,38 @@
 
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Users } from 'lucide-react';
-import { useChannelMembers, useRemoveChannelMember } from '@/entities/channel';
-import { useApiErrorText } from '@/shared/api';
+import { ChevronDown, Users } from 'lucide-react';
+import {
+  useChannelMembers,
+  useRemoveChannelMember,
+  useUpdateChannelMemberRole,
+} from '@/entities/channel';
+import { getApiErrorCode, useApiErrorText } from '@/shared/api';
 import { ChannelInviteForm } from './channel-invite-form';
 import { ChannelPendingInvites } from './channel-pending-invites';
-import { Alert, Button, Modal, Skeleton, Typography } from '@/shared/ui';
+import {
+  Alert,
+  Button,
+  Dropdown,
+  DropdownContent,
+  DropdownItem,
+  DropdownTrigger,
+  Modal,
+  Skeleton,
+  Typography,
+} from '@/shared/ui';
 
 interface ChannelMembersProps {
   workspaceSlug: string;
   channelId: string;
+  canManagePublicChannel: boolean;
 }
 
-export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps) {
+export function ChannelMembers({
+  workspaceSlug,
+  channelId,
+  canManagePublicChannel,
+}: ChannelMembersProps) {
   const t = useTranslations('channel');
   const tCommon = useTranslations('common');
   const [open, setOpen] = useState(false);
@@ -26,6 +45,7 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
   );
   const roster = useChannelMembers(workspaceSlug, channelId, open);
   const removeMember = useRemoveChannelMember(workspaceSlug, channelId);
+  const updateRole = useUpdateChannelMemberRole(workspaceSlug, channelId);
   const errorText = useApiErrorText();
 
   return (
@@ -47,6 +67,7 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
           setPendingRemoval(null);
           setRevokedInviteIds([]);
           if (!removeMember.isPending) removeMember.reset();
+          if (!updateRole.isPending) updateRole.reset();
         }}
         title={t('membersTitle')}
         primaryAction={
@@ -112,6 +133,16 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
                 description={errorText(removeMember.error)}
               />
             ) : null}
+            {updateRole.isError ? (
+              <Alert
+                palette="danger"
+                title={
+                  getApiErrorCode(updateRole.error)?.code === 'channel.last_admin'
+                    ? t('roleChange.lastAdmin')
+                    : t('roleChange.failed')
+                }
+              />
+            ) : null}
             {roster.data.canInvite ? (
               <ChannelInviteForm
                 workspaceSlug={workspaceSlug}
@@ -133,16 +164,51 @@ export function ChannelMembers({ workspaceSlug, channelId }: ChannelMembersProps
               {roster.data.members.map((member) => (
                 <li key={member.userId} className="flex items-center justify-between gap-3 py-3">
                   <Typography className="min-w-0 wrap-anywhere">{member.name}</Typography>
-                  <Typography size="caption" color="text-secondary" className="shrink-0">
-                    {member.role === 'ADMIN' ? t('admin') : t('member')}
-                  </Typography>
+                  {roster.data.canInvite || canManagePublicChannel ? (
+                    <Dropdown>
+                      <DropdownTrigger>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={updateRole.isPending || removeMember.isPending}
+                          loading={
+                            updateRole.isPending && updateRole.variables.userId === member.userId
+                          }
+                          aria-label={t('roleChange.menu', { name: member.name })}
+                        >
+                          {member.role === 'ADMIN' ? t('admin') : t('member')}
+                          <ChevronDown className="size-4" aria-hidden />
+                        </Button>
+                      </DropdownTrigger>
+                      <DropdownContent align="end">
+                        <DropdownItem
+                          onSelect={() => {
+                            updateRole.mutate({
+                              slug: workspaceSlug,
+                              channelId,
+                              userId: member.userId,
+                              data: { role: member.role === 'ADMIN' ? 'MEMBER' : 'ADMIN' },
+                            });
+                          }}
+                        >
+                          {member.role === 'ADMIN'
+                            ? t('roleChange.demote')
+                            : t('roleChange.promote')}
+                        </DropdownItem>
+                      </DropdownContent>
+                    </Dropdown>
+                  ) : (
+                    <Typography size="caption" color="text-secondary" className="shrink-0">
+                      {member.role === 'ADMIN' ? t('admin') : t('member')}
+                    </Typography>
+                  )}
                   {member.canRemove ? (
                     <Button
                       type="button"
                       variant="secondary"
                       palette="danger"
                       aria-label={t('removeMember', { name: member.name })}
-                      disabled={removeMember.isPending}
+                      disabled={removeMember.isPending || updateRole.isPending}
                       loading={
                         removeMember.isPending && removeMember.variables.userId === member.userId
                       }

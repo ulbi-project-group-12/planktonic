@@ -4,6 +4,7 @@ import { type MeResponse, MeResponseSchema } from '@app/contracts';
 import { z } from 'zod';
 import { RequireAccess } from '../../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
+import { AllowUnverifiedEmail } from '../decorators/allow-unverified-email.decorator.js';
 import { CurrentUser } from '../decorators/current-user.decorator.js';
 
 const unauthorizedResponse = z.object({
@@ -15,6 +16,9 @@ const unauthorizedResponse = z.object({
 export class MeController {
   @Get('me')
   @RequireAccess({ kind: 'authenticated' })
+  // The confirmation screen reads the address from the profile, so the profile is the one
+  // authenticated route an unconfirmed account may still read (UL-158).
+  @AllowUnverifiedEmail()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get the current user', operationId: 'Auth_me' })
   @ApiZodResponse(200, 'Current user profile', MeResponseSchema)

@@ -1,6 +1,10 @@
 import { QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
-import { CHANNEL_REMOVED_EVENT, DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
+import {
+  CHANNEL_CHANGED_EVENT,
+  CHANNEL_REMOVED_EVENT,
+  DIRECT_MESSAGES_CHANGED_EVENT,
+} from '@app/contracts';
 import {
   createQueryClient,
   getChannelGetByIdQueryKey,
@@ -11,6 +15,7 @@ import {
   type AppSocket,
 } from '@/shared/api';
 import {
+  applyChannelChanged,
   applyChannelRemoved,
   applyDirectMessagesChanged,
   subscribeToChannelAccess,
@@ -117,6 +122,35 @@ describe('subscribeToChannelAccess', () => {
     // The feed of the DM stays: only who may write changed.
     expect(queryClient.getQueryState(keys.lostFeed)?.isInvalidated).toBe(false);
     unsubscribe();
+  });
+
+  it('refetches that channel and its roster when the channel role of the user changes (UL-464)', async () => {
+    const { socket, emit } = fakeSocket();
+    const { queryClient, keys } = seeded();
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit(CHANNEL_CHANGED_EVENT, { workspaceSlug: 'team', channelId: LOST });
+
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(keys.lostDetail)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(keys.lostMembers)?.isInvalidated).toBe(true);
+    });
+    expect(queryClient.getQueryState(keys.keptDetail)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.lostFeed)?.isInvalidated).toBe(false);
+    unsubscribe();
+    expect(socket.off).toHaveBeenCalledWith(CHANNEL_CHANGED_EVENT, expect.any(Function));
+  });
+
+  it('ignores an invalid channel:changed payload', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { queryClient, keys } = seeded();
+
+    await applyChannelChanged(queryClient, { channelId: LOST });
+
+    expect(queryClient.getQueryState(keys.lostDetail)?.isInvalidated).toBe(false);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 
   it('ignores an invalid direct-messages:changed payload', async () => {
