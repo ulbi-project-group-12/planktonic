@@ -1,6 +1,7 @@
-// UL-188 spike measurement harness (throwaway, outside the repo).
-// Usage: node measure.mjs <virtuoso|tanstack> [runs]
-// Logs in as the seed owner, opens /prototype/virtualization?lib=<lib>, then per run:
+// UL-188 spike measurement harness, kept as it ran (see README.md). The `?lib=` switch and the
+// TanStack feed were removed after the decision, so today every run measures Virtuoso.
+// Usage (from tools/spike-UL-188, against `next dev` on :3000): node measure.mjs [label] [runs]
+// Logs in as the seed owner, opens /prototype/virtualization, then per run:
 //   1. waits for the newest page to paint → openMs + visible range
 //   2. scrolls to top 5 times → one prepend each → drift per prepend
 //   3. runs the in-page 3s scroll test → frame deltas
