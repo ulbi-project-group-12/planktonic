@@ -42,6 +42,24 @@ const CREDENTIAL_PATTERNS: readonly RegExp[] = [
 // validation errors list the call's arguments (a message's text among them) from line two on.
 const MAX_EXCEPTION_VALUE = 300;
 
+// The DSN grammar of @sentry/core (utils/dsn.ts, DSN_REGEX): scheme, a public key before `@`, a
+// host, an optional port, then a path whose last segment is the project id. Kept here instead of
+// calling dsnFromString, which prints the rejected DSN to the console.
+const DSN_PATTERN = /^(\w+):\/\/\w+(?::\w*)?@(?:\[[:.%\w]+\]|[\w.-]+)(?::\d+)?\/(.+)$/;
+
+/**
+ * Whether the SDK accepts this DSN: http(s), a public key and a numeric project id (a path prefix
+ * before it is allowed). A DSN the SDK rejects would leave the api running with reporting
+ * silently off, so the env schema refuses it at startup.
+ */
+export function isUsableDsn(value: string): boolean {
+  const match = DSN_PATTERN.exec(value);
+  if (!match) return false;
+  const [, protocol = '', path = ''] = match;
+  const projectId = path.split('/').pop() ?? '';
+  return (protocol === 'http' || protocol === 'https') && /^\d+/.test(projectId);
+}
+
 function emptyAsUnset(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed === '' ? undefined : trimmed;

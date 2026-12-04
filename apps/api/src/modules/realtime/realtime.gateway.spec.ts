@@ -11,8 +11,23 @@ import { RealtimeDebugController } from './realtime-debug.controller.js';
 import { RealtimeGateway, type SocketData } from './realtime.gateway.js';
 import { DEBUG_EVENT, DEBUG_ROOM, RealtimeService } from './realtime.service.js';
 
+// Socket.IO middleware runs outside Nest's filters, so the gateway reports its own failures
+// (UL-176). The SDK is replaced: the tests check what reaches it, nothing is sent.
+const sentry = vi.hoisted(() => ({
+  captureException: vi.fn(),
+  setTag: vi.fn(),
+}));
+vi.mock('@sentry/nestjs', () => ({
+  captureException: sentry.captureException,
+  withScope: (callback: (scope: { setTag: typeof sentry.setTag }) => void) => {
+    callback({ setTag: sentry.setTag });
+  },
+}));
+
 afterEach(() => {
   vi.restoreAllMocks();
+  sentry.captureException.mockClear();
+  sentry.setTag.mockClear();
 });
 
 const CHANNEL_A = '00000000-0000-7000-8000-00000000000a';
@@ -178,6 +193,7 @@ describe('Socket handshake auth', () => {
       });
       expect(join).not.toHaveBeenCalled();
       expect(socket.data).toEqual({});
+      expect(sentry.captureException).not.toHaveBeenCalled();
     } finally {
       await moduleRef.close();
     }
@@ -194,6 +210,7 @@ describe('Socket handshake auth', () => {
       });
       expect(join).not.toHaveBeenCalled();
       expect(socket.data).toEqual({});
+      expect(sentry.captureException).not.toHaveBeenCalled();
     } finally {
       await moduleRef.close();
     }
@@ -230,6 +247,13 @@ describe('Socket handshake auth', () => {
     try {
       expect(nextError).toMatchObject({ data: { code: 'service.unavailable' } });
       expect(join).not.toHaveBeenCalled();
+      expect(sentry.captureException).toHaveBeenCalledExactlyOnceWith(new Error('db down'), {
+        mechanism: { handled: true, type: 'auto.function.nestjs.realtime_gateway' },
+      });
+      expect(sentry.setTag.mock.calls).toEqual([
+        ['context', 'ws'],
+        ['stage', 'handshake'],
+      ]);
     } finally {
       await moduleRef.close();
     }
@@ -292,9 +316,9 @@ describe('Rooms on connect', () => {
   });
 
   it.each([
-    ['revoked while the middleware ran', () => Promise.resolve(null)],
-    ['that cannot be checked any more', () => Promise.reject(new Error('db down'))],
-  ])('disconnects a registered socket whose session was %s', async (_name, recheck) => {
+    ['revoked while the middleware ran', () => Promise.resolve(null), false],
+    ['that cannot be checked any more', () => Promise.reject(new Error('db down')), true],
+  ])('disconnects a registered socket whose session was %s', async (_name, recheck, reported) => {
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     let checks = 0;
     const { moduleRef, connected, nextError } = await realtimeWith(
@@ -307,6 +331,9 @@ describe('Rooms on connect', () => {
       await vi.waitFor(() => {
         expect(disconnect).toHaveBeenCalledExactlyOnceWith(true);
       });
+      // A revoked session is a verdict; only a check that failed is an error worth reporting.
+      expect(sentry.captureException).toHaveBeenCalledTimes(reported ? 1 : 0);
+      if (reported) expect(sentry.setTag).toHaveBeenCalledWith('stage', 'recheck');
     } finally {
       await moduleRef.close();
     }
@@ -318,6 +345,10 @@ describe('Rooms on connect', () => {
     const { moduleRef, nextError } = await realtimeWith({ NODE_ENV: 'test' }, { join });
     try {
       expect(nextError).toMatchObject({ data: { code: 'service.unavailable' } });
+      expect(sentry.captureException).toHaveBeenCalledExactlyOnceWith(
+        new Error('join failed'),
+        expect.anything(),
+      );
     } finally {
       await moduleRef.close();
     }
