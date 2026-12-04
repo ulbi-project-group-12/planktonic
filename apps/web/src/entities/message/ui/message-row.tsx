@@ -14,7 +14,7 @@ import {
   Typography,
 } from '@/shared/ui';
 
-type MessageRowMessage = Pick<MessageResponse, 'id' | 'seq' | 'body' | 'createdAt'>;
+type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & { seq?: string };
 
 interface MessageActionContext {
   message: MessageRowMessage;
@@ -68,7 +68,7 @@ function MessageRow({
   return (
     <article
       data-message-id={message.id}
-      data-message-seq={message.seq}
+      {...(message.seq !== undefined ? { 'data-message-seq': message.seq } : {})}
       className={cn(
         'group relative flex gap-3 rounded-button px-3 py-2 hover:bg-sunken focus-within:bg-sunken',
         className,

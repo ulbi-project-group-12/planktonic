@@ -1,5 +1,11 @@
 import { useEffect } from 'react';
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  useQueryClient,
+  type DataTag,
+  type QueryClient,
+  type QueryKey,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import {
   isSeqGap,
   MESSAGE_NEW_EVENT,
@@ -17,44 +23,65 @@ import {
   useMessagesCreate,
   useMessagesList,
 } from '@/shared/api';
-import { clearSentChannelDraft } from './composer-drafts';
+import {
+  addPendingOutgoing,
+  buildFeedRows,
+  classifySendError,
+  confirmOutgoing,
+  failOutgoing,
+  sendAnnouncement,
+  type OutgoingMessage,
+  type FeedRow,
+  type SendAnnouncement,
+} from './outgoing-messages';
 
 /** The simple channel page of UL-183 shows the newest fifty messages. */
 export const CHANNEL_MESSAGES_LIMIT = 50;
 
 const historyParams = { limit: String(CHANNEL_MESSAGES_LIMIT) } as const;
 
+/** Client-side page kept in the TanStack Query cache: confirmed messages plus outgoing rows. */
+export interface ChannelFeedPage {
+  readonly messages: readonly MessageResponse[];
+  readonly hasMore: boolean;
+  readonly outgoing: readonly OutgoingMessage[];
+}
+
 function messagesQueryKey(channelId: string) {
   return getMessagesListQueryKey(channelId, historyParams);
 }
 
-function insertMessage(page: MessagesList200, message: MessageResponse): MessagesList200 {
+function insertMessage(page: ChannelFeedPage, message: MessageResponse): ChannelFeedPage {
   const merged = mergeMessages(page.messages, [message]);
   return {
     ...page,
     messages: merged.slice(-CHANNEL_MESSAGES_LIMIT),
     hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
+    outgoing: confirmOutgoing(page.outgoing, message.clientMsgId),
   };
 }
 
 function mergeRefetchedPage(
-  current: MessagesList200 | undefined,
+  current: ChannelFeedPage | undefined,
   page: MessagesList200,
-): MessagesList200 {
-  if (!current) return page;
+): ChannelFeedPage {
+  if (!current) return { ...page, outgoing: [] };
   const merged = resetFeed(current.messages, page.messages);
+  const confirmedKeys = new Set(page.messages.map((message) => message.clientMsgId.toLowerCase()));
+  const outgoing = current.outgoing.filter(
+    (row) => !confirmedKeys.has(row.clientMsgId.toLowerCase()),
+  );
   return {
     ...page,
     messages: merged.slice(-CHANNEL_MESSAGES_LIMIT),
     hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
+    outgoing,
   };
 }
 
 /** Drops any older in-flight read, then refetches the newest page. */
 function refetchMessages(queryClient: QueryClient, channelId: string): void {
   const queryKey = messagesQueryKey(channelId);
-  // Before the first page arrives an invalidation would join that in-flight request, which may
-  // have read the channel before the change committed: cancel it so the refetch starts now.
   void queryClient
     .cancelQueries({ queryKey })
     .then(() => queryClient.invalidateQueries({ queryKey }));
@@ -69,13 +96,13 @@ function refetchMessages(queryClient: QueryClient, channelId: string): void {
  */
 function applyMessage(queryClient: QueryClient, channelId: string, message: MessageResponse): void {
   const queryKey = messagesQueryKey(channelId);
-  const page = queryClient.getQueryData<MessagesList200>(queryKey);
+  const page = queryClient.getQueryData<ChannelFeedPage>(queryKey);
   if (!page) {
     refetchMessages(queryClient, channelId);
     return;
   }
   const gap = isSeqGap(page.messages, message, page.messages.length === 0 ? '0' : null);
-  queryClient.setQueryData<MessagesList200>(queryKey, (current) =>
+  queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) =>
     current ? insertMessage(current, message) : current,
   );
   if (gap) refetchMessages(queryClient, channelId);
@@ -153,7 +180,9 @@ export function useLiveChannelMessages(channelId: string): void {
  */
 export const FEED_RECOVERY_INTERVAL_MS = 60_000;
 
-export function useChannelMessages(channelId: string) {
+export function useChannelMessages(
+  channelId: string,
+): UseQueryResult<ChannelFeedPage> & { queryKey: DataTag<QueryKey, ChannelFeedPage> } {
   const queryClient = useQueryClient();
   return useMessagesList(channelId, historyParams, {
     query: {
@@ -162,29 +191,67 @@ export function useChannelMessages(channelId: string) {
       queryFn: async ({ signal }) => {
         const page = await messagesList(channelId, historyParams, { signal });
         return mergeRefetchedPage(
-          queryClient.getQueryData<MessagesList200>(messagesQueryKey(channelId)),
+          queryClient.getQueryData<ChannelFeedPage>(messagesQueryKey(channelId)),
           page,
-        );
+        ) as unknown as MessagesList200;
+      },
+    },
+  }) as UseQueryResult<ChannelFeedPage> & { queryKey: DataTag<QueryKey, ChannelFeedPage> };
+}
+
+/**
+ * Sends one message. An optimistic pending row is inserted synchronously (`onMutate`), the canonical
+ * 201 or `message:new` confirms it, and a network/server/5xx error turns it into a failed row with
+ * Retry. `clientMsgId` is created once per logical message and reused on Retry. No automatic
+ * retries: the user chooses when to retry.
+ */
+export function useSendMessage(channelId: string) {
+  const queryClient = useQueryClient();
+  const queryKey = messagesQueryKey(channelId);
+  return useMessagesCreate({
+    mutation: {
+      retry: false,
+      onMutate: async (variables) => {
+        const { clientMsgId, body } = variables.data;
+        await queryClient.cancelQueries({ queryKey });
+        const previous = queryClient.getQueryData<ChannelFeedPage>(queryKey);
+        queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) => {
+          if (!current) {
+            return {
+              messages: [],
+              hasMore: false,
+              outgoing: [{ clientMsgId, body, createdAt: Date.now(), status: 'pending' }],
+            };
+          }
+          return {
+            ...current,
+            outgoing: addPendingOutgoing(current.outgoing, clientMsgId, body),
+          };
+        });
+        return previous;
+      },
+      onSuccess: (message) => {
+        applyMessage(queryClient, channelId, message);
+      },
+      onError: (error, variables) => {
+        const failure = classifySendError(error);
+        queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) => {
+          if (!current) return current;
+          return {
+            ...current,
+            outgoing: failOutgoing(current.outgoing, variables.data.clientMsgId, failure),
+          };
+        });
       },
     },
   });
 }
 
-/**
- * Sends one message and inserts the canonical 201 answer into the newest-page cache, so it shows
- * at once. No extra read follows: what others posted before it either is already in the feed or
- * shows up as a seq gap below the answer, which refetches the page (`applyMessage`); what they post
- * after it arrives live, or with the refetch on the next `connect`. `mergeMessages` keeps this copy
- * and the sender's own `message:new` one row.
- */
-export function useSendMessage(channelId: string) {
-  const queryClient = useQueryClient();
-  return useMessagesCreate({
-    mutation: {
-      onSuccess: (message, variables) => {
-        applyMessage(queryClient, channelId, message);
-        clearSentChannelDraft(channelId, variables.data.clientMsgId);
-      },
-    },
-  });
+export { sendAnnouncement, type SendAnnouncement };
+export { type FeedRow, type OutgoingMessage } from './outgoing-messages';
+
+/** The rows shown in the feed: confirmed messages followed by outgoing rows. */
+export function useChannelFeedRows(channelId: string): readonly FeedRow[] {
+  const { data } = useChannelMessages(channelId);
+  return buildFeedRows(data?.messages ?? [], data?.outgoing ?? []);
 }

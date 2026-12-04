@@ -1,0 +1,228 @@
+import type { MessageResponse } from '@app/contracts';
+import { ApiError } from '@/shared/api';
+
+/** Why a send did not go through, as shown on its row. */
+export type OutgoingFailureReason =
+  | 'unknown'
+  | 'network'
+  | 'timeout'
+  | 'unavailable'
+  | 'notFound'
+  | 'keyReused'
+  | 'tooLarge'
+  | 'rejected'
+  | 'invalidResponse';
+
+/** Serializable failure information stored on a failed outgoing row. */
+export interface OutgoingMessageFailure {
+  readonly retryable: boolean;
+  readonly reason: OutgoingFailureReason;
+  readonly status?: number;
+  readonly code?: string;
+  /** Params for the localized error code. */
+  readonly params?: Record<string, unknown>;
+  /** The API's English fallback message. */
+  readonly message?: string;
+}
+
+/** One message this client sent that the server has not confirmed yet. */
+export type OutgoingMessage =
+  | {
+      readonly clientMsgId: string;
+      readonly body: string;
+      readonly createdAt: number;
+      readonly status: 'pending';
+    }
+  | {
+      readonly clientMsgId: string;
+      readonly body: string;
+      readonly createdAt: number;
+      readonly status: 'failed';
+      readonly failure: OutgoingMessageFailure;
+    };
+
+/** The match key for a `clientMsgId`. The server stores it lower-cased (UL-126). */
+function keyOf(clientMsgId: string): string {
+  return clientMsgId.toLowerCase();
+}
+
+function findIndex(outgoing: readonly OutgoingMessage[], clientMsgId: string): number {
+  return outgoing.findIndex((row) => keyOf(row.clientMsgId) === keyOf(clientMsgId));
+}
+
+/**
+ * Adds or updates a pending row. A new send appends; a retry keeps the original key, body, created
+ * time and position.
+ */
+export function addPendingOutgoing(
+  outgoing: readonly OutgoingMessage[],
+  clientMsgId: string,
+  body: string,
+  createdAt = Date.now(),
+): readonly OutgoingMessage[] {
+  const index = findIndex(outgoing, clientMsgId);
+  if (index === -1) {
+    return [...outgoing, { clientMsgId, body, createdAt, status: 'pending' }];
+  }
+  const row = outgoing[index];
+  if (!row || row.status === 'pending') return outgoing;
+  const retried: OutgoingMessage = {
+    clientMsgId: row.clientMsgId,
+    body: row.body,
+    createdAt: row.createdAt,
+    status: 'pending',
+  };
+  return [...outgoing.slice(0, index), retried, ...outgoing.slice(index + 1)];
+}
+
+/** Removes the outgoing row for a confirmed `clientMsgId`. */
+export function confirmOutgoing(
+  outgoing: readonly OutgoingMessage[],
+  clientMsgId: string,
+): readonly OutgoingMessage[] {
+  const index = findIndex(outgoing, clientMsgId);
+  if (index === -1) return outgoing;
+  return [...outgoing.slice(0, index), ...outgoing.slice(index + 1)];
+}
+
+/**
+ * Marks an outgoing row as failed. If the row is already gone (confirmed by ACK, event or
+ * history), the failure is ignored.
+ */
+export function failOutgoing(
+  outgoing: readonly OutgoingMessage[],
+  clientMsgId: string,
+  failure: OutgoingMessageFailure,
+): readonly OutgoingMessage[] {
+  const index = findIndex(outgoing, clientMsgId);
+  if (index === -1) return outgoing;
+  const row = outgoing[index];
+  if (!row) return outgoing;
+  const failed: OutgoingMessage = {
+    clientMsgId: row.clientMsgId,
+    body: row.body,
+    createdAt: row.createdAt,
+    status: 'failed',
+    failure,
+  };
+  return [...outgoing.slice(0, index), failed, ...outgoing.slice(index + 1)];
+}
+
+/** Whether the server already confirmed this key in the feed. */
+function isConfirmed(confirmed: readonly MessageResponse[], clientMsgId: string): boolean {
+  return confirmed.some((message) => keyOf(message.clientMsgId) === keyOf(clientMsgId));
+}
+
+/**
+ * Confirmed messages in `seq` order, then local outgoing rows in send order. Outgoing rows never
+ * participate in `seq` computations.
+ */
+export type FeedRow =
+  | { readonly status: 'confirmed'; readonly key: string; readonly message: MessageResponse }
+  | ({ readonly status: 'pending' | 'failed'; readonly key: string } & OutgoingMessage);
+
+export function buildFeedRows(
+  confirmed: readonly MessageResponse[],
+  outgoing: readonly OutgoingMessage[],
+): readonly FeedRow[] {
+  const outgoingRows: FeedRow[] = outgoing.map((row): FeedRow => {
+    if (row.status === 'pending') {
+      return { ...row, status: 'pending', key: `unsent:${row.clientMsgId}` };
+    }
+    return { ...row, status: 'failed', key: `unsent:${row.clientMsgId}` };
+  });
+  return [
+    ...confirmed.map((message): FeedRow => ({ status: 'confirmed', key: message.id, message })),
+    ...outgoingRows,
+  ];
+}
+
+/** What the "Send status" live region should announce. */
+export type SendAnnouncement =
+  | { readonly kind: 'sending' }
+  | { readonly kind: 'sent' }
+  | { readonly kind: 'failed'; readonly failure: OutgoingMessageFailure };
+
+/**
+ * Derives a screen-reader announcement from the outgoing list change. A failure that arrived after
+ * the row was confirmed is never announced; a failed row later confirmed is announced as sent.
+ */
+export function sendAnnouncement(
+  prev: readonly OutgoingMessage[],
+  next: readonly OutgoingMessage[],
+  confirmed: readonly MessageResponse[],
+): SendAnnouncement | null {
+  if (prev === next) return null;
+  let said: SendAnnouncement | null = null;
+  const before = new Map(prev.map((row) => [keyOf(row.clientMsgId), row]));
+  const after = new Set(next.map((row) => keyOf(row.clientMsgId)));
+
+  for (const row of prev) {
+    const key = keyOf(row.clientMsgId);
+    if (!after.has(key) && isConfirmed(confirmed, key)) {
+      said = { kind: 'sent' };
+    }
+  }
+
+  for (const row of next) {
+    const old = before.get(keyOf(row.clientMsgId));
+    if (old?.status === row.status && (row.status !== 'failed' || old === row)) continue;
+    said =
+      row.status === 'pending' ? { kind: 'sending' } : { kind: 'failed', failure: row.failure };
+  }
+
+  return said;
+}
+
+function rejectedReason(status: number | undefined): OutgoingFailureReason {
+  switch (status) {
+    case 404:
+      return 'notFound';
+    case 409:
+      return 'keyReused';
+    case 413:
+      return 'tooLarge';
+    default:
+      return 'rejected';
+  }
+}
+
+function apiFailure(error: ApiError): OutgoingMessageFailure {
+  const { status, body } = error;
+  if (status >= 500 || status === 408 || status === 429) {
+    return { retryable: true, reason: 'unavailable', status };
+  }
+  if (status >= 400) {
+    const coded =
+      typeof body === 'object' && body !== null
+        ? (body as { code?: string; params?: Record<string, unknown>; message?: string })
+        : {};
+    return {
+      retryable: false,
+      reason: rejectedReason(status),
+      status,
+      code: coded.code,
+      params: coded.params,
+      message: coded.message,
+    };
+  }
+  return { retryable: true, reason: 'invalidResponse', status };
+}
+
+/**
+ * Classifies a send error into a retryable/final failure. Server text never reaches the user: the
+ * reason is a fixed key and the optional API code is used for localization.
+ */
+export function classifySendError(error: unknown): OutgoingMessageFailure {
+  if (error instanceof ApiError) return apiFailure(error);
+  if (error instanceof TypeError) return { retryable: true, reason: 'network' };
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    error.name === 'TimeoutError'
+  ) {
+    return { retryable: true, reason: 'timeout' };
+  }
+  return { retryable: true, reason: 'unknown' };
+}

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '@/shared/api';
 import {
   clearChannelClientMsgId,
-  clearSentChannelDraft,
+  clearSubmittedChannelDraft,
   resetComposerDrafts,
   setChannelClientMsgId,
   setChannelDraft,
@@ -67,7 +67,7 @@ describe('composer-drafts store', () => {
       setChannelDraft(CHANNEL_B, 'draft B');
       setChannelClientMsgId(CHANNEL_A, 'id-a');
       setChannelClientMsgId(CHANNEL_B, 'id-b');
-      clearSentChannelDraft(CHANNEL_A, 'id-a');
+      clearSubmittedChannelDraft(CHANNEL_A, 'id-a');
     });
 
     expect(draftA.current).toBe('');
@@ -122,13 +122,13 @@ describe('composer-drafts store', () => {
     act(() => {
       setChannelDraft(CHANNEL_A, 'new draft');
       setChannelClientMsgId(CHANNEL_A, 'id-new');
-      clearSentChannelDraft(CHANNEL_A, 'id-old');
+      clearSubmittedChannelDraft(CHANNEL_A, 'id-old');
     });
     expect(draft.current).toBe('new draft');
     expect(id.current).toBe('id-new');
 
     act(() => {
-      clearSentChannelDraft(CHANNEL_A, 'id-new');
+      clearSubmittedChannelDraft(CHANNEL_A, 'id-new');
     });
     expect(draft.current).toBe('');
     expect(id.current).toBeUndefined();

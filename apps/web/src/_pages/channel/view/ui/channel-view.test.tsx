@@ -897,7 +897,7 @@ describe('ChannelView', () => {
     expect(screen.getByText('Before leaving')).toBeInTheDocument();
   });
 
-  it('keeps the draft and explains a failed send', async () => {
+  it('shows a failed row with retry after a 5xx error', async () => {
     const channel = await postChannel({ name: 'send-failure' });
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, () =>
@@ -911,19 +911,39 @@ describe('ChannelView', () => {
     await user.type(input, 'Did not send');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
-    expect(await screen.findByText("Couldn't send the message. Try again.")).toBeInTheDocument();
-    expect(input).toHaveValue('Did not send');
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    const row = await within(list).findByText('Did not send');
+    expect(row.closest('article')).toHaveTextContent(/Not sent/);
+    expect(within(row.closest('article')!).getByRole('alert')).toBeInTheDocument();
+    expect(
+      within(row.closest('article')!).getByRole('button', { name: 'Retry' }),
+    ).toBeInTheDocument();
+    // The composer clears at once for the optimistic row.
+    expect(input).toHaveValue('');
   });
 
-  it('retries a failed send with the same clientMsgId, then starts a new key', async () => {
+  it('retries a failed row with the same clientMsgId, then starts a new key for a new message', async () => {
     const channel = await postChannel({ name: 'retry' });
     const keys: string[] = [];
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
-        const body = (await request.clone().json()) as { clientMsgId: string };
+        const body = (await request.json()) as { clientMsgId: string; body: string };
         keys.push(body.clientMsgId);
-        // The first attempt is lost on the network; later ones fall through to the stateful mock.
-        return keys.length === 1 ? HttpResponse.error() : undefined;
+        // The first attempt is lost on the network; the retry answers with the stored message.
+        if (keys.length === 1)
+          return HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 });
+        return HttpResponse.json(
+          {
+            id: uuidv7(),
+            seq: '1',
+            channelId: channel.id,
+            authorId: uuidv7(),
+            clientMsgId: body.clientMsgId,
+            body: body.body,
+            createdAt: new Date().toISOString(),
+          },
+          { status: 201 },
+        );
       }),
     );
     const user = userEvent.setup();
@@ -932,13 +952,21 @@ describe('ChannelView', () => {
     const input = await screen.findByLabelText('Message');
     await user.type(input, 'Once');
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText("Couldn't send the message. Try again.")).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText('Once')).toBeInTheDocument();
+
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    let row = await within(list).findByText('Once');
+    await waitFor(() => {
+      expect(row.closest('article')).toHaveTextContent(/Not sent/);
+    });
+    await user.click(within(row.closest('article')!).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      row = within(list).getByText('Once');
+      expect(row.closest('article')).not.toHaveTextContent(/Not sent/);
+    });
 
     await user.type(input, 'Twice');
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText('Twice')).toBeInTheDocument();
+    expect(await within(list).findByText('Twice')).toBeInTheDocument();
 
     expect(keys).toHaveLength(3);
     expect(keys[1]).toBe(keys[0]);
@@ -1087,7 +1115,7 @@ describe('ChannelView', () => {
       ),
     );
     await queryClient.refetchQueries();
-    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    await user.click(await screen.findByRole('button', { name: 'Retry loading messages' }));
 
     const list = await screen.findByRole('list', { name: 'Channel messages' });
     await waitFor(() => {
@@ -1096,7 +1124,7 @@ describe('ChannelView', () => {
     height.mockRestore();
   });
 
-  it('shows the api reason when sending is forbidden', async () => {
+  it('shows the api reason when sending is forbidden and offers no retry', async () => {
     const channel = await postChannel({ name: 'archive' });
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, () =>
@@ -1117,9 +1145,142 @@ describe('ChannelView', () => {
     await user.type(await screen.findByLabelText('Message'), 'hi');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    const row = await within(list).findByText('hi');
+    expect(row.closest('article')).toHaveTextContent('You cannot send messages to this channel.');
     expect(
-      await screen.findByText('You cannot send messages to this channel.'),
-    ).toBeInTheDocument();
+      within(row.closest('article')!).queryByRole('button', { name: 'Retry' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows a pending row while the POST is deferred', async () => {
+    const channel = await postChannel({ name: 'pending' });
+    let releasePost = () => {};
+    const postHeld = new Promise<void>((resolve) => {
+      releasePost = resolve;
+    });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+        await postHeld;
+        const body = (await request.json()) as { clientMsgId: string; body: string };
+        return HttpResponse.json(
+          {
+            id: uuidv7(),
+            seq: '1',
+            channelId: channel.id,
+            authorId: uuidv7(),
+            clientMsgId: body.clientMsgId,
+            body: body.body,
+            createdAt: new Date().toISOString(),
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'wait');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    const row = await within(list).findByText('wait');
+    expect(row.closest('article')).toHaveTextContent(/Sending/);
+    releasePost();
+    await waitFor(() => {
+      expect(within(list).getByText('wait').closest('article')).not.toHaveTextContent(/Sending/);
+    });
+  });
+
+  it('shows a 409 conflict without retry', async () => {
+    const channel = await postChannel({ name: 'key-reused' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'message.client_msg_id_reused',
+            message: 'Reused',
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'dup');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    const row = await within(list).findByText('dup');
+    expect(row.closest('article')).toHaveTextContent(
+      'This message key was already used in another channel. Change the text and send it again. (409)',
+    );
+    expect(
+      within(row.closest('article')!).queryByRole('button', { name: 'Retry' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('announces send status to screen readers', async () => {
+    const channel = await postChannel({ name: 'announce' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const status = screen.getByRole('status', { name: 'Send status' });
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Message not sent');
+    });
+  });
+
+  it('announces sending and then sent in the live region for a deferred POST', async () => {
+    const channel = await postChannel({ name: 'announce-sent' });
+    let releasePost = () => {};
+    const postHeld = new Promise<void>((resolve) => {
+      releasePost = resolve;
+    });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+        await postHeld;
+        const body = (await request.json()) as { clientMsgId: string; body: string };
+        return HttpResponse.json(
+          {
+            id: uuidv7(),
+            seq: '1',
+            channelId: channel.id,
+            authorId: uuidv7(),
+            clientMsgId: body.clientMsgId,
+            body: body.body,
+            createdAt: new Date().toISOString(),
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'hi');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const status = screen.getByRole('status', { name: 'Send status' });
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Sending message');
+    });
+
+    releasePost();
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Message sent.');
+    });
   });
 
   it('disables the composer for an archived channel', async () => {

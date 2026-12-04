@@ -28,6 +28,15 @@ describe('MessageRow', () => {
     );
   });
 
+  it('does not expose data-message-seq when the message has no seq', () => {
+    const { container } = renderWithIntl(
+      row({ message: { id: message.id, body: message.body, createdAt: message.createdAt } }),
+    );
+
+    const article = container.querySelector('[data-message-id]');
+    expect(article).not.toHaveAttribute('data-message-seq');
+  });
+
   it('renders slots for time marks and blocks below the text', () => {
     renderWithIntl(
       row({
