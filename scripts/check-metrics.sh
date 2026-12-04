@@ -12,13 +12,16 @@
 #   3. cAdvisor reports containers, not only the host: it measured the memory of at least
 #      EXPECTED_API_REPLICAS api containers in the last two minutes. Its target is UP even when it cannot read the
 #      container runtime, so step 1 does not cover this.
-#   4. Prometheus, the exporters and the api metrics listener are not reachable from outside:
+#   4. Prometheus, the exporters, Loki, Alloy and the api metrics listener are not reachable from
+#      outside:
 #      no published port or host network; the api Traefik router still points at port 3001.
 #
 # Environment:
-#   EXPECTED_JOBS          jobs that must have a target (default "prometheus node cadvisor traefik api")
+#   EXPECTED_JOBS          jobs that must have a target (default "prometheus node cadvisor traefik
+#                          api loki alloy")
 #   EXPECTED_API_REPLICAS  number of api replicas (default 2)
-#   PRIVATE_SERVICES       services checked in step 4 (default "prometheus node-exporter cadvisor")
+#   PRIVATE_SERVICES       services checked in step 4 (default "prometheus node-exporter cadvisor
+#                          loki alloy grafana")
 #   WAIT_SECONDS           how long to wait for steps 1 to 3 to hold (default 90; 0 = one look).
 #                          A new container is discovered within 15 s and scraped 15 s later.
 #
@@ -26,9 +29,9 @@
 set -euo pipefail
 
 PROJECT="${1:-${COMPOSE_PROJECT_NAME:-app-prod}}"
-EXPECTED_JOBS="${EXPECTED_JOBS:-prometheus node cadvisor traefik api}"
+EXPECTED_JOBS="${EXPECTED_JOBS:-prometheus node cadvisor traefik api loki alloy}"
 EXPECTED_API_REPLICAS="${EXPECTED_API_REPLICAS:-2}"
-PRIVATE_SERVICES="${PRIVATE_SERVICES:-prometheus node-exporter cadvisor}"
+PRIVATE_SERVICES="${PRIVATE_SERVICES:-prometheus node-exporter cadvisor loki alloy grafana}"
 WAIT_SECONDS="${WAIT_SECONDS:-90}"
 
 if [[ ! "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then

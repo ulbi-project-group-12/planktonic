@@ -263,6 +263,33 @@ describe('validateEnv', () => {
   });
 });
 
+describe('error reporting settings (UL-176)', () => {
+  it.each([
+    ['https://public@errors.example.test/1'],
+    ['http://public@localhost:8000/42'],
+    ['https://public@errors.example.test/prefix/1'],
+    ['https://public:secret@[::1]:8443/sub/path/7'],
+  ])('accepts the DSN %s', (dsn) => {
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, SENTRY_DSN: dsn }).SENTRY_DSN).toBe(dsn);
+  });
+
+  it('treats an empty DSN as reporting off', () => {
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, SENTRY_DSN: '' }).SENTRY_DSN).toBeUndefined();
+  });
+
+  it.each([
+    ['no public key', 'https://errors.example.test/1'],
+    ['no project id', 'https://public@errors.example.test/'],
+    ['a project id that is not a number', 'https://public@errors.example.test/api'],
+    ['another scheme', 'ftp://public@errors.example.test/1'],
+    ['not a url', 'errors.example.test'],
+  ])('stops at startup on a DSN with %s, without echoing it', (_case, dsn) => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, SENTRY_DSN: dsn });
+    expect(message).toContain('SENTRY_DSN');
+    expect(message).not.toContain(dsn);
+  });
+});
+
 describe('mail settings (UL-458)', () => {
   const production = { NODE_ENV: 'production', DATABASE_URL, REDIS_URL };
   const resend = {

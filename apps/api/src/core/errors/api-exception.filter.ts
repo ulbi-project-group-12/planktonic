@@ -8,6 +8,7 @@ import {
 import { BaseExceptionFilter } from '@nestjs/core';
 import { errorMessage } from '@app/contracts';
 import { errorBody, fallbackErrorCode, statusText } from './api-error.js';
+import { reportUnexpectedError } from './report-error.js';
 
 /** A non-Nest error that carries its own HTTP status (body-parser's `http-errors`, ...). */
 interface StatusError {
@@ -26,7 +27,8 @@ function isStatusError(error: unknown): error is StatusError {
  * Gives every error response a `code` (UL-452): bodies built with `ApiError` already carry one,
  * anything else (a bare `UnauthorizedException`, a malformed JSON body, an unexpected crash) gets
  * the fallback code of its status. The rest of Nest's body stays as it was, so clients that read
- * `statusCode`/`message` keep working. Unknown errors are logged as Nest logs them.
+ * `statusCode`/`message` keep working. Unknown errors are logged as Nest logs them and reported to
+ * GlitchTip with the request's requestId (UL-176); HttpExceptions are answers, not faults.
  */
 @Catch()
 export class ApiExceptionFilter extends BaseExceptionFilter {
@@ -34,6 +36,7 @@ export class ApiExceptionFilter extends BaseExceptionFilter {
 
   override catch(exception: unknown, host: ArgumentsHost): void {
     if (host.getType() !== 'http') {
+      reportUnexpectedError(exception, host);
       super.catch(exception, host);
       return;
     }
@@ -55,10 +58,12 @@ export class ApiExceptionFilter extends BaseExceptionFilter {
         exception.expose !== false && typeof exception.message === 'string' && exception.message
           ? exception.message
           : statusText(status);
+      if (status >= 500) reportUnexpectedError(exception, host);
       this.reply(host, errorBody(status, fallbackErrorCode(status), { message }), status);
       return;
     }
 
+    reportUnexpectedError(exception, host);
     this.reply(
       host,
       { statusCode: 500, code: 'server.internal', message: errorMessage('server.internal') },

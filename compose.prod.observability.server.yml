@@ -1,0 +1,33 @@
+# Grafana behind the edge (UL-172), on the server only. Runbook: docs/prod-compose.md,
+# "Dashboards (Grafana)", and docs/server-setup.md.
+#
+#   docker compose -f compose.prod.yml -f compose.prod.server.yml \
+#     -f compose.prod.observability.yml -f compose.prod.observability.server.yml up -d
+#
+# Grafana joins the edge's external network `edge` under the alias <project>-grafana, and the
+# edge .env lists it as a stack of its own (EDGE_STACKS=...,grafana, GRAFANA_HOSTS,
+# GRAFANA_UPSTREAM=http://app-prod-grafana:3000). TLS comes from the edge like every other host;
+# access is Grafana's own login (no anonymous access, no sign-up). Nothing else of the
+# observability overlay joins `edge`, and nothing publishes a port.
+#
+# A separate file because compose.prod.observability.yml also runs on a laptop, where the
+# external network `edge` does not exist.
+
+services:
+  grafana:
+    environment:
+      # The public address, for links, redirects and Grafana's origin check of the UI's requests.
+      GF_SERVER_ROOT_URL: https://${GRAFANA_HOST:?set GRAFANA_HOST to Grafana's public host name}
+      GF_SERVER_DOMAIN: ${GRAFANA_HOST:?set GRAFANA_HOST}
+      # The edge serves Grafana over HTTPS only.
+      GF_SECURITY_COOKIE_SECURE: 'true'
+    networks:
+      public:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME}-grafana
+
+networks:
+  # The edge's network (compose.edge.yml), under the name compose.prod.server.yml gives it.
+  public:
+    name: edge
+    external: true

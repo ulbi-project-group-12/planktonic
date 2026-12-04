@@ -1,0 +1,24 @@
+# Dashboard provider (UL-172): every *.json in infra/grafana/dashboards/ (mounted at
+# /etc/grafana/dashboards) becomes a dashboard in the folder "Observability". A new file is picked
+# up within 30 s, no restart needed. Runbook: docs/prod-compose.md, "Dashboards (Grafana)".
+#
+# Git is the source of truth. allowUiUpdates: false, so a provisioned dashboard cannot be saved
+# from the UI: change it there, export the JSON (Share > Export, "Classic" model, without
+# "Export for sharing externally") and commit it here.
+apiVersion: 1
+
+providers:
+  - name: app
+    orgId: 1
+    type: file
+    folder: Observability
+    folderUid: observability
+    # A dashboard whose file is removed is removed from Grafana too.
+    disableDeletion: false
+    allowUiUpdates: false
+    # Above 10 s Grafana polls the folder instead of relying on file system events, which do
+    # not always cross a bind mount.
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: false

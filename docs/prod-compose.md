@@ -122,12 +122,17 @@ file: a missing one stops `up` and names the variable.
   end up inside connection URLs, so keep to letters, digits, `-` and `_`.
 - `API_LOG_LEVEL` sets the level of the api's JSON log (empty means `info`); see
   [Logs](../apps/api/README.md#logs) for the line format.
+- `SENTRY_API_DSN` turns on error reporting from the api to GlitchTip (empty means off); compose
+  hands it to the api as `SENTRY_DSN`. It is the GlitchTip `api` project's DSN, under
+  **Settings → Client Keys (DSN)**; see [Errors](../apps/api/README.md#errors). Events go out over
+  the `edge` bridge to `https://errors.<domain>` (`data` and `metrics` are internal, no route out).
 - `SENTRY_WEB_DSN` is the DSN of the web project in GlitchTip (UL-177); empty or unset leaves
-  error reporting off. `SENTRY_ENVIRONMENT` (default `production`; `staging` in the staging
-  stack's `.env`) tags every event. Both are read when the web container starts, so the one image
-  serves both stacks. The browser sends its events to `/monitoring` on the app's own origin and
-  the web server forwards them to the DSN host, so the web container needs outbound HTTPS to
-  `errors.<domain>`.
+  error reporting off, and compose hands it to web as `SENTRY_DSN`. It is read when the web
+  container starts, so the one image serves both stacks. The browser sends its events to
+  `/monitoring` on the app's own origin and the web server forwards them to the DSN host, so the
+  web container needs outbound HTTPS to `errors.<domain>` (web is on `edge` too).
+- `SENTRY_ENVIRONMENT` is shared by web and api and names the stack in their events: `staging` in
+  the staging stack, `production` in the production one. Empty means `production`.
 - `STICKY_COOKIE_SECURE` is required: `false` on plain HTTP, `true` once the site is on HTTPS.
   A browser drops a `Secure` cookie on plain HTTP, and long-polling then fails.
 - Only `.env.example` (dev) and `.env.prod.example` are committed.
@@ -190,17 +195,18 @@ Take a database backup before a release that carries a risky migration.
 ## Metrics
 
 `compose.prod.observability.yml` is an overlay with Prometheus, node_exporter and cAdvisor
-(UL-171). It is a separate file, so a small server can run the app without it; Loki, Alloy and
-Grafana (UL-170, UL-172) will join it. Once it is in use, pass both files to every command:
+(UL-171), Loki with Grafana Alloy (UL-170, see "Logs") and Grafana (UL-172, see "Dashboards
+(Grafana)"). It is a separate file, so a small server can run the app without it. Once it is in
+use, pass both files to every command:
 
 ```bash
 docker compose --env-file .env.prod -f compose.prod.yml -f compose.prod.observability.yml up -d
 scripts/check-metrics.sh        # project name as the argument, default app-prod
 ```
 
-It needs `DOCKER_GID` in the env file and `infra/prometheus/prometheus.yml` next to the compose
-files (the server needs that file too). Leave `API_METRICS_ENABLED` at `true` (the default of
-`compose.prod.yml`): with `false` the api replicas have no metrics listener, their targets are
+It needs `DOCKER_GID` and `GRAFANA_ADMIN_PASSWORD` in the env file and the directory `infra/`
+next to the compose files (on the server too). Leave `API_METRICS_ENABLED` at `true` (the
+default of `compose.prod.yml`): with `false` the api replicas have no metrics listener, their targets are
 down and `scripts/check-metrics.sh` fails. Without the overlay `false` is safe and saves the
 listener.
 
@@ -210,15 +216,15 @@ listener.
 | `node`         | `node-exporter` | The host: CPU, memory, disks, filesystems, load.            |
 | `cadvisor`     | `cadvisor`      | Every container: CPU, memory, network, disk I/O, OOM kills. |
 | `traefik`      | `traefik`       | Requests per router and service (entrypoint 8082).          |
-| `api`          | `api`           | Node.js runtime and HTTP durations of every api replica.    |
+| `api`          | `api`           | Node.js runtime, HTTP durations, sockets and send latency.  |
 
 - **Discovery.** Prometheus lists this project's containers through the Docker API and scrapes
   those labelled `prometheus.job` and `prometheus.port` (optionally `prometheus.path`). A new
   replica is found within 15 s. The overlay labels every api replica with `prometheus.job=api`
   and `prometheus.port=${API_METRICS_PORT:-9464}`, so replicas appear as separate targets.
 - **Labels.** Every series has `service` (the compose service) and `instance` (the container
-  name, e.g. `app-prod-api-2`); logs will use the same two (UL-170). cAdvisor series name the
-  container they describe in `name`, `compose_service` and `compose_project`; a container
+  name, e.g. `app-prod-api-2`); log streams in Loki carry the same two (see "Logs"). cAdvisor
+  series name the container they describe in `name`, `compose_service` and `compose_project`; a container
   sets the last two itself, so trust `name`. cAdvisor timestamps its samples: a removed
   container stays in query results for 5 more minutes.
 - **Retention.** 15 days or 2 GB, whichever comes first (`storage.tsdb.retention` in
@@ -229,11 +235,27 @@ listener.
   `exporters`, out of the api's reach. Neither network has a route out. A process on the
   server itself can still reach the containers' addresses; the tunnel below relies on it.
 
+The api's own series (UL-173, UL-174), on every replica:
+
+- `http_request_duration_seconds` (histogram; `method`, `route` template, `status`): every
+  HTTP response except Socket.IO's. Its `_count` is the request rate.
+- `ws_connections` (gauge, no labels): Socket.IO connections the replica holds now. When a
+  replica dies nothing lowers it; its series goes stale and `up{instance="..."} == 0`, so read a
+  line that ends together with `up`, not as zero connections.
+- `message_send_latency_seconds` (histogram, no labels): server-side time of a new message, from
+  the send reaching the service to the commit and the `message:new` emit. Network time and the
+  delivery through Redis are not in it; retries and refused sends are not observed. p95 per
+  replica: `histogram_quantile(0.95, sum by (le, instance) (rate(message_send_latency_seconds_bucket[5m])))`.
+
+The dashboard "App by instance" (`infra/grafana/dashboards/app.json`) shows them per
+replica, with an `instance` variable: up, open connections, request rate, request p95, 5xx share,
+send p95 and send rate.
+
 `scripts/check-metrics.sh` asks Prometheus from inside its container and exits 0 only when
 every target is UP, `EXPECTED_API_REPLICAS` (default 2) api replicas are scraped as separate
-`api` targets, cAdvisor reports those containers, and neither the three observability services
-nor the api publishes a port. For api it also checks that the Traefik service still points at
-port 3001, not the metrics port. Exit codes are those of the sticky check.
+`api` targets, cAdvisor reports those containers, and neither the observability services
+(Grafana included) nor the api publishes a port. For api it also checks that the Traefik
+service still points at port 3001, not the metrics port. Exit codes are those of the sticky check.
 
 To look at Prometheus:
 
@@ -260,11 +282,212 @@ Host access of the overlay, all mounts read-only:
   so it can read every root-owned file of the host. Besides `/metrics` its port serves
   cAdvisor's own UI and API; only Prometheus can reach it.
 
+## Logs
+
+Grafana Alloy ships the stdout and stderr of every container of the compose project to Loki
+(UL-170). Alloy replaces the end-of-life Promtail the ТЗ names; see
+[ADR-0004](adr/0004-observability-alloy-glitchtip.md). Both are in the observability overlay,
+so the commands of "Metrics" start them, and `scripts/check-logs.sh` checks them.
+
+| Service | Image                   | Config                     | Data                                     |
+| ------- | ----------------------- | -------------------------- | ---------------------------------------- |
+| `loki`  | `grafana/loki:3.7.10`   | `infra/loki/loki.yml`      | `lokidata`: chunks, TSDB index           |
+| `alloy` | `grafana/alloy:v1.21.3` | `infra/alloy/config.alloy` | `alloydata`: read position per container |
+
+- **Pipeline.** `discovery.docker` lists the containers whose `com.docker.compose.project` is
+  this project (so staging and prod on one host never mix), `loki.source.docker` reads their
+  logs through the Docker API, `loki.process` parses the api's JSON, `loki.write` pushes to
+  `http://loki:3100`. A new container is picked up within 15 s. The read positions live in
+  `alloydata`, so a restart of Alloy does not send lines twice.
+- **Labels** (the stream selector), few and bounded:
+  - `service`: the compose service (`api`, `web`, `traefik`, `postgres`, `migrate`, ...).
+  - `instance`: the container name, e.g. `app-prod-api-2`, the same value as in Prometheus.
+  - `level`: api lines only, Pino's number as a name (`info`, `warn`, `error`, ...).
+  - `service_name`: added by Loki itself, a copy of `service`.
+- **Structured metadata**, not labels: `requestId` and `userId` of the api's request record
+  (`req.requestId`, `req.userId`). They are stored with each line, are not indexed, and are
+  filtered after the selector. Never make them labels: every value would be a new stream.
+- **The line is kept as written,** so LogQL's `| json` reaches every field (`msg`,
+  `res_statusCode`, `responseTime`, `req_url`, ...).
+- **Retention:** 14 days (`limits_config.retention_period`); the compactor deletes older chunks
+  every 10 minutes, with a 2-hour delay. Loki keeps logs forever without it. There is no size
+  cap like Prometheus has; Docker's own copy stays capped at 5 × 10 MB per container.
+- **Not published.** No host port, no Traefik router. Loki, Alloy, Prometheus and Grafana share
+  the internal network `logs`; the api is not on it. Prometheus scrapes both (jobs `loki` and
+  `alloy`), which is also Loki's health signal: its image has no shell, so it has no Docker
+  healthcheck.
+
+### Querying logs
+
+In the browser, use Grafana (see "Dashboards (Grafana)"): the dashboard _API logs_, or Explore
+with the data source Loki for any query in the table below. From a shell on the server, ask
+Loki's HTTP API from inside the Prometheus container, which is on the `logs` network and has
+busybox `wget`. The query goes URL-encoded into the query
+string; `python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))' '<query>'`
+encodes one.
+
+```bash
+P=app-prod-prometheus-1
+loki() { docker exec "$P" wget -q -O - "http://loki:3100/loki/api/v1/$1"; }
+
+loki 'labels'                                  # label names
+loki 'label/instance/values'                   # one value per container
+# The last 20 lines of one api replica in the last hour ({service="api",instance="app-prod-api-2"}):
+loki 'query_range?query=%7Bservice%3D%22api%22%2Cinstance%3D%22app-prod-api-2%22%7D&since=1h&limit=20'
+# The lines of one request, whichever replica served it ({service="api"} | requestId="<id>"),
+# oldest first:
+loki 'query_range?query=%7Bservice%3D%22api%22%7D%20%7C%20requestId%3D%22<id>%22&since=24h&limit=1000&direction=forward'
+```
+
+`limit` caps the lines of one answer (Loki's default is 100, this stack's ceiling 5000). When an
+answer has exactly `limit` lines there are more: ask again with `start` set to the timestamp of
+the last line plus one nanosecond (with `direction=forward`), or narrow `since`/`start`/`end`.
+
+The answer is JSON: one entry in `data.result` per stream, its labels (and the structured
+metadata) under `stream`, the lines under `values` as `[<ns timestamp>, <line>]`. `logcli` on
+your machine works through an SSH tunnel, as for Prometheus:
+`ssh -N -L 3100:<loki address on app-prod_logs>:3100 <server>`, then `http://localhost:3100`.
+
+Useful LogQL:
+
+| Query                                                       | Shows                                   |
+| ----------------------------------------------------------- | --------------------------------------- |
+| `{service="api", instance="app-prod-api-1"}`                | one replica                             |
+| `{service="api"} \| requestId="<id>"`                       | one request (the `x-request-id` header) |
+| `{service="api"} \| userId="<id>"`                          | one user's authenticated requests       |
+| `{service="api", level=~"error\|fatal"}`                    | api errors                              |
+| `{service="api"} \| json \| res_statusCode >= 500`          | 5xx responses                           |
+| `sum by (instance) (count_over_time({service="api"} [5m]))` | lines per replica                       |
+
+`migrate` is not in the table on purpose: `scripts/deploy.sh` runs it with `run --rm`, and Alloy
+discovers running containers every 15 s, so a migration that finishes between two discoveries is
+never collected (nor is the exited `migrate` of a first `up`). Its output is the output of
+`scripts/deploy.sh` (or of `docker compose ... run --rm migrate`); keep that, not Loki, as the
+migration record.
+
+### The logs check
+
+```bash
+scripts/check-logs.sh [PROJECT] [BASE_URL]   # e.g. scripts/check-logs.sh app-prod http://localhost:58180
+```
+
+It exits 0 only when Loki and Alloy are ready; every running api replica has its own stream
+`{service="api", instance="<container>"}` with lines since it started; with `BASE_URL`, 20
+requests to `GET /api/health/ready`, each with its own `x-request-id` and no cookie, are all
+found by `{service="api"} | requestId="..."` across both replicas; `requestId` and `userId` are
+not labels; and neither Loki nor Alloy publishes a port. A fresh Loki answers 503 on `/ready`
+for a minute or two until its ingester joins the ring; the script waits `WAIT_SECONDS` (60).
+Exit codes are those of the other checks.
+
+## Dashboards (Grafana)
+
+Grafana (UL-172) is part of `compose.prod.observability.yml`. Everything it shows comes from
+`infra/grafana/` in git, read on every start; a fresh volume needs no clicks:
+
+| Path                                       | What                                                                                             |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `provisioning/datasources/datasources.yml` | `Prometheus` (uid `prometheus`, default) and `Loki` (uid `loki`, `http://loki:3100`, see "Logs") |
+| `provisioning/dashboards/dashboards.yml`   | The provider: every `*.json` in `infra/grafana/dashboards/` goes into the folder Observability   |
+| `dashboards/host.json`                     | Host: node_exporter (job `node`). Community dashboard 1860 rev 46, Apache-2.0                    |
+| `dashboards/containers.json`               | Containers: cAdvisor CPU, memory (also as % of the limit), OOM kills, network, disk, PSI         |
+| `dashboards/api-logs.json`                 | API logs from Loki: lines and errors per `instance`, a regex search, the log lines               |
+
+- **Variables.** Containers: `Stack` (`compose_project`) and `Container` (`name`, e.g.
+  `app-prod-api-2`). API logs: `Instance` (the Loki stream label `instance`, the container
+  name; every replica by default) and `Search`, a case-insensitive regular expression over the
+  whole line, so a `requestId` finds every line of one request. The error panels match pino's
+  `"level":50`/`60` in the line itself, so they do not depend on Alloy's `level` label. For
+  anything else (a `userId`, 5xx responses, other services) use Explore with the queries of
+  "Querying logs".
+- **Changing a dashboard.** Git is the source of truth (`allowUiUpdates: false`): a provisioned
+  dashboard cannot be saved in the UI. Edit it there, then Export > Export as JSON with the
+  **Classic** model and without "Export for sharing externally", replace the file here and
+  commit. Keep the `uid`; data sources are referenced by their uids `prometheus` and `loki`.
+  Grafana picks up a changed or new file within 30 s; a removed file removes the dashboard.
+  A new dashboard is just a new JSON file in `infra/grafana/dashboards/`.
+- **Plugins.** Only the plugins bundled in the image. Grafana 13 would otherwise download its
+  "preinstalled" plugins (Loki and Prometheus among them) from grafana.com at every start and
+  update them to the latest release (`GF_PLUGINS_PREINSTALL_DISABLED`,
+  `GF_PLUGINS_PREINSTALL_AUTO_UPDATE`). A Grafana upgrade is an image bump, like every image.
+- **Data sources** are read-only in the UI; edit `datasources.yml` and restart Grafana.
+- **Networks.** Grafana sits on two internal networks: `dashboards` (with Prometheus) and
+  `logs` (with Loki, Alloy and Prometheus). It is not on `metrics`, so it cannot reach the api
+  or Traefik.
+- **Memory.** 512 MB limit; Grafana 13 uses about 300 MB and was OOM-killed at 256 MB during its
+  first start.
+
+### Access and the admin password
+
+The team opens Grafana in the browser at `https://grafana.<domain>`, behind Grafana's own login.
+No anonymous access, no sign-up, no organisations made by users, no external snapshots and no
+public dashboards. Grafana counts failed logins and blocks brute force on its own.
+
+- **Admin password.** `GRAFANA_ADMIN_PASSWORD` in the stack's env file (`openssl rand -hex 24`).
+  Compose hands it to Grafana as the file `/run/secrets/grafana_admin_password`
+  (`GF_SECURITY_ADMIN_PASSWORD__FILE`), so it is not in the container's environment. Grafana
+  takes it **only on the first start with an empty volume**. To change it later:
+
+  ```bash
+  docker exec -it app-prod-grafana-1 grafana cli admin reset-admin-password '<new password>'
+  ```
+
+  then update `GRAFANA_ADMIN_PASSWORD`, so a rebuilt volume gets the same one.
+
+- **Team accounts.** The admin creates one account per person (Administration > Users and
+  access > Users > New user, role Viewer or Editor), or invites them. Nobody shares the admin
+  login.
+
+On the server Grafana is routed by the edge, like GlitchTip: `compose.prod.observability.server.yml`
+adds it to the external network `edge` as `<project>-grafana` and sets `GF_SERVER_ROOT_URL` and
+secure cookies. Nothing publishes a port, and app deploys never touch it.
+
+```bash
+# /opt/app/prod, with GRAFANA_ADMIN_PASSWORD and GRAFANA_HOST=grafana.<domain> in .env
+docker compose -f compose.prod.yml -f compose.prod.server.yml \
+  -f compose.prod.observability.yml -f compose.prod.observability.server.yml up -d
+```
+
+The edge `.env` gets one more stack, then recreate the edge (`docker compose -f compose.edge.yml up -d`):
+
+| Variable           | Value                          |
+| ------------------ | ------------------------------ |
+| `EDGE_STACKS`      | append `,grafana`              |
+| `GRAFANA_HOSTS`    | `grafana.<domain>`             |
+| `GRAFANA_UPSTREAM` | `http://app-prod-grafana:3000` |
+
+DNS: an A record `grafana.<domain>` → the server IP, proxied through Cloudflare, like the other
+hosts. Log in as admin and create the team's accounts **before** adding the edge route if you
+want no window with only the admin account; the login page itself is safe to expose.
+
+Without the edge route, an SSH tunnel works too (Grafana is on internal networks only):
+
+```bash
+# On the server:
+docker inspect app-prod-grafana-1 \
+  --format '{{(index .NetworkSettings.Networks "app-prod_dashboards").IPAddress}}'
+# On your machine, then open http://localhost:3000:
+ssh -N -L 3000:<address>:3000 <server>
+```
+
+### Check it
+
+```bash
+# Both data sources healthy, three dashboards in the folder Observability (more after UL-174):
+docker exec app-prod-grafana-1 sh -c 'P=$(cat /run/secrets/grafana_admin_password);
+  for ds in prometheus loki; do curl -s -u "admin:$P" http://127.0.0.1:3000/api/datasources/uid/$ds/health; echo; done;
+  curl -s -u "admin:$P" "http://127.0.0.1:3000/api/search?type=dash-db" | grep -o "\"title\":\"[^\"]*\""'
+```
+
+Expect `"status":"OK"` twice. A fresh Loki may answer 503 for a minute or two (see "The logs
+check"); ask again.
+
 ## Limits and health
 
 - Memory limits: api 512 MB per replica, web 512 MB, Postgres 1 GB, SeaweedFS 512 MB, Redis
   384 MB, Traefik 256 MB. Raise them in the compose file when cAdvisor shows a need. The
-  overlay adds Prometheus 384 MB, cAdvisor 128 MB and node_exporter 64 MB.
+  overlay adds Prometheus 384 MB, cAdvisor 128 MB, node_exporter 64 MB, Loki 512 MB, Alloy
+  256 MB and Grafana 512 MB. Loki and Alloy also get `GOMEMLIMIT` (400 MiB, 200 MiB), so the Go
+  runtime collects garbage harder before the container limit is reached.
 - Container logs are capped at 5 × 10 MB per container.
 - Every long-running service has a healthcheck and `restart: unless-stopped`. An `unhealthy`
   status alone does not restart a container.
@@ -278,9 +501,21 @@ Host access of the overlay, all mounts read-only:
   every container's environment and start containers. A socket proxy limited to read-only
   container and network queries closes this; no release of one was old enough for the 14-day
   rule when this file was written.
-- Prometheus and cAdvisor mount the Docker socket as well, and cAdvisor the containerd socket:
-  the same gap. They are not reachable from outside, and the api cannot reach cAdvisor. The
-  socket proxy would serve all three.
+- Prometheus, cAdvisor and Alloy mount the Docker socket as well, and cAdvisor the containerd
+  socket: the same gap. Alloy reads every container's logs through it, which a read-only socket
+  proxy allows too. They are not reachable from outside, and the api can reach none of cAdvisor,
+  Loki and Alloy. The socket proxy would serve all four.
+- Loki and Alloy have no authentication: anything on the `logs` network (Prometheus and
+  Grafana) can read every log line, push lines, and call Alloy's `/-/reload`. The api is kept
+  off that network. Logs hold request paths and user ids, never bodies or headers (see the api
+  README, "Logs"). Every Grafana user, Viewers included, can read every log line through the
+  Loki data source.
+- Grafana's root filesystem is writable (it runs as uid 472 with no capabilities): compose
+  copies the `environment` secret with the admin password into the container, which a
+  read-only root filesystem refuses. A `file` secret would allow `read_only`, at the cost of a
+  password file on the server readable by uid 472.
+- Grafana is reachable from the internet behind its login only (no SSO, no second factor in
+  Grafana OSS). Cloudflare Access in front of `grafana.<domain>` would add one; not set up.
 - Prometheus has no authentication: anything on the `metrics` network (Traefik, the api) can
   read every metric and the Docker labels of this project's containers, so never put a secret
   in a label. Its admin API is off.

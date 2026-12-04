@@ -61,6 +61,7 @@ the server (`compose.prod.server.yml` resets their Traefik's `ports`).
 Cloudflare ──► :80/:443  edge         /opt/app/edge     compose.edge.yml       (TLS, Let's Encrypt)
                           ├─ app.<domain>             ──► app-prod     /opt/app/prod
                           ├─ errors.<domain>          ──► app-prod-glitchtip (compose.prod.errors.yml)
+                          ├─ grafana.<domain>         ──► app-prod-grafana (compose.prod.observability*.yml)
                           └─ staging.<domain>, <domain> ──► app-staging  /opt/app/staging
 each app stack: its own Traefik (sticky cookie, health checks) → web, api ×2, Postgres, Redis, S3
 ```
@@ -167,8 +168,8 @@ for stack in edge staging prod; do git clone https://github.com/<owner>/<repo>.g
 | `<NAME>_UPSTREAM` | optional; default `http://app-<name>-traefik:80` |
 | `ACME_CA_SERVER`  | Let's Encrypt staging first (step 8), then empty |
 
-GlitchTip (`errors`) is added to the edge later, only after its admin account exists: see
-"Error tracking (GlitchTip)".
+GlitchTip (`errors`) and Grafana (`grafana`) are added to the edge later, only after their
+admin accounts exist: see "Error tracking (GlitchTip)" and "Dashboards (Grafana)".
 
 Another service on the same server (not part of this repo) gets behind the edge the same way:
 join the `edge` network, add its name to `EDGE_STACKS`, set `<NAME>_HOSTS` and
@@ -213,8 +214,8 @@ rule out.
 
 ### 7. DNS and Cloudflare
 
-- A records `<domain>`, `staging.<domain>`, `www.<domain>`, `app.<domain>` and
-  `errors.<domain>` (GlitchTip) → the server IP, proxied.
+- A records `<domain>`, `staging.<domain>`, `www.<domain>`, `app.<domain>`,
+  `errors.<domain>` (GlitchTip) and `grafana.<domain>` (Grafana) → the server IP, proxied.
 - **www → apex** is a Cloudflare redirect rule (Rules → Redirect Rules, 301, path and query kept),
   not a Traefik router: Traefik would ask Let's Encrypt for `www` on every stack, staging too.
 - **SSL/TLS mode:** `Full (strict)` once the Let's Encrypt certificate is issued (step 8). Until
@@ -440,6 +441,58 @@ the project's Issues within seconds. Resolve or delete it afterwards.
 - **Rotate the database password:** edit `GLITCHTIP_DB_PASSWORD`, then
   `docker compose up -d --wait glitchtip` (the init job sets the new one first).
 - **Status:** `docker compose ps glitchtip glitchtip-db-init`, `docker compose logs glitchtip`.
+
+## Dashboards (Grafana)
+
+Grafana, Prometheus, Loki and the exporters run in the production stack from
+`compose.prod.observability.yml`; `compose.prod.observability.server.yml` adds Grafana (only) to
+the `edge` network as `app-prod-grafana`. Data sources, dashboards and the rest are in
+[prod-compose.md](prod-compose.md), "Metrics", "Logs" and "Dashboards (Grafana)".
+
+### First start
+
+In `/opt/app/prod`, add the observability variables of `.env.prod.example` to `.env`:
+
+```bash
+sed -i "s/^DOCKER_GID=\$/DOCKER_GID=$(stat -c %g /var/run/docker.sock)/" .env
+sed -i "s/^GRAFANA_ADMIN_PASSWORD=\$/GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 24)/" .env
+# and GRAFANA_HOST=grafana.<domain>
+```
+
+Add the two overlay files to `COMPOSE_FILE` in `.env` (after GlitchTip's), so every plain
+`docker compose` command of this stack passes them:
+
+```text
+COMPOSE_FILE=compose.prod.yml:compose.prod.server.yml:compose.prod.errors.yml:compose.prod.observability.yml:compose.prod.observability.server.yml
+```
+
+Start it and check that the admin password works before the host is reachable. Grafana takes
+`GRAFANA_ADMIN_PASSWORD` only on its first start with an empty volume; sign-up and anonymous
+access are off.
+
+```bash
+docker compose up -d --wait grafana
+docker compose exec grafana sh -c \
+  'curl -s -o /dev/null -w "%{http_code}\n" -u "admin:$(cat /run/secrets/grafana_admin_password)" http://127.0.0.1:3000/api/user'
+```
+
+It prints `200`. Only now route it. In `/opt/app/edge/.env`:
+
+| Variable           | Value                                             |
+| ------------------ | ------------------------------------------------- |
+| `EDGE_STACKS`      | add `grafana`, e.g. `staging,prod,errors,grafana` |
+| `GRAFANA_HOSTS`    | `grafana.<domain>`                                |
+| `GRAFANA_UPSTREAM` | `http://app-prod-grafana:3000`                    |
+
+Add the DNS record for `grafana.<domain>` (step 7) and recreate the edge:
+
+```bash
+(cd /opt/app/edge && docker compose -f compose.edge.yml up -d)
+```
+
+`curl -s https://grafana.<domain>/api/health` answers with `"database": "ok"`. Then sign in as
+`admin` and create one account per person (Viewer or Editor); nobody shares the admin login.
+The checks are `scripts/check-metrics.sh` and `scripts/check-logs.sh`; see prod-compose.md.
 
 ## Known gaps
 

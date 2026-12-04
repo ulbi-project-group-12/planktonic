@@ -33,14 +33,14 @@ scrape_configs:
             values:
               - com.docker.compose.project=COMPOSE_PROJECT_NAME
     relabel_configs:
-      # Only addresses on the two networks Prometheus is attached to.
+      # Only addresses on the networks Prometheus is attached to (`logs`: Loki and Alloy, UL-170).
       - source_labels: [__meta_docker_network_name]
-        regex: COMPOSE_PROJECT_NAME_(metrics|exporters)
+        regex: COMPOSE_PROJECT_NAME_(metrics|exporters|logs)
         action: keep
-      # Prometheus itself sits on both; scrape it once.
+      # Prometheus itself sits on all three; scrape it once, on `metrics`.
       - source_labels:
           [__meta_docker_container_label_com_docker_compose_service, __meta_docker_network_name]
-        regex: prometheus;.+_exporters
+        regex: prometheus;.+_(exporters|logs)
         action: drop
       - source_labels: [__meta_docker_container_label_prometheus_port]
         regex: \d+
