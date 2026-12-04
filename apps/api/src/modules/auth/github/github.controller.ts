@@ -1,0 +1,224 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpException,
+  HttpStatus,
+  Ip,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import {
+  type GithubCompleteRequest,
+  GithubCompleteRequestSchema,
+  type GithubCompleteResponse,
+  GithubCompleteResponseSchema,
+  type GithubLinkCompleteRequest,
+  GithubLinkCompleteRequestSchema,
+  type GithubLinkStartResponse,
+  GithubLinkStartResponseSchema,
+  GithubRateLimitResponseSchema,
+  GithubTicketInvalidResponseSchema,
+  GithubAccountTakenResponseSchema,
+  HttpErrorResponse,
+  LinkedAccountSchema,
+} from '@app/contracts';
+import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
+import { apiError } from '../../../core/errors/api-error.js';
+import { requestLocale } from '../../../core/i18n/request-locale.js';
+import { Public } from '../decorators/public.decorator.js';
+import { CurrentUser } from '../decorators/current-user.decorator.js';
+import type { AuthenticatedUser } from '../auth.request.js';
+import { refreshCookieValue } from '../session/session.cookie.js';
+import { safeNextPath } from '../email-link/next-path.js';
+import { parseOauthNonceCookie } from './github.secrets.js';
+import { GithubOAuthService } from './github.service.js';
+
+interface HeaderRequest {
+  headers: { 'user-agent'?: string; 'accept-language'?: string; cookie?: string };
+}
+
+interface FlowResponse {
+  setHeader(name: string, value: string | string[]): unknown;
+  redirect(status: number, url: string): unknown;
+}
+
+/**
+ * Converts the contract-shaped 429 of the JSON routes into a `Retry-After` header too, for
+ * clients that do not read the body (same rule as the email-link routes).
+ */
+async function withRetryAfter<T>(response: FlowResponse, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof HttpException && error.getStatus() === 429) {
+      const limit = GithubRateLimitResponseSchema.safeParse(error.getResponse());
+      if (limit.success) response.setHeader('Retry-After', String(limit.data.retryAfterSeconds));
+    }
+    throw error;
+  }
+}
+
+/**
+ * Browser sign-in with GitHub (UL-160). The two GET routes are the redirect chain — the browser
+ * is mid-navigation there, so they answer only redirects, never JSON: failures land on the web
+ * app's pages with the error code in the fragment. The POST routes are ordinary JSON endpoints
+ * the web app calls after reading that fragment.
+ */
+@Controller('auth/github')
+export class GithubController {
+  constructor(private readonly service: GithubOAuthService) {}
+
+  @Get()
+  @Public()
+  @ApiOperation({
+    summary: 'Start sign-in with GitHub',
+    description:
+      'Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.',
+    operationId: 'Auth_startGithub',
+  })
+  async start(
+    @Query('next') next: string | undefined,
+    @Ip() ip: string,
+    @Req() request: HeaderRequest,
+    @Res() response: FlowResponse,
+  ): Promise<void> {
+    const locale = requestLocale(request.headers['accept-language']);
+    let flow;
+    try {
+      flow = await this.service.startLogin(safeNextPath(next), locale, ip);
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === 429) {
+        response.redirect(302, '/login/github#error=auth.too_many_github_requests');
+        return;
+      }
+      throw error;
+    }
+    if (!flow) {
+      response.redirect(302, '/login/github#error=auth.github_unavailable');
+      return;
+    }
+    response.setHeader('Set-Cookie', flow.nonceCookie);
+    response.redirect(302, flow.authorizeUrl);
+  }
+
+  @Get('callback')
+  @Public()
+  @ApiOperation({
+    summary: 'GitHub OAuth callback',
+    description:
+      'Verifies state and nonce, resolves the identity and redirects to the web app with a one-time ticket (or an error) in the fragment.',
+    operationId: 'Auth_githubCallback',
+  })
+  async callback(
+    @Query('code') code: string | undefined,
+    @Query('state') state: string | undefined,
+    @Query('error') error: string | undefined,
+    @Req() request: HeaderRequest,
+    @Res() response: FlowResponse,
+  ): Promise<void> {
+    const nonce = parseOauthNonceCookie(request.headers.cookie);
+    const result = await this.service.handleCallback({ code, state, error }, nonce);
+    response.setHeader('Set-Cookie', result.cookies);
+    response.redirect(302, result.redirectUrl);
+  }
+
+  @Post('complete')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Spend the sign-in ticket',
+    description:
+      'The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.',
+    operationId: 'Auth_githubComplete',
+  })
+  @ApiZodResponse(
+    200,
+    'Access token issued, with the stored return address',
+    GithubCompleteResponseSchema,
+  )
+  @ApiZodResponse(400, 'Invalid, used or expired ticket', GithubTicketInvalidResponseSchema)
+  @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
+  @ApiZodResponse(503, 'Sign-in is unavailable', HttpErrorResponse)
+  complete(
+    @Body({ schema: GithubCompleteRequestSchema }) body: GithubCompleteRequest,
+    @Ip() ip: string,
+    @Req() request: HeaderRequest,
+    @Res({ passthrough: true }) response: FlowResponse,
+  ): Promise<GithubCompleteResponse> {
+    return withRetryAfter(response, async () => {
+      const { accessToken, refreshToken, next } = await this.service.completeLogin(
+        body.ticket,
+        request.headers['user-agent'],
+        requestLocale(request.headers['accept-language']),
+        ip,
+      );
+      const secure = process.env.NODE_ENV === 'production';
+      response.setHeader('Set-Cookie', refreshCookieValue(refreshToken, secure));
+      return next ? { accessToken, next } : { accessToken };
+    });
+  }
+
+  @Post('link')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Start linking a GitHub account',
+    description:
+      'The signed-in user is sent to GitHub authorization; the settings screen confirms the link afterwards, so a flow one person starts cannot attach a GitHub account to another account.',
+    operationId: 'Auth_startGithubLink',
+  })
+  @ApiZodResponse(200, 'The GitHub authorization address', GithubLinkStartResponseSchema)
+  @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
+  @ApiZodResponse(503, 'Sign-in with GitHub is unavailable', HttpErrorResponse)
+  async startLink(
+    @CurrentUser() user: AuthenticatedUser,
+    @Ip() ip: string,
+    @Req() request: HeaderRequest,
+    @Res({ passthrough: true }) response: FlowResponse,
+  ): Promise<GithubLinkStartResponse> {
+    return withRetryAfter(response, async () => {
+      const flow = await this.service.startLink(
+        user.id,
+        requestLocale(request.headers['accept-language']),
+        ip,
+      );
+      if (!flow) {
+        throw apiError(503, 'service.unavailable', {
+          message: 'Sign-in with GitHub is unavailable',
+        });
+      }
+      response.setHeader('Set-Cookie', flow.nonceCookie);
+      return { authorizeUrl: flow.authorizeUrl };
+    });
+  }
+
+  @Post('link/complete')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Confirm linking a GitHub account',
+    description: 'Spends the link ticket of the settings redirect fragment.',
+    operationId: 'Auth_completeGithubLink',
+  })
+  @ApiZodResponse(200, 'The account is linked', LinkedAccountSchema)
+  @ApiZodResponse(400, 'Invalid, used or expired ticket', GithubTicketInvalidResponseSchema)
+  @ApiZodResponse(
+    409,
+    'This GitHub account belongs to another user',
+    GithubAccountTakenResponseSchema,
+  )
+  @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
+  completeLink(
+    @Body({ schema: GithubLinkCompleteRequestSchema }) body: GithubLinkCompleteRequest,
+    @CurrentUser() user: AuthenticatedUser,
+    @Ip() ip: string,
+    @Res({ passthrough: true }) response: FlowResponse,
+  ) {
+    return withRetryAfter(response, () => this.service.completeLink(body.ticket, user.id, ip));
+  }
+}

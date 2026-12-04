@@ -1,13 +1,17 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  errorMessage,
   USER_NAME_MAX_LENGTH,
   USER_NAME_MIN_LENGTH,
+  type GithubRateLimitResponse,
   type LinkedAccount,
   type Locale,
 } from '@app/contracts';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
+import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import { SessionIssuer } from '../session/session-issuer.js';
 import { GithubClient, GithubUpstreamError } from './github.client.js';
 import { GithubOAuthConnection } from './github.connection.js';
@@ -30,6 +34,42 @@ const TICKET_TTL_MS = 120 * 1000;
 const LOGIN_DONE_PATH = '/login/github';
 /** Where a linking flow lands; the settings screen reads the fragment. */
 const LINK_DONE_PATH = '/settings/linked-accounts';
+
+const MINUTE = 60_000;
+
+/**
+ * Flow abuse tuning: a start spends a Redis record and a GitHub redirect, a completion spends the
+ * upstream exchange, so both are bounded per client IP.
+ */
+export const GITHUB_OAUTH_LIMITS = {
+  startPerIp: [{ limit: 20, windowMs: 15 * MINUTE }],
+  completePerIp: [{ limit: 30, windowMs: 15 * MINUTE }],
+} as const;
+
+function buckets(
+  scope: string,
+  subject: string,
+  limits: readonly { limit: number; windowMs: number }[],
+): RateLimitBucket[] {
+  return limits.map(({ limit, windowMs }) => ({
+    scope: `${scope}:${String(windowMs)}`,
+    subject,
+    limit,
+    windowMs,
+  }));
+}
+
+/** The contract's 429: the JSON routes answer it as-is, the redirect routes convert it. */
+function tooManyRequests(retryAfterMs: number): HttpException {
+  const code = 'auth.too_many_github_requests';
+  const body: GithubRateLimitResponse = {
+    statusCode: 429,
+    code,
+    message: errorMessage(code),
+    retryAfterSeconds: Math.max(1, Math.ceil(retryAfterMs / 1000)),
+  };
+  return new HttpException(body, 429);
+}
 
 /** A flow start: the GitHub authorization address and the browser-binding cookie to set. */
 export interface FlowStart {
@@ -72,17 +112,30 @@ export class GithubOAuthService {
     private readonly repository: GithubOAuthRepository,
     private readonly sessionIssuer: SessionIssuer,
     private readonly config: ConfigService<Env, true>,
+    private readonly limiter: RateLimiter,
   ) {}
 
+  /** Throws the contract-shaped 429 when the client is over the given limit. */
+  private async consumeLimit(
+    ip: string,
+    scope: string,
+    rules: readonly { limit: number; windowMs: number }[],
+  ): Promise<void> {
+    const decision = await this.limiter.consume(buckets(scope, ip, rules));
+    if (!decision.allowed) throw tooManyRequests(decision.retryAfterMs);
+  }
+
   /** `GET /api/auth/github`: the start of a sign-in flow, or null when OAuth is not configured. */
-  async startLogin(next: string | null, locale: Locale): Promise<FlowStart | null> {
+  async startLogin(next: string | null, locale: Locale, ip: string): Promise<FlowStart | null> {
     if (!this.client.isConfigured()) return null;
+    await this.consumeLimit(ip, 'github:start:ip', GITHUB_OAUTH_LIMITS.startPerIp);
     return this.prepareFlow('login', next, null, locale);
   }
 
   /** `POST /api/auth/github/link`: a signed-in user starts linking; null when not configured. */
-  async startLink(userId: string, locale: Locale): Promise<FlowStart | null> {
+  async startLink(userId: string, locale: Locale, ip: string): Promise<FlowStart | null> {
     if (!this.client.isConfigured()) return null;
+    await this.consumeLimit(ip, 'github:start:ip', GITHUB_OAUTH_LIMITS.startPerIp);
     return this.prepareFlow('link', null, userId, locale);
   }
 
@@ -176,7 +229,9 @@ export class GithubOAuthService {
     ticket: string,
     userAgent: string | undefined,
     locale: Locale,
+    ip: string,
   ): Promise<CompletedLogin> {
+    await this.consumeLimit(ip, 'github:complete:ip', GITHUB_OAUTH_LIMITS.completePerIp);
     const data = await this.connection.run((store) => store.takeSigninTicket(ticket));
     if (!data) {
       throw apiError(400, 'auth.github_ticket_invalid', {
@@ -192,7 +247,8 @@ export class GithubOAuthService {
    * names the account it was issued to, so a ticket leaking into another person's browser is
    * useless there — the anti-CSRF confirmation of the link flow.
    */
-  async completeLink(ticket: string, userId: string): Promise<LinkedAccount> {
+  async completeLink(ticket: string, userId: string, ip: string): Promise<LinkedAccount> {
+    await this.consumeLimit(ip, 'github:complete:ip', GITHUB_OAUTH_LIMITS.completePerIp);
     const data = await this.connection.run((store) => store.takeLinkTicket(ticket));
     if (data?.userId !== userId) {
       throw apiError(400, 'auth.github_ticket_invalid', {

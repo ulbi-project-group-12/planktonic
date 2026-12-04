@@ -95,12 +95,14 @@ function harness(): Harness {
     ),
   };
   const config = { get: (key: string) => (key === 'APP_PUBLIC_URL' ? undefined : undefined) };
+  const limiter = { consume: vi.fn(() => Promise.resolve({ allowed: true, retryAfterMs: 0 })) };
   const service = new GithubOAuthService(
     client as unknown as GithubClient,
     connection as unknown as GithubOAuthConnection,
     repository as unknown as GithubOAuthRepository,
     sessionIssuer as unknown as SessionIssuer,
     config as never,
+    limiter as never,
   );
   return { service, redis, client, repository, sessionIssuer };
 }
@@ -122,13 +124,13 @@ async function expectApiError(promise: Promise<unknown>, status: number, code: s
  * callback — the positions a real browser would carry them in.
  */
 async function beginLogin(h: Harness, next?: string): Promise<{ state: string; nonce: string }> {
-  const start = await h.service.startLogin(next ?? null, LOCALE);
+  const start = await h.service.startLogin(next ?? null, LOCALE, '127.0.0.1');
   if (!start) throw new Error('not configured');
   return extractFlow(h, start.nonceCookie);
 }
 
 async function beginLink(h: Harness, userId: string): Promise<{ state: string; nonce: string }> {
-  const start = await h.service.startLink(userId, LOCALE);
+  const start = await h.service.startLink(userId, LOCALE, '127.0.0.1');
   if (!start) throw new Error('not configured');
   return extractFlow(h, start.nonceCookie);
 }
@@ -145,7 +147,7 @@ function extractFlow(h: Harness, nonceCookie: string): { state: string; nonce: s
 describe('startLogin', () => {
   it('stores the flow state and answers the authorize address and nonce cookie', async () => {
     const h = harness();
-    const start = await h.service.startLogin('/invite/abc', LOCALE);
+    const start = await h.service.startLogin('/invite/abc', LOCALE, '127.0.0.1');
 
     expect(start?.authorizeUrl).toContain('github.com/login/oauth/authorize');
     expect(start?.nonceCookie).toContain('oauth_github_nonce=');
@@ -162,7 +164,7 @@ describe('startLogin', () => {
   it('is null when GitHub OAuth is not configured', async () => {
     const h = harness();
     h.client.isConfigured.mockReturnValue(false);
-    expect(await h.service.startLogin(null, LOCALE)).toBeNull();
+    expect(await h.service.startLogin(null, LOCALE, '127.0.0.1')).toBeNull();
   });
 });
 
@@ -408,7 +410,7 @@ describe('completeLogin', () => {
     const h = harness();
     const ticket = await signinTicket(h);
 
-    const result = await h.service.completeLogin(ticket, 'UA', LOCALE);
+    const result = await h.service.completeLogin(ticket, 'UA', LOCALE, '127.0.0.1');
 
     expect(result).toEqual({
       accessToken: 'access-token',
@@ -422,10 +424,10 @@ describe('completeLogin', () => {
   it('is single-use: a spent ticket is invalid', async () => {
     const h = harness();
     const ticket = await signinTicket(h);
-    await h.service.completeLogin(ticket, 'UA', LOCALE);
+    await h.service.completeLogin(ticket, 'UA', LOCALE, '127.0.0.1');
 
     await expectApiError(
-      h.service.completeLogin(ticket, 'UA', LOCALE),
+      h.service.completeLogin(ticket, 'UA', LOCALE, '127.0.0.1'),
       400,
       'auth.github_ticket_invalid',
     );
@@ -434,7 +436,7 @@ describe('completeLogin', () => {
   it('refuses an unknown ticket', async () => {
     const h = harness();
     await expectApiError(
-      h.service.completeLogin('A'.repeat(43), 'UA', LOCALE),
+      h.service.completeLogin('A'.repeat(43), 'UA', LOCALE, '127.0.0.1'),
       400,
       'auth.github_ticket_invalid',
     );
@@ -452,7 +454,7 @@ describe('completeLink and unlinking', () => {
     const h = harness();
     const ticket = await linkTicket(h, 'user-id');
 
-    const account = await h.service.completeLink(ticket, 'user-id');
+    const account = await h.service.completeLink(ticket, 'user-id', '127.0.0.1');
 
     expect(account).toEqual({
       provider: 'github',
@@ -473,7 +475,7 @@ describe('completeLink and unlinking', () => {
     const ticket = await linkTicket(h, 'user-id');
 
     await expectApiError(
-      h.service.completeLink(ticket, 'attacker-id'),
+      h.service.completeLink(ticket, 'attacker-id', '127.0.0.1'),
       400,
       'auth.github_ticket_invalid',
     );
@@ -486,7 +488,7 @@ describe('completeLink and unlinking', () => {
     const ticket = await linkTicket(h, 'user-id');
 
     await expectApiError(
-      h.service.completeLink(ticket, 'user-id'),
+      h.service.completeLink(ticket, 'user-id', '127.0.0.1'),
       409,
       'auth.github_account_taken',
     );

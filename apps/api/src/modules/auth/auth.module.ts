@@ -5,6 +5,12 @@ import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { EmailLinkController } from './email-link/email-link.controller.js';
+import { GithubController } from './github/github.controller.js';
+import { GithubClient } from './github/github.client.js';
+import { GithubOAuthConnection } from './github/github.connection.js';
+import { GithubOAuthRepository } from './github/github.repository.js';
+import { GithubOAuthService } from './github/github.service.js';
+import { LinkedAccountsController } from './github/linked-accounts.controller.js';
 import { EmailLinkRepository } from './email-link/email-link.repository.js';
 import { EmailLinkService } from './email-link/email-link.service.js';
 import { EmailVerificationController } from './email-verification/email-verification.controller.js';
@@ -42,6 +48,8 @@ import { RegisterService } from './register/register.service.js';
     EmailLinkController,
     EmailVerificationController,
     SessionsController,
+    GithubController,
+    LinkedAccountsController,
   ],
   providers: [
     RegisterService,
@@ -61,6 +69,10 @@ import { RegisterService } from './register/register.service.js';
     EmailLinkRepository,
     EmailVerificationService,
     EmailVerificationRepository,
+    GithubClient,
+    GithubOAuthConnection,
+    GithubOAuthRepository,
+    GithubOAuthService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
   // The socket handshake checks the same access token as the REST guard (UL-184).
