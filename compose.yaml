@@ -196,6 +196,9 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+    environment:
+      # A local stack: the built image serves the prototype routes too (UL-471).
+      ENABLE_PROTOTYPES: ${ENABLE_PROTOTYPES:-true}
     labels:
       - traefik.enable=true
       - traefik.http.routers.web.rule=PathPrefix(`/`)

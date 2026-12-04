@@ -5,3 +5,4 @@ export {
   consumeVerificationContinuation,
   VERIFICATION_CONTINUATION_KEY,
 } from './verification-continuation';
+export { isPrototypesEnabled } from './prototypes';
