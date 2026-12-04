@@ -1,12 +1,14 @@
-# Observability overlay for compose.prod.yml (UL-171, UL-172): Prometheus, node_exporter,
-# cAdvisor and Grafana. Runbook: docs/prod-compose.md, "Metrics" and "Dashboards (Grafana)".
+# Observability overlay for compose.prod.yml: Prometheus, node_exporter and cAdvisor (UL-171),
+# Loki and Grafana Alloy (UL-170), Grafana (UL-172). Runbook: docs/prod-compose.md, "Metrics",
+# "Logs" and "Dashboards (Grafana)".
 #
 #   docker compose --env-file .env.prod -f compose.prod.yml -f compose.prod.observability.yml up -d
 #   scripts/check-metrics.sh                 # every target UP, both api replicas discovered
+#   scripts/check-logs.sh                    # every api replica's logs arrive in Loki
 #
 # A separate file, so a small server can run the app without it, and so the services that read
-# the host (see each service) stay in one place. Loki and Alloy (UL-170) join this file. Always pass both files once the overlay is in use: a `down` without it leaves these
-# containers running.
+# the host (see each service) stay in one place. Always pass both files once the overlay is in
+# use: a `down` without it leaves these containers running.
 #
 # - Nothing here publishes a port or has a Traefik router. Every network is `internal`. On the
 #   server, compose.prod.observability.server.yml puts Grafana (only) behind the edge.
@@ -91,6 +93,8 @@ services:
       - exporters
       # Grafana's queries (UL-172). Not a scrape network: the relabelling drops its addresses.
       - dashboards
+      # To scrape Loki and Alloy. Also where the logs runbook queries Loki from (busybox wget).
+      - logs
     labels:
       - prometheus.job=prometheus
       - prometheus.port=9090
@@ -192,6 +196,91 @@ services:
         limits:
           memory: 128M
 
+  # Log storage (UL-170). Single binary, filesystem storage in `lokidata`, 14-day retention; the
+  # settings are in infra/loki/loki.yml. The image is distroless (no shell, no HTTP client), so
+  # it has no Docker healthcheck: Prometheus scrapes it, and `up{job="loki"}` and
+  # scripts/check-logs.sh are its health signal.
+  loki:
+    <<: *defaults
+    image: grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7 # built 2026-11-13
+    command: ['-config.file=/etc/loki/loki.yml']
+    environment:
+      # The Go runtime collects garbage harder near this, below the container limit.
+      GOMEMLIMIT: 400MiB
+    # The image runs as uid 10001, which owns /loki in it (and so in a new volume).
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./infra/loki/loki.yml:/etc/loki/loki.yml:ro
+      - lokidata:/loki
+    networks:
+      - logs
+    labels:
+      - prometheus.job=loki
+      - prometheus.port=3100
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # Ships the logs of every container of this compose project to Loki, labelled `service` and
+  # `instance` (UL-170, ADR-0004); the pipeline is infra/alloy/config.alloy.
+  # Host access: the Docker socket, to list this project's containers and read their logs
+  # through the Docker API. `:ro` does not restrict the Docker API; see "Known gaps" in the
+  # runbook. It runs as the image's `alloy` user (473) in the socket's group, not as root.
+  alloy:
+    <<: *defaults
+    image: grafana/alloy:v1.21.3@sha256:8ab871206bd2d8f89277f53abffee5f452a293980788d52f85fa183a87a505a4 # built 2026-10-28
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      # The read positions of every container live here, so a restart does not resend logs.
+      - --storage.path=/var/lib/alloy/data
+      # Listens on the `logs` network for Prometheus. Its HTTP server (metrics, the debug UI,
+      # /-/reload) has no authentication; only Loki, Prometheus and Grafana share that network.
+      # No support bundles, no usage reports.
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --server.http.disable-support-bundle
+      - --disable-reporting
+    environment:
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
+      GOMEMLIMIT: 200MiB
+    user: '473:473'
+    group_add:
+      - '${DOCKER_GID:?set DOCKER_GID to the group id of /var/run/docker.sock}'
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - *docker-socket
+      # A new volume takes the owner of /var/lib/alloy/data in the image (473).
+      - alloydata:/var/lib/alloy/data
+    depends_on:
+      - loki
+    networks:
+      - logs
+    labels:
+      - prometheus.job=alloy
+      - prometheus.port=12345
+    healthcheck:
+      <<: *healthcheck
+      # No wget or curl in the image; bash ships in it.
+      test:
+        - CMD
+        - bash
+        - -c
+        - exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.0\r\n\r\n' >&3 && head -n 1 <&3 | grep -q ' 200 '
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
   # Dashboards (UL-172): data sources and dashboards come from infra/grafana/ on every start,
   # nothing is set up by hand. Only Grafana's own state (users, sessions, preferences) lives in
   # the volume.
@@ -234,8 +323,12 @@ services:
       - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
+    # Grafana starts without them too; its data sources then show as unreachable.
+    depends_on:
+      - prometheus
+      - loki
     networks:
-      # Prometheus, and Loki once UL-170 adds it to `logs`.
+      # Prometheus on `dashboards`, Loki on `logs`.
       - dashboards
       - logs
     healthcheck:
@@ -259,12 +352,15 @@ networks:
   # Grafana and Prometheus. Grafana is not on `metrics`, so it cannot reach the api or Traefik.
   dashboards:
     internal: true
-  # Grafana and Loki (UL-170).
+  # Loki, Alloy, Prometheus and Grafana. The api is not on it: Loki has no authentication, and
+  # the api must not read or write the logs.
   logs:
     internal: true
 
 volumes:
   promdata:
+  lokidata:
+  alloydata:
   grafana-data:
 
 secrets:

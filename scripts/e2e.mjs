@@ -80,6 +80,9 @@ const childEnv = {
   MAIL_FROM: 'E2E Tests <noreply@e2e.test>',
   APP_PUBLIC_URL: `http://127.0.0.1:${webPort}`,
   NEXT_PUBLIC_API_MOCKING: '',
+  // Prototype routes off, as in production: e2e/tests/prototypes-hidden.spec.ts checks the 404
+  // (UL-471). `next dev` would otherwise serve them.
+  ENABLE_PROTOTYPES: 'false',
   NEXT_TELEMETRY_DISABLED: '1',
   E2E_BASE_URL: `http://127.0.0.1:${webPort}`,
   E2E_WEB_PORT: webPort,
