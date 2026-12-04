@@ -53,6 +53,11 @@ env_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
 # `prometheus.*` labels, and Prometheus loses them (UL-472). Without COMPOSE_FILE: the two base files.
 F=(-f compose.prod.yml -f compose.prod.server.yml)
 compose_file=$(env_value COMPOSE_FILE)
+# .env may quote the value, as compose allows: drop one pair of surrounding quotes and whitespace.
+compose_file=${compose_file%"${compose_file##*[![:space:]]}"}
+if [[ "$compose_file" =~ ^\"(.*)\"$ || "$compose_file" =~ ^\'(.*)\'$ ]]; then
+  compose_file=${BASH_REMATCH[1]}
+fi
 if [[ -n "$compose_file" ]]; then
   F=()
   IFS=: read -r -a compose_files <<<"$compose_file"
