@@ -1,4 +1,4 @@
-# Server setup (UL-163, UL-164)
+# Server setup (UL-163, UL-164, UL-175)
 
 How the server was prepared, how its stacks are laid out, and how deploys reach it. Every step
 can be repeated on a fresh Ubuntu 24.04 VPS. The app stack itself is described in
@@ -60,6 +60,7 @@ the server (`compose.prod.server.yml` resets their Traefik's `ports`).
 ```text
 Cloudflare ──► :80/:443  edge         /opt/app/edge     compose.edge.yml       (TLS, Let's Encrypt)
                           ├─ app.<domain>             ──► app-prod     /opt/app/prod
+                          ├─ errors.<domain>          ──► app-prod-glitchtip (compose.prod.errors.yml)
                           └─ staging.<domain>, <domain> ──► app-staging  /opt/app/staging
 each app stack: its own Traefik (sticky cookie, health checks) → web, api ×2, Postgres, Redis, S3
 ```
@@ -157,14 +158,16 @@ for stack in edge staging prod; do git clone https://github.com/<owner>/<repo>.g
 
 **Edge** (`/opt/app/edge/.env`, mode 600):
 
-| Variable          | Value                                                         |
-| ----------------- | ------------------------------------------------------------- |
-| `CLOUDFLARE_IPS`  | the line from `.env.prod.example`                             |
-| `EDGE_STACKS`     | `staging,prod` — every stack behind the edge, comma-separated |
-| `STAGING_HOSTS`   | `staging.<domain>,<domain>` (comma-separated)                 |
-| `PROD_HOSTS`      | `app.<domain>`                                                |
-| `<NAME>_UPSTREAM` | optional; default `http://app-<name>-traefik:80`              |
-| `ACME_CA_SERVER`  | Let's Encrypt staging first (step 8), then empty              |
+| Variable          | Value                                               |
+| ----------------- | --------------------------------------------------- |
+| `CLOUDFLARE_IPS`  | the line from `.env.prod.example`                   |
+| `EDGE_STACKS`     | `staging,prod,errors` — every stack behind the edge |
+| `STAGING_HOSTS`   | `staging.<domain>,<domain>` (comma-separated)       |
+| `PROD_HOSTS`      | `app.<domain>`                                      |
+| `ERRORS_HOSTS`    | `errors.<domain>` (GlitchTip, see "Error tracking") |
+| `ERRORS_UPSTREAM` | `http://app-prod-glitchtip:8000`                    |
+| `<NAME>_UPSTREAM` | optional; default `http://app-<name>-traefik:80`    |
+| `ACME_CA_SERVER`  | Let's Encrypt staging first (step 8), then empty    |
 
 Another service on the same server (not part of this repo) gets behind the edge the same way:
 join the `edge` network, add its name to `EDGE_STACKS`, set `<NAME>_HOSTS` and
@@ -208,8 +211,8 @@ rule out.
 
 ### 7. DNS and Cloudflare
 
-- A records `<domain>`, `staging.<domain>`, `www.<domain>` and
-  `app.<domain>` → the server IP, proxied.
+- A records `<domain>`, `staging.<domain>`, `www.<domain>`, `app.<domain>` and
+  `errors.<domain>` (GlitchTip) → the server IP, proxied.
 - **www → apex** is a Cloudflare redirect rule (Rules → Redirect Rules, 301, path and query kept),
   not a Traefik router: Traefik would ask Let's Encrypt for `www` on every stack, staging too.
 - **SSL/TLS mode:** `Full (strict)` once the Let's Encrypt certificate is issued (step 8). Until
@@ -303,6 +306,106 @@ under the `staging` and `production` environments.
 `cd /opt/app/<stack> && git fetch --tags && git checkout --detach <commit> && scripts/deploy.sh <tag>`,
 piping a token with `read:packages` on stdin if the packages are private.
 
+## Error tracking (GlitchTip)
+
+GlitchTip 6 collects the errors of web and api (UL-175; the SDKs follow in UL-176 and UL-177).
+It speaks the Sentry protocol, so the apps use the Sentry SDKs with a GlitchTip DSN; Sentry SaaS
+itself is unreachable from Russia. The choice is recorded in ADR-0004 (UL-167).
+
+- **What runs:** one all-in-one container (web and background worker, Granian on port 8000) from
+  `compose.prod.errors.yml`, in the production stack only. No Valkey: its queue, cache and
+  sessions live in Postgres.
+- **Database:** its own database and role, both named `glitchtip`, in the production stack's
+  Postgres. The one-shot `glitchtip-db-init` creates them if they are missing and sets the
+  role's password from `GLITCHTIP_DB_PASSWORD` on every `up`. The role cannot connect to the
+  app's database. GlitchTip runs its own migrations on every start.
+- **Route:** `errors.<domain>` → edge → `app-prod-glitchtip:8000` over the `edge` network. The
+  edge treats it as one more stack (`ERRORS_HOSTS`, `ERRORS_UPSTREAM`), so it gets its
+  certificate like every other host, and app deploys (`scripts/deploy.sh`) never touch it.
+- **Sign-up:** closed (`ENABLE_USER_REGISTRATION=false`). GlitchTip still lets the very first
+  account register while it has no users, so the admin is created from the command line
+  **before** the host is added to the edge. Everyone else joins by invite.
+- **Retention:** 30 days (`GLITCHTIP_RETENTION_DAYS`) for events, transactions, uploaded files
+  and logs, then deleted; no cold storage is configured. Releases: 365 days.
+- **Memory:** limit 768M. Measured locally: about 180 MiB idle and after 200 events in a burst.
+  The Granian worker is recycled at 320 MiB RSS (`GRANIAN_WORKERS_MAX_RSS`).
+
+### First start
+
+In `/opt/app/prod`. Add the variables of the "Error tracking" block of `.env.prod.example` to
+`.env`, generating the secrets there:
+
+```bash
+sed -i "s/^GLITCHTIP_SECRET_KEY=\$/GLITCHTIP_SECRET_KEY=$(openssl rand -hex 32)/" .env
+sed -i "s/^GLITCHTIP_DB_PASSWORD=\$/GLITCHTIP_DB_PASSWORD=$(openssl rand -hex 24)/" .env
+sed -i "s|^GLITCHTIP_TRUSTED_PROXIES=\$|GLITCHTIP_TRUSTED_PROXIES=$(docker network inspect edge -f '{{(index .IPAM.Config 0).Subnet}}')|" .env
+# and GLITCHTIP_HOST=errors.<domain>
+```
+
+From now on pass the overlay to every compose command of this stack. To make plain
+`docker compose` commands do that, set it once in `.env` (`scripts/deploy.sh` names its files
+itself and does not need it):
+
+```bash
+echo 'COMPOSE_FILE=compose.prod.yml:compose.prod.server.yml:compose.prod.errors.yml' >> .env
+```
+
+Start it and create the admin account (it asks for the password; nothing lands in the shell
+history):
+
+```bash
+docker compose up -d --wait glitchtip
+docker compose exec glitchtip ./manage.py createsuperuser --email <admin email>
+```
+
+Then route it: in `/opt/app/edge/.env` add `errors` to `EDGE_STACKS` and set `ERRORS_HOSTS` and
+`ERRORS_UPSTREAM` (step 5), add the DNS record (step 7), and recreate the edge:
+`cd /opt/app/edge && docker compose -f compose.edge.yml up -d`.
+`curl -sI https://errors.<domain>/_health/ | head -1` answers `HTTP/2 200`.
+
+### Organisation, projects and DSNs
+
+1. Sign in at `https://errors.<domain>` with the admin account. Create the organisation (the
+   product name) and a team.
+2. Create two projects in that team: `web` (platform _Next.js_) and `api` (platform _Node.js_).
+3. Each project's **Settings → Client Keys (DSN)** shows its DSN,
+   `https://<key>@errors.<domain>/<project id>`. A DSN only allows sending events, but keep the
+   api one out of git anyway:
+   - **api:** into `/opt/app/prod/.env` (the variable name comes with UL-176);
+   - **web:** its DSN ends up in the browser bundle, so it is public by design; it goes where
+     UL-177 builds the web image. A source map upload token (UL-177) is a real secret: a
+     GitHub Actions secret, created under **Profile → Auth Tokens** with `project:releases` only.
+4. Invite the team under **Organisation → Members**. Invites are mailed only once
+   `GLITCHTIP_EMAIL_URL` is set; until then the link is in `docker compose logs glitchtip`.
+
+### Test event
+
+Sends one error straight to a project, with nothing but `curl`. Set `DSN` to the project's DSN:
+
+```bash
+DSN='https://<key>@errors.<domain>/<project id>'
+KEY=${DSN#https://}; KEY=${KEY%%@*}; HOST=${DSN#*@}; HOST=${HOST%%/*}; ID=${DSN##*/}
+EID=$(uuidgen | tr -d - | tr A-Z a-z); NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+printf '{"event_id":"%s"}\n{"type":"event"}\n{"event_id":"%s","timestamp":"%s","level":"error","platform":"other","message":"test event from curl","exception":{"values":[{"type":"SmokeTest","value":"test event from curl"}]}}\n' \
+  "$EID" "$EID" "$NOW" |
+  curl -sS -X POST "https://$HOST/api/$ID/envelope/" \
+    -H 'Content-Type: application/x-sentry-envelope' \
+    -H "X-Sentry-Auth: Sentry sentry_version=7, sentry_key=$KEY, sentry_client=curl/1.0" \
+    --data-binary @-
+```
+
+The answer is `{"id": "<event id>"}`, and the issue _SmokeTest: test event from curl_ appears in
+the project's Issues within seconds. Resolve or delete it afterwards.
+
+### Updates and checks
+
+- **New GlitchTip version:** change the tag and digest in `compose.prod.errors.yml` (same 14-day
+  rule as every image), then `docker compose pull glitchtip && docker compose up -d --wait glitchtip`.
+  Migrations run on start; a failed one leaves the container unhealthy and the error in its log.
+- **Rotate the database password:** edit `GLITCHTIP_DB_PASSWORD`, then
+  `docker compose up -d --wait glitchtip` (the init job sets the new one first).
+- **Status:** `docker compose ps glitchtip glitchtip-db-init`, `docker compose logs glitchtip`.
+
 ## Known gaps
 
 - **The landing host is a full copy of the app** for now: `/api` and `/socket.io` are routed on
@@ -314,4 +417,9 @@ piping a token with `read:packages` on stdin if the packages are private.
   address. Rate limits by IP need the api to trust three hops (stack Traefik, edge, Cloudflare).
 - **Edge updates are manual:** `cd /opt/app/edge && git pull && docker compose -f compose.edge.yml up -d`.
   Deploys never touch the edge.
-- **Backups** are not set up here: the provider snapshot is not a database backup.
+- **Backups** are not set up here: the provider snapshot is not a database backup. That covers
+  GlitchTip's `glitchtip` database and its `glitchtip-uploads` volume too.
+- **GlitchTip records the Cloudflare node's address**, not the visitor's: it trusts
+  X-Forwarded-For only from the edge network (`GLITCHTIP_TRUSTED_PROXIES`), and the edge puts the
+  Cloudflare address last. Appending the `CLOUDFLARE_IPS` ranges to `GLITCHTIP_TRUSTED_PROXIES`
+  would record visitor IPs; the SDKs (UL-176, UL-177) decide first whether IPs are wanted at all.
