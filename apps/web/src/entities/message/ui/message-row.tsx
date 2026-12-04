@@ -87,12 +87,9 @@ function MessageRow({
           </Typography>
           {timeAccessories}
         </div>
-        {/* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; keep them inside
-            paragraphs only, so the newlines between blocks do not add blank lines. */}
-        <Markdown
-          content={message.body}
-          className="mt-0.5 wrap-anywhere [&_p]:whitespace-pre-wrap"
-        />
+        {/* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; `softBreaks` shows
+            them as line breaks in paragraphs and list items alike. */}
+        <Markdown content={message.body} softBreaks className="mt-0.5 wrap-anywhere" />
         {children ? <div className="mt-1 flex flex-col gap-1">{children}</div> : null}
       </div>
       {visibleActions.length > 0 ? (

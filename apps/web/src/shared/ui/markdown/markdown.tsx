@@ -7,10 +7,13 @@ import remarkGfm from 'remark-gfm';
 import { cn } from '@/shared/lib';
 import { remarkLimitDepth } from './remark-limit-depth';
 import { remarkLinkedImages } from './remark-linked-images';
+import { remarkSoftBreaks } from './remark-soft-breaks';
 
 interface MarkdownProps {
   content: string;
   className?: string;
+  /** Plain newlines inside text render as line breaks (chat messages); off for documents. */
+  softBreaks?: boolean;
 }
 
 // Same colors as the Link atom: the base brand color gives only 3.78:1 on the dark background.
@@ -133,14 +136,19 @@ const markdownComponents: Components = {
   ),
 };
 
-function Markdown({ content, className }: MarkdownProps) {
+function Markdown({ content, className, softBreaks = false }: MarkdownProps) {
   // Footnote ids must be unique on a page that shows many messages, each with its own `[^1]`.
   const idPrefix = `${useId()}-`;
 
   return (
     <div data-slot="markdown" className={cn('min-w-0 text-body-s leading-5', className)}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkLinkedImages, remarkLimitDepth]}
+        remarkPlugins={[
+          remarkGfm,
+          remarkLinkedImages,
+          ...(softBreaks ? [remarkSoftBreaks] : []),
+          remarkLimitDepth,
+        ]}
         remarkRehypeOptions={{ clobberPrefix: '' }}
         rehypePlugins={[
           [

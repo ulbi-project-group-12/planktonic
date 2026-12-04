@@ -120,10 +120,20 @@ describe('MessageRow', () => {
     );
 
     const paragraph = container.querySelector('[data-slot="markdown"] p');
-    expect(paragraph?.textContent).toBe('first line\nsecond line');
-    expect(container.querySelector('[data-slot="markdown"]')).toHaveClass(
-      '[&_p]:whitespace-pre-wrap',
+    expect(paragraph?.innerHTML).toBe('first line<br>\nsecond line');
+  });
+
+  it('keeps line breaks inside a list item without blank lines between blocks', () => {
+    const { container } = renderWithIntl(
+      row({ message: { ...message, body: '- first\n  second\n- third\n\nafter' } }),
     );
+
+    const items = container.querySelectorAll('[data-slot="markdown"] li');
+    expect(items).toHaveLength(2);
+    expect(items[0]?.querySelector('br')).not.toBeNull();
+    expect(items[0]?.textContent).toBe('first\nsecond');
+    // No pre-wrap anywhere: the newlines react-markdown puts between blocks stay collapsed.
+    expect(container.querySelector('[data-slot="markdown"]')?.className).not.toMatch(/pre-wrap/);
   });
 
   it('opens and runs an action from the keyboard and returns focus to the trigger', async () => {
