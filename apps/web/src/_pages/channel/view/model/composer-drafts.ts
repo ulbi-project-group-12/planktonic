@@ -92,6 +92,16 @@ export function addPendingChannelSend(channelId: string, row: OutgoingMessage): 
   });
 }
 
+/** Removes a send from the backup store, for example when the user dismisses it. */
+export function removePendingChannelSend(channelId: string, clientMsgId: string): void {
+  composerDraftsStore.setState((state) => {
+    const existing = state.pendingSends[channelId] ?? [];
+    const next = existing.filter((r) => keyOf(r.clientMsgId) !== keyOf(clientMsgId));
+    if (next.length === existing.length) return state;
+    return { pendingSends: { ...state.pendingSends, [channelId]: next } };
+  });
+}
+
 /** Removes a confirmed send from the backup store. */
 export function confirmPendingChannelSend(channelId: string, clientMsgId: string): void {
   composerDraftsStore.setState((state) => {

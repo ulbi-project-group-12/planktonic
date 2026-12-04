@@ -975,6 +975,62 @@ describe('ChannelView', () => {
     expect(keys[2]).not.toBe(keys[0]);
   });
 
+  it('dismisses a failed row and removes it from the feed', async () => {
+    const channel = await postChannel({ name: 'dismiss' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'Gone');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    await waitFor(async () => {
+      const row = await within(list).findByText('Gone');
+      expect(row.closest('article')).toHaveTextContent(/Not sent/);
+    });
+
+    const row = await within(list).findByText('Gone');
+    await user.click(within(row.closest('article')!).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => {
+      expect(within(list).queryByText('Gone')).not.toBeInTheDocument();
+    });
+  });
+
+  it('cancels a pending row and removes it from the feed', async () => {
+    const channel = await postChannel({ name: 'cancel' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, async () => {
+        await new Promise(() => {});
+        return HttpResponse.json({ statusCode: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'Cancel me');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const list = await screen.findByRole('list', { name: 'Channel messages' });
+    const row = await within(list).findByText('Cancel me');
+    await waitFor(() => {
+      expect(row.closest('article')).toHaveTextContent(/Sending/);
+    });
+
+    await user.click(within(row.closest('article')!).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => {
+      expect(within(list).queryByText('Cancel me')).not.toBeInTheDocument();
+    });
+  });
+
   it('shows a message sent while the first history load is still pending', async () => {
     const channel = await postChannel({ name: 'early-send' });
     let releaseFirstLoad = () => {};

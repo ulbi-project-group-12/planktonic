@@ -18,6 +18,7 @@ import {
   type AppSocket,
   getMessagesListQueryKey,
   getSocket,
+  messagesCreate,
   type MessagesList200,
   messagesList,
   useMessagesCreate,
@@ -29,6 +30,7 @@ import {
   classifySendError,
   confirmOutgoing,
   failOutgoing,
+  removeOutgoing,
   sendAnnouncement,
   type OutgoingMessage,
   type FeedRow,
@@ -38,10 +40,14 @@ import {
   addPendingChannelSend,
   confirmPendingChannelSend,
   failPendingChannelSend,
+  removePendingChannelSend,
 } from './composer-drafts';
 
 /** The simple channel page of UL-183 shows the newest fifty messages. */
 export const CHANNEL_MESSAGES_LIMIT = 50;
+
+/** How long the client waits for a message send before treating it as a timeout. */
+const SEND_TIMEOUT_MS = 10_000;
 
 const historyParams = { limit: String(CHANNEL_MESSAGES_LIMIT) } as const;
 
@@ -216,6 +222,19 @@ export function useSendMessage(channelId: string) {
   return useMessagesCreate({
     mutation: {
       retry: false,
+      mutationFn: async (variables) => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => {
+          controller.abort();
+        }, SEND_TIMEOUT_MS);
+        try {
+          return await messagesCreate(variables.channelId, variables.data, {
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timeout);
+        }
+      },
       onMutate: async (variables) => {
         const { clientMsgId, body } = variables.data;
         await queryClient.cancelQueries({ queryKey });
@@ -258,6 +277,23 @@ export function useSendMessage(channelId: string) {
         });
       },
     },
+  });
+}
+
+/**
+ * Drops one outgoing/failed row from the channel cache and from the backup store. Called when the
+ * user dismisses a failed send or cancels a pending send that has not left the client yet.
+ */
+export function removeOutgoingMessage(
+  queryClient: QueryClient,
+  channelId: string,
+  clientMsgId: string,
+): void {
+  const queryKey = messagesQueryKey(channelId);
+  removePendingChannelSend(channelId, clientMsgId);
+  queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) => {
+    if (!current) return current;
+    return { ...current, outgoing: removeOutgoing(current.outgoing, clientMsgId) };
   });
 }
 

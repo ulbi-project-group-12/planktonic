@@ -16,6 +16,7 @@ import {
   type FeedRow,
   type OutgoingMessage,
   type SendAnnouncement,
+  removeOutgoingMessage,
   sendAnnouncement,
   useChannelMessages,
   useLiveChannelMessages,
@@ -251,6 +252,7 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
               ownName,
               me.data?.id,
               send,
+              queryClient,
               channelId,
               t,
               tCommon,
@@ -283,6 +285,7 @@ function renderRow(
   ownName: string,
   ownUserId: string | undefined,
   send: ReturnType<typeof useSendMessage>,
+  queryClient: ReturnType<typeof useQueryClient>,
   channelId: string,
   t: ReturnType<typeof useTranslations<'chat.feed'>>,
   tCommon: ReturnType<typeof useTranslations<'common.actions'>>,
@@ -316,7 +319,18 @@ function renderRow(
             {t('sending')}
           </Typography>
         }
-      />
+      >
+        <Button
+          type="button"
+          variant="subtle"
+          size="s"
+          onClick={() => {
+            removeOutgoingMessage(queryClient, channelId, row.clientMsgId);
+          }}
+        >
+          {tCommon('cancel')}
+        </Button>
+      </MessageRow>
     );
   }
 
@@ -332,8 +346,8 @@ function renderRow(
         </Typography>
       }
     >
-      {row.failure.retryable ? (
-        <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2">
+        {row.failure.retryable ? (
           <Button
             type="button"
             variant="secondary"
@@ -344,12 +358,22 @@ function renderRow(
           >
             {tCommon('retry')}
           </Button>
-        </div>
-      ) : (
-        <Typography as="span" size="caption" color="text-muted">
-          {t('retryWontHelp')}
-        </Typography>
-      )}
+        ) : (
+          <Typography as="span" size="caption" color="text-muted">
+            {t('retryWontHelp')}
+          </Typography>
+        )}
+        <Button
+          type="button"
+          variant="subtle"
+          size="s"
+          onClick={() => {
+            removeOutgoingMessage(queryClient, channelId, row.clientMsgId);
+          }}
+        >
+          {t('dismiss')}
+        </Button>
+      </div>
     </MessageRow>
   );
 }

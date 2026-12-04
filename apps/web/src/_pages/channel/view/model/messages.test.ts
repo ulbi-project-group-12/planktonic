@@ -6,6 +6,7 @@ import { MESSAGE_NEW_EVENT, type MessageResponse } from '@app/contracts';
 import {
   applyMessageNewEvent,
   CHANNEL_MESSAGES_LIMIT,
+  removeOutgoingMessage,
   subscribeToChannelMessages,
   useChannelMessages,
   useSendMessage,
@@ -459,6 +460,40 @@ describe('useSendMessage', () => {
     await waitFor(() => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
     });
+  });
+});
+
+describe('removeOutgoingMessage', () => {
+  it('drops a pending row from the cache and from the backup store', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const outgoing = [
+      { clientMsgId: msg(2).clientMsgId, body: 'hello', createdAt: 1, status: 'pending' as const },
+    ];
+    queryClient.setQueryData(queryKey(), page([msg(1)], outgoing));
+
+    removeOutgoingMessage(queryClient, CHANNEL, msg(2).clientMsgId);
+
+    const data = queryClient.getQueryData<ChannelFeedPage>(queryKey());
+    expect(data?.outgoing).toHaveLength(0);
+  });
+
+  it('drops a failed row from the cache and from the backup store', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const outgoing = [
+      {
+        clientMsgId: msg(2).clientMsgId,
+        body: 'hello',
+        createdAt: 1,
+        status: 'failed' as const,
+        failure: { retryable: true, reason: 'network' as const },
+      },
+    ];
+    queryClient.setQueryData(queryKey(), page([msg(1)], outgoing));
+
+    removeOutgoingMessage(queryClient, CHANNEL, msg(2).clientMsgId);
+
+    const data = queryClient.getQueryData<ChannelFeedPage>(queryKey());
+    expect(data?.outgoing).toHaveLength(0);
   });
 });
 

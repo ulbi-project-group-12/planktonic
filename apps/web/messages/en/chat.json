@@ -12,6 +12,7 @@
     "sending": "Sending…",
     "notSent": "Not sent: {reason}",
     "retryWontHelp": "Retrying won't help.",
+    "dismiss": "Delete",
     "retryLoad": "Retry loading messages",
     "announce": {
       "sent": "Message sent.",

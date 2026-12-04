@@ -85,6 +85,16 @@ export function confirmOutgoing(
   return [...outgoing.slice(0, index), ...outgoing.slice(index + 1)];
 }
 
+/** Removes the outgoing row for a `clientMsgId`, for example when the user dismisses a failed send. */
+export function removeOutgoing(
+  outgoing: readonly OutgoingMessage[],
+  clientMsgId: string,
+): readonly OutgoingMessage[] {
+  const index = findIndex(outgoing, clientMsgId);
+  if (index === -1) return outgoing;
+  return [...outgoing.slice(0, index), ...outgoing.slice(index + 1)];
+}
+
 /**
  * Marks an outgoing row as failed. If the row is already gone (confirmed by ACK, event or
  * history), the failure is ignored.
@@ -244,7 +254,7 @@ export function classifySendError(error: unknown): OutgoingMessageFailure {
     typeof error === 'object' &&
     error !== null &&
     'name' in error &&
-    error.name === 'TimeoutError'
+    (error.name === 'TimeoutError' || error.name === 'AbortError')
   ) {
     return { retryable: true, reason: 'timeout' };
   }

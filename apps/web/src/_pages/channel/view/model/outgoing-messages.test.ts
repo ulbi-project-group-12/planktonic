@@ -7,6 +7,7 @@ import {
   classifySendError,
   confirmOutgoing,
   failOutgoing,
+  removeOutgoing,
   sendAnnouncement,
   type OutgoingMessage,
 } from './outgoing-messages';
@@ -111,6 +112,32 @@ describe('failOutgoing', () => {
   });
 });
 
+describe('removeOutgoing', () => {
+  it('removes a pending row', () => {
+    const next = addPendingOutgoing([], CLIENT_MSG_ID, 'hi', 1);
+    expect(removeOutgoing(next, CLIENT_MSG_ID)).toHaveLength(0);
+  });
+
+  it('removes a failed row', () => {
+    const next = failOutgoing(
+      addPendingOutgoing([], CLIENT_MSG_ID, 'hi', 1),
+      CLIENT_MSG_ID,
+      classifySendError(new ApiError(500, {})),
+    );
+    expect(removeOutgoing(next, CLIENT_MSG_ID)).toHaveLength(0);
+  });
+
+  it('is case-insensitive', () => {
+    const next = addPendingOutgoing([], CLIENT_MSG_ID, 'hi', 1);
+    expect(removeOutgoing(next, CLIENT_MSG_ID_LOWER)).toHaveLength(0);
+  });
+
+  it('returns the same array when the key is unknown', () => {
+    const next = addPendingOutgoing([], CLIENT_MSG_ID, 'hi', 1);
+    expect(removeOutgoing(next, OTHER_ID)).toBe(next);
+  });
+});
+
 describe('buildFeedRows', () => {
   function confirmedAt(id: string, clientMsgId: string, createdAt: number): MessageResponse {
     return { ...confirmed(id, clientMsgId), createdAt: new Date(createdAt).toISOString() };
@@ -177,6 +204,11 @@ describe('classifySendError', () => {
 
   it('treats a TimeoutError as retryable timeout', () => {
     const failure = classifySendError(new DOMException('timeout', 'TimeoutError'));
+    expect(failure).toEqual({ retryable: true, reason: 'timeout' });
+  });
+
+  it('treats an AbortError as retryable timeout', () => {
+    const failure = classifySendError(new DOMException('aborted', 'AbortError'));
     expect(failure).toEqual({ retryable: true, reason: 'timeout' });
   });
 
