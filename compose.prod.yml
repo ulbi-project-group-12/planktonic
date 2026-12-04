@@ -110,12 +110,11 @@ services:
       # DSN host, envelopes for this DSN only.
       SENTRY_DSN: ${SENTRY_WEB_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
-    cap_drop:
-      - ALL
-    environment:
       # Prototype and demo routes (UL-471): staging's .env sets true; empty (production) means
       # they answer 404. Read per request, so one image serves both stacks.
       ENABLE_PROTOTYPES: ${ENABLE_PROTOTYPES:-}
+    cap_drop:
+      - ALL
     networks:
       - edge
     labels:
