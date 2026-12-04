@@ -23,7 +23,9 @@ const SCROLL_TEST_MS = 3000;
 
 export function VirtualizationSpikePage() {
   const t = useTranslations('chat.prototype.virtualization');
-  const [metrics, setMetrics] = useState(createSpikeMetrics);
+  // One record for the page's lifetime: the feed's fetch effects depend on it, so replacing it
+  // would refetch the newest page and drop the loaded history.
+  const [metrics] = useState(createSpikeMetrics);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const [scrollTestRunning, setScrollTestRunning] = useState(false);
 
@@ -72,10 +74,17 @@ export function VirtualizationSpikePage() {
     requestAnimationFrame(step);
   }, [metrics, scrollTestRunning]);
 
+  // Clears the accumulated counters in place; open time, visible range and loaded pages describe
+  // the current feed and stay.
   const reset = useCallback(() => {
-    setMetrics(createSpikeMetrics());
+    metrics.prependDriftsPx = [];
+    metrics.longTaskCount = 0;
+    metrics.longTaskTotalMs = 0;
+    metrics.framesTotal = 0;
+    metrics.framesOver32ms = 0;
+    metrics.frameMaxMs = 0;
     setScrollTestRunning(false);
-  }, []);
+  }, [metrics]);
 
   return (
     <main className="flex h-full min-h-0 flex-col overflow-hidden">
