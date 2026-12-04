@@ -12,13 +12,13 @@ import { MessageComposer } from './message-composer';
 const CHANNEL_A = '00000000-0000-7000-8000-000000000001';
 const CHANNEL_B = '00000000-0000-7000-8000-000000000002';
 
-function view(channelId: string, isArchived = false, onSent?: () => void, channelName = 'general') {
+function view(channelId: string, isArchived = false, onSend?: () => void, channelName = 'general') {
   return (
     <MessageComposer
       channelId={channelId}
       channelName={channelName}
       isArchived={isArchived}
-      onSent={onSent}
+      onSend={onSend}
     />
   );
 }
@@ -114,8 +114,8 @@ describe('MessageComposer', () => {
       }),
     );
     const user = userEvent.setup();
-    const onSent = vi.fn();
-    renderWithApi(view(CHANNEL_A, false, onSent));
+    const onSend = vi.fn();
+    renderWithApi(view(CHANNEL_A, false, onSend));
 
     const textarea = screen.getByLabelText('Message');
     await user.type(textarea, 'Hello');
@@ -125,7 +125,7 @@ describe('MessageComposer', () => {
       expect(posts).toHaveLength(1);
       expect(posts[0]).toBe('Hello');
       expect(textarea).toHaveValue('');
-      expect(onSent).toHaveBeenCalledTimes(1);
+      expect(onSend).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -309,7 +309,7 @@ describe('MessageComposer', () => {
     expect(textarea).toHaveValue('B');
   });
 
-  it('keeps a new draft when an earlier send finishes after the composer was reopened', async () => {
+  it('clears the draft immediately on submit and keeps a later draft when a late answer arrives', async () => {
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -339,11 +339,13 @@ describe('MessageComposer', () => {
 
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'first' } });
     await user.click(screen.getByRole('button', { name: 'Send' }));
+    // The draft clears at once for the optimistic row.
+    expect(screen.getByLabelText('Message')).toHaveValue('');
+
     // Leave the channel while the send is in flight, come back and start another message.
     await user.click(screen.getByRole('button', { name: 'Toggle' }));
     await user.click(screen.getByRole('button', { name: 'Toggle' }));
     const reopened = screen.getByLabelText('Message');
-    expect(reopened).toHaveValue('first');
     fireEvent.change(reopened, { target: { value: 'second' } });
 
     release();
@@ -357,13 +359,26 @@ describe('MessageComposer', () => {
     expect(screen.getByLabelText('Message')).toHaveValue('second');
   });
 
-  it('retries a failed send with the same clientMsgId, then uses a new one after the text changes', async () => {
+  it('clears the draft immediately even when the send later fails', async () => {
+    server.use(http.post(`*/api/channels/${CHANNEL_A}/messages`, () => HttpResponse.error()));
+    const user = userEvent.setup();
+    renderWithApi(view(CHANNEL_A));
+
+    const textarea = screen.getByLabelText('Message');
+    fireEvent.change(textarea, { target: { value: 'Once' } });
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => {
+      expect(textarea).toHaveValue('');
+    });
+  });
+
+  it('starts a new clientMsgId after the text changes', async () => {
     const keys: string[] = [];
     server.use(
       http.post(`*/api/channels/${CHANNEL_A}/messages`, async ({ request }) => {
         const body = (await request.json()) as { clientMsgId: string; body: string };
         keys.push(body.clientMsgId);
-        if (keys.length === 1) return HttpResponse.error();
         return HttpResponse.json(
           {
             id: `msg-${String(keys.length)}`,
@@ -384,40 +399,17 @@ describe('MessageComposer', () => {
     const textarea = screen.getByLabelText('Message');
     fireEvent.change(textarea, { target: { value: 'Once' } });
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(screen.getByText(/Couldn't send/)).toBeInTheDocument());
-
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-    // The retry succeeds: the draft is cleared, so Send is disabled until new text is typed.
     await waitFor(() => {
-      expect(keys).toHaveLength(2);
+      expect(keys).toHaveLength(1);
       expect(textarea).toHaveValue('');
     });
-    expect(keys[1]).toBe(keys[0]);
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
 
     fireEvent.change(textarea, { target: { value: 'Once more' } });
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => {
-      expect(keys).toHaveLength(3);
+      expect(keys).toHaveLength(2);
     });
-    expect(keys[2]).not.toBe(keys[0]);
-  });
-
-  it('keeps the draft when sending fails', async () => {
-    server.use(
-      http.post(`*/api/channels/${CHANNEL_A}/messages`, () =>
-        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
-      ),
-    );
-    const user = userEvent.setup();
-    renderWithApi(view(CHANNEL_A));
-
-    const textarea = screen.getByLabelText('Message');
-    fireEvent.change(textarea, { target: { value: 'Did not send' } });
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-
-    expect(await screen.findByText(/Couldn't send/)).toBeInTheDocument();
-    expect(textarea).toHaveValue('Did not send');
+    expect(keys[1]).not.toBe(keys[0]);
   });
 
   it('applies bold formatting from the toolbar and restores focus', async () => {
@@ -594,25 +586,5 @@ describe('MessageComposer', () => {
     await user.click(screen.getByRole('button', { name: 'List' }));
 
     expect(textarea).toHaveValue('- first\n- second');
-  });
-
-  it('resets the API error when formatting is applied', async () => {
-    server.use(
-      http.post(`*/api/channels/${CHANNEL_A}/messages`, () =>
-        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
-      ),
-    );
-    const user = userEvent.setup();
-    renderWithApi(view(CHANNEL_A));
-
-    const textarea = screen.getByLabelText<HTMLTextAreaElement>('Message');
-    fireEvent.change(textarea, { target: { value: 'fail' } });
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText(/Couldn't send/)).toBeInTheDocument();
-
-    textarea.setSelectionRange(0, 4);
-    await user.click(screen.getByRole('button', { name: 'Bold' }));
-
-    expect(screen.queryByText(/Couldn't send/)).not.toBeInTheDocument();
   });
 });
