@@ -65,6 +65,8 @@ export const ERROR_MESSAGES = {
   'auth.github_no_verified_email': 'The GitHub account has no verified primary email address',
   'auth.github_email_unverified': 'Confirm your email address before signing in with GitHub',
   'auth.github_ticket_invalid': 'This GitHub sign-in attempt is invalid or has expired',
+  'auth.github_unlinked':
+    'This GitHub account was unlinked; sign in another way and link it again in the settings',
   'auth.github_account_taken': 'This GitHub account is already linked to another user',
   'auth.account_not_linked': 'No such linked account',
   'auth.too_many_github_requests': 'Too many GitHub sign-in attempts',

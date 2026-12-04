@@ -1,0 +1,129 @@
+import { expect, it } from 'vitest';
+import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
+import { PrismaService } from '../../src/core/prisma/prisma.service.js';
+import { useStand } from './support/stand.js';
+
+const stand = useStand({ instances: [], realtime: false });
+
+function repository() {
+  return new GithubOAuthRepository(stand.prisma as unknown as PrismaService);
+}
+
+async function createUser(name: string) {
+  return stand.prisma.user.create({
+    data: { emailVerifiedAt: new Date(), name, email: `${name}@users.invalid`, passwordHash: '!' },
+    select: { id: true },
+  });
+}
+
+async function linkOf(userId: string) {
+  return stand.prisma.externalAccount.findFirst({
+    where: { userId },
+    select: { providerAccountId: true },
+  });
+}
+
+it('the loser of a replacement race keeps their original link', async () => {
+  // Ada has github-1 linked, Ben has github-2. Both replace with the same new account github-9
+  // at the same time. One wins; the other must get `taken` — crucially with their own old link
+  // intact, because the rollback undoes the delete the replacement started with.
+  const ada = await createUser('ada');
+  const ben = await createUser('ben');
+  const repo = repository();
+  await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+  await repo.upsertLink(ben.id, 'github-2', 'ben-gh', null);
+
+  const [first, second] = await Promise.all([
+    repo.upsertLink(ada.id, 'github-9', 'new-gh', null),
+    repo.upsertLink(ben.id, 'github-9', 'new-gh', null),
+  ]);
+
+  const outcomes = [first.outcome, second.outcome].sort();
+  // In every interleaving exactly one side links the account; the other reports taken.
+  expect(outcomes).toEqual(['created', 'taken']);
+  const loser = first.outcome === 'taken' ? ada : ben;
+  const winner = first.outcome === 'taken' ? ben : ada;
+  expect((await linkOf(loser.id))?.providerAccountId).toBe(
+    loser.id === ada.id ? 'github-1' : 'github-2',
+  );
+  expect((await linkOf(winner.id))?.providerAccountId).toBe('github-9');
+});
+
+it('unlinking tombstones the account, a deliberate re-link lifts the tombstone', async () => {
+  const ada = await createUser('ada');
+  const repo = repository();
+  await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+
+  expect(await repo.deleteLink(ada.id)).toBe(true);
+  expect(await repo.findTombstone(ada.id, 'github-1')).toBe(true);
+  // The unlink revokes only this account: a different GitHub account links freely.
+  expect(await repo.findTombstone(ada.id, 'github-2')).toBe(false);
+
+  const relinked = await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+  expect(relinked.outcome).toBe('created');
+  expect(await repo.findTombstone(ada.id, 'github-1')).toBe(false);
+});
+
+it('replacing one account with another tombstones the replaced one', async () => {
+  const ada = await createUser('ada');
+  const repo = repository();
+  await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+
+  const replaced = await repo.upsertLink(ada.id, 'github-2', 'other-gh', null);
+
+  expect(replaced.outcome).toBe('created');
+  expect((await linkOf(ada.id))?.providerAccountId).toBe('github-2');
+  expect(await repo.findTombstone(ada.id, 'github-1')).toBe(true);
+});
+
+it('automatic linking never replaces a deliberately linked different account', async () => {
+  const ada = await createUser('ada');
+  const repo = repository();
+  await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+
+  const result = await repo.autoLinkIfAbsent(ada.id, 'github-2', 'other-gh', null);
+
+  expect(result.outcome).toBe('already-linked');
+  expect((await linkOf(ada.id))?.providerAccountId).toBe('github-1');
+});
+
+it('automatic linking respects a tombstone and never lifts it', async () => {
+  const ada = await createUser('ada');
+  const repo = repository();
+  await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+  await repo.deleteLink(ada.id);
+
+  const result = await repo.autoLinkIfAbsent(ada.id, 'github-1', 'ada-gh', null);
+
+  expect(result.outcome).toBe('tombstoned');
+  expect(await linkOf(ada.id)).toBeNull();
+  expect(await repo.findTombstone(ada.id, 'github-1')).toBe(true);
+});
+
+it('automatic linking and unlinking stay ordered as one revocation', async () => {
+  const ada = await createUser('ada');
+  const repo = repository();
+  await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+
+  const [auto, unlinked] = await Promise.all([
+    repo.autoLinkIfAbsent(ada.id, 'github-1', 'ada-gh', null),
+    repo.deleteLink(ada.id),
+  ]);
+
+  expect(unlinked).toBe(true);
+  expect(['exists', 'tombstoned']).toContain(auto.outcome);
+  expect(await linkOf(ada.id)).toBeNull();
+  expect(await repo.findTombstone(ada.id, 'github-1')).toBe(true);
+});
+
+it('repeated linking of the same account is a no-op, another user gets taken', async () => {
+  const ada = await createUser('ada');
+  const ben = await createUser('ben');
+  const repo = repository();
+  await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+
+  expect((await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null)).outcome).toBe('exists');
+  expect((await repo.upsertLink(ben.id, 'github-1', 'ada-gh', null)).outcome).toBe('taken');
+  // Ben's failed attempt changes nothing.
+  expect((await linkOf(ada.id))?.providerAccountId).toBe('github-1');
+});

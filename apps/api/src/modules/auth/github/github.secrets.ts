@@ -34,7 +34,16 @@ export function s256Challenge(verifier: string): string {
   return createHash('sha256').update(verifier).digest('base64url');
 }
 
-export const OAUTH_NONCE_COOKIE_NAME = 'oauth_github_nonce';
+/**
+ * The nonce cookie's name carries the flow's state: two flows started in two tabs of one
+ * browser keep independent bindings — a single shared name would let the second start
+ * overwrite the first one's cookie, failing both callbacks. The state is base64url, which is
+ * a valid cookie-name alphabet, and it is not a secret on its own (it is echoed in the
+ * callback's query anyway): the secret is the nonce inside the cookie.
+ */
+export function oauthNonceCookieName(state: string): string {
+  return `oauth_github_nonce_${state}`;
+}
 export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 
 /**
@@ -42,9 +51,9 @@ export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
  * navigation back from GitHub, which `SameSite=Strict` (the refresh cookie's) would refuse.
  * httpOnly and scoped to the auth routes like the refresh cookie.
  */
-export function oauthNonceCookieValue(nonce: string, secure: boolean): string {
+export function oauthNonceCookieValue(nonce: string, state: string, secure: boolean): string {
   const parts = [
-    `${OAUTH_NONCE_COOKIE_NAME}=${encodeURIComponent(nonce)}`,
+    `${oauthNonceCookieName(state)}=${encodeURIComponent(nonce)}`,
     'HttpOnly',
     'SameSite=Lax',
     'Path=/api/auth',
@@ -54,9 +63,9 @@ export function oauthNonceCookieValue(nonce: string, secure: boolean): string {
   return parts.join('; ');
 }
 
-export function clearOauthNonceCookie(secure: boolean): string {
+export function clearOauthNonceCookie(state: string, secure: boolean): string {
   const parts = [
-    `${OAUTH_NONCE_COOKIE_NAME}=`,
+    `${oauthNonceCookieName(state)}=`,
     'HttpOnly',
     'SameSite=Lax',
     'Path=/api/auth',
@@ -66,11 +75,14 @@ export function clearOauthNonceCookie(secure: boolean): string {
   return parts.join('; ');
 }
 
-export function parseOauthNonceCookie(cookieHeader?: string): string | undefined {
+export function parseOauthNonceCookie(
+  cookieHeader: string | undefined,
+  state: string,
+): string | undefined {
   if (!cookieHeader) return undefined;
   for (const part of cookieHeader.split(';')) {
     const [name, ...rest] = part.trim().split('=');
-    if (name === OAUTH_NONCE_COOKIE_NAME) {
+    if (name === oauthNonceCookieName(state)) {
       const value = rest.join('=');
       if (!value) return undefined;
       try {

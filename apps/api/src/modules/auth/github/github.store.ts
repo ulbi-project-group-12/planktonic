@@ -18,10 +18,16 @@ const StateDataSchema = z.object({
 
 export type GithubOAuthStateData = z.infer<typeof StateDataSchema>;
 
-/** The sign-in waiting for the web app to spend it: who the session is for, and where to return. */
+/**
+ * The sign-in waiting for the web app to spend it: who the session is for, where to return,
+ * and the browser binding of the flow (state keys the nonce cookie, nonce is the secret the
+ * cookie must carry) — the ticket alone must not sign a different browser in.
+ */
 const SigninTicketDataSchema = z.object({
   userId: z.string().min(1),
   next: z.string().nullable(),
+  state: z.string().min(1),
+  nonce: z.string().min(1),
 });
 
 export type SigninTicketData = z.infer<typeof SigninTicketDataSchema>;
@@ -32,6 +38,8 @@ const LinkTicketDataSchema = z.object({
   providerAccountId: z.string().min(1),
   login: z.string().min(1),
   email: z.string().nullable(),
+  state: z.string().min(1),
+  nonce: z.string().min(1),
 });
 
 export type LinkTicketData = z.infer<typeof LinkTicketDataSchema>;

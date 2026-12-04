@@ -1,8 +1,9 @@
+import { HttpException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { Locale } from '@app/contracts';
 import { GithubUpstreamError, type GithubClient } from './github.client.js';
 import type { GithubOAuthConnection } from './github.connection.js';
-import type { GithubOAuthRepository, LinkOutcome } from './github.repository.js';
+import type { AutoLinkOutcome, GithubOAuthRepository, LinkOutcome } from './github.repository.js';
 import { deriveName, GithubOAuthService } from './github.service.js';
 import { GithubOAuthStore } from './github.store.js';
 import type { SessionIssuer } from '../session/session-issuer.js';
@@ -31,6 +32,9 @@ function fakeRedis() {
 interface Harness {
   service: GithubOAuthService;
   redis: ReturnType<typeof fakeRedis>;
+  connection: {
+    run: (operation: (store: GithubOAuthStore) => Promise<unknown>) => Promise<unknown>;
+  };
   client: {
     isConfigured: ReturnType<typeof vi.fn>;
     authorizeUrl: ReturnType<typeof vi.fn>;
@@ -45,15 +49,17 @@ interface Harness {
     findActiveUserByEmail: ReturnType<typeof vi.fn>;
     createUserWithLink: ReturnType<typeof vi.fn>;
     upsertLink: ReturnType<typeof vi.fn>;
+    autoLinkIfAbsent: ReturnType<typeof vi.fn>;
     listLinks: ReturnType<typeof vi.fn>;
     deleteLink: ReturnType<typeof vi.fn>;
+    findTombstone: ReturnType<typeof vi.fn>;
   };
   sessionIssuer: { issue: ReturnType<typeof vi.fn> };
 }
 
 function harness(): Harness {
   const redis = fakeRedis();
-  const store = new GithubOAuthStore(redis as never);
+  const store = new GithubOAuthStore(redis);
   const connection = {
     run: (operation: (store: GithubOAuthStore) => Promise<unknown>) => operation(store),
   };
@@ -82,8 +88,21 @@ function harness(): Harness {
         },
       } satisfies LinkOutcome),
     ),
+    autoLinkIfAbsent: vi.fn(() =>
+      Promise.resolve({
+        outcome: 'created',
+        row: {
+          id: 'link-id',
+          userId: 'user-id',
+          providerLogin: 'octocat',
+          email: 'octocat@example.com',
+          createdAt: new Date('2026-12-04T10:00:00Z'),
+        },
+      } satisfies AutoLinkOutcome),
+    ),
     listLinks: vi.fn(() => Promise.resolve([])),
     deleteLink: vi.fn(() => Promise.resolve(true)),
+    findTombstone: vi.fn(() => Promise.resolve(false)),
   };
   const sessionIssuer = {
     issue: vi.fn(() =>
@@ -95,14 +114,16 @@ function harness(): Harness {
     ),
   };
   const config = { get: (key: string) => (key === 'APP_PUBLIC_URL' ? undefined : undefined) };
+  const limiter = { consume: vi.fn(() => Promise.resolve({ allowed: true, retryAfterMs: 0 })) };
   const service = new GithubOAuthService(
     client as unknown as GithubClient,
     connection as unknown as GithubOAuthConnection,
     repository as unknown as GithubOAuthRepository,
     sessionIssuer as unknown as SessionIssuer,
     config as never,
+    limiter as never,
   );
-  return { service, redis, client, repository, sessionIssuer };
+  return { service, redis, connection, client, repository, sessionIssuer };
 }
 
 const LOCALE: Locale = 'en';
@@ -122,33 +143,37 @@ async function expectApiError(promise: Promise<unknown>, status: number, code: s
  * callback — the positions a real browser would carry them in.
  */
 async function beginLogin(h: Harness, next?: string): Promise<{ state: string; nonce: string }> {
-  const start = await h.service.startLogin(next ?? null, LOCALE);
+  const start = await h.service.startLogin(next ?? null, LOCALE, '127.0.0.1');
   if (!start) throw new Error('not configured');
   return extractFlow(h, start.nonceCookie);
 }
 
 async function beginLink(h: Harness, userId: string): Promise<{ state: string; nonce: string }> {
-  const start = await h.service.startLink(userId, LOCALE);
+  const start = await h.service.startLink(userId, LOCALE, '127.0.0.1');
   if (!start) throw new Error('not configured');
   return extractFlow(h, start.nonceCookie);
 }
 
 function extractFlow(h: Harness, nonceCookie: string): { state: string; nonce: string } {
-  const nonce = /oauth_github_nonce=([^;]+)/.exec(nonceCookie)?.[1];
-  // The state keys the only record in the fake redis.
-  const key = [...h.redis.data.keys()].find((k) => k.startsWith('oauth:github:state:'));
-  const state = key?.slice('oauth:github:state:'.length);
+  const match = /oauth_github_nonce_([A-Za-z0-9_-]{43})=([^;]+)/.exec(nonceCookie);
+  const state = match?.[1];
+  const nonce = match?.[2];
   if (!nonce || !state) throw new Error('flow did not start');
   return { state, nonce };
+}
+
+/** The cookie header a browser of this flow would send back — the completion's binding proof. */
+function cookieFor(flow: { state: string; nonce: string }): string {
+  return `oauth_github_nonce_${flow.state}=${flow.nonce}`;
 }
 
 describe('startLogin', () => {
   it('stores the flow state and answers the authorize address and nonce cookie', async () => {
     const h = harness();
-    const start = await h.service.startLogin('/invite/abc', LOCALE);
+    const start = await h.service.startLogin('/invite/abc', LOCALE, '127.0.0.1');
 
     expect(start?.authorizeUrl).toContain('github.com/login/oauth/authorize');
-    expect(start?.nonceCookie).toContain('oauth_github_nonce=');
+    expect(start?.nonceCookie).toContain('oauth_github_nonce_');
     expect(start?.nonceCookie).toContain('SameSite=Lax');
     const record = [...h.redis.data.entries()].find(([k]) => k.includes(':state:'));
     const data = JSON.parse(record?.[1] ?? '{}') as Record<string, unknown>;
@@ -162,7 +187,7 @@ describe('startLogin', () => {
   it('is null when GitHub OAuth is not configured', async () => {
     const h = harness();
     h.client.isConfigured.mockReturnValue(false);
-    expect(await h.service.startLogin(null, LOCALE)).toBeNull();
+    expect(await h.service.startLogin(null, LOCALE, '127.0.0.1')).toBeNull();
   });
 });
 
@@ -208,13 +233,131 @@ describe('handleCallback — the state substitution tests of the ticket', () => 
     expect(second.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_state_invalid`);
   });
 
-  it('always clears the nonce cookie', async () => {
+  it('clears the flow’s own nonce cookie on a terminal failure', async () => {
+    const h = harness();
+    const flow = await beginLogin(h);
+    const result = await h.service.handleCallback(
+      { code: 'c', state: flow.state },
+      'a-foreign-nonce',
+    );
+
+    expect(result.cookies[0]).toContain(`oauth_github_nonce_${flow.state}=`);
+    expect(result.cookies[0]).toContain('Max-Age=0');
+  });
+
+  it('keeps the nonce cookie past a successful callback: the completion still needs it', async () => {
     const h = harness();
     const flow = await beginLogin(h);
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
 
-    expect(result.cookies[0]).toContain('oauth_github_nonce=');
-    expect(result.cookies[0]).toContain('Max-Age=0');
+    expect(result.redirectUrl).toContain('#ticket=');
+    expect(result.cookies).toEqual([]);
+  });
+
+  it('lets two parallel flows of one browser both complete — independent per-state cookies', async () => {
+    const h = harness();
+    const first = await beginLogin(h);
+    const second = await beginLogin(h);
+
+    // Whichever callback lands first, the other flow's binding is untouched: the cookies are
+    // keyed on their own states, so nothing overwrote anything.
+    const firstResult = await h.service.handleCallback(
+      { code: 'c', state: first.state },
+      first.nonce,
+    );
+    const secondResult = await h.service.handleCallback(
+      { code: 'c', state: second.state },
+      second.nonce,
+    );
+
+    expect(firstResult.redirectUrl).toContain('#ticket=');
+    expect(secondResult.redirectUrl).toContain('#ticket=');
+  });
+});
+
+describe('handleCallback — declined authorization', () => {
+  it('keeps the validated return address of a legitimate denial, so the invitation survives', async () => {
+    const h = harness();
+    const flow = await beginLogin(h, '/invite/abc');
+
+    const result = await h.service.handleCallback(
+      { error: 'access_denied', state: flow.state },
+      flow.nonce,
+    );
+
+    expect(result.redirectUrl).toBe(`${APP_URL}/login?next=%2Finvite%2Fabc`);
+  });
+
+  it('drops the return address when the denying browser is not the starting one', async () => {
+    const h = harness();
+    const flow = await beginLogin(h, '/invite/abc');
+
+    const result = await h.service.handleCallback(
+      { error: 'access_denied', state: flow.state },
+      'a-foreign-nonce',
+    );
+
+    expect(result.redirectUrl).toBe(`${APP_URL}/login`);
+  });
+
+  it('sends a denied link flow back to the settings screen', async () => {
+    const h = harness();
+    const flow = await beginLink(h, 'user-id');
+
+    const result = await h.service.handleCallback(
+      { error: 'access_denied', state: flow.state },
+      flow.nonce,
+    );
+
+    expect(result.redirectUrl).toBe(`${APP_URL}/settings/linked-accounts`);
+  });
+});
+
+describe('handleCallback — finish failures and revocation', () => {
+  it('redirects auth.github_unavailable when the ticket cannot be saved (dead Redis)', async () => {
+    const h = harness();
+    const flow = await beginLogin(h);
+    // The state read works, then Redis dies before the ticket write: the connection's fail-closed
+    // 503 must still end in a redirect — the browser is mid-navigation, a JSON error is a dead end.
+    const originalRun = h.connection.run;
+    let calls = 0;
+    h.connection.run = (operation: (store: GithubOAuthStore) => Promise<unknown>) => {
+      calls += 1;
+      if (calls === 1) return originalRun(operation);
+      return Promise.reject(new HttpException('unavailable', 503));
+    };
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_unavailable`);
+  });
+
+  it('refuses the sign-in of a GitHub account the user once unlinked', async () => {
+    const h = harness();
+    h.repository.findActiveUserByEmail.mockResolvedValue({
+      id: 'user-id',
+      emailVerifiedAt: new Date(),
+    });
+    h.repository.autoLinkIfAbsent.mockResolvedValue({ outcome: 'tombstoned' });
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_unlinked`);
+    expect(h.repository.upsertLink).not.toHaveBeenCalled();
+  });
+
+  it('auto-links again once the tombstone is lifted (manual re-link)', async () => {
+    const h = harness();
+    h.repository.findActiveUserByEmail.mockResolvedValue({
+      id: 'user-id',
+      emailVerifiedAt: new Date(),
+    });
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toContain('#ticket=');
   });
 });
 
@@ -251,7 +394,7 @@ describe('handleCallback — upstream and email proof', () => {
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
 
     expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_email_unverified`);
-    expect(h.repository.upsertLink).not.toHaveBeenCalled();
+    expect(h.repository.autoLinkIfAbsent).not.toHaveBeenCalled();
     expect(h.repository.createUserWithLink).not.toHaveBeenCalled();
   });
 
@@ -319,12 +462,27 @@ describe('handleCallback — the identity matrix', () => {
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
 
     expect(result.redirectUrl).toMatch(/#ticket=.{43}$/);
-    expect(h.repository.upsertLink).toHaveBeenCalledWith(
+    expect(h.repository.autoLinkIfAbsent).toHaveBeenCalledWith(
       'user-id',
       '42',
       'octocat',
       'octocat@example.com',
     );
+  });
+
+  it('signs in without replacing an existing different GitHub link', async () => {
+    const h = harness();
+    h.repository.findActiveUserByEmail.mockResolvedValue({
+      id: 'user-id',
+      emailVerifiedAt: new Date(),
+    });
+    h.repository.autoLinkIfAbsent.mockResolvedValue({ outcome: 'already-linked' });
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toMatch(/#ticket=.{43}$/);
+    expect(h.repository.upsertLink).not.toHaveBeenCalled();
   });
 
   it('creates a new verified account when nothing matches', async () => {
@@ -366,7 +524,7 @@ describe('handleCallback — link mode', () => {
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
 
     expect(result.redirectUrl).toMatch(
-      /^http:\/\/localhost:3000\/settings\/linked-accounts#ticket=.{43}$/,
+      /^http:\/\/localhost:3000\/settings\/linked-accounts#ticket=.{43}&login=octocat$/,
     );
     const ticketKey = [...h.redis.data.keys()].find((k) => k.includes('link-ticket'));
     const data = JSON.parse(h.redis.data.get(ticketKey!)!) as Record<string, string>;
@@ -375,6 +533,8 @@ describe('handleCallback — link mode', () => {
       providerAccountId: '42',
       login: 'octocat',
       email: 'octocat@example.com',
+      state: flow.state,
+      nonce: flow.nonce,
     });
   });
 
@@ -398,34 +558,44 @@ describe('handleCallback — link mode', () => {
 });
 
 describe('completeLogin', () => {
-  async function signinTicket(h: Harness): Promise<string> {
+  async function signinTicket(
+    h: Harness,
+  ): Promise<{ ticket: string; flow: { state: string; nonce: string } }> {
     const flow = await beginLogin(h, '/invite/abc');
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
-    return /#ticket=(.{43})/.exec(result.redirectUrl)![1]!;
+    const ticket = /#ticket=(.{43})/.exec(result.redirectUrl)![1]!;
+    return { ticket, flow };
   }
 
   it('spends the ticket into a session and the stored return address', async () => {
     const h = harness();
-    const ticket = await signinTicket(h);
+    const { ticket, flow } = await signinTicket(h);
 
-    const result = await h.service.completeLogin(ticket, 'UA', LOCALE);
+    const result = await h.service.completeLogin(
+      ticket,
+      cookieFor(flow),
+      'UA',
+      LOCALE,
+      '127.0.0.1',
+    );
 
     expect(result).toEqual({
       accessToken: 'access-token',
       refreshToken: 'refresh-token',
       sessionId: 'sid',
       next: '/invite/abc',
+      cookieState: flow.state,
     });
     expect(h.sessionIssuer.issue).toHaveBeenCalledWith('new-user-id', 'UA', 'en');
   });
 
   it('is single-use: a spent ticket is invalid', async () => {
     const h = harness();
-    const ticket = await signinTicket(h);
-    await h.service.completeLogin(ticket, 'UA', LOCALE);
+    const { ticket, flow } = await signinTicket(h);
+    await h.service.completeLogin(ticket, cookieFor(flow), 'UA', LOCALE, '127.0.0.1');
 
     await expectApiError(
-      h.service.completeLogin(ticket, 'UA', LOCALE),
+      h.service.completeLogin(ticket, cookieFor(flow), 'UA', LOCALE, '127.0.0.1'),
       400,
       'auth.github_ticket_invalid',
     );
@@ -434,25 +604,61 @@ describe('completeLogin', () => {
   it('refuses an unknown ticket', async () => {
     const h = harness();
     await expectApiError(
-      h.service.completeLogin('A'.repeat(43), 'UA', LOCALE),
+      h.service.completeLogin('A'.repeat(43), undefined, 'UA', LOCALE, '127.0.0.1'),
       400,
       'auth.github_ticket_invalid',
     );
   });
+
+  it('refuses the ticket in a browser without the flow’s nonce cookie — the login CSRF case', async () => {
+    const h = harness();
+    const { ticket } = await signinTicket(h);
+
+    // The ticket is real and fresh, but this browser never saw the GitHub redirect: it carries
+    // no cookie, or another flow's cookie. Either way there is no session.
+    await expectApiError(
+      h.service.completeLogin(ticket, undefined, 'UA', LOCALE, '127.0.0.1'),
+      400,
+      'auth.github_ticket_invalid',
+    );
+    expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+  });
+
+  it('refuses the ticket with another flow’s nonce cookie', async () => {
+    const h = harness();
+    const { ticket } = await signinTicket(h);
+    const other = await beginLogin(h);
+
+    await expectApiError(
+      h.service.completeLogin(ticket, cookieFor(other), 'UA', LOCALE, '127.0.0.1'),
+      400,
+      'auth.github_ticket_invalid',
+    );
+    expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+  });
 });
 
 describe('completeLink and unlinking', () => {
-  async function linkTicket(h: Harness, userId: string): Promise<string> {
+  async function linkTicket(
+    h: Harness,
+    userId: string,
+  ): Promise<{ ticket: string; flow: { state: string; nonce: string } }> {
     const flow = await beginLink(h, userId);
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
-    return /#ticket=(.{43})/.exec(result.redirectUrl)![1]!;
+    const ticket = /#ticket=(.{43})/.exec(result.redirectUrl)![1]!;
+    return { ticket, flow };
   }
 
   it('links the account of the ticket owner', async () => {
     const h = harness();
-    const ticket = await linkTicket(h, 'user-id');
+    const { ticket, flow } = await linkTicket(h, 'user-id');
 
-    const account = await h.service.completeLink(ticket, 'user-id');
+    const { account, cookieState } = await h.service.completeLink(
+      ticket,
+      'user-id',
+      cookieFor(flow),
+      '127.0.0.1',
+    );
 
     expect(account).toEqual({
       provider: 'github',
@@ -460,6 +666,7 @@ describe('completeLink and unlinking', () => {
       email: 'octocat@example.com',
       linkedAt: '2026-12-04T10:00:00.000Z',
     });
+    expect(cookieState).toBe(flow.state);
     expect(h.repository.upsertLink).toHaveBeenCalledWith(
       'user-id',
       '42',
@@ -470,10 +677,22 @@ describe('completeLink and unlinking', () => {
 
   it('refuses a ticket presented by another account', async () => {
     const h = harness();
-    const ticket = await linkTicket(h, 'user-id');
+    const { ticket, flow } = await linkTicket(h, 'user-id');
 
     await expectApiError(
-      h.service.completeLink(ticket, 'attacker-id'),
+      h.service.completeLink(ticket, 'attacker-id', cookieFor(flow), '127.0.0.1'),
+      400,
+      'auth.github_ticket_invalid',
+    );
+    expect(h.repository.upsertLink).not.toHaveBeenCalled();
+  });
+
+  it('refuses a ticket confirmed from a browser without the flow’s cookie', async () => {
+    const h = harness();
+    const { ticket } = await linkTicket(h, 'user-id');
+
+    await expectApiError(
+      h.service.completeLink(ticket, 'user-id', undefined, '127.0.0.1'),
       400,
       'auth.github_ticket_invalid',
     );
@@ -483,10 +702,10 @@ describe('completeLink and unlinking', () => {
   it('answers 409 when the account turned out taken', async () => {
     const h = harness();
     h.repository.upsertLink.mockResolvedValue({ outcome: 'taken' });
-    const ticket = await linkTicket(h, 'user-id');
+    const { ticket, flow } = await linkTicket(h, 'user-id');
 
     await expectApiError(
-      h.service.completeLink(ticket, 'user-id'),
+      h.service.completeLink(ticket, 'user-id', cookieFor(flow), '127.0.0.1'),
       409,
       'auth.github_account_taken',
     );

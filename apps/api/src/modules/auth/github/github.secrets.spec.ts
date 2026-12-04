@@ -5,7 +5,7 @@ import {
   generateNonce,
   generateState,
   generateTicket,
-  OAUTH_NONCE_COOKIE_NAME,
+  oauthNonceCookieName,
   oauthNonceCookieValue,
   parseOauthNonceCookie,
   s256Challenge,
@@ -42,12 +42,27 @@ describe('s256Challenge', () => {
 
 describe('oauth nonce cookie', () => {
   it('round-trips through the header', () => {
-    const header = oauthNonceCookieValue('the-nonce', true);
-    expect(parseOauthNonceCookie(header)).toBe('the-nonce');
+    const header = oauthNonceCookieValue('the-nonce', 'the-state', true);
+    expect(parseOauthNonceCookie(header, 'the-state')).toBe('the-nonce');
+  });
+
+  it('keys the cookie name on the flow state, so parallel flows never overwrite each other', () => {
+    expect(oauthNonceCookieName('aaa')).not.toBe(oauthNonceCookieName('bbb'));
+    const first = oauthNonceCookieValue('n1', 'aaa', true);
+    const second = oauthNonceCookieValue('n2', 'bbb', true);
+    // The browser sends both back; each flow finds only its own nonce.
+    const jar = `${first.split(';')[0] ?? ''}; ${second.split(';')[0] ?? ''}`;
+    expect(parseOauthNonceCookie(jar, 'aaa')).toBe('n1');
+    expect(parseOauthNonceCookie(jar, 'bbb')).toBe('n2');
+  });
+
+  it('does not read another flow’s cookie', () => {
+    const header = oauthNonceCookieValue('the-nonce', 'the-state', true);
+    expect(parseOauthNonceCookie(header, 'another-state')).toBeUndefined();
   });
 
   it('is lax, httpOnly and scoped to the auth routes', () => {
-    const header = oauthNonceCookieValue('n', true);
+    const header = oauthNonceCookieValue('n', 's', true);
     expect(header).toContain('SameSite=Lax');
     expect(header).toContain('HttpOnly');
     expect(header).toContain('Path=/api/auth');
@@ -57,22 +72,22 @@ describe('oauth nonce cookie', () => {
   });
 
   it('drops Secure outside production', () => {
-    expect(oauthNonceCookieValue('n', false)).not.toContain('Secure');
+    expect(oauthNonceCookieValue('n', 's', false)).not.toContain('Secure');
   });
 
   it('parses among other cookies and survives encoded characters', () => {
-    expect(parseOauthNonceCookie(`a=1; ${OAUTH_NONCE_COOKIE_NAME}=x%2Fy; b=2`)).toBe('x/y');
+    expect(parseOauthNonceCookie(`a=1; ${oauthNonceCookieName('s')}=x%2Fy; b=2`, 's')).toBe('x/y');
   });
 
   it('reads missing, empty and malformed cookies as absent', () => {
-    expect(parseOauthNonceCookie(undefined)).toBeUndefined();
-    expect(parseOauthNonceCookie('other=1')).toBeUndefined();
-    expect(parseOauthNonceCookie(`${OAUTH_NONCE_COOKIE_NAME}=`)).toBeUndefined();
-    expect(parseOauthNonceCookie(`${OAUTH_NONCE_COOKIE_NAME}=%`)).toBeUndefined();
+    expect(parseOauthNonceCookie(undefined, 's')).toBeUndefined();
+    expect(parseOauthNonceCookie('other=1', 's')).toBeUndefined();
+    expect(parseOauthNonceCookie(`${oauthNonceCookieName('s')}=`, 's')).toBeUndefined();
+    expect(parseOauthNonceCookie(`${oauthNonceCookieName('s')}=%`, 's')).toBeUndefined();
   });
 
   it('clears with the same scope', () => {
-    const clearing = clearOauthNonceCookie(true);
+    const clearing = clearOauthNonceCookie('s', true);
     expect(clearing).toContain('Max-Age=0');
     expect(clearing).toContain('SameSite=Lax');
     expect(clearing).toContain('Path=/api/auth');
