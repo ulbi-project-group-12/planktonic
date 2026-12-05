@@ -70,6 +70,11 @@ of destructive changes: a later test must still be able to sign in as them.
 register -> sign in -> land on a page behind the session gate -> sign out
 ```
 
+`tests/email-sign-in.spec.ts` covers passwordless sign-in (UL-458): it requests the letter through
+the form, reads it back from Mailpit (`signInLinkOf` / `signInCodeOf` in `support/mailpit.ts`,
+which poll the Mailpit API with an explicit 15 s timeout instead of sleeping) and signs in once by
+the link and once by the code.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to
