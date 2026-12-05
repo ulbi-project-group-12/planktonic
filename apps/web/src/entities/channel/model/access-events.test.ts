@@ -24,6 +24,7 @@ import {
 const LOST = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
 const KEPT = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e60';
 const DM = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e61';
+const GROUP = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e62';
 
 function seeded() {
   const queryClient = createQueryClient({ retry: false });
@@ -164,22 +165,26 @@ describe('subscribeToChannelAccess', () => {
     warn.mockRestore();
   });
 
-  it('refetches a cached DM, but not other channels, on a reconnect', async () => {
+  it('refetches a cached DM and group, but not other channels, on a reconnect', async () => {
     const { socket, emit } = fakeSocket();
     const { queryClient, keys } = seeded();
     const dm = getChannelGetByIdQueryKey('team', DM);
+    const group = getChannelGetByIdQueryKey('team', GROUP);
     queryClient.setQueryData(dm, { id: DM, type: 'DM' });
+    queryClient.setQueryData(group, { id: GROUP, type: 'GROUP' });
     queryClient.setQueryData(keys.keptDetail, { id: KEPT, type: 'PUBLIC' });
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
 
     emit('connect');
     await Promise.resolve();
     expect(queryClient.getQueryState(dm)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(group)?.isInvalidated).toBe(false);
 
     emit('disconnect');
     emit('connect');
     await vi.waitFor(() => {
       expect(queryClient.getQueryState(dm)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(group)?.isInvalidated).toBe(true);
     });
     expect(queryClient.getQueryState(keys.keptDetail)?.isInvalidated).toBe(false);
     unsubscribe();
