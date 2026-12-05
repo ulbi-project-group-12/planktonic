@@ -264,6 +264,21 @@ describe('pnpm openapi:export', () => {
     });
   });
 
+  it('documents the GitHub OAuth flow failure statuses', () => {
+    const responsesOf = (path: string) =>
+      Object.keys(document.paths[path]?.post?.responses ?? {}).sort();
+
+    expect(responsesOf('/api/auth/github/complete')).toEqual(['200', '400', '401', '429', '503']);
+    expect(responsesOf('/api/auth/github/link')).toEqual(['200', '400', '429', '503']);
+    expect(responsesOf('/api/auth/github/link/complete')).toEqual([
+      '200',
+      '400',
+      '409',
+      '429',
+      '503',
+    ]);
+  });
+
   it('holds only OpenAPI 3.0 schemas with resolvable references', () => {
     expect(text).not.toContain('"$schema"');
     expect(text).not.toContain('"$defs"');

@@ -15,6 +15,7 @@ import type {
   AuthCompleteGithubLink400,
   AuthCompleteGithubLink409,
   AuthCompleteGithubLink429,
+  AuthCompleteGithubLink503,
   AuthCompleteGithubLinkBody,
   AuthConfirmEmailVerification200,
   AuthConfirmEmailVerification400,
@@ -23,6 +24,7 @@ import type {
   AuthConfirmEmailVerificationBody,
   AuthGithubComplete200,
   AuthGithubComplete400,
+  AuthGithubComplete401,
   AuthGithubComplete429,
   AuthGithubComplete503,
   AuthGithubCompleteBody,
@@ -62,6 +64,7 @@ import type {
   AuthRevokeSession401,
   AuthRevokeSession404,
   AuthStartGithubLink200,
+  AuthStartGithubLink400,
   AuthStartGithubLink429,
   AuthStartGithubLink503,
   AuthUnlinkGithub200,
@@ -968,6 +971,27 @@ export const getAuthGithubCompleteResponseMock400 = (
   ...overrideResponse,
 });
 
+export const getAuthGithubCompleteResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthGithubComplete401, object>> = {},
+): AuthGithubComplete401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getAuthGithubCompleteResponseMock429 = (
   overrideResponse: Partial<Extract<AuthGithubComplete429, object>> = {},
 ): AuthGithubComplete429 => ({
@@ -1006,6 +1030,27 @@ export const getAuthStartGithubLinkResponseMock = (
 export const getAuthStartGithubLinkResponseMock200 = (
   overrideResponse: Partial<Extract<AuthStartGithubLink200, object>> = {},
 ): AuthStartGithubLink200 => ({ authorizeUrl: faker.internet.url(), ...overrideResponse });
+
+export const getAuthStartGithubLinkResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthStartGithubLink400, object>> = {},
+): AuthStartGithubLink400 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
 
 export const getAuthStartGithubLinkResponseMock429 = (
   overrideResponse: Partial<Extract<AuthStartGithubLink429, object>> = {},
@@ -1107,6 +1152,27 @@ export const getAuthCompleteGithubLinkResponseMock429 = (
   code: faker.helpers.arrayElement(['auth.too_many_github_requests'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthCompleteGithubLinkResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthCompleteGithubLink503, object>> = {},
+): AuthCompleteGithubLink503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -6351,6 +6417,30 @@ export const getAuthGithubCompleteMockHandler400 = (
   );
 };
 
+export const getAuthGithubCompleteMockHandler401 = (
+  overrideResponse?:
+    | AuthGithubComplete401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthGithubCompleteBody>>[0],
+      ) => Promise<AuthGithubComplete401> | AuthGithubComplete401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthGithubCompleteBody>(
+    '*/api/auth/github/complete',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthGithubCompleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGithubCompleteResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAuthGithubCompleteMockHandler429 = (
   overrideResponse?:
     | AuthGithubComplete429
@@ -6441,6 +6531,30 @@ export const getAuthStartGithubLinkMockHandler200 = (
             : overrideResponse
           : getAuthStartGithubLinkResponseMock200(),
         { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthStartGithubLinkMockHandler400 = (
+  overrideResponse?:
+    | AuthStartGithubLink400
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthStartGithubLink400> | AuthStartGithubLink400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/github/link',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthStartGithubLinkResponseMock400(),
+        { status: 400 },
       );
     },
     options,
@@ -6609,6 +6723,30 @@ export const getAuthCompleteGithubLinkMockHandler429 = (
             : overrideResponse
           : getAuthCompleteGithubLinkResponseMock429(),
         { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthCompleteGithubLinkMockHandler503 = (
+  overrideResponse?:
+    | AuthCompleteGithubLink503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthCompleteGithubLinkBody>>[0],
+      ) => Promise<AuthCompleteGithubLink503> | AuthCompleteGithubLink503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthCompleteGithubLinkBody>(
+    '*/api/auth/github/link/complete',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthCompleteGithubLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthCompleteGithubLinkResponseMock503(),
+        { status: 503 },
       );
     },
     options,

@@ -25,6 +25,7 @@ import type {
   AuthCompleteGithubLink400,
   AuthCompleteGithubLink409,
   AuthCompleteGithubLink429,
+  AuthCompleteGithubLink503,
   AuthCompleteGithubLinkBody,
   AuthConfirmEmailVerification200,
   AuthConfirmEmailVerification400,
@@ -33,6 +34,7 @@ import type {
   AuthConfirmEmailVerificationBody,
   AuthGithubComplete200,
   AuthGithubComplete400,
+  AuthGithubComplete401,
   AuthGithubComplete429,
   AuthGithubComplete503,
   AuthGithubCompleteBody,
@@ -72,6 +74,7 @@ import type {
   AuthRevokeSession401,
   AuthRevokeSession404,
   AuthStartGithubLink200,
+  AuthStartGithubLink400,
   AuthStartGithubLink429,
   AuthStartGithubLink503,
   AuthUnlinkGithub200,
@@ -1751,7 +1754,9 @@ export const authGithubComplete = async (
 export const getAuthGithubCompleteMutationKey = () => ['authGithubComplete'] as const;
 
 export const getAuthGithubCompleteMutationOptions = <
-  TError = ErrorType<AuthGithubComplete400 | AuthGithubComplete429 | AuthGithubComplete503>,
+  TError = ErrorType<
+    AuthGithubComplete400 | AuthGithubComplete401 | AuthGithubComplete429 | AuthGithubComplete503
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -1791,7 +1796,7 @@ export type AuthGithubCompleteMutationResult = NonNullable<
 >;
 export type AuthGithubCompleteMutationBody = AuthGithubCompleteBody;
 export type AuthGithubCompleteMutationError = ErrorType<
-  AuthGithubComplete400 | AuthGithubComplete429 | AuthGithubComplete503
+  AuthGithubComplete400 | AuthGithubComplete401 | AuthGithubComplete429 | AuthGithubComplete503
 >;
 export type AuthGithubCompleteMutationVariables = { data: AuthGithubCompleteBody };
 
@@ -1800,7 +1805,9 @@ export type AuthGithubCompleteMutationVariables = { data: AuthGithubCompleteBody
  * @summary Spend the sign-in ticket
  */
 export const useAuthGithubComplete = <
-  TError = ErrorType<AuthGithubComplete400 | AuthGithubComplete429 | AuthGithubComplete503>,
+  TError = ErrorType<
+    AuthGithubComplete400 | AuthGithubComplete401 | AuthGithubComplete429 | AuthGithubComplete503
+  >,
   TContext = unknown,
 >(
   options?: {
@@ -1842,7 +1849,7 @@ export const authStartGithubLink = async (
 export const getAuthStartGithubLinkMutationKey = () => ['authStartGithubLink'] as const;
 
 export const getAuthStartGithubLinkMutationOptions = <
-  TError = ErrorType<AuthStartGithubLink429 | AuthStartGithubLink503>,
+  TError = ErrorType<AuthStartGithubLink400 | AuthStartGithubLink429 | AuthStartGithubLink503>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -1875,7 +1882,7 @@ export type AuthStartGithubLinkMutationResult = NonNullable<
 >;
 
 export type AuthStartGithubLinkMutationError = ErrorType<
-  AuthStartGithubLink429 | AuthStartGithubLink503
+  AuthStartGithubLink400 | AuthStartGithubLink429 | AuthStartGithubLink503
 >;
 
 /**
@@ -1883,7 +1890,7 @@ export type AuthStartGithubLinkMutationError = ErrorType<
  * @summary Start linking a GitHub account
  */
 export const useAuthStartGithubLink = <
-  TError = ErrorType<AuthStartGithubLink429 | AuthStartGithubLink503>,
+  TError = ErrorType<AuthStartGithubLink400 | AuthStartGithubLink429 | AuthStartGithubLink503>,
   TContext = unknown,
 >(
   options?: {
@@ -1943,7 +1950,10 @@ export const getAuthCompleteGithubLinkMutationKey = () => ['authCompleteGithubLi
 
 export const getAuthCompleteGithubLinkMutationOptions = <
   TError = ErrorType<
-    AuthCompleteGithubLink400 | AuthCompleteGithubLink409 | AuthCompleteGithubLink429
+    | AuthCompleteGithubLink400
+    | AuthCompleteGithubLink409
+    | AuthCompleteGithubLink429
+    | AuthCompleteGithubLink503
   >,
   TContext = unknown,
 >(options?: {
@@ -1984,7 +1994,10 @@ export type AuthCompleteGithubLinkMutationResult = NonNullable<
 >;
 export type AuthCompleteGithubLinkMutationBody = AuthCompleteGithubLinkBody;
 export type AuthCompleteGithubLinkMutationError = ErrorType<
-  AuthCompleteGithubLink400 | AuthCompleteGithubLink409 | AuthCompleteGithubLink429
+  | AuthCompleteGithubLink400
+  | AuthCompleteGithubLink409
+  | AuthCompleteGithubLink429
+  | AuthCompleteGithubLink503
 >;
 export type AuthCompleteGithubLinkMutationVariables = { data: AuthCompleteGithubLinkBody };
 
@@ -1994,7 +2007,10 @@ export type AuthCompleteGithubLinkMutationVariables = { data: AuthCompleteGithub
  */
 export const useAuthCompleteGithubLink = <
   TError = ErrorType<
-    AuthCompleteGithubLink400 | AuthCompleteGithubLink409 | AuthCompleteGithubLink429
+    | AuthCompleteGithubLink400
+    | AuthCompleteGithubLink409
+    | AuthCompleteGithubLink429
+    | AuthCompleteGithubLink503
   >,
   TContext = unknown,
 >(

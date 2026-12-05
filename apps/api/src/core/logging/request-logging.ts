@@ -49,6 +49,21 @@ function normalizeInAppPath(value: string): string {
   }
 }
 
+/** True when an in-app return address itself carries a credential in its query. */
+function hasCredentialQuery(value: string): boolean {
+  if (!value.startsWith('/')) return false;
+  try {
+    const url = new URL(value, 'http://in-app.invalid');
+    for (const key of url.searchParams.keys()) {
+      const normalized = key.toLowerCase();
+      if (normalized === 'token' || normalized.startsWith('x-amz-')) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 function isSensitiveParam(rawParam: string): boolean {
   const key = decodeKey(rawParam.split('=')[0] ?? '').toLowerCase();
   // `token` carries invite and file-download credentials; `X-Amz-*` is the S3 presigned
@@ -61,7 +76,11 @@ function isSensitiveParam(rawParam: string): boolean {
   if (key === 'next') {
     const value = decodeKey(rawParam.split('=').slice(1).join('='));
     const path = normalizeInAppPath(value);
-    return /^\/?(invite|channel-invite)\//i.test(path) || redactSecretPathSegments(path) !== path;
+    return (
+      /^\/?(invite|channel-invite)\//i.test(path) ||
+      redactSecretPathSegments(path) !== path ||
+      hasCredentialQuery(value)
+    );
   }
   return false;
 }

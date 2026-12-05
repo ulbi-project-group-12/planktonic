@@ -208,6 +208,7 @@ export class GithubController {
     GithubCompleteResponseSchema,
   )
   @ApiZodResponse(400, 'Invalid, used or expired ticket', GithubTicketInvalidResponseSchema)
+  @ApiZodResponse(401, 'The account is no longer active', HttpErrorResponse)
   @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
   @ApiZodResponse(503, 'Sign-in is unavailable', HttpErrorResponse)
   complete(
@@ -244,6 +245,7 @@ export class GithubController {
     operationId: 'Auth_startGithubLink',
   })
   @ApiZodResponse(200, 'The GitHub authorization address', GithubLinkStartResponseSchema)
+  @ApiZodResponse(400, 'The flow must start on the canonical application host', HttpErrorResponse)
   @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
   @ApiZodResponse(503, 'Sign-in with GitHub is unavailable', HttpErrorResponse)
   async startLink(
@@ -293,6 +295,7 @@ export class GithubController {
     GithubAccountTakenResponseSchema,
   )
   @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
+  @ApiZodResponse(503, 'GitHub linking is unavailable', HttpErrorResponse)
   completeLink(
     @Body({ schema: GithubLinkCompleteRequestSchema }) body: GithubLinkCompleteRequest,
     @CurrentUser() user: AuthenticatedUser,

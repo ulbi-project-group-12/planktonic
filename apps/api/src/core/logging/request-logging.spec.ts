@@ -36,6 +36,18 @@ describe('stripSensitiveQueryParams', () => {
     expect(stripSensitiveQueryParams('/x?csrf_token_marker=1')).toBe('/x?csrf_token_marker=1');
   });
 
+  it('strips a next whose nested query carries a credential', () => {
+    expect(
+      stripSensitiveQueryParams('/api/auth/github?next=%2Freset-password%3Ftoken%3Dsecret'),
+    ).toBe('/api/auth/github');
+    expect(
+      stripSensitiveQueryParams('/api/auth/github?next=%2Fapi%2Ffiles%2F1%3FX-Amz-Signature%3Dabc'),
+    ).toBe('/api/auth/github');
+    expect(stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces%3Fpage%3D2')).toBe(
+      '/api/auth/github?next=%2Fworkspaces%3Fpage%3D2',
+    );
+  });
+
   it('strips a next that carries an invite credential, keeps an innocent one', () => {
     expect(stripSensitiveQueryParams('/api/auth/github?next=%2Finvite%2Fsecret-invite-token')).toBe(
       '/api/auth/github',

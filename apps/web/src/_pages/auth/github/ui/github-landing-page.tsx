@@ -177,6 +177,8 @@ function failureText(
       return t('github.landing.errors.tooMany');
     case 'unavailable':
       return t('github.landing.errors.unavailable');
+    case 'deactivated':
+      return t('github.landing.errors.deactivated');
     case 'network':
       return t('github.landing.errors.network');
     default:

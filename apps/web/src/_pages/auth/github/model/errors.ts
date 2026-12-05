@@ -5,6 +5,7 @@ export type GithubFailure =
   | { kind: 'ticketInvalid' }
   | { kind: 'rateLimited'; retryAfterSeconds: number }
   | { kind: 'unavailable' }
+  | { kind: 'deactivated' }
   | { kind: 'server' }
   | { kind: 'network' };
 
@@ -21,6 +22,7 @@ export function classifyFailure(error: unknown): GithubFailure {
   const code = getApiErrorCode(error)?.code;
   if (code === 'auth.github_ticket_invalid' || error.status === 400)
     return { kind: 'ticketInvalid' };
+  if (code === 'auth.unauthorized' || error.status === 401) return { kind: 'deactivated' };
   if (error.status === 503) return { kind: 'unavailable' };
   return { kind: 'server' };
 }

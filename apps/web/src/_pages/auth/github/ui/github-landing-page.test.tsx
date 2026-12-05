@@ -97,6 +97,22 @@ describe('GithubLandingPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('explains when the account was deactivated before completion', async () => {
+    server.use(
+      http.post('*/api/auth/github/complete', () =>
+        HttpResponse.json(
+          { statusCode: 401, code: 'auth.unauthorized', message: 'account deactivated' },
+          { status: 401 },
+        ),
+      ),
+    );
+    openPage(`#ticket=${TICKET}`);
+    renderWithApi(<GithubLandingPage />, { locale: 'en' });
+
+    expect(await screen.findByText('Couldn’t sign in with GitHub')).toBeInTheDocument();
+    expect(screen.getByText('This account is deactivated.')).toBeInTheDocument();
+  });
+
   it('shows the missing screen when there is no fragment', async () => {
     openPage('');
     renderWithApi(<GithubLandingPage />, { locale: 'en' });
