@@ -8,7 +8,7 @@ import { EMAIL_LINK_CODE_PATTERN } from '@app/contracts';
 import { useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input } from '@/shared/ui';
 import { useEmailLinkSignIn, useRequestEmailLink } from '../api/email-link';
-import { destinationAfterSignIn } from '../model/after-sign-in';
+import { destinationAfterSignIn } from '@/shared/lib/after-sign-in';
 import { linkNext } from '../model/link-next';
 import { classifyFailure, type EmailLinkFailure, retryText } from '../model/errors';
 

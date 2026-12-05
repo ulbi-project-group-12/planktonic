@@ -405,7 +405,10 @@ describe('LoginPage', () => {
       'href',
       '/forgot-password',
     );
-    expect(screen.getByRole('button', { name: 'Войти через GitHub' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Войти через GitHub' })).toHaveAttribute(
+      'href',
+      '/api/auth/github',
+    );
     expect(screen.getByRole('link', { name: 'Зарегистрироваться' })).toHaveAttribute(
       'href',
       '/register',
@@ -440,9 +443,9 @@ describe('in English', () => {
     expect(screen.getByText('Chat, tasks and GitHub in one place')).toBeVisible();
     expect(screen.getByLabelText('Email')).toHaveAttribute('placeholder', 'you@company.com');
     expect(screen.getByRole('link', { name: 'Forgot password?' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Sign in with GitHub' })).toHaveAttribute(
-      'title',
-      'GitHub sign-in isn’t available yet',
+    expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toHaveAttribute(
+      'href',
+      '/api/auth/github',
     );
     expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/register');
     expect(screen.getByRole('link', { name: 'Sign in with an email link' })).toHaveAttribute(

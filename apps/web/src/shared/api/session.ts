@@ -3,6 +3,8 @@
 import {
   type EmailLinkVerifyRequest,
   EmailLinkVerifyResponseSchema,
+  type GithubCompleteRequest,
+  GithubCompleteResponseSchema,
   type LoginRequest,
   LoginResponseSchema,
   LogoutResponseSchema,
@@ -11,7 +13,12 @@ import {
 import { PRODUCT_SLUG } from '@app/config/product';
 import { createStore } from 'zustand/vanilla';
 import { forgetProfileLocale } from '@/shared/i18n';
-import { authLogin, authVerifyEmailLink, getAuthLogoutUrl } from './generated/api';
+import {
+  authGithubComplete,
+  authLogin,
+  authVerifyEmailLink,
+  getAuthLogoutUrl,
+} from './generated/api';
 import {
   ApiError,
   apiFetch,
@@ -233,6 +240,20 @@ export async function signInWithEmailLink(proof: EmailLinkVerifyRequest): Promis
  * the race, so this tab keeps no session and the caller must not carry on as if signed in.
  */
 export type EmailLinkSignIn = { accepted: true; next?: string } | { accepted: false };
+
+/**
+ * Signs in with the one-time ticket of the GitHub flow's redirect (UL-160). Resolves with the
+ * return address the api kept with the flow's state (`/invite/…`), unchecked: callers pass it
+ * through `routes.afterLogin`.
+ */
+export async function signInWithGithub(ticket: GithubCompleteRequest): Promise<EmailLinkSignIn> {
+  const result = await startSession(() => authGithubComplete(ticket));
+  if (!result.accepted) return { accepted: false };
+  const parsed = GithubCompleteResponseSchema.safeParse(result.body);
+  return parsed.success && parsed.data.next
+    ? { accepted: true, next: parsed.data.next }
+    : { accepted: true };
+}
 
 type SessionStart = { accepted: true; body: unknown } | { accepted: false };
 
