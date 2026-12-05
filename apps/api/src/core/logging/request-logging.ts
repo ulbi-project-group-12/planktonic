@@ -60,7 +60,8 @@ function isSensitiveParam(rawParam: string): boolean {
   // so such a value is stripped like any other credential; innocent ones stay for debugging.
   if (key === 'next') {
     const value = decodeKey(rawParam.split('=').slice(1).join('='));
-    return /^\/?(invite|channel-invite)\//i.test(normalizeInAppPath(value));
+    const path = normalizeInAppPath(value);
+    return /^\/?(invite|channel-invite)\//i.test(path) || redactSecretPathSegments(path) !== path;
   }
   return false;
 }

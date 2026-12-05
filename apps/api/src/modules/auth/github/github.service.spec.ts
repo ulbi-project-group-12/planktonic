@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Locale } from '@app/contracts';
 import { GithubUpstreamError, type GithubClient } from './github.client.js';
 import type { GithubOAuthConnection } from './github.connection.js';
-import type { AutoLinkOutcome, GithubOAuthRepository, LinkOutcome } from './github.repository.js';
+import {
+  type AutoLinkOutcome,
+  GithubAccountTakenError,
+  type GithubOAuthRepository,
+  type LinkOutcome,
+} from './github.repository.js';
 import { deriveName, GithubOAuthService } from './github.service.js';
 import { GithubOAuthStore } from './github.store.js';
 import type { SessionIssuer } from '../session/session-issuer.js';
@@ -47,6 +52,7 @@ interface Harness {
     findLink: ReturnType<typeof vi.fn>;
     findLinkWithUser: ReturnType<typeof vi.fn>;
     findActiveUserByEmail: ReturnType<typeof vi.fn>;
+    findActiveUserById: ReturnType<typeof vi.fn>;
     createUserWithLink: ReturnType<typeof vi.fn>;
     upsertLink: ReturnType<typeof vi.fn>;
     autoLinkIfAbsent: ReturnType<typeof vi.fn>;
@@ -75,6 +81,7 @@ function harness(): Harness {
     findLink: vi.fn(() => Promise.resolve(null)),
     findLinkWithUser: vi.fn(() => Promise.resolve(null)),
     findActiveUserByEmail: vi.fn(() => Promise.resolve(null)),
+    findActiveUserById: vi.fn(() => Promise.resolve({ id: 'new-user-id' })),
     createUserWithLink: vi.fn(() => Promise.resolve({ id: 'new-user-id' })),
     upsertLink: vi.fn(() =>
       Promise.resolve({
@@ -207,6 +214,22 @@ describe('handleCallback — the state substitution tests of the ticket', () => 
     expect(h.client.exchangeCode).not.toHaveBeenCalled();
   });
 
+  it('rejects a malformed state before using it as a store key or cookie name', async () => {
+    const h = harness();
+    const originalRun = h.connection.run;
+    let reads = 0;
+    h.connection.run = (operation: (store: GithubOAuthStore) => Promise<unknown>) => {
+      reads += 1;
+      return originalRun(operation);
+    };
+
+    const result = await h.service.handleCallback({ code: 'c', state: 'bad;state' }, undefined);
+
+    expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_state_invalid`);
+    expect(result.cookies).toEqual([]);
+    expect(reads).toBe(0);
+  });
+
   it('refuses a state whose nonce cookie does not match (a flow started in another browser)', async () => {
     const h = harness();
     const flow = await beginLogin(h);
@@ -331,7 +354,9 @@ describe('handleCallback — declined authorization', () => {
       flow.nonce,
     );
 
-    expect(result.redirectUrl).toBe(`${APP_URL}/settings/linked-accounts`);
+    expect(result.redirectUrl).toBe(
+      `${APP_URL}/settings/linked-accounts#error=auth.github_cancelled`,
+    );
   });
 });
 
@@ -406,6 +431,38 @@ describe('handleCallback — upstream and email proof', () => {
 
     expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_no_verified_email`);
     expect(h.repository.createUserWithLink).not.toHaveBeenCalled();
+  });
+
+  it('uses a verified deliverable address when GitHub primary email is a private noreply', async () => {
+    const h = harness();
+    h.client.fetchEmails.mockResolvedValue([
+      { email: '12345+octocat@users.noreply.github.com', primary: true, verified: true },
+      { email: 'octocat@example.com', primary: false, verified: true },
+    ]);
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toMatch(/#ticket=.{43}$/);
+    expect(h.repository.createUserWithLink).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'octocat@example.com' }),
+    );
+  });
+
+  it('refuses a GitHub account whose only verified address is an undeliverable noreply', async () => {
+    const h = harness();
+    h.client.fetchEmails.mockResolvedValue([
+      { email: '12345+octocat@users.noreply.github.com', primary: true, verified: true },
+    ]);
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toBe(
+      `${APP_URL}/login/github#error=auth.github_no_deliverable_email`,
+    );
+    expect(h.repository.createUserWithLink).not.toHaveBeenCalled();
+    expect(h.repository.findActiveUserByEmail).not.toHaveBeenCalled();
   });
 
   it('refuses a verified match against a locally unverified account (the ticket test)', async () => {
@@ -527,6 +584,16 @@ describe('handleCallback — the identity matrix', () => {
     expect(data.next).toBe('/invite/abc');
   });
 
+  it('redirects account-taken when a concurrent deliberate link wins the account creation race', async () => {
+    const h = harness();
+    h.repository.createUserWithLink.mockRejectedValue(new GithubAccountTakenError());
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_account_taken`);
+  });
+
   it('refuses account creation when the insert conflicts (a deactivated account holds the address)', async () => {
     const h = harness();
     h.repository.createUserWithLink.mockResolvedValue(null);
@@ -609,6 +676,20 @@ describe('completeLogin', () => {
       cookieState: flow.state,
     });
     expect(h.sessionIssuer.issue).toHaveBeenCalledWith('new-user-id', 'UA', 'en');
+  });
+
+  it('does not issue a session when the owner was deactivated after the callback', async () => {
+    const h = harness();
+    const { ticket, flow } = await signinTicket(h);
+    h.repository.findActiveUserById.mockResolvedValue(null);
+
+    await expectApiError(
+      h.service.completeLogin(ticket, cookieFor(flow), 'UA', LOCALE, '127.0.0.1'),
+      401,
+      'auth.unauthorized',
+    );
+    expect(h.repository.findActiveUserById).toHaveBeenCalledWith('new-user-id');
+    expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
   });
 
   it('is single-use: a spent ticket is invalid', async () => {

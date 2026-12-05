@@ -14,7 +14,7 @@ import { HttpErrorResponse } from '../errors.js';
 export const GITHUB_OAUTH_TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
- * The error codes a `#error=…` fragment of `/login/github` can carry. The flow's GET routes
+ * The error codes a `#error=…` fragment of the login or linking landing page can carry. The flow's GET routes
  * answer redirects only, so their failures reach the web app this way instead of a JSON body.
  * `auth.unauthorized` stands for a sign-in into a deactivated account.
  */
@@ -23,6 +23,8 @@ export const GITHUB_OAUTH_ERROR_CODES = [
   'auth.github_state_invalid',
   'auth.github_upstream',
   'auth.github_no_verified_email',
+  'auth.github_no_deliverable_email',
+  'auth.github_cancelled',
   'auth.github_email_unverified',
   'auth.github_unlinked',
   'auth.github_account_taken',

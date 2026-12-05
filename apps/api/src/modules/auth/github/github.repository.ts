@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import { UNUSABLE_PASSWORD_HASH } from '../email-ownership.js';
 
 export const GITHUB_PROVIDER = 'github';
@@ -19,6 +20,9 @@ export interface LinkWithUser extends ExternalAccountRow {
 
 export type LinkOutcome =
   { outcome: 'created' | 'exists'; row: ExternalAccountRow } | { outcome: 'taken' };
+
+/** The provider account was linked to somebody else concurrently with a new-user sign-in. */
+export class GithubAccountTakenError extends Error {}
 
 export type AutoLinkOutcome =
   | { outcome: 'created' | 'exists'; row: ExternalAccountRow }
@@ -71,6 +75,14 @@ export class GithubOAuthRepository {
     return user ?? null;
   }
 
+  /** The account only while it is active — the completion-time revalidation after a ticket. */
+  async findActiveUserById(userId: string): Promise<{ id: string } | null> {
+    return this.prisma.user.findFirst({
+      where: { id: userId, deactivatedAt: null },
+      select: { id: true },
+    });
+  }
+
   /**
    * A new account from a GitHub sign-in, with its link, in one transaction: the address is as
    * verified as GitHub proved it (`emailVerifiedAt` set, UL-160), and the password is the
@@ -85,24 +97,32 @@ export class GithubOAuthRepository {
     providerAccountId: string;
     providerLogin: string;
   }): Promise<{ id: string } | null> {
-    return this.prisma.$transaction(async (tx) => {
-      const [user] = await tx.$queryRaw<{ id: string }[]>`
-        INSERT INTO users (name, email, password_hash, locale, email_verified_at)
-        VALUES (${input.name}, ${input.email}, ${UNUSABLE_PASSWORD_HASH}, ${input.locale}, now())
-        ON CONFLICT (lower(email)) DO NOTHING
-        RETURNING id`;
-      if (!user) return null;
-      await tx.externalAccount.create({
-        data: {
-          userId: user.id,
-          provider: GITHUB_PROVIDER,
-          providerAccountId: input.providerAccountId,
-          providerLogin: input.providerLogin,
-          email: input.email,
-        },
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const [user] = await tx.$queryRaw<{ id: string }[]>`
+          INSERT INTO users (name, email, password_hash, locale, email_verified_at)
+          VALUES (${input.name}, ${input.email}, ${UNUSABLE_PASSWORD_HASH}, ${input.locale}, now())
+          ON CONFLICT (lower(email)) DO NOTHING
+          RETURNING id`;
+        if (!user) return null;
+        await tx.externalAccount.create({
+          data: {
+            userId: user.id,
+            provider: GITHUB_PROVIDER,
+            providerAccountId: input.providerAccountId,
+            providerLogin: input.providerLogin,
+            email: input.email,
+          },
+        });
+        return user;
       });
-      return user;
-    });
+    } catch (error) {
+      // The user insert already tolerates an email conflict, so the unique race that can escape
+      // is someone else's link of this provider account. The transaction has rolled back above;
+      // translate the database detail into the service layer's domain outcome.
+      if (isUniqueViolation(error)) throw new GithubAccountTakenError();
+      throw error;
+    }
   }
 
   /**
@@ -250,6 +270,10 @@ export class GithubOAuthRepository {
       return true;
     });
   }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
 
 /** Marker for the replacement race inside upsertLink: thrown to force the rollback. */

@@ -53,6 +53,10 @@ describe('stripSensitiveQueryParams', () => {
     expect(
       stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces%2F%2e%2e%2Finvite%2Fsecret'),
     ).toBe('/api/auth/github');
+    // The api-invite route itself is an in-app path too, and its path segment is the credential.
+    expect(stripSensitiveQueryParams('/api/auth/github?next=%2Fapi%2Finvites%2Fsecret')).toBe(
+      '/api/auth/github',
+    );
     // Ordinary return addresses are not credentials and stay in the log for debugging.
     expect(stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces')).toBe(
       '/api/auth/github?next=%2Fworkspaces',
@@ -87,9 +91,12 @@ describe('loggableUrl', () => {
     '/api/workspaces/acme/invites',
     '/api/workspaces/acme/invites/0193a5e0-0000-7000-8000-000000000001',
     '/api/workspaces/invites/members',
-    '/api/files?next=/api/invites/not-a-path',
   ])('keeps %s as sent', (url) => {
     expect(loggableUrl(url)).toBe(url);
+  });
+
+  it('strips a next carrying the api invite route, whose path segment is the credential', () => {
+    expect(loggableUrl('/api/files?next=/api/invites/not-a-path')).toBe('/api/files');
   });
 });
 

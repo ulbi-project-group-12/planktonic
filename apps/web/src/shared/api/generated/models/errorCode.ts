@@ -58,6 +58,8 @@ export const ErrorCode = {
   authgithub_state_invalid: 'auth.github_state_invalid',
   authgithub_upstream: 'auth.github_upstream',
   authgithub_no_verified_email: 'auth.github_no_verified_email',
+  authgithub_no_deliverable_email: 'auth.github_no_deliverable_email',
+  authgithub_cancelled: 'auth.github_cancelled',
   authgithub_email_unverified: 'auth.github_email_unverified',
   authgithub_ticket_invalid: 'auth.github_ticket_invalid',
   authgithub_unlinked: 'auth.github_unlinked',

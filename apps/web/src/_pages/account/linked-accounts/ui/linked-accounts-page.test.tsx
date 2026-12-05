@@ -121,13 +121,18 @@ describe('LinkedAccountsPage', () => {
     expect(complete).not.toHaveBeenCalled();
   });
 
-  it('explains a fragment error', async () => {
+  it.each([
+    ['auth.github_account_taken', 'already linked to another user'],
+    ['auth.github_no_deliverable_email', 'can receive mail'],
+    ['auth.github_cancelled', 'cancelled'],
+    ['auth.github_email_unverified', 'isn’t confirmed'],
+    ['auth.github_unlinked', 'unlinked'],
+  ])('explains the fragment error %s', async (code, excerpt) => {
     listAccounts([]);
-    openPage('#error=auth.github_account_taken');
+    openPage(`#error=${code}`);
     renderWithApi(<LinkedAccountsPage />, { locale: 'en' });
 
-    expect(
-      await screen.findByText('This GitHub account is already linked to another user.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Couldn’t link the account')).toBeInTheDocument();
+    expect(screen.getByText((content) => content.includes(excerpt))).toBeInTheDocument();
   });
 });

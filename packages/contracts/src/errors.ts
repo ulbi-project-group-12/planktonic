@@ -63,6 +63,9 @@ export const ERROR_MESSAGES = {
   'auth.github_state_invalid': 'This GitHub sign-in attempt is invalid or has expired',
   'auth.github_upstream': 'GitHub answered with an error',
   'auth.github_no_verified_email': 'The GitHub account has no verified primary email address',
+  'auth.github_no_deliverable_email':
+    'GitHub did not provide a verified email address that can receive mail',
+  'auth.github_cancelled': 'GitHub authorization was cancelled',
   'auth.github_email_unverified': 'Confirm your email address before signing in with GitHub',
   'auth.github_ticket_invalid': 'This GitHub sign-in attempt is invalid or has expired',
   'auth.github_unlinked':

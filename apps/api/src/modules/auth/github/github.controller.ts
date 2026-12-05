@@ -55,6 +55,11 @@ interface FlowResponse {
   redirect(status: number, url: string): unknown;
 }
 
+/** Express may turn repeated query parameters into arrays/objects; OAuth treats them as absent. */
+function singleQueryValue(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
 /**
  * Converts the contract-shaped 429 of the JSON routes into a `Retry-After` header too, for
  * clients that do not read the body (same rule as the email-link routes).
@@ -105,8 +110,8 @@ export class GithubController {
     if (APP_PUBLIC_URL === undefined) return true;
     const requestHost = request.headers.host?.split(':')[0];
     if (requestHost === undefined) return true;
-    const canonicalName = new URL(this.appUrl()).host.split(':')[0];
-    return requestHost === canonicalName;
+    const canonicalName = new URL(this.appUrl()).host.split(':')[0] ?? '';
+    return requestHost.toLowerCase() === canonicalName.toLowerCase();
   }
 
   @Get()
@@ -128,15 +133,16 @@ export class GithubController {
     // serves the app on two hosts would otherwise set the nonce on one host and check it on
     // the other. A start on any other host is first moved to the canonical one — no state is
     // spent, no cookie is set — and only that second, same-host pass begins the real flow.
+    const nextValue = singleQueryValue(next);
     if (!this.isCanonicalHost(request)) {
-      const query = next ? `?next=${encodeURIComponent(next)}` : '';
+      const query = nextValue ? `?next=${encodeURIComponent(nextValue)}` : '';
       response.redirect(302, `${this.appUrl()}/api/auth/github${query}`);
       return;
     }
     const locale = requestLocale(request.headers['accept-language']);
     let flow;
     try {
-      flow = await this.service.startLogin(safeNextPath(next), locale, ip);
+      flow = await this.service.startLogin(safeNextPath(nextValue), locale, ip);
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         response.redirect(302, this.doneRedirect('auth.too_many_github_requests'));
@@ -173,8 +179,16 @@ export class GithubController {
     @Req() request: HeaderRequest,
     @Res() response: FlowResponse,
   ): Promise<void> {
-    const nonce = state ? parseOauthNonceCookie(request.headers.cookie, state) : undefined;
-    const result = await this.service.handleCallback({ code, state, error }, nonce);
+    const codeValue = singleQueryValue(code);
+    const stateValue = singleQueryValue(state);
+    const errorValue = singleQueryValue(error);
+    const nonce = stateValue
+      ? parseOauthNonceCookie(request.headers.cookie, stateValue)
+      : undefined;
+    const result = await this.service.handleCallback(
+      { code: codeValue, state: stateValue, error: errorValue },
+      nonce,
+    );
     response.setHeader('Set-Cookie', result.cookies);
     response.redirect(302, result.redirectUrl);
   }

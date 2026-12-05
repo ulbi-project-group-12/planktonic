@@ -64,6 +64,8 @@ describe('GithubLandingPage', () => {
   it.each([
     ['auth.github_state_invalid', 'interrupted or has expired'],
     ['auth.github_no_verified_email', 'primary email isn’t verified'],
+    ['auth.github_no_deliverable_email', 'can receive mail'],
+    ['auth.github_unlinked', 'unlinked'],
     ['auth.github_email_unverified', 'isn’t confirmed'],
     ['auth.github_unavailable', 'isn’t available'],
     ['auth.github_upstream', 'didn’t answer'],

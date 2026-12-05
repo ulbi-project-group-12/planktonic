@@ -89,7 +89,11 @@
       "noVerifiedEmail": "Your GitHub account’s primary email isn’t verified. Verify it in the GitHub settings, then try again.",
       "accountTaken": "This GitHub account is already linked to another user.",
       "tooMany": "Too many attempts. Try again a little later.",
-      "deactivated": "This account is deactivated."
+      "deactivated": "This account is deactivated.",
+      "noDeliverableEmail": "GitHub didn’t provide a verified email address that can receive mail. Make one of your verified addresses visible or add one in the GitHub settings, then try again.",
+      "cancelled": "GitHub linking was cancelled.",
+      "emailUnverified": "An account with this email already exists, but the address isn’t confirmed. Sign in with an email link first, then link GitHub.",
+      "unlinked": "This GitHub account was unlinked. Link it again explicitly if you want to use it."
     }
   }
 }

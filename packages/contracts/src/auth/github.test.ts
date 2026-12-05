@@ -96,6 +96,13 @@ describe('GithubOAuthErrorCodeSchema', () => {
     }
   });
 
+  it('documents the deliverable-email and cancelled outcomes of the redirect flow', () => {
+    expect(GithubOAuthErrorCodeSchema.parse('auth.github_no_deliverable_email')).toBe(
+      'auth.github_no_deliverable_email',
+    );
+    expect(GithubOAuthErrorCodeSchema.parse('auth.github_cancelled')).toBe('auth.github_cancelled');
+  });
+
   it('rejects a code the done page must not try to translate as a flow error', () => {
     expect(GithubOAuthErrorCodeSchema.safeParse('server.internal').success).toBe(false);
   });

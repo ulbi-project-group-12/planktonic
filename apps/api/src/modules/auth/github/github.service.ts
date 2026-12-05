@@ -15,7 +15,7 @@ import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.
 import { SessionIssuer } from '../session/session-issuer.js';
 import { GithubClient, GithubUpstreamError } from './github.client.js';
 import { GithubOAuthConnection } from './github.connection.js';
-import { GithubOAuthRepository } from './github.repository.js';
+import { GithubAccountTakenError, GithubOAuthRepository } from './github.repository.js';
 import {
   clearOauthNonceCookie,
   generateCodeVerifier,
@@ -35,6 +35,8 @@ const TICKET_TTL_MS = 120 * 1000;
 const LOGIN_DONE_PATH = '/login/github';
 /** Where a linking flow lands; the settings screen reads the fragment. */
 const LINK_DONE_PATH = '/settings/linked-accounts';
+/** State is generated as 32 random bytes in unpadded base64url; reject anything else before key/cookie use. */
+const OAUTH_STATE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 const MINUTE = 60_000;
 
@@ -152,29 +154,39 @@ export class GithubOAuthService {
     nonceCookie: string | undefined,
   ): Promise<CallbackResult> {
     const secure = this.secure();
+    // `state` is attacker-controlled input until it matches a server-side record. It is also
+    // the suffix of the nonce cookie's name, so malformed values are refused before they can
+    // become a Redis key or a Set-Cookie fragment.
+    const state =
+      params.state !== undefined && OAUTH_STATE_PATTERN.test(params.state)
+        ? params.state
+        : undefined;
     // A successful callback keeps the flow's cookie: the completion of the ticket still needs
     // the browser binding. A terminal failure clears it only after this browser proved ownership
     // of the state with the matching nonce; a repeated callback or a foreign browser must never
     // delete the cookie a live ticket still needs.
-    const clear = params.state ? [clearOauthNonceCookie(params.state, secure)] : [];
+    const clear = state ? [clearOauthNonceCookie(state, secure)] : [];
     const failure = (path: string, code: string, clearNonce = false): CallbackResult => ({
       redirectUrl: `${this.appUrl()}${path}#error=${code}`,
       cookies: clearNonce ? clear : [],
     });
 
-    // A declined or failed authorization comes back with `error` instead of `code`. The person
-    // simply did not sign in; there is nothing to explain, so they return quietly. The state is
-    // still consumed when present — the flow is over either way. A legitimate denial (the nonce
-    // matches, so this is the browser that started) keeps the validated return address, so an
-    // invited guest who declines GitHub still lands on the invitation after a password sign-in.
+    // A declined or failed authorization comes back with `error` instead of `code`. The state is
+    // still consumed when present — the flow is over either way. A login denial returns quietly
+    // (and a legitimate one, where the nonce matches, keeps the validated return address, so an
+    // invited guest who declines GitHub still lands on the invitation after a password sign-in).
+    // A link denial lands on the settings screen with a fragment it can explain.
     if (params.error !== undefined) {
-      const record = params.state ? await this.takeState(params.state) : null;
+      const record = state ? await this.takeState(state) : null;
       if (!record) {
         return { redirectUrl: `${this.appUrl()}/login`, cookies: [] };
       }
       const cookies = record.nonce === nonceCookie ? clear : [];
       if (record.mode === 'link') {
-        return { redirectUrl: `${this.appUrl()}${LINK_DONE_PATH}`, cookies };
+        return {
+          redirectUrl: `${this.appUrl()}${LINK_DONE_PATH}#error=auth.github_cancelled`,
+          cookies,
+        };
       }
       const continuation =
         record.nonce === nonceCookie && record.next
@@ -184,9 +196,9 @@ export class GithubOAuthService {
     }
 
     if (!this.client.isConfigured()) return failure(LOGIN_DONE_PATH, 'auth.github_unavailable');
-    if (!params.code || !params.state) return failure(LOGIN_DONE_PATH, 'auth.github_state_invalid');
+    if (!params.code || !state) return failure(LOGIN_DONE_PATH, 'auth.github_state_invalid');
 
-    const record = await this.takeState(params.state);
+    const record = await this.takeState(state);
     // A state that is unknown, spent or expired proves nothing about this browser: refuse.
     // A state whose nonce is not the browser's cookie is one started in *another* browser —
     // the login-CSRF case — and is refused with the same code (the tests of the ticket).
@@ -208,12 +220,17 @@ export class GithubOAuthService {
       throw error;
     }
 
-    // Only the primary address counts, and only when GitHub itself verifies it: a secondary
-    // verified address can belong to a mailbox the person controls loosely, while the primary
-    // is the account's identity. Unverified primary means GitHub proves nothing — refuse, even
-    // if some secondary row is verified.
+    // The primary address is the account's identity when it is a real mailbox. GitHub's
+    // privacy setting replaces it with an undeliverable `users.noreply.github.com` alias,
+    // though: such an address proves the GitHub account but cannot receive the email-link
+    // sign-in this product relies on. Then another GitHub-verified real address is used; if
+    // there is none, the flow refuses instead of creating an account nobody can recover.
     const primary = emails.find((row) => row.primary);
     if (!primary?.verified) return failure(donePath, 'auth.github_no_verified_email', true);
+    const identityEmail = isGithubNoreplyEmail(primary.email)
+      ? emails.find((row) => row.verified && !isGithubNoreplyEmail(row.email))
+      : primary;
+    if (!identityEmail) return failure(donePath, 'auth.github_no_deliverable_email', true);
 
     const providerAccountId = String(ghUser.id);
     // The finish can still fail after the identity resolved — a dead Redis cannot save the
@@ -227,18 +244,18 @@ export class GithubOAuthService {
           record.userId,
           providerAccountId,
           ghUser.login,
-          primary.email,
-          params.state,
+          identityEmail.email,
+          state,
           record.nonce,
         );
       }
       return await this.finishLogin(
         providerAccountId,
         ghUser,
-        primary.email,
+        identityEmail.email,
         record.next,
         record.locale,
-        params.state,
+        state,
         record.nonce,
       );
     } catch (error) {
@@ -269,6 +286,14 @@ export class GithubOAuthService {
     if (!data || parseOauthNonceCookie(cookieHeader, data.state) !== data.nonce) {
       throw apiError(400, 'auth.github_ticket_invalid', {
         message: 'The sign-in ticket is unknown, spent or expired',
+      });
+    }
+    // The callback checked the owner when it issued the ticket, but tickets live up to two
+    // minutes: revalidate before creating the row, so deactivation in between cannot even
+    // produce a useless session. A missing account fails closed with the same answer.
+    if (!(await this.repository.findActiveUserById(data.userId))) {
+      throw apiError(401, 'auth.unauthorized', {
+        message: 'The account is deactivated or no longer exists',
       });
     }
     const session = await this.sessionIssuer.issue(data.userId, userAgent, locale);
@@ -316,9 +341,9 @@ export class GithubOAuthService {
 
   /**
    * `DELETE /api/auth/linked-accounts/github`. With configured mail, unlinking does not lock
-   * the user out: a link is only ever created for a verified address, and a verified address
-   * has the email-link sign-in (UL-458) even when the account has no password. A deployment
-   * with disabled mail is the accepted residual risk of this rule.
+   * the user out: GitHub-created accounts use only verified deliverable addresses (noreply-only
+   * identities are refused), and such an address has the email-link sign-in (UL-458) even when
+   * the account has no password. A deployment with disabled mail is the accepted residual risk.
    */
   async unlinkGithub(userId: string): Promise<void> {
     if (!(await this.repository.deleteLink(userId))) {
@@ -385,13 +410,21 @@ export class GithubOAuthService {
       return this.signinRedirect(existing.id, next, state, nonce);
     }
 
-    const created = await this.repository.createUserWithLink({
-      name: deriveName(ghUser.login, ghUser.name, providerAccountId),
-      email,
-      locale,
-      providerAccountId,
-      providerLogin: ghUser.login,
-    });
+    let created: { id: string } | null;
+    try {
+      created = await this.repository.createUserWithLink({
+        name: deriveName(ghUser.login, ghUser.name, providerAccountId),
+        email,
+        locale,
+        providerAccountId,
+        providerLogin: ghUser.login,
+      });
+    } catch (error) {
+      // The user row itself uses ON CONFLICT, so the unique race that can still escape is the
+      // external-account insert: another person's deliberate link of the same GitHub account won.
+      if (error instanceof GithubAccountTakenError) return failure('auth.github_account_taken');
+      throw error;
+    }
     // The address belongs to a deactivated account: no sign-in, and nothing is created.
     if (!created) return failure('auth.unauthorized');
     return this.signinRedirect(created.id, next, state, nonce);
@@ -479,6 +512,11 @@ function toLinkedAccount(row: {
     email: row.email,
     linkedAt: row.createdAt.toISOString(),
   };
+}
+
+/** GitHub's privacy alias domain: verified by GitHub, but undeliverable as a mailbox. */
+function isGithubNoreplyEmail(email: string): boolean {
+  return email.toLowerCase().endsWith('@users.noreply.github.com');
 }
 
 /**

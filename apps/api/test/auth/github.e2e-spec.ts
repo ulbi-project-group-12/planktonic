@@ -59,6 +59,7 @@ const repository = {
   findLink: vi.fn(),
   findLinkWithUser: vi.fn(),
   findActiveUserByEmail: vi.fn(),
+  findActiveUserById: vi.fn(),
   createUserWithLink: vi.fn(),
   upsertLink: vi.fn(),
   autoLinkIfAbsent: vi.fn(),
@@ -130,6 +131,7 @@ beforeEach(() => {
   Object.values(repository).forEach((mock) => (mock as ReturnType<typeof vi.fn>).mockReset());
   repository.findLinkWithUser.mockResolvedValue(null);
   repository.findActiveUserByEmail.mockResolvedValue(null);
+  repository.findActiveUserById.mockResolvedValue({ id: 'new-user-id' });
   repository.createUserWithLink.mockResolvedValue({ id: 'new-user-id' });
   repository.findTombstone.mockResolvedValue(false);
   repository.autoLinkIfAbsent.mockResolvedValue({
@@ -314,6 +316,22 @@ describe('the full circle of a new user', () => {
         providerLogin: 'octocat',
       }),
     );
+  });
+});
+
+describe('malformed query input', () => {
+  it('ignores a repeated next parameter instead of failing the navigation with 500', async () => {
+    const response = await get('/api/auth/github?next=%2Fworkspaces&next=%2Fother');
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location') ?? '').toMatch(/^https:\/\/github\.com\//);
+  });
+
+  it('answers a repeated state parameter with the state error redirect, not 500', async () => {
+    const state = 'A'.repeat(43);
+    const response = await get(`/api/auth/github/callback?code=c&state=${state}&state=${state}`);
+
+    expectErrorRedirect(response, 'auth.github_state_invalid');
   });
 });
 

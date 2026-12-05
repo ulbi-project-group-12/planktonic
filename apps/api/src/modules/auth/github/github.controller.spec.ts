@@ -55,4 +55,16 @@ describe('GithubController.startLink canonical host protection', () => {
       expect.stringContaining('oauth_github_nonce_'),
     );
   });
+  it('treats DNS names in Host case-insensitively', async () => {
+    const { controller, startLink } = setup('https://app.example.com');
+
+    await controller.startLink(
+      user,
+      '127.0.0.1',
+      { headers: { host: 'APP.EXAMPLE.COM' } },
+      { setHeader: vi.fn(), redirect: vi.fn() },
+    );
+
+    expect(startLink).toHaveBeenCalledOnce();
+  });
 });
