@@ -14,6 +14,7 @@ import {
   setChannelDraft,
   useChannelClientMsgId,
   useComposerDraft,
+  usePendingChannelSends,
 } from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
 import { useSendMessage } from '../model/messages';
@@ -46,6 +47,8 @@ export function MessageComposer({
   const draft = useComposerDraft(channelId);
   const storedClientMsgId = useChannelClientMsgId(channelId);
   const send = useSendMessage(channelId);
+  const pendingSends = usePendingChannelSends(channelId);
+  const isSending = pendingSends.some((row) => row.status === 'pending');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const [focused, setFocused] = useState(false);
@@ -226,12 +229,12 @@ export function MessageComposer({
               size="l"
               className="w-10 px-0 desktop-s:w-auto desktop-s:px-4"
               disabled={sendDisabled}
-              loading={send.isPending}
-              aria-label={send.isPending ? t('sending') : t('send')}
+              loading={isSending}
+              aria-label={isSending ? t('sending') : t('send')}
             >
-              {!send.isPending && <Send className="inline" />}
+              {!isSending && <Send className="inline" />}
               <span className="hidden desktop-s:inline">
-                {send.isPending ? t('sending') : t('send')}
+                {isSending ? t('sending') : t('send')}
               </span>
             </Button>
           </div>

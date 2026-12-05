@@ -49,12 +49,22 @@ export const CHANNEL_MESSAGES_LIMIT = 50;
 /** How long the client waits for a message send before treating it as a timeout. */
 const SEND_TIMEOUT_MS = 5_000;
 
-/** Abort controllers for sends currently in flight, keyed by `clientMsgId`. */
-const sendControllers = new Map<string, AbortController>();
+interface SendHandle {
+  controller: AbortController;
+  reject: (error: Error) => void;
+}
+
+/** Handles for sends currently in flight, keyed by `clientMsgId`. */
+const sendHandles = new Map<string, SendHandle>();
 
 /** Aborts one in-flight send, if it is still pending. */
 export function abortSend(clientMsgId: string): void {
-  sendControllers.get(clientMsgId)?.abort();
+  const handle = sendHandles.get(clientMsgId);
+  if (!handle) return;
+  handle.controller.abort();
+  const cancelled = new Error('Send cancelled');
+  cancelled.name = 'AbortError';
+  handle.reject(cancelled);
 }
 
 const historyParams = { limit: String(CHANNEL_MESSAGES_LIMIT) } as const;
@@ -235,7 +245,11 @@ export function useSendMessage(channelId: string) {
           throw new TypeError('offline');
         }
         const controller = new AbortController();
-        sendControllers.set(variables.data.clientMsgId, controller);
+        let rejectRace: (error: Error) => void = () => undefined;
+        const cancellablePromise = new Promise<never>((_, reject) => {
+          rejectRace = reject;
+        });
+        sendHandles.set(variables.data.clientMsgId, { controller, reject: rejectRace });
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
         const sendPromise = messagesCreate(variables.channelId, variables.data, {
           signal: controller.signal,
@@ -243,6 +257,7 @@ export function useSendMessage(channelId: string) {
         try {
           return await Promise.race([
             sendPromise,
+            cancellablePromise,
             new Promise<never>((_, reject) => {
               timeoutId = setTimeout(() => {
                 controller.abort();
@@ -254,7 +269,7 @@ export function useSendMessage(channelId: string) {
           ]);
         } finally {
           clearTimeout(timeoutId);
-          sendControllers.delete(variables.data.clientMsgId);
+          sendHandles.delete(variables.data.clientMsgId);
           // The abandoned fetch may settle late (e.g. DevTools offline blocks abort);
           // swallow it so it does not become an unhandled rejection.
           sendPromise.catch(() => undefined);

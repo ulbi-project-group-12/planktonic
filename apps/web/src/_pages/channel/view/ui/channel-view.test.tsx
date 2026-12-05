@@ -1005,9 +1005,13 @@ describe('ChannelView', () => {
 
   it('cancels a pending row and removes it from the feed', async () => {
     const channel = await postChannel({ name: 'cancel' });
+    let releasePost = () => {};
+    const postHeld = new Promise<void>((resolve) => {
+      releasePost = resolve;
+    });
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, async () => {
-        await new Promise(() => {});
+        await postHeld;
         return HttpResponse.json({ statusCode: 201 });
       }),
     );
@@ -1024,13 +1028,17 @@ describe('ChannelView', () => {
       expect(row.closest('article')).toHaveTextContent(/Sending/);
     });
 
-    await user.click(within(row.closest('article')!).getByRole('button', { name: 'Cancel' }));
-
-    await waitFor(() => {
-      expect(within(list).queryByText('Cancel me')).not.toBeInTheDocument();
-      const sendButton = screen.getByRole('button', { name: 'Send' });
-      expect(sendButton).not.toHaveAttribute('data-loading');
+    const cancelButton = within(row.closest('article')!).getByRole('button', { name: 'Cancel' });
+    act(() => {
+      fireEvent.click(cancelButton);
     });
+
+    // The row and the composer loading state must disappear in the same synchronous update.
+    expect(within(list).queryByText('Cancel me')).not.toBeInTheDocument();
+    const sendButton = screen.getByRole('button', { name: 'Send' });
+    expect(sendButton).toBeInTheDocument();
+    expect(sendButton).not.toHaveAttribute('data-loading');
+    releasePost();
   });
 
   it('fails immediately when the browser reports it is offline', async () => {

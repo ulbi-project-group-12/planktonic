@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { waitFor } from '@testing-library/react';
+import { describe, expect, it, vi, type Mock } from 'vitest';
+import { act, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createElement } from 'react';
 import { MESSAGE_NEW_EVENT, type MessageResponse } from '@app/contracts';
@@ -12,9 +12,22 @@ import {
   useSendMessage,
   type ChannelFeedPage,
 } from './messages';
-import { createQueryClient, getMessagesListQueryKey, type AppSocket } from '@/shared/api';
+import {
+  createQueryClient,
+  getMessagesListQueryKey,
+  messagesCreate,
+  type AppSocket,
+} from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+
+vi.mock('@/shared/api', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/shared/api')>();
+  return {
+    ...original,
+    messagesCreate: vi.fn(original.messagesCreate),
+  };
+});
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const OTHER_CHANNEL = '00000000-0000-7000-8000-000000000002';
@@ -460,6 +473,63 @@ describe('useSendMessage', () => {
     await waitFor(() => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
     });
+  });
+
+  it('does not resurrect a message when a cancelled send completes late', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), page([msg(1)]));
+
+    let resolvePost: (value: MessageResponse) => void = () => undefined;
+    const postHeld = new Promise<MessageResponse>((resolve) => {
+      resolvePost = resolve;
+    });
+
+    let createPromise: Promise<MessageResponse> | undefined;
+    const createCompleted = vi.fn();
+    const mockCreate = messagesCreate as Mock<
+      (channelId: string, body: { clientMsgId: string; body: string }) => Promise<MessageResponse>
+    >;
+    mockCreate.mockImplementation(async (_channelId, body) => {
+      createPromise = postHeld.then((result) => {
+        createCompleted();
+        return { ...result, body: body.body, clientMsgId: body.clientMsgId };
+      });
+      return createPromise;
+    });
+
+    renderWithApi(createElement(SendProbe), { queryClient });
+
+    const promise = send
+      ?.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+      })
+      .catch(() => undefined);
+
+    await waitFor(() => {
+      const data = queryClient.getQueryData<ChannelFeedPage>(queryKey());
+      expect(data?.outgoing).toHaveLength(1);
+      expect(data?.outgoing[0]?.status).toBe('pending');
+    });
+
+    removeOutgoingMessage(queryClient, CHANNEL, msg(2).clientMsgId);
+    expect(queryClient.getQueryData<ChannelFeedPage>(queryKey())?.outgoing).toHaveLength(0);
+
+    try {
+      resolvePost(msg(2));
+      await act(async () => {
+        await createPromise;
+      });
+    } finally {
+      resolvePost(msg(2));
+    }
+
+    const data = queryClient.getQueryData<ChannelFeedPage>(queryKey());
+    expect(data?.messages.map((message) => message.seq)).toEqual(['1']);
+    expect(data?.outgoing).toHaveLength(0);
+    expect(createCompleted).toHaveBeenCalledTimes(1);
+
+    await promise;
   });
 });
 
