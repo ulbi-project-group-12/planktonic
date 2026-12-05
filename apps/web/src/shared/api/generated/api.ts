@@ -2147,7 +2147,7 @@ export const getAuthUnlinkGithubUrl = () => {
 };
 
 /**
- * Never locks the user out: linking requires a verified address, and a verified address always signs in with an email link even without a password.
+ * With configured mail this cannot lock the user out: linking requires a verified address, and a verified address signs in with an email link even without a password.
  * @summary Unlink the GitHub account
  */
 export const authUnlinkGithub = async (
@@ -2194,7 +2194,7 @@ export type AuthUnlinkGithubMutationResult = NonNullable<
 export type AuthUnlinkGithubMutationError = ErrorType<AuthUnlinkGithub404>;
 
 /**
- * Never locks the user out: linking requires a verified address, and a verified address always signs in with an email link even without a password.
+ * With configured mail this cannot lock the user out: linking requires a verified address, and a verified address signs in with an email link even without a password.
  * @summary Unlink the GitHub account
  */
 export const useAuthUnlinkGithub = <TError = ErrorType<AuthUnlinkGithub404>, TContext = unknown>(

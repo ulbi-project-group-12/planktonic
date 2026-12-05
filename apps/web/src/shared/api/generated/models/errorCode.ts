@@ -60,6 +60,7 @@ export const ErrorCode = {
   authgithub_no_verified_email: 'auth.github_no_verified_email',
   authgithub_email_unverified: 'auth.github_email_unverified',
   authgithub_ticket_invalid: 'auth.github_ticket_invalid',
+  authgithub_unlinked: 'auth.github_unlinked',
   authgithub_account_taken: 'auth.github_account_taken',
   authaccount_not_linked: 'auth.account_not_linked',
   authtoo_many_github_requests: 'auth.too_many_github_requests',
