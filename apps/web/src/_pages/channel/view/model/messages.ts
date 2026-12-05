@@ -36,7 +36,7 @@ import {
   hasPendingChannelSend,
   removePendingChannelSend,
 } from './composer-drafts';
-import { classifySendError } from './outgoing-messages';
+import { classifySendError, keyOf } from './outgoing-messages';
 
 /** Number of messages requested for one page. */
 export const CHANNEL_MESSAGES_LIMIT = 50;
@@ -251,6 +251,25 @@ function refetchMessages(queryClient: QueryClient, channelId: string): void {
     .then(() => queryClient.invalidateQueries({ queryKey }));
 }
 
+/** Whether the cache contains the exact canonical message (id, authorId and clientMsgId). */
+function isExactMessageInCache(
+  queryClient: QueryClient,
+  queryKey: ReturnType<typeof messagesQueryKey>,
+  message: MessageResponse,
+): boolean {
+  const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+  if (!data) return false;
+  const key = keyOf(message.clientMsgId);
+  return data.pages.some((page) =>
+    page.messages.some(
+      (item) =>
+        item.id === message.id &&
+        item.authorId === message.authorId &&
+        keyOf(item.clientMsgId) === key,
+    ),
+  );
+}
+
 /**
  * Puts one confirmed message (a live `message:new` or the sender's own 201) into the newest-page
  * cache. A seq above a gap means something before it never reached this client (an event lost on
@@ -258,13 +277,17 @@ function refetchMessages(queryClient: QueryClient, channelId: string): void {
  * page is refetched so the hole does not stay until a reload. Without a cached page there is
  * nothing to patch, so the page is read. A confirmation under a key this client is still sending
  * also settles that outgoing row, so a lost POST answer never leaves a ghost "sending" row.
+ *
+ * Returns `true` when the exact canonical message is reachable in the committed cache. An own
+ * send that got dropped from a full single newest page returns `false` and resets the feed so the
+ * canonical copy can be loaded and confirmed safely.
  */
 function applyMessage(
   queryClient: QueryClient,
   channelId: string,
   message: MessageResponse,
   currentUserId: string | undefined,
-): void {
+): boolean {
   // An own send confirmed by the broadcast (its POST answer was lost) must not vanish: the row
   // leaves the backup store only together with the canonical copy becoming reachable.
   // The key alone is not enough: another author could reuse the same clientMsgId, so an own send
@@ -278,12 +301,12 @@ function applyMessage(
   // the latest page, exactly like its POST answer would have.
   if (isViewingHistory(data)) {
     if (ownSend) returnToLatestMessages(queryClient, channelId);
-    return;
+    return false;
   }
   const page = data?.pages[0];
   if (!page) {
     refetchMessages(queryClient, channelId);
-    return;
+    return false;
   }
   const oldest = page.messages[0];
   const state = queryClient.getQueryState(queryKey);
@@ -302,15 +325,25 @@ function applyMessage(
         pages: [insertMessage(newestPage, message, keepBoundary), ...current.pages.slice(1)],
       };
     });
-    if (message.authorId === currentUserId) {
+    const committed = isExactMessageInCache(queryClient, queryKey, message);
+    if (committed && message.authorId === currentUserId) {
       confirmPendingChannelSend(channelId, message.clientMsgId);
+    } else if (ownSend) {
+      // The own confirmed message fell outside the loaded window: bring the reader back to the
+      // newest page so the canonical copy becomes visible before the outgoing reserve is removed.
+      returnToLatestMessages(queryClient, channelId);
     }
-  } else if (ownSend) {
+    if (gap) refetchMessages(queryClient, channelId);
+    return committed;
+  }
+
+  if (ownSend) {
     // The own confirmed message fell outside the loaded window: bring the reader back to the
     // newest page so the canonical copy becomes visible before the outgoing reserve is removed.
     returnToLatestMessages(queryClient, channelId);
   }
   if (gap) refetchMessages(queryClient, channelId);
+  return false;
 }
 
 /**
@@ -550,19 +583,17 @@ export function useSendMessage(_channelId: string) {
         // A POST ACK is always the current user's own message, so authorId is a reliable fallback
         // when the auth query has not resolved yet (tests render SendProbe without waiting for me).
         const currentUserId = me.data?.id ?? message.authorId;
+        let committed = false;
         if (isViewingHistory(data)) {
           returnToLatestMessages(queryClient, variables.channelId);
         } else {
-          applyMessage(queryClient, variables.channelId, message, currentUserId);
+          committed = applyMessage(queryClient, variables.channelId, message, currentUserId);
         }
-        // The outgoing row is removed only once the canonical copy is visible in the committed
-        // query cache: either applyMessage inserted it, or the reset/refetch above will bring it
-        // and the post-commit effect in useChannelMessages will confirm it (UL-193).
-        const hasCanonical = queryClient
-          .getQueryData<ChannelMessagesData>(queryKey)
-          ?.pages.some((page) =>
-            page.messages.some((item) => item.clientMsgId === message.clientMsgId),
-          );
+        // The outgoing row is removed only once the exact canonical copy is visible in the
+        // committed query cache: either applyMessage inserted it, or the reset/refetch above will
+        // bring it and the post-commit effect in useChannelMessages will confirm it (UL-193).
+        // The key alone is not enough: another author could reuse the same clientMsgId.
+        const hasCanonical = committed || isExactMessageInCache(queryClient, queryKey, message);
         if (hasCanonical) {
           confirmPendingChannelSend(variables.channelId, message.clientMsgId);
         }

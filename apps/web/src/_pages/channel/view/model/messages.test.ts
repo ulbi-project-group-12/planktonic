@@ -38,6 +38,9 @@ vi.mock('@/shared/api', async (importOriginal) => {
   return {
     ...original,
     messagesCreate: vi.fn(original.messagesCreate),
+    useAuthMe: vi.fn(
+      () => ({ data: undefined }) as unknown as ReturnType<typeof original.useAuthMe>,
+    ),
   };
 });
 
@@ -262,6 +265,38 @@ describe('applyMessageNewEvent', () => {
     // the latest page so the message will be loaded and the row can be confirmed.
     expect(probe.result.current).toHaveLength(1);
     expect(queryClient.getQueryData(queryKey())).toBeUndefined();
+  });
+
+  it('does not confirm an own live message dropped from a full single newest page', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({
+        messages: Array.from({ length: CHANNEL_MESSAGES_LIMIT }, (_, index) => msg(index + 2)),
+        hasMore: false,
+      }),
+    );
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(1).clientMsgId,
+        body: msg(1).body,
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    const probe = pendingSendsProbe();
+    const confirm = vi.spyOn(composerDrafts, 'confirmPendingChannelSend');
+
+    act(() => {
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(1) }, AUTHOR);
+    });
+
+    // The canonical seq=1 was truncated from the full page; the pending row must survive and the
+    // feed must reset so the canonical copy can be loaded and confirmed safely (UL-193).
+    expect(probe.result.current).toHaveLength(1);
+    expect(queryClient.getQueryData(queryKey())).toBeUndefined();
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 
   it('ignores other channels and invalid payloads', () => {
@@ -1295,6 +1330,50 @@ describe('useSendMessage', () => {
     await waitFor(() => {
       expect(queryClient.getQueryState(queryKey())?.status).toBe('error');
     });
+    expect(probe.result.current).toHaveLength(1);
+  });
+
+  it('does not confirm from a foreign cached message with the same clientMsgId', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    // A full newest page where someone else's message at the edge reused our pending key.
+    const reusedKey = msg(1).clientMsgId;
+    const foreignAtEdge = msg(CHANNEL_MESSAGES_LIMIT + 2, {
+      authorId: OTHER_AUTHOR,
+      clientMsgId: reusedKey,
+    });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({
+        messages: [
+          ...Array.from({ length: CHANNEL_MESSAGES_LIMIT }, (_, index) => msg(index + 2)),
+          foreignAtEdge,
+        ],
+        hasMore: false,
+      }),
+    );
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: reusedKey,
+        body: 'own',
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json(msg(1, { clientMsgId: reusedKey }), { status: 201 }),
+      ),
+    );
+    const probe = pendingSendsProbe();
+    renderWithApi(createElement(SendProbe), { queryClient });
+
+    await send?.mutateAsync({
+      channelId: CHANNEL,
+      data: { clientMsgId: reusedKey, body: 'own' },
+    });
+
+    // The exact own canonical was truncated from the full page, and the foreign message with the
+    // same clientMsgId must not confirm the pending row (UL-193).
     expect(probe.result.current).toHaveLength(1);
   });
 });

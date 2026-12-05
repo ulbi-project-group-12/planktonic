@@ -1774,10 +1774,10 @@ describe('ChannelView', () => {
     await waitFor(() => {
       expect(queryClient.getQueryState(messagesQueryKey(channel.id))?.status).toBe('error');
     });
-    const row = screen.getByText('below boundary');
+    const row = await screen.findByText('below boundary');
     const article = row.closest('article');
     expect(article).not.toBeNull();
-    expect(within(article!).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(await within(article!).findByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     restoreLayout();
   });
 
