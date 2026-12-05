@@ -1,0 +1,160 @@
+import { act, waitFor } from '@testing-library/react';
+import { HttpResponse, http } from 'msw';
+import { createElement } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import type { MessageResponse } from '@app/contracts';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
+import { type MessageEditing, useMessageEditing } from './message-editing';
+import { fetchLatestMessage } from './messages';
+
+vi.mock('./messages', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./messages')>()),
+  fetchLatestMessage: vi.fn(),
+}));
+
+const CHANNEL = '00000000-0000-7000-8000-000000000001';
+const OTHER_CHANNEL = '00000000-0000-7000-8000-000000000002';
+
+function message(channelId: string, n: number, overrides: Partial<MessageResponse> = {}) {
+  return {
+    id: `10000000-0000-7000-8000-00000000000${String(n)}`,
+    seq: String(n),
+    channelId,
+    authorId: '00000000-0000-7000-8000-000000000003',
+    clientMsgId: `20000000-0000-7000-8000-00000000000${String(n)}`,
+    body: 'before',
+    createdAt: '2026-11-18T10:00:00.000Z',
+    version: 1,
+    editedAt: null,
+    ...overrides,
+  } satisfies MessageResponse;
+}
+
+const MESSAGE = message(CHANNEL, 1);
+
+const conflict = () =>
+  HttpResponse.json(
+    { statusCode: 409, code: 'message.version_conflict', message: 'Conflict', error: 'Conflict' },
+    { status: 409 },
+  );
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+let editing: MessageEditing | undefined;
+function Probe({ channelId }: { channelId: string }) {
+  editing = useMessageEditing(channelId);
+  return null;
+}
+
+describe('useMessageEditing', () => {
+  it('keeps the newest stored version when reads of it answer out of order', async () => {
+    // The first read answers with version 2 after the second one answered with version 3.
+    const first = deferred<MessageResponse | null>();
+    const second = deferred<MessageResponse | null>();
+    vi.mocked(fetchLatestMessage)
+      .mockReset()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    server.use(http.patch(`*/api/channels/${CHANNEL}/messages/${MESSAGE.id}`, conflict));
+    renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+
+    act(() => {
+      editing?.start(MESSAGE);
+    });
+    act(() => {
+      editing?.save();
+    });
+    await waitFor(() => {
+      expect(fetchLatestMessage).toHaveBeenCalledTimes(1);
+    });
+    act(() => {
+      editing?.save();
+    });
+    await waitFor(() => {
+      expect(fetchLatestMessage).toHaveBeenCalledTimes(2);
+    });
+
+    await act(async () => {
+      second.resolve({ ...MESSAGE, body: 'third', version: 3 });
+      await second.promise;
+    });
+    expect(editing?.draft?.latest).toEqual({ body: 'third', version: 3 });
+
+    // The hook subscribed to the first read before this test awaits it, so once the await returns
+    // inside `act`, the late answer has been handled and its state update flushed.
+    await act(async () => {
+      first.resolve({ ...MESSAGE, body: 'second', version: 2 });
+      await first.promise;
+    });
+    expect(editing?.draft?.latest).toEqual({ body: 'third', version: 3 });
+    expect(editing?.draft?.latestStatus).toBe('idle');
+    // Reading never moves the base version: only saving over the latest does.
+    expect(editing?.draft?.version).toBe(1);
+  });
+
+  it.each(['first', 'second'] as const)(
+    'applies each pending save to its own session when the %s one answers first',
+    async (answersFirst) => {
+      vi.mocked(fetchLatestMessage).mockReset().mockResolvedValue(null);
+      const a = MESSAGE;
+      const b = message(OTHER_CHANNEL, 2);
+      const gates = { [a.id]: deferred<undefined>(), [b.id]: deferred<undefined>() };
+      server.use(
+        http.patch<{ messageId: string }>(
+          '*/api/channels/:channelId/messages/:messageId',
+          async ({ params }) => {
+            await gates[params.messageId]?.promise;
+            const saved = params.messageId === a.id ? a : b;
+            return HttpResponse.json({ ...saved, body: 'saved', version: 2 });
+          },
+        ),
+      );
+      const view = renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+
+      // A save is pending in the first channel when the user opens the second and saves there.
+      act(() => {
+        editing?.start(a);
+      });
+      act(() => {
+        editing?.save();
+      });
+      view.rerender(createElement(Probe, { channelId: OTHER_CHANNEL }));
+      expect(editing?.draft).toBeNull();
+      act(() => {
+        editing?.start(b);
+      });
+      act(() => {
+        editing?.setText('typed in b');
+      });
+      act(() => {
+        editing?.save();
+      });
+
+      const [early, late] = answersFirst === 'first' ? [a, b] : [b, a];
+      await act(async () => {
+        gates[early.id]?.resolve(undefined);
+        await waitFor(() => {
+          expect(view.queryClient.isMutating()).toBe(1);
+        });
+      });
+      // The first channel's answer never closes the second channel's draft.
+      expect(editing?.draft?.messageId).toBe(early === a ? b.id : undefined);
+      if (early === a) expect(editing?.draft?.text).toBe('typed in b');
+
+      await act(async () => {
+        gates[late.id]?.resolve(undefined);
+        await waitFor(() => {
+          expect(view.queryClient.isMutating()).toBe(0);
+        });
+      });
+      expect(editing?.draft).toBeNull();
+    },
+  );
+});

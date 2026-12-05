@@ -1,17 +1,19 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown } from 'lucide-react';
+import { ArrowDown, Pencil } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { MessageRow } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useAuthMe } from '@/shared/api';
 import { Button, Skeleton, Spinner, Typography } from '@/shared/ui';
+import { useMessageEditing } from '../model/message-editing';
 import {
   returnToLatestMessages,
   useChannelMessages,
   useLiveChannelMessages,
 } from '../model/messages';
+import { MessageEditor } from './message-editor';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
@@ -63,6 +65,11 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   useLiveChannelMessages(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
   const me = useAuthMe();
+  // The inline edit lives here, not in the editor: the virtual list unmounts rows scrolled out of
+  // view and the feed may pass through its error state, and neither may lose the draft or the
+  // outcome of a save. Switching channels leaves the draft behind.
+  const editing = useMessageEditing(channelId);
+  const editingId = editing.draft?.messageId;
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const readingPositionRef = useRef<ReadingPosition | undefined>(undefined);
@@ -292,16 +299,49 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
         }}
         itemContent={(_, message) => (
           <div className="py-0.5">
-            <MessageRow
-              message={message}
-              tabIndex={-1}
-              className="focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
-              authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
-              isOwnMessage={message.authorId === me.data?.id}
-            />
+            {editingId === message.id ? (
+              <div className="px-3 py-2">
+                <MessageEditor editing={editing} />
+              </div>
+            ) : (
+              <MessageRow
+                message={message}
+                tabIndex={-1}
+                className="focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
+                authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
+                isOwnMessage={message.authorId === me.data?.id}
+                actions={[
+                  {
+                    id: 'edit',
+                    label: t('editAction'),
+                    icon: <Pencil className="size-3.5 text-fg-muted" />,
+                    visible: ({ isOwnMessage }) => isOwnMessage,
+                    // One draft at a time: another message's unsaved text is never replaced.
+                    disabled: editingId !== undefined,
+                    onSelect: () => {
+                      editing.start(message);
+                    },
+                  },
+                ]}
+                timeAccessories={
+                  message.editedAt !== null ? (
+                    <Typography as="span" size="caption" color="text-muted">
+                      {t('edited')}
+                    </Typography>
+                  ) : null
+                }
+              />
+            )}
           </div>
         )}
       />
+      {editingId !== undefined &&
+      !messages.data.messages.some((message) => message.id === editingId) ? (
+        // The edited message left the loaded pages: the draft stays editable below the feed.
+        <div className="border-t border-line px-3 py-2">
+          <MessageEditor editing={editing} />
+        </div>
+      ) : null}
       {messages.isFetchingNextPage ||
       messages.isFetchNextPageError ||
       (fitsViewport && hasNextPage) ? (

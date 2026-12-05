@@ -139,6 +139,7 @@ export {
   ListInvitesResponseSchema,
 } from './invite.js';
 export {
+  ChannelMessageParams,
   ChannelMessagesParams,
   ClientMsgId,
   CreateMessageBody,
@@ -149,6 +150,7 @@ export {
   MESSAGES_PAGE_LIMIT,
   MessageResponse,
   MessageSeq,
+  UpdateMessageBody,
 } from './message.js';
 export {
   applyCatchUp,

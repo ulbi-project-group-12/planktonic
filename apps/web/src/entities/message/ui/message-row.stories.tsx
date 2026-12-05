@@ -136,6 +136,14 @@ export const Long: Story = {
   },
 };
 
+export const Edited: Story = {
+  args: {
+    isOwnMessage: true,
+    authorName: 'Ada',
+    timeAccessories: <span className="text-caption text-fg-muted">edited</span>,
+  },
+};
+
 export const EmptyMenu: Story = {
   args: {
     actions: [],

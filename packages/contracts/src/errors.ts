@@ -98,6 +98,9 @@ export const ERROR_MESSAGES = {
 
   'message.client_msg_id_reused': 'clientMsgId was already used in another channel',
   'message.send_forbidden': 'Message sending forbidden',
+  'message.not_found': 'Message not found',
+  'message.edit_forbidden': 'Message editing forbidden',
+  'message.version_conflict': 'The message has been edited by someone else',
 
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',

@@ -82,6 +82,8 @@ function msg(seq: number, body: string): MessageResponse {
     clientMsgId: `01900000-0000-7000-9000-${tag}`,
     body,
     createdAt: '2026-11-18T12:00:00.000Z',
+    version: 1,
+    editedAt: null,
   };
 }
 

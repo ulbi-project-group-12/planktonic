@@ -6,6 +6,8 @@ import { type MessageRow, MessagesRepository } from './messages.repository.js';
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const AUTHOR = '00000000-0000-7000-8000-000000000002';
 const KEY = '019a8f00-0000-7000-8000-000000000004';
+const WORKSPACE = '00000000-0000-7000-8000-000000000010';
+const PROJECT = '00000000-0000-7000-8000-000000000011';
 
 const row: MessageRow = {
   id: '00000000-0000-7000-8000-000000000003',
@@ -15,6 +17,8 @@ const row: MessageRow = {
   clientMsgId: KEY,
   body: 'hello',
   createdAt: new Date('2026-11-18T10:00:00.000Z'),
+  editedAt: null,
+  version: 1,
 };
 
 const uniqueViolation = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
@@ -25,6 +29,32 @@ const uniqueViolation = new Prisma.PrismaClientKnownRequestError('Unique constra
 function setup(findUnique: ReturnType<typeof vi.fn>, $transaction: ReturnType<typeof vi.fn>) {
   const prisma = { message: { findUnique }, $transaction } as unknown as PrismaService;
   return new MessagesRepository(prisma);
+}
+
+/** Mocks `$queryRaw` to return queued responses in order. */
+function mockQueryRaw(responses: unknown[]) {
+  let index = 0;
+  return () => Promise.resolve(responses[index++] ?? []);
+}
+
+/** Facts for a PUBLIC channel where the author can send. */
+const publicChannelFacts = [
+  [
+    {
+      id: CHANNEL,
+      type: 'PUBLIC',
+      workspace_id: WORKSPACE,
+      project_id: PROJECT,
+      archived_at: null,
+    },
+  ],
+  [{ deactivated_at: null }],
+  [{ user_id: AUTHOR.toLowerCase(), role: 'MEMBER' }],
+  [{ role: 'MEMBER' }],
+];
+
+function canSend() {
+  return true;
 }
 
 describe('MessagesRepository.create', () => {
@@ -69,5 +99,162 @@ describe('MessagesRepository.create', () => {
       failure,
     );
     expect(findUnique).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MessagesRepository.update', () => {
+  const allowed = { canRead: () => true, canSend };
+  const updatedRow: MessageRow = {
+    ...row,
+    body: 'edited',
+    version: 2,
+    editedAt: new Date('2026-11-18T12:00:00.000Z'),
+  };
+
+  function mockTransaction(
+    updateManyResult: { count: number },
+    currentRow: MessageRow | null,
+  ): ReturnType<typeof vi.fn> {
+    return vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      const updateMany = vi.fn().mockResolvedValue(updateManyResult);
+      const findUnique = vi.fn().mockResolvedValue(currentRow);
+      const tx = {
+        $queryRaw: mockQueryRaw(publicChannelFacts),
+        message: { updateMany, findUnique },
+      };
+      return callback(tx);
+    });
+  }
+
+  it('returns the updated row when the conditional update matches', async () => {
+    const repository = setup(vi.fn(), mockTransaction({ count: 1 }, updatedRow));
+
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toEqual(
+      updatedRow,
+    );
+  });
+
+  it('passes the atomic update fields and increments the version', async () => {
+    let capturedTx:
+      | {
+          $queryRaw: ReturnType<typeof vi.fn>;
+          message: { updateMany: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
+        }
+      | undefined;
+    const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+      const findUnique = vi.fn().mockResolvedValue(updatedRow);
+      capturedTx = {
+        $queryRaw: vi.fn().mockImplementation(mockQueryRaw(publicChannelFacts)),
+        message: { updateMany, findUnique },
+      };
+      return callback(capturedTx);
+    });
+    const repository = setup(vi.fn(), $transaction);
+
+    await repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed);
+    expect(capturedTx?.message.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: row.id,
+        channelId: CHANNEL,
+        authorId: AUTHOR.toLowerCase(),
+        version: 1,
+      },
+      data: {
+        body: 'edited',
+        bodyText: 'edited',
+        editedAt: expect.any(Date) as Date,
+        version: { increment: 1 },
+      },
+    });
+  });
+
+  it('returns not_found when the channel does not exist', async () => {
+    const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      const tx = {
+        $queryRaw: mockQueryRaw([[]]),
+        message: { updateMany: vi.fn(), findUnique: vi.fn() },
+      };
+      return callback(tx);
+    });
+    const repository = setup(vi.fn(), $transaction);
+
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
+      'not_found',
+    );
+  });
+
+  function lockedFactsOnly() {
+    const updateMany = vi.fn();
+    const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      const tx = {
+        $queryRaw: mockQueryRaw(publicChannelFacts),
+        message: { updateMany, findUnique: vi.fn() },
+      };
+      return callback(tx);
+    });
+    return { repository: setup(vi.fn(), $transaction), updateMany };
+  }
+
+  it('returns forbidden when the channel is readable but refuses writes', async () => {
+    const { repository, updateMany } = lockedFactsOnly();
+
+    await expect(
+      repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, {
+        canRead: () => true,
+        canSend: () => false,
+      }),
+    ).resolves.toBe('forbidden');
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('returns not_found when read access was lost before the locked re-check', async () => {
+    const { repository, updateMany } = lockedFactsOnly();
+
+    await expect(
+      repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, {
+        canRead: () => false,
+        canSend: () => false,
+      }),
+    ).resolves.toBe('not_found');
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('returns not_found when the message does not exist', async () => {
+    const repository = setup(vi.fn(), mockTransaction({ count: 0 }, null));
+
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
+      'not_found',
+    );
+  });
+
+  it('returns not_found when the message belongs to another channel', async () => {
+    const repository = setup(
+      vi.fn(),
+      mockTransaction({ count: 0 }, { ...row, channelId: '00000000-0000-7000-8000-000000000099' }),
+    );
+
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
+      'not_found',
+    );
+  });
+
+  it('returns forbidden when the message belongs to another author', async () => {
+    const repository = setup(
+      vi.fn(),
+      mockTransaction({ count: 0 }, { ...row, authorId: '00000000-0000-7000-8000-000000000009' }),
+    );
+
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
+      'forbidden',
+    );
+  });
+
+  it('returns conflict when the author matches but the version does not', async () => {
+    const repository = setup(vi.fn(), mockTransaction({ count: 0 }, { ...row, version: 2 }));
+
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
+      'conflict',
+    );
   });
 });

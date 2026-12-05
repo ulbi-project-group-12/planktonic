@@ -12,6 +12,7 @@ import {
   messagesQueryKey,
   subscribeToChannelMessages,
   useChannelMessages,
+  useEditMessage,
   useSendMessage,
 } from './messages';
 import { createQueryClient, type MessagesList200, type AppSocket } from '@/shared/api';
@@ -32,6 +33,8 @@ function msg(seq: number, overrides: Partial<MessageResponse> = {}): MessageResp
     clientMsgId: `20000000-0000-7000-8000-${n}`,
     body: `message ${String(seq)}`,
     createdAt: '2026-11-18T10:00:00.000Z',
+    version: 1,
+    editedAt: null,
     ...overrides,
   };
 }
@@ -538,6 +541,138 @@ describe('useSendMessage', () => {
 
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages.map((message) => message.seq)).toEqual(['1', '3']);
+    await waitFor(() => {
+      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
+    });
+  });
+});
+
+describe('useEditMessage', () => {
+  let edit: ReturnType<typeof useEditMessage> | undefined;
+  function EditProbe() {
+    edit = useEditMessage();
+    return null;
+  }
+
+  async function editAnswered(answer: MessageResponse, cached: MessageResponse[]) {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: cached, hasMore: true }));
+    const reads = vi.fn(() => HttpResponse.json({ messages: cached, hasMore: true }));
+    server.use(
+      http.patch(`*/api/channels/${CHANNEL}/messages/${answer.id}`, () =>
+        HttpResponse.json(answer),
+      ),
+      http.get(`*/api/channels/${CHANNEL}/messages`, reads),
+    );
+    renderWithApi(createElement(EditProbe), { queryClient });
+    await edit?.mutateAsync({
+      channelId: CHANNEL,
+      messageId: answer.id,
+      data: { body: answer.body, version: answer.version - 1 },
+    });
+    return { queryClient, reads };
+  }
+
+  it('replaces only the edited message in the cached page without an extra GET', async () => {
+    const [a, b] = [msg(1), msg(2)];
+    const answer = { ...a, body: 'edited', version: 2, editedAt: '2026-11-18T12:00:00.000Z' };
+    const { queryClient, reads } = await editAnswered(answer, [a, b]);
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toEqual([answer, b]);
+    expect(page?.hasMore).toBe(true);
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it('leaves the page unchanged when the edited message is not in the cache', async () => {
+    const answer = { ...msg(99), body: 'edited', version: 2, editedAt: '2026-11-18T12:00:00.000Z' };
+    const { queryClient } = await editAnswered(answer, [msg(1), msg(2)]);
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((m) => m.seq)).toEqual(['1', '2']);
+  });
+
+  it('keeps a live message that arrived while a cancelled read was in flight', async () => {
+    const [a, b] = [msg(1), msg(2)];
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [a, b], hasMore: false }));
+    let releaseRead: () => void = () => undefined;
+    const readStarted = new Promise<void>((started) => {
+      server.use(
+        http.get(`*/api/channels/${CHANNEL}/messages`, async () => {
+          started();
+          await new Promise<void>((release) => {
+            releaseRead = release;
+          });
+          return HttpResponse.json({ messages: [a, b], hasMore: false });
+        }),
+      );
+    });
+    const answer = { ...a, body: 'edited', version: 2, editedAt: '2026-11-18T12:00:00.000Z' };
+    server.use(
+      http.patch(`*/api/channels/${CHANNEL}/messages/${a.id}`, () => HttpResponse.json(answer)),
+    );
+    renderWithApi(createElement(EditProbe), { queryClient });
+
+    // A background read starts, then seq 3 arrives live while it is still in flight.
+    queryClient
+      .infiniteQuery({
+        queryKey: queryKey(),
+        initialPageParam: null,
+        staleTime: 0,
+        queryFn: async ({ signal }) =>
+          (
+            await fetch(`http://api.example.invalid/api/channels/${CHANNEL}/messages`, { signal })
+          ).json() as Promise<MessagesList200>,
+      })
+      // The edit cancels this read.
+      .catch(() => undefined);
+    await readStarted;
+    applyMessageNewEvent(queryClient, CHANNEL, { message: msg(3) });
+
+    await act(async () => {
+      await edit?.mutateAsync({
+        channelId: CHANNEL,
+        messageId: a.id,
+        data: { body: 'edited', version: 1 },
+      });
+    });
+    releaseRead();
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((m) => [m.seq, m.body])).toEqual([
+      ['1', 'edited'],
+      ['2', 'message 2'],
+      ['3', 'message 3'],
+    ]);
+  });
+
+  it('invalidates the page on a 409 conflict so the feed can refresh in the background', async () => {
+    const [a, b] = [msg(1), msg(2)];
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [a, b], hasMore: false }));
+    server.use(
+      http.patch(`*/api/channels/${CHANNEL}/messages/${a.id}`, () =>
+        HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'message.version_conflict',
+            message: 'Conflict',
+            error: 'Conflict',
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderWithApi(createElement(EditProbe), { queryClient });
+    await expect(
+      edit?.mutateAsync({
+        channelId: CHANNEL,
+        messageId: a.id,
+        data: { body: 'edited', version: 1 },
+      }),
+    ).rejects.toBeDefined();
+
     await waitFor(() => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
     });

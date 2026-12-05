@@ -11,7 +11,9 @@
     "unknownAuthor": "Member",
     "backToLatest": "Back to latest messages",
     "newMessages": "New messages",
-    "messageActions": "Message actions"
+    "messageActions": "Message actions",
+    "editAction": "Edit",
+    "edited": "edited"
   },
   "composer": {
     "form": "Send a message",
@@ -33,6 +35,21 @@
     "codeTooltip": "Code · Ctrl+E",
     "keyboardHint": "Enter — send · Shift+Enter — new line",
     "tooLong": "Shorten the message to {max} characters"
+  },
+  "editor": {
+    "label": "Edit message",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "empty": "The message cannot be empty.",
+    "tooLong": "Shorten the message to {max} characters.",
+    "versionConflict": "The message was edited elsewhere. Review it and try again.",
+    "conflict": {
+      "latestLabel": "Latest saved version",
+      "overwrite": "Save my text over it",
+      "latestFailed": "Couldn't load the latest saved version.",
+      "retryLatest": "Load again"
+    }
   },
   "connection": {
     "status": "Connection: {state}",

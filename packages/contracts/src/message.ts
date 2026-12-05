@@ -44,7 +44,7 @@ export const MessageSeq = z.string().regex(/^[1-9][0-9]*$/);
 
 export type MessageSeq = z.infer<typeof MessageSeq>;
 
-/** A message as the API returns it (also the `POST` response). */
+/** A message as the API returns it (also the `POST` and `PATCH` response). */
 export const MessageResponse = z.object({
   id: z.uuid(),
   /** Per-channel sequence number, gapless from "1" (`messages.seq` in the database). */
@@ -56,9 +56,37 @@ export const MessageResponse = z.object({
   body: z.string(),
   /** ISO 8601 timestamp. */
   createdAt: z.iso.datetime(),
+  /** Version for optimistic locking on edit; starts at 1 and increments by 1 on every successful PATCH. */
+  version: z.number().int().min(1),
+  /** ISO 8601 timestamp of the last successful edit, or `null` for a message that has never been edited. */
+  editedAt: z.iso.datetime().nullable(),
 });
 
 export type MessageResponse = z.infer<typeof MessageResponse>;
+
+/**
+ * Path params of a single message route (`/channels/:channelId/messages/:messageId`).
+ * Both ids are UUIDs; letter case is kept as sent.
+ */
+export const ChannelMessageParams = z.object({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+});
+
+export type ChannelMessageParams = z.infer<typeof ChannelMessageParams>;
+
+/**
+ * Body of `PATCH` to edit an own message.
+ *
+ * `version` is the value the client read when it opened the editor; the update is atomic on
+ * `(id, channelId, authorId, version)`, so an edit made elsewhere in the meantime is rejected.
+ */
+export const UpdateMessageBody = z.object({
+  body: z.string().min(1).max(MESSAGE_BODY_MAX_LENGTH),
+  version: z.number().int().min(1).max(2147483647),
+});
+
+export type UpdateMessageBody = z.infer<typeof UpdateMessageBody>;
 
 /** Most messages one `GET` returns, and its default page size (STACK §4.4). */
 export const MESSAGES_PAGE_LIMIT = 100;

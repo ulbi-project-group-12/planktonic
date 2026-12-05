@@ -5,6 +5,7 @@ import { VirtuosoMockContext } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
+import { createApiHandlers } from '@/shared/api-mocks';
 import { CHANNEL_REMOVED_EVENT, DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import { type AppSocket, ensureSessionHandlers, sessionStore } from '@/shared/api';
@@ -21,6 +22,7 @@ const SLUG = 'chan-view';
 const KEY = 'WEB';
 const CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
 const PEER_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e60';
+const CURRENT_USER_ID = '019a8f00-0000-7000-8000-000000000004';
 
 function postWorkspace(body: unknown): Promise<Response> {
   return fetch('http://api.example.invalid/api/workspaces', {
@@ -1544,5 +1546,544 @@ describe('ChannelView', () => {
     server.resetHandlers();
     await user.click(screen.getByRole('button', { name: 'Повторить' }));
     expect(await screen.findByRole('heading', { name: 'retries' })).toBeInTheDocument();
+  });
+
+  describe('editing messages', () => {
+    // The feed scrolls a focused row (the editor's autofocused textarea) into view; jsdom has no
+    // `scrollIntoView`.
+    beforeEach(() => {
+      Element.prototype.scrollIntoView = vi.fn();
+      return () => {
+        // @ts-expect-error -- restore jsdom's original shape, which lacks the method.
+        delete Element.prototype.scrollIntoView;
+      };
+    });
+
+    // Virtuoso keeps its rows `visibility: hidden` under jsdom, which leaves them without an
+    // accessible name: buttons inside the feed are found by their label or text instead.
+    function queryFeedButton(name: string, container: HTMLElement = document.body) {
+      return (
+        [...container.querySelectorAll('button')].find(
+          (button) => (button.getAttribute('aria-label') ?? button.textContent.trim()) === name,
+        ) ?? null
+      );
+    }
+
+    function feedButton(name: string, container?: HTMLElement) {
+      const button = queryFeedButton(name, container);
+      if (!button) throw new Error(`No button "${name}" in the feed`);
+      return button;
+    }
+
+    function latestRegion() {
+      const region = document.querySelector<HTMLElement>(
+        'section[aria-label="Latest saved version"]',
+      );
+      if (!region) throw new Error('No "Latest saved version" region');
+      return region;
+    }
+
+    const findLatestRegion = () => waitFor(latestRegion);
+    async function createOwnMessage(channelId: string, body: string) {
+      const response = await fetch(
+        `http://api.example.invalid/api/channels/${channelId}/messages`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ clientMsgId: uuidv7(), body }),
+        },
+      );
+      if (!response.ok) throw new Error('createOwnMessage failed');
+      return (await response.json()) as { id: string; version: number; body: string };
+    }
+
+    /** Makes the next feed read answer 404: the feed shows its error state, unmounting the list. */
+    async function failNextFeedRead(
+      channelId: string,
+      queryClient: ReturnType<typeof renderWithApi>['queryClient'],
+    ) {
+      server.use(
+        http.get(
+          `*/api/channels/${channelId}/messages`,
+          () =>
+            HttpResponse.json(
+              { statusCode: 404, code: 'channel.not_found', message: 'no', error: 'Not Found' },
+              { status: 404 },
+            ),
+          { once: true },
+        ),
+      );
+      await act(() =>
+        queryClient
+          .refetchQueries({ queryKey: messagesQueryKey(channelId) })
+          .catch(() => undefined),
+      );
+      expect(await screen.findByText("Couldn't load messages.")).toBeInTheDocument();
+    }
+
+    it('offers Edit on an own message and hides it on a message from someone else', async () => {
+      const channel = await postChannel({ name: 'own-edit' });
+      await createOwnMessage(channel.id, 'mine');
+      // Seed a message from another author by reloading the mock state from localStorage.
+      const messagesKey = 'api-mocks.messages';
+      const before = localStorage.getItem(messagesKey);
+      let seededOther: { id: string; body: string; authorId: string } | undefined;
+      try {
+        const map = new Map<string, unknown>(JSON.parse(before ?? '[]') as [string, unknown][]);
+        const list =
+          (map.get(channel.id) as { id: string; authorId: string; body: string }[] | undefined) ??
+          [];
+        const own = list.find((item) => item.authorId === CURRENT_USER_ID);
+        if (own) {
+          seededOther = {
+            ...own,
+            id: uuidv7(),
+            authorId: '00000000-0000-7000-8000-000000000009',
+            body: 'theirs',
+          };
+          list.push(seededOther);
+        }
+        localStorage.setItem(messagesKey, JSON.stringify([...map.entries()]));
+        server.resetHandlers(...createApiHandlers());
+
+        renderWithApi(view(channel.id));
+        const items = await screen.findAllByRole('article');
+        expect(items).toHaveLength(2);
+
+        const ownItem = screen.getByText('mine').closest('article')!;
+        await userEvent.click(feedButton('Message actions', ownItem));
+        expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
+
+        const otherItem = screen.getByText(seededOther!.body).closest('article')!;
+        expect(queryFeedButton('Message actions', otherItem)).not.toBeInTheDocument();
+      } finally {
+        if (before === null) localStorage.removeItem(messagesKey);
+        else localStorage.setItem(messagesKey, before);
+        server.resetHandlers(...createApiHandlers());
+      }
+    });
+
+    it('opens the editor with the original text and cancels without sending', async () => {
+      const channel = await postChannel({ name: 'cancel-edit' });
+      await createOwnMessage(channel.id, 'original');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('original')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+
+      const editor = screen.getByLabelText('Edit message');
+      expect(editor).toHaveValue('original');
+      await user.type(editor, ' changed');
+      await user.click(feedButton('Cancel'));
+
+      expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+      expect(screen.getByText('original')).toBeInTheDocument();
+    });
+
+    it('saves the edit, shows the new text and the edited mark, and persists after remount', async () => {
+      const channel = await postChannel({ name: 'save-edit' });
+      await createOwnMessage(channel.id, 'before');
+      const user = userEvent.setup();
+      const first = renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('before')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, '**after**');
+      await user.click(feedButton('Save'));
+
+      const list = await screen.findByRole('log', { name: 'Channel messages' });
+      expect((await within(list).findByText('after')).tagName).toBe('STRONG');
+      expect(screen.getByText('edited')).toBeInTheDocument();
+
+      first.unmount();
+      renderWithApi(view(channel.id));
+      expect(
+        (
+          await within(await screen.findByRole('log', { name: 'Channel messages' })).findByText(
+            'after',
+          )
+        ).tagName,
+      ).toBe('STRONG');
+      expect(screen.getByText('edited')).toBeInTheDocument();
+    });
+
+    it('shows a 409 error and keeps the typed text', async () => {
+      const channel = await postChannel({ name: 'conflict-edit' });
+      const message = await createOwnMessage(channel.id, 'before');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('before')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, 'new');
+
+      server.use(
+        http.patch(`*/api/channels/${channel.id}/messages/${message.id}`, () =>
+          HttpResponse.json(
+            {
+              statusCode: 409,
+              code: 'message.version_conflict',
+              message: 'Conflict',
+              error: 'Conflict',
+            },
+            { status: 409 },
+          ),
+        ),
+      );
+      await user.click(feedButton('Save'));
+
+      expect(await screen.findByRole('alert', { hidden: true })).toHaveTextContent(
+        'The message was edited elsewhere. Review it and try again.',
+      );
+      expect(screen.getByLabelText('Edit message')).toHaveValue('new');
+    });
+
+    it('keeps the typed text when the message leaves the page and through a feed error', async () => {
+      const channel = await postChannel({ name: 'remount-edit' });
+      const message = await createOwnMessage(channel.id, 'before');
+      await createOwnMessage(channel.id, 'later');
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('before')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, 'draft text');
+
+      // A newer message pushes the edited one off the cached pages: the editor remounts outside it.
+      const queryKey = messagesQueryKey(channel.id);
+      act(() => {
+        queryClient.setQueryData<InfiniteData<{ messages: { id: string }[] }>>(
+          queryKey,
+          (data) =>
+            data && {
+              ...data,
+              pages: data.pages.map((page) => ({
+                ...page,
+                messages: page.messages.filter((item) => item.id !== message.id),
+              })),
+            },
+        );
+      });
+      expect(screen.queryByText('before')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Edit message')).toHaveValue('draft text');
+
+      // The feed loses access on a refetch (the editor unmounts with it) and recovers on Retry.
+      await failNextFeedRead(channel.id, queryClient);
+      expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Retry', hidden: true }));
+      expect(await screen.findByLabelText('Edit message')).toHaveValue('draft text');
+    });
+
+    it('disables Edit on other messages while a draft is open, and enables it after Cancel', async () => {
+      const channel = await postChannel({ name: 'one-draft' });
+      await createOwnMessage(channel.id, 'first');
+      await createOwnMessage(channel.id, 'second');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const first = (await screen.findByText('first')).closest('article')!;
+      await user.click(feedButton('Message actions', first));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      await user.type(screen.getByLabelText('Edit message'), ' typed');
+
+      const second = screen.getByText('second').closest('article')!;
+      await user.click(feedButton('Message actions', second));
+      const edit = screen.getByRole('menuitem', { name: 'Edit' });
+      expect(edit).toHaveAttribute('aria-disabled', 'true');
+      await user.click(edit);
+      expect(screen.getAllByLabelText('Edit message')).toHaveLength(1);
+      expect(screen.getByLabelText('Edit message')).toHaveValue('first typed');
+      await user.keyboard('{Escape}');
+
+      await user.click(feedButton('Cancel'));
+      const secondAgain = screen.getByText('second').closest('article')!;
+      await user.click(feedButton('Message actions', secondAgain));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      expect(screen.getByLabelText('Edit message')).toHaveValue('second');
+    });
+
+    it.each([
+      ['a success closes the draft', 'ok'],
+      ['a 409 loads the latest version', 'conflict'],
+    ] as const)(
+      'applies the save outcome after the editor remounted mid-request: %s',
+      async (_, outcome) => {
+        const channel = await postChannel({ name: `remount-save-${outcome}` });
+        const message = await createOwnMessage(channel.id, 'before');
+        const user = userEvent.setup();
+        const { queryClient } = renderWithApi(view(channel.id));
+
+        const item = (await screen.findByText('before')).closest('article')!;
+        await user.click(feedButton('Message actions', item));
+        await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+        const editor = screen.getByLabelText('Edit message');
+        await user.clear(editor);
+        await user.type(editor, 'mine');
+
+        const patchUrl = `http://api.example.invalid/api/channels/${channel.id}/messages/${message.id}`;
+        if (outcome === 'conflict') {
+          await fetch(patchUrl, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ body: 'theirs', version: message.version }),
+          });
+        }
+        // Hold the save until the editor has been unmounted by a feed error.
+        let releaseSave: () => void = () => undefined;
+        const saveHeld = new Promise<void>((release) => {
+          releaseSave = release;
+        });
+        server.use(
+          http.patch(
+            `*/api/channels/${channel.id}/messages/${message.id}`,
+            async () => {
+              await saveHeld;
+              return undefined;
+            },
+            { once: true },
+          ),
+        );
+        await user.click(feedButton('Save'));
+        await failNextFeedRead(channel.id, queryClient);
+        expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+
+        await act(async () => {
+          releaseSave();
+          await waitFor(() => {
+            expect(queryClient.isMutating()).toBe(0);
+          });
+        });
+        // The save's outcome brings the feed back on its own: the success patches the cache, the
+        // conflict refetches it.
+        const feed = await screen.findByRole('log', { name: 'Channel messages' });
+
+        if (outcome === 'ok') {
+          expect(await within(feed).findByText('mine')).toBeInTheDocument();
+          expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+        } else {
+          expect(await screen.findByLabelText('Edit message')).toHaveValue('mine');
+          const latest = await findLatestRegion();
+          expect(within(latest).getByText('theirs')).toBeInTheDocument();
+        }
+      },
+    );
+
+    it('applies a save that answers after a channel switch to the channel it was sent to', async () => {
+      const first = await postChannel({ name: 'switch-save-a' });
+      const second = await postChannel({ name: 'switch-save-b' });
+      const message = await createOwnMessage(first.id, 'before');
+      await createOwnMessage(second.id, 'in b');
+      const user = userEvent.setup();
+      // The second channel is visited first, so the switch back to it finds it cached and the feed
+      // (with its editing session) stays mounted across the switch.
+      const { queryClient, rerender } = renderWithApi(view(second.id));
+      expect(await screen.findByText('in b')).toBeInTheDocument();
+      rerender(view(first.id));
+
+      const item = (await screen.findByText('before')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, 'saved in a');
+
+      let releaseSave: () => void = () => undefined;
+      const saveHeld = new Promise<void>((release) => {
+        releaseSave = release;
+      });
+      server.use(
+        http.patch(
+          `*/api/channels/${first.id}/messages/${message.id}`,
+          async () => {
+            await saveHeld;
+            return undefined;
+          },
+          { once: true },
+        ),
+      );
+      await user.click(feedButton('Save'));
+
+      rerender(view(second.id));
+      expect(await screen.findByText('in b')).toBeInTheDocument();
+      const secondBefore = queryClient.getQueryData(messagesQueryKey(second.id));
+
+      await act(async () => {
+        releaseSave();
+        await waitFor(() => {
+          expect(queryClient.isMutating()).toBe(0);
+        });
+      });
+
+      const bodies = (channelId: string) =>
+        queryClient
+          .getQueryData<InfiniteData<{ messages: { id: string; body: string }[] }>>(
+            messagesQueryKey(channelId),
+          )
+          ?.pages.flatMap((page) => page.messages.map((item) => item.body));
+      expect(bodies(first.id)).toEqual(['saved in a']);
+      expect(queryClient.getQueryData(messagesQueryKey(second.id))).toBe(secondBefore);
+      expect(bodies(second.id)).toEqual(['in b']);
+      expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+      expect(queryFeedButton('Save')).toBeNull();
+
+      // Back in the first channel the saved message shows, with no editor left open.
+      rerender(view(first.id));
+      expect(await screen.findByText('saved in a')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+    });
+
+    it('shows a failed read of the latest version with a retry that only reads again', async () => {
+      const channel = await postChannel({ name: 'latest-fails' });
+      const message = await createOwnMessage(channel.id, 'before');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('before')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, 'mine');
+      await fetch(`http://api.example.invalid/api/channels/${channel.id}/messages/${message.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ body: 'theirs', version: message.version }),
+      });
+
+      const latestRead = ({ request }: { request: Request }) =>
+        new URL(request.url).searchParams.get('limit') === '1';
+      let failLatest = true;
+      const patches = vi.fn();
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+          if (latestRead({ request }) && failLatest) {
+            return HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 });
+          }
+          return undefined;
+        }),
+        http.patch(`*/api/channels/${channel.id}/messages/${message.id}`, () => {
+          patches();
+          return undefined;
+        }),
+      );
+
+      await user.click(feedButton('Save'));
+      const region = await findLatestRegion();
+      expect(
+        await within(region).findByText("Couldn't load the latest saved version."),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText('Edit message')).toHaveValue('mine');
+      expect(patches).toHaveBeenCalledTimes(1);
+
+      failLatest = false;
+      await user.click(feedButton('Load again', region));
+      await waitFor(() => {
+        expect(within(latestRegion()).getByText('theirs')).toBeInTheDocument();
+      });
+      expect(
+        within(latestRegion()).queryByText("Couldn't load the latest saved version."),
+      ).not.toBeInTheDocument();
+      expect(patches).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText('Edit message')).toHaveValue('mine');
+    });
+
+    it('after a 409 shows the latest text and saves over it only when the user confirms', async () => {
+      const channel = await postChannel({ name: 'reconcile-edit' });
+      const message = await createOwnMessage(channel.id, 'before');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('before')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, 'mine');
+
+      // Another tab saves version 2 while this editor is still based on version 1.
+      const patchUrl = `http://api.example.invalid/api/channels/${channel.id}/messages/${message.id}`;
+      const other = await fetch(patchUrl, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ body: 'theirs', version: message.version }),
+      });
+      expect(other.status).toBe(200);
+
+      const sentVersions: number[] = [];
+      const onRequest = ({ request }: { request: Request }) => {
+        if (request.method === 'PATCH') {
+          void request
+            .clone()
+            .json()
+            .then((body: { version: number }) => sentVersions.push(body.version));
+        }
+      };
+      server.events.on('request:start', onRequest);
+      try {
+        await user.click(feedButton('Save'));
+        expect(await screen.findByRole('alert', { hidden: true })).toHaveTextContent(
+          'The message was edited elsewhere. Review it and try again.',
+        );
+        const latest = await findLatestRegion();
+        expect(within(latest).getByText('theirs')).toBeInTheDocument();
+        expect(screen.getByLabelText('Edit message')).toHaveValue('mine');
+
+        // A plain Save still sends the old base version: the refetch did not move it.
+        await user.click(feedButton('Save'));
+        expect(await screen.findByRole('alert', { hidden: true })).toHaveTextContent(
+          'edited elsewhere',
+        );
+        expect(screen.getByLabelText('Edit message')).toHaveValue('mine');
+
+        await user.click(feedButton('Save my text over it', latestRegion()));
+        await waitFor(() => {
+          expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+        });
+      } finally {
+        server.events.removeListener('request:start', onRequest);
+      }
+
+      const list = await screen.findByRole('log', { name: 'Channel messages' });
+      expect(await within(list).findByText('mine')).toBeInTheDocument();
+      expect(sentVersions).toEqual([1, 1, 2]);
+    });
+
+    it('keeps the draft on a server error', async () => {
+      const channel = await postChannel({ name: 'error-edit' });
+      const message = await createOwnMessage(channel.id, 'before');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('before')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, 'new');
+
+      server.use(
+        http.patch(`*/api/channels/${channel.id}/messages/${message.id}`, () =>
+          HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+        ),
+      );
+      await user.click(feedButton('Save'));
+
+      expect(await screen.findByRole('alert', { hidden: true })).toHaveTextContent(
+        'The server answered with an error. Try again a little later.',
+      );
+      expect(screen.getByLabelText('Edit message')).toHaveValue('new');
+    });
   });
 });

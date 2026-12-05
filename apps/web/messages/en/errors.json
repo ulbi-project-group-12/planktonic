@@ -113,7 +113,10 @@
     },
     "message": {
       "client_msg_id_reused": "The message could not be sent. Try again.",
-      "send_forbidden": "You cannot send messages to this channel."
+      "send_forbidden": "You cannot send messages to this channel.",
+      "not_found": "Message not found.",
+      "edit_forbidden": "You cannot edit this message.",
+      "version_conflict": "The message was edited elsewhere. Review it and try again."
     },
     "invite": {
       "not_found": "Invitation not found",
