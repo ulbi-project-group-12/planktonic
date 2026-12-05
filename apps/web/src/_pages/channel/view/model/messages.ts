@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import {
   isSeqGap,
+  isStaleCopy,
   MESSAGE_NEW_EVENT,
   mergeMessages,
   MessageNewEvent,
@@ -421,15 +422,8 @@ export interface EditMessageCallbacks {
 }
 
 /**
- * Edits one of the caller's own messages. On success the cached feed of the message's channel is
- * patched in place: only the matching message is replaced by the canonical response, order,
- * cursors and `hasMore` stay. On a version conflict that feed is invalidated so a background
- * refetch updates the rest of it, but the draft is kept.
- *
- * The channel comes from each request's variables, never from the hook's current props: the user
- * may have switched channels while a save was pending, and its answer belongs to the channel it
- * was sent to. The callbacks are hook-level (they belong to the mutation, not to one `mutate`
- * call), so they still run when the component that started the save has unmounted meanwhile.
+ * Replaces one cached message with the server's copy of it, in whichever page holds it. A cached
+ * copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`.
  */
 async function replaceMessageInCache(
   queryClient: QueryClient,
@@ -447,7 +441,8 @@ async function replaceMessageInCache(
       ...current,
       pages: current.pages.map((page) => {
         const index = page.messages.findIndex((item) => item.id === message.id);
-        if (index === -1) return page;
+        const cached = page.messages[index];
+        if (cached === undefined || isStaleCopy(cached, message)) return page;
         const messages = [...page.messages];
         messages[index] = message;
         return { ...page, messages };
@@ -456,6 +451,18 @@ async function replaceMessageInCache(
   });
 }
 
+/**
+ * Edits one of the caller's own messages. On success the cached feed of the message's channel is
+ * patched in place: only the matching message is replaced by the canonical response, order,
+ * cursors and `hasMore` stay. On a version conflict that feed is invalidated so a background
+ * refetch updates the rest of it, but the draft is kept. A message that is gone (deleted elsewhere)
+ * invalidates that feed too, so its tombstone replaces the stale row.
+ *
+ * The channel comes from each request's variables, never from the hook's current props: the user
+ * may have switched channels while a save was pending, and its answer belongs to the channel it
+ * was sent to. The callbacks are hook-level (they belong to the mutation, not to one `mutate`
+ * call), so they still run when the component that started the save has unmounted meanwhile.
+ */
 export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
   const queryClient = useQueryClient();
   return useMessagesUpdate({
@@ -465,7 +472,8 @@ export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
         callbacks.onSaved?.(message, variables);
       },
       onError: (error, variables) => {
-        if (getApiErrorCode(error)?.code === 'message.version_conflict') {
+        const code = getApiErrorCode(error)?.code;
+        if (code === 'message.version_conflict' || code === 'message.not_found') {
           void queryClient.invalidateQueries({ queryKey: messagesQueryKey(variables.channelId) });
         }
         callbacks.onError?.(error, variables);
@@ -474,11 +482,16 @@ export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
   });
 }
 
+/** What the delete dialog learns from a delete, like `EditMessageCallbacks`. */
 export interface DeleteMessageCallbacks {
   onDeleted?: (message: MessageResponse, variables: MessagesDeleteMutationVariables) => void;
   onError?: (error: unknown, variables: MessagesDeleteMutationVariables) => void;
 }
 
+/**
+ * Soft-deletes one of the caller's own messages (UL-196). On success the cached row is replaced by
+ * the tombstone the server returns, without a refetch.
+ */
 export function useDeleteMessage(callbacks: DeleteMessageCallbacks = {}) {
   const queryClient = useQueryClient();
   return useMessagesDelete({
@@ -488,11 +501,17 @@ export function useDeleteMessage(callbacks: DeleteMessageCallbacks = {}) {
         callbacks.onDeleted?.(message, variables);
       },
       onError: (error, variables) => {
+        // The message is no longer visible to the caller (an own delete is idempotent, so this is
+        // not a repeat): the feed is refreshed so the row shows what the server has.
+        if (getApiErrorCode(error)?.code === 'message.not_found') {
+          void queryClient.invalidateQueries({ queryKey: messagesQueryKey(variables.channelId) });
+        }
         callbacks.onError?.(error, variables);
       },
     },
   });
 }
+
 /**
  * Reads the stored version of one message by its `seq` (the page right after `seq - 1`, one row),
  * without touching the feed cache. The editor uses it after a version conflict to show the text

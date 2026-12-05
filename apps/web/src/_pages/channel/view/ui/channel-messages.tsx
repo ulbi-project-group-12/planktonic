@@ -25,6 +25,8 @@ interface ChannelMessagesProps {
    * newest end even if the user had scrolled up, so the sender lands on what they just posted.
    */
   sentCount?: number;
+  /** An archived channel is read-only: its messages offer no Edit or Delete. */
+  isArchived?: boolean;
 }
 
 /** How close to the end (px) still counts as "reading the newest messages". */
@@ -59,7 +61,12 @@ function readPosition(scroller: HTMLElement, channelId: string): ReadingPosition
 }
 
 /** The virtualized feed of the open channel, oldest first, with author and time. */
-export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: ChannelMessagesProps) {
+export function ChannelMessages({
+  workspaceSlug,
+  channelId,
+  sentCount = 0,
+  isArchived = false,
+}: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
   const queryClient = useQueryClient();
@@ -72,6 +79,7 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   // outcome of a save. Switching channels leaves the draft behind.
   const editing = useMessageEditing(channelId);
   const editingId = editing.draft?.messageId;
+  const { close: closeEditor } = editing;
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
@@ -183,6 +191,15 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   // gets a button instead. Keyed by channel, like `unseenIn`.
   const [fitsIn, setFitsIn] = useState<string | null>(null);
   const fitsViewport = fitsIn === channelId;
+
+  // The edited message was deleted elsewhere and the feed now shows its tombstone (a refetch, a
+  // focus, a reconnect): there is nothing left to save, so the editor closes.
+  const editedDeleted =
+    editingId !== undefined &&
+    (rows?.some((message) => message.id === editingId && message.deletedAt !== null) ?? false);
+  useEffect(() => {
+    if (editedDeleted) closeEditor();
+  }, [editedDeleted, closeEditor]);
 
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
@@ -318,7 +335,8 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
                     id: 'edit',
                     label: t('editAction'),
                     icon: <Pencil className="size-3.5 text-fg-muted" />,
-                    visible: ({ isOwnMessage }) => isOwnMessage && message.deletedAt == null,
+                    visible: ({ isOwnMessage }) =>
+                      isOwnMessage && message.deletedAt == null && !isArchived,
                     // One draft at a time: another message's unsaved text is never replaced.
                     disabled: editingId !== undefined,
                     onSelect: () => {
@@ -330,7 +348,8 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
                     label: t('deleteAction'),
                     icon: <Trash2 className="size-3.5" />,
                     danger: true,
-                    visible: ({ isOwnMessage }) => isOwnMessage && message.deletedAt == null,
+                    visible: ({ isOwnMessage }) =>
+                      isOwnMessage && message.deletedAt == null && !isArchived,
                     onSelect: () => {
                       setDeletingMessage(message);
                     },

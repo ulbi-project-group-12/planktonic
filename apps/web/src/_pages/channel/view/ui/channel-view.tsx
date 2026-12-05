@@ -148,7 +148,12 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           </Typography>
         ) : null}
       </header>
-      <ChannelMessages workspaceSlug={workspaceSlug} channelId={channelId} sentCount={sentCount} />
+      <ChannelMessages
+        workspaceSlug={workspaceSlug}
+        channelId={channelId}
+        sentCount={sentCount}
+        isArchived={isArchived}
+      />
       {isDirectMessage && peer?.active !== true ? (
         <Typography color="text-secondary" role="status">
           {t('directMessageUnavailable')}

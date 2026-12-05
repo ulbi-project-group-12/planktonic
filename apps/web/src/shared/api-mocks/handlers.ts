@@ -1518,9 +1518,12 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
           return HttpResponse.json(toMessageResponse(message));
         }
 
+        // Like the api: the tombstone is a newer version, and it carries no edited mark.
         const deleted: MockMessage = {
           ...message,
           body: '',
+          version: message.version + 1,
+          editedAt: null,
           deletedAt: new Date().toISOString(),
         };
         const next = list.map((item) => (item.id === message.id ? deleted : item));

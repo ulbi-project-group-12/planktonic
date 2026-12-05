@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import type { MessageResponse } from '@app/contracts';
 import { getApiErrorCode, type MessagesUpdateMutationVariables } from '@/shared/api';
-import { fetchLatestMessage, useEditMessage } from './messages';
+import { fetchLatestMessage, messagesQueryKey, useEditMessage } from './messages';
 
 /** The stored text and version read after a version conflict. */
 export interface LatestVersion {
@@ -37,6 +38,7 @@ function isSession(draft: EditingDraft | null, target: SessionTarget): draft is 
  * virtual list, the message leaving the cached pages, or the feed passing through its error state.
  */
 export function useMessageEditing(channelId: string) {
+  const queryClient = useQueryClient();
   const [storedDraft, setStoredDraft] = useState<EditingDraft | null>(null);
   const draft = storedDraft?.channelId === channelId ? storedDraft : null;
   const sessionRef = useRef(0);
@@ -46,33 +48,53 @@ export function useMessageEditing(channelId: string) {
   const savingRef = useRef(new WeakMap<MessagesUpdateMutationVariables, SessionTarget>());
   const latestRequestRef = useRef(0);
 
-  const loadLatest = useCallback((target: SessionTarget) => {
-    const request = ++latestRequestRef.current;
-    const isNewestRequest = () => request === latestRequestRef.current;
-    const update = (change: (current: EditingDraft) => EditingDraft) => {
-      setStoredDraft((current) => (isSession(current, target) ? change(current) : current));
-    };
-    update((current) => ({ ...current, latestStatus: 'loading' }));
-    fetchLatestMessage(target.channelId, target.messageId, target.seq).then(
-      (message) => {
-        update((current) => {
-          const latestStatus = isNewestRequest() ? 'idle' : current.latestStatus;
-          // Answers can arrive out of order: an older version never replaces a newer one.
-          if (message === null || (current.latest && current.latest.version >= message.version)) {
-            return { ...current, latestStatus };
+  /**
+   * The message of `target` was deleted elsewhere: there is nothing left to save, so its session
+   * closes, and the feed is read again so the row shows the tombstone.
+   */
+  const closeDeleted = useCallback(
+    (target: SessionTarget) => {
+      setStoredDraft((current) => (isSession(current, target) ? null : current));
+      void queryClient.invalidateQueries({ queryKey: messagesQueryKey(target.channelId) });
+    },
+    [queryClient],
+  );
+
+  const loadLatest = useCallback(
+    (target: SessionTarget) => {
+      const request = ++latestRequestRef.current;
+      const isNewestRequest = () => request === latestRequestRef.current;
+      const update = (change: (current: EditingDraft) => EditingDraft) => {
+        setStoredDraft((current) => (isSession(current, target) ? change(current) : current));
+      };
+      update((current) => ({ ...current, latestStatus: 'loading' }));
+      fetchLatestMessage(target.channelId, target.messageId, target.seq).then(
+        (message) => {
+          // `null`: the message is deleted (or gone), which no later answer can undo.
+          if (message === null) {
+            closeDeleted(target);
+            return;
           }
-          return {
-            ...current,
-            latestStatus,
-            latest: { body: message.body, version: message.version },
-          };
-        });
-      },
-      () => {
-        if (isNewestRequest()) update((current) => ({ ...current, latestStatus: 'error' }));
-      },
-    );
-  }, []);
+          update((current) => {
+            const latestStatus = isNewestRequest() ? 'idle' : current.latestStatus;
+            // Answers can arrive out of order: an older version never replaces a newer one.
+            if (current.latest && current.latest.version >= message.version) {
+              return { ...current, latestStatus };
+            }
+            return {
+              ...current,
+              latestStatus,
+              latest: { body: message.body, version: message.version },
+            };
+          });
+        },
+        () => {
+          if (isNewestRequest()) update((current) => ({ ...current, latestStatus: 'error' }));
+        },
+      );
+    },
+    [closeDeleted],
+  );
 
   const edit = useEditMessage({
     onSaved: (_, variables) => {
@@ -81,8 +103,13 @@ export function useMessageEditing(channelId: string) {
     },
     onError: (error, variables) => {
       const failed = savingRef.current.get(variables);
-      if (failed && getApiErrorCode(error)?.code === 'message.version_conflict') {
+      const code = getApiErrorCode(error)?.code;
+      if (failed && code === 'message.version_conflict') {
         loadLatest(failed);
+      }
+      // `useEditMessage` has already invalidated the feed; only the session is left to close.
+      if (failed && code === 'message.not_found') {
+        setStoredDraft((current) => (isSession(current, failed) ? null : current));
       }
     },
   });

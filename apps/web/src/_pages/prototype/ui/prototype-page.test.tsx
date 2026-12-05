@@ -247,6 +247,18 @@ describe('PrototypePage', () => {
     expect(rows()).toEqual(['#1 first', '#2 second']);
   });
 
+  it('renders a deleted message as the deleted label, not its (empty) body', async () => {
+    history = [
+      msg(1, 'first'),
+      { ...msg(2, ''), version: 2, deletedAt: '2026-11-18T12:00:00.000Z' },
+    ];
+    renderPage();
+    await screen.findByText('Instance: api-test-1');
+    serverConnects();
+    expect(await screen.findByText('#2 Message deleted')).toBeInTheDocument();
+    expect(rows()).toEqual(['#1 first', '#2 Message deleted']);
+  });
+
   it('loads the history without connect() when the singleton is already connected', async () => {
     fake.connected = true;
     history = [msg(1, 'first')];

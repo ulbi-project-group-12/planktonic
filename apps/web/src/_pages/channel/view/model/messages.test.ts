@@ -207,6 +207,23 @@ describe('useChannelMessages', () => {
     );
   });
 
+  it('keeps a cached tombstone when a refetch brings back the stale live row (UL-196)', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const deleted = msg(2, { body: '', version: 2, deletedAt: '2026-11-18T12:00:00.000Z' });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1), deleted], hasMore: false }));
+    const reads = vi.fn(() => HttpResponse.json({ messages: [msg(1), msg(2)], hasMore: false }));
+    server.use(http.get(`*/api/channels/${CHANNEL}/messages`, reads));
+
+    renderWithApi(createElement(MessagesProbe), { queryClient });
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: queryKey() });
+    });
+    expect(reads).toHaveBeenCalled();
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toEqual([msg(1), deleted]);
+  });
+
   it('uses the oldest seq as a cursor and preserves live messages during history loading', async () => {
     const queryClient = createQueryClient({ retry: false });
     const latest = Array.from({ length: 50 }, (_, index) => msg(index + 3));
@@ -649,6 +666,40 @@ describe('useEditMessage', () => {
     ]);
   });
 
+  it('keeps the tombstone when an edit answer arrives after the delete was applied', async () => {
+    const deleted = msg(1, { body: '', version: 2, deletedAt: '2026-11-18T12:00:00.000Z' });
+    const answer = { ...msg(1), body: 'edited', version: 2, editedAt: '2026-11-18T11:00:00.000Z' };
+    const { queryClient } = await editAnswered(answer, [deleted, msg(2)]);
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toEqual([deleted, msg(2)]);
+  });
+
+  it('invalidates the page on a 404 so a message deleted elsewhere shows its tombstone', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    server.use(
+      http.patch(`*/api/channels/${CHANNEL}/messages/${msg(1).id}`, () =>
+        HttpResponse.json(
+          { statusCode: 404, code: 'message.not_found', message: 'Not found', error: 'Not Found' },
+          { status: 404 },
+        ),
+      ),
+    );
+    renderWithApi(createElement(EditProbe), { queryClient });
+    await expect(
+      edit?.mutateAsync({
+        channelId: CHANNEL,
+        messageId: msg(1).id,
+        data: { body: 'edited', version: 1 },
+      }),
+    ).rejects.toBeDefined();
+
+    await waitFor(() => {
+      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
+    });
+  });
+
   it('invalidates the page on a 409 conflict so the feed can refresh in the background', async () => {
     const [a, b] = [msg(1), msg(2)];
     const queryClient = createQueryClient({ retry: false });
@@ -779,5 +830,26 @@ describe('useDeleteMessage', () => {
 
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages.map((m) => m.seq)).toEqual(['1', '2']);
+  });
+
+  it('invalidates the page on a 404 so the feed shows what the server has', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    server.use(
+      http.delete(`*/api/channels/${CHANNEL}/messages/${msg(1).id}`, () =>
+        HttpResponse.json(
+          { statusCode: 404, code: 'message.not_found', message: 'Not found', error: 'Not Found' },
+          { status: 404 },
+        ),
+      ),
+    );
+    renderWithApi(createElement(DeleteProbe), { queryClient });
+    await expect(
+      remove?.mutateAsync({ channelId: CHANNEL, messageId: msg(1).id }),
+    ).rejects.toBeDefined();
+
+    await waitFor(() => {
+      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
+    });
   });
 });

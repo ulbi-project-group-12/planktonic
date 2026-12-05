@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import type { MessageResponse } from '@app/contracts';
+import { getApiErrorCode, useApiErrorText } from '@/shared/api';
 import { Alert, Modal, Typography } from '@/shared/ui';
 import { useDeleteMessage } from '../model/messages';
 
@@ -20,13 +21,26 @@ export function MessageDeleteDialog({
 }: MessageDeleteDialogProps) {
   const t = useTranslations('chat.feed.deleteDialog');
   const tCommon = useTranslations('common.actions');
+  const errorText = useApiErrorText();
 
   const remove = useDeleteMessage({
     onDeleted: (deleted) => {
       onClose();
       onDeleted?.(deleted);
     },
+    onError: (error) => {
+      // Nothing left to delete here: the feed is being refreshed (`useDeleteMessage`), and the
+      // dialog would only offer a retry that cannot succeed.
+      if (getApiErrorCode(error)?.code === 'message.not_found') {
+        remove.reset();
+        onClose();
+      }
+    },
   });
+  // A coded answer (403 `message.delete_forbidden`, …) says why; a network or server failure
+  // without a code keeps the generic "try again".
+  const failure =
+    remove.isError && getApiErrorCode(remove.error) ? errorText(remove.error) : t('failed');
 
   function handleClose() {
     if (remove.isPending) return;
@@ -56,7 +70,7 @@ export function MessageDeleteDialog({
     >
       <div className="flex flex-col gap-3" aria-busy={remove.isPending}>
         <Typography as="p">{t('description')}</Typography>
-        {remove.isError ? <Alert palette="danger" title={t('failed')} /> : null}
+        {remove.isError ? <Alert palette="danger" title={failure} /> : null}
       </div>
     </Modal>
   );
