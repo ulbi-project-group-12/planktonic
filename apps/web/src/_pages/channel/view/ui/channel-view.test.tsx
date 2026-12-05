@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { focusManager } from '@tanstack/react-query';
+import { focusManager, onlineManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1046,6 +1046,9 @@ describe('ChannelView', () => {
     const user = userEvent.setup();
     renderWithApi(view(channel.id));
 
+    // A real browser also fires the `offline` event, so React Query's onlineManager goes
+    // offline too; the send must fail fast rather than pause (UL-193).
+    onlineManager.setOnline(false);
     Object.defineProperty(window.navigator, 'onLine', {
       value: false,
       configurable: true,
@@ -1068,6 +1071,7 @@ describe('ChannelView', () => {
         ).toBeInTheDocument();
       });
     } finally {
+      onlineManager.setOnline(true);
       Object.defineProperty(window.navigator, 'onLine', {
         value: true,
         configurable: true,

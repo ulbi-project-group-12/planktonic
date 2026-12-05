@@ -240,6 +240,14 @@ export function useSendMessage(channelId: string) {
   return useMessagesCreate({
     mutation: {
       retry: false,
+      // The send must own its offline behavior: with the default networkMode React Query
+      // pauses the mutation while its onlineManager is offline (a real browser fires the
+      // `offline` event, e.g. on DevTools offline), so `mutationFn` would never run — no
+      // offline check, no timeout, no abort handle. The row would hang in "sending" until
+      // Cancel, and the paused send would still deliver after reconnect, resurrecting a
+      // message the user cancelled. `always` runs `mutationFn` at once: it fails fast
+      // below when offline, and Cancel/timeout settle the send for good.
+      networkMode: 'always',
       mutationFn: async (variables) => {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
           throw new TypeError('offline');
@@ -270,7 +278,7 @@ export function useSendMessage(channelId: string) {
         } finally {
           clearTimeout(timeoutId);
           sendHandles.delete(variables.data.clientMsgId);
-          // The abandoned fetch may settle late (e.g. DevTools offline blocks abort);
+          // The abandoned fetch may settle late (an abort does not always settle it at once);
           // swallow it so it does not become an unhandled rejection.
           sendPromise.catch(() => undefined);
         }

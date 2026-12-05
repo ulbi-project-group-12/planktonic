@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { act, waitFor } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
 import { createElement } from 'react';
 import { MESSAGE_NEW_EVENT, type MessageResponse } from '@app/contracts';
@@ -529,6 +530,49 @@ describe('useSendMessage', () => {
     expect(data?.outgoing).toHaveLength(0);
     expect(createCompleted).toHaveBeenCalledTimes(1);
 
+    await promise;
+  });
+
+  it('fails fast instead of pausing when the browser reports offline', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), page([msg(1)]));
+    const post = vi.fn(() => HttpResponse.json(msg(2), { status: 201 }));
+    server.use(http.post(`*/api/channels/${CHANNEL}/messages`, post));
+    renderWithApi(createElement(SendProbe), { queryClient });
+
+    // A real browser fires the `offline` event (e.g. on DevTools offline), so React Query's
+    // onlineManager goes offline and would pause a default mutation before its mutationFn —
+    // and its offline check, timeout and abort handle — ever ran (UL-193).
+    onlineManager.setOnline(false);
+    Object.defineProperty(window.navigator, 'onLine', {
+      value: false,
+      configurable: true,
+      writable: true,
+    });
+
+    let promise: Promise<unknown> | undefined;
+    try {
+      promise = send
+        ?.mutateAsync({
+          channelId: CHANNEL,
+          data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+        })
+        .catch(() => undefined);
+
+      await waitFor(() => {
+        const data = queryClient.getQueryData<ChannelFeedPage>(queryKey());
+        expect(data?.outgoing).toHaveLength(1);
+        expect(data?.outgoing[0]?.status).toBe('failed');
+      });
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+      Object.defineProperty(window.navigator, 'onLine', {
+        value: true,
+        configurable: true,
+        writable: true,
+      });
+    }
     await promise;
   });
 });
