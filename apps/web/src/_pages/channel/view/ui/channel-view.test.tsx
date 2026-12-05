@@ -1398,6 +1398,116 @@ describe('ChannelView', () => {
       expect(screen.getByLabelText('Edit message')).toHaveValue('new');
     });
 
+    it('keeps the typed text when the message leaves the page and through a feed error', async () => {
+      const channel = await postChannel({ name: 'remount-edit' });
+      const message = await createOwnMessage(channel.id, 'before');
+      await createOwnMessage(channel.id, 'later');
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('before')).closest('li')!;
+      await user.click(within(item).getByRole('button', { name: 'Message actions' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, 'draft text');
+
+      // A newer message pushes the edited one off the cached page: the editor remounts outside it.
+      const queryKey = getMessagesListQueryKey(channel.id, {
+        limit: String(CHANNEL_MESSAGES_LIMIT),
+      });
+      act(() => {
+        queryClient.setQueryData<{ messages: { id: string }[]; hasMore: boolean }>(
+          queryKey,
+          (page) =>
+            page && {
+              ...page,
+              messages: page.messages.filter((item) => item.id !== message.id),
+            },
+        );
+      });
+      expect(screen.queryByText('before')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Edit message')).toHaveValue('draft text');
+
+      // The feed fails a refetch (the editor unmounts with the list) and recovers on Retry.
+      server.use(
+        http.get(
+          `*/api/channels/${channel.id}/messages`,
+          () => HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+          { once: true },
+        ),
+      );
+      await act(() => queryClient.refetchQueries({ queryKey }));
+      expect(await screen.findByText("Couldn't load messages.")).toBeInTheDocument();
+      expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByLabelText('Edit message')).toHaveValue('draft text');
+    });
+
+    it('after a 409 shows the latest text and saves over it only when the user confirms', async () => {
+      const channel = await postChannel({ name: 'reconcile-edit' });
+      const message = await createOwnMessage(channel.id, 'before');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('before')).closest('li')!;
+      await user.click(within(item).getByRole('button', { name: 'Message actions' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, 'mine');
+
+      // Another tab saves version 2 while this editor is still based on version 1.
+      const patchUrl = `http://api.example.invalid/api/channels/${channel.id}/messages/${message.id}`;
+      const other = await fetch(patchUrl, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ body: 'theirs', version: message.version }),
+      });
+      expect(other.status).toBe(200);
+
+      const sentVersions: number[] = [];
+      const onRequest = ({ request }: { request: Request }) => {
+        if (request.method === 'PATCH') {
+          void request
+            .clone()
+            .json()
+            .then((body: { version: number }) => sentVersions.push(body.version));
+        }
+      };
+      server.events.on('request:start', onRequest);
+      try {
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'The message was edited elsewhere. Review it and try again.',
+        );
+        const latest = await screen.findByRole('region', { name: 'Latest saved version' });
+        expect(within(latest).getByText('theirs')).toBeInTheDocument();
+        expect(screen.getByLabelText('Edit message')).toHaveValue('mine');
+
+        // A plain Save still sends the old base version: the refetch did not move it.
+        await user.click(screen.getByRole('button', { name: 'Save' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('edited elsewhere');
+        expect(screen.getByLabelText('Edit message')).toHaveValue('mine');
+
+        await user.click(
+          within(screen.getByRole('region', { name: 'Latest saved version' })).getByRole('button', {
+            name: 'Save my text over it',
+          }),
+        );
+        await waitFor(() => {
+          expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+        });
+      } finally {
+        server.events.removeListener('request:start', onRequest);
+      }
+
+      const list = await screen.findByRole('list', { name: 'Channel messages' });
+      expect(await within(list).findByText('mine')).toBeInTheDocument();
+      expect(sentVersions).toEqual([1, 1, 2]);
+    });
+
     it('keeps the draft on a server error', async () => {
       const channel = await postChannel({ name: 'error-edit' });
       const message = await createOwnMessage(channel.id, 'before');

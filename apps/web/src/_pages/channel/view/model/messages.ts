@@ -221,3 +221,21 @@ export function useEditMessage(channelId: string) {
     },
   });
 }
+
+/**
+ * Reads the stored version of one message by its `seq` (the page right after `seq - 1`, one row),
+ * without touching the feed cache. The editor uses it after a version conflict to show the text
+ * another tab saved, whether or not that message is still on the cached page. `null` when the
+ * message is gone.
+ */
+export async function fetchLatestMessage(
+  channelId: string,
+  messageId: string,
+  seq: string,
+): Promise<MessageResponse | null> {
+  const page = await messagesList(channelId, {
+    afterSeq: (BigInt(seq) - 1n).toString(),
+    limit: '1',
+  });
+  return page.messages.find((message) => message.id === messageId) ?? null;
+}

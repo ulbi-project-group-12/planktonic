@@ -39,7 +39,11 @@
     "cancel": "Cancel",
     "empty": "The message cannot be empty.",
     "tooLong": "Shorten the message to {max} characters.",
-    "versionConflict": "The message was edited elsewhere. Review it and try again."
+    "versionConflict": "The message was edited elsewhere. Review it and try again.",
+    "conflict": {
+      "latestLabel": "Latest saved version",
+      "overwrite": "Save my text over it"
+    }
   },
   "connection": {
     "status": "Connection: {state}",

@@ -43,12 +43,14 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   // so switching channels never carries the button over.
   const [unseenIn, setUnseenIn] = useState<string | null>(null);
   const hasUnseen = unseenIn === channelId;
-  // The draft of the message currently being edited inline. It is kept separately from the page
-  // feed so the editor stays mounted and editable even if the message drops off the 50-row cache.
+  // The draft of the message currently being edited inline: the text typed so far and the version
+  // it is based on. It lives here, not in the editor, so a remount (the message dropping off the
+  // 50-row page, or the feed passing through its error state) keeps what the user typed.
   // Switching channels clears it.
   const [editingDraft, setEditingDraft] = useState<{
     messageId: string;
-    body: string;
+    seq: string;
+    text: string;
     version: number;
   } | null>(null);
 
@@ -90,6 +92,32 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
       setUnseenIn(channelId);
     }
   }, [channelId, newestId, sentCount]);
+
+  const renderEditor = (draft: NonNullable<typeof editingDraft>) => (
+    <MessageEditor
+      channelId={channelId}
+      messageId={draft.messageId}
+      seq={draft.seq}
+      text={draft.text}
+      version={draft.version}
+      onTextChange={(text) => {
+        setEditingDraft((current) =>
+          current?.messageId === draft.messageId ? { ...current, text } : current,
+        );
+      }}
+      onRebase={(version) => {
+        setEditingDraft((current) =>
+          current?.messageId === draft.messageId ? { ...current, version } : current,
+        );
+      }}
+      onSaved={() => {
+        setEditingDraft(null);
+      }}
+      onCancel={() => {
+        setEditingDraft(null);
+      }}
+    />
+  );
 
   if (messages.isPending) {
     return (
@@ -144,18 +172,7 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
         {messages.data.messages.map((message) => (
           <li key={message.id}>
             {editingDraft?.messageId === message.id ? (
-              <MessageEditor
-                channelId={channelId}
-                messageId={message.id}
-                body={editingDraft.body}
-                version={editingDraft.version}
-                onSaved={() => {
-                  setEditingDraft(null);
-                }}
-                onCancel={() => {
-                  setEditingDraft(null);
-                }}
-              />
+              renderEditor(editingDraft)
             ) : (
               <MessageRow
                 message={message}
@@ -170,7 +187,8 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
                     onSelect: () => {
                       setEditingDraft({
                         messageId: message.id,
-                        body: message.body,
+                        seq: message.seq,
+                        text: message.body,
                         version: message.version,
                       });
                     },
@@ -189,20 +207,7 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
         ))}
         {editingDraft &&
         !messages.data.messages.some((message) => message.id === editingDraft.messageId) ? (
-          <li key={editingDraft.messageId}>
-            <MessageEditor
-              channelId={channelId}
-              messageId={editingDraft.messageId}
-              body={editingDraft.body}
-              version={editingDraft.version}
-              onSaved={() => {
-                setEditingDraft(null);
-              }}
-              onCancel={() => {
-                setEditingDraft(null);
-              }}
-            />
-          </li>
+          <li key={editingDraft.messageId}>{renderEditor(editingDraft)}</li>
         ) : null}
       </ol>
       {hasUnseen ? (
