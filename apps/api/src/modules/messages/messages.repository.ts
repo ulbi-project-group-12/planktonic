@@ -366,7 +366,8 @@ export class MessagesRepository {
 
   /**
    * Soft-deletes one of the caller's own messages inside a transaction.
-   * Clears `body` and `bodyText` and sets `deletedAt`, keeping the row and `seq` intact.
+   * Clears `body` and `bodyText`, sets `deletedAt` and increments `version`, keeping the row and
+   * `seq` intact.
    * Idempotent: deleting an already deleted own message returns the existing tombstone row.
    */
   async delete(
@@ -394,6 +395,9 @@ export class MessagesRepository {
           deletedAt: new Date(),
           body: '',
           bodyText: '',
+          // A tombstone is a newer state than the live row: clients keep the higher version, so a
+          // stale read of the live row cannot replace it (`isStaleCopy` in @app/contracts).
+          version: { increment: 1 },
         },
       });
       if (count === 1) {

@@ -21,7 +21,8 @@ function toResponse(row: MessageRow): MessageResponse {
     body: row.body,
     createdAt: row.createdAt.toISOString(),
     version: row.version,
-    editedAt: row.editedAt?.toISOString() ?? null,
+    // A tombstone has no edited text to mark: the edit history went with the body.
+    editedAt: row.deletedAt === null ? (row.editedAt?.toISOString() ?? null) : null,
     deletedAt: row.deletedAt?.toISOString() ?? null,
   };
 }

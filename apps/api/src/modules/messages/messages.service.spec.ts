@@ -533,6 +533,21 @@ describe('MessagesService', () => {
       );
     });
 
+    it('reports no editedAt for a tombstone of an edited message', async () => {
+      const remove = vi.fn().mockResolvedValue({
+        ...deletedRow,
+        version: 3,
+        editedAt: new Date('2026-11-16T12:00:00.000Z'),
+      });
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).resolves.toMatchObject({
+        version: 3,
+        editedAt: null,
+        deletedAt: '2026-11-16T13:00:00.000Z',
+      });
+    });
+
     it('forwards the in-transaction read and send checks to the access service', async () => {
       const remove = vi.fn().mockResolvedValue(deletedRow);
       const service = await setup({ delete: remove });

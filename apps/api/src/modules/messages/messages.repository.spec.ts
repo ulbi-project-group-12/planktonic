@@ -304,7 +304,7 @@ describe('MessagesRepository.delete', () => {
     await expect(repository.delete(CHANNEL, row.id, AUTHOR, allowed)).resolves.toEqual(deletedRow);
   });
 
-  it('clears body and bodyText and sets deletedAt atomically', async () => {
+  it('clears body and bodyText, sets deletedAt and bumps version atomically', async () => {
     let capturedTx:
       | {
           $queryRaw: ReturnType<typeof vi.fn>;
@@ -334,6 +334,7 @@ describe('MessagesRepository.delete', () => {
         deletedAt: expect.any(Date) as Date,
         body: '',
         bodyText: '',
+        version: { increment: 1 },
       },
     });
   });

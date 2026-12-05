@@ -160,6 +160,7 @@ export {
   compareSeq,
   type FetchMessagesPage,
   isSeqGap,
+  isStaleCopy,
   maxSeq,
   mergeMessages,
   resetFeed,

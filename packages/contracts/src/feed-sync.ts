@@ -18,12 +18,25 @@ export function compareSeq(a: MessageResponse, b: MessageResponse): number {
 }
 
 /**
+ * Whether `incoming` is an older copy of the same message than `known`, so it must not replace it.
+ * A tombstone (`deletedAt` set) is final: no live copy replaces it, whatever its `version` (rows
+ * deleted before UL-196's version bump kept the live version). Otherwise the higher `version`
+ * wins: every edit and the delete increment it, so a lower one is a read from before them. Equal
+ * versions are the same state, and the later copy may replace it.
+ */
+export function isStaleCopy(known: MessageResponse, incoming: MessageResponse): boolean {
+  if (known.deletedAt !== null && incoming.deletedAt === null) return true;
+  return incoming.version < known.version;
+}
+
+/**
  * Union of two message lists by delivery identity, sorted by `seq` ascending. The identity is the
  * message `id` plus, independently, the author's `clientMsgId`: a live `message:new` and the
  * sender's own `POST` 201 can reach the client in either order, and both copies are one row even
  * when the response shape is refreshed in between. A later copy wins (incoming over current, and
- * later inside incoming). Neither input is mutated; an empty `incoming` returns `current` itself
- * so a UI can skip the render.
+ * later inside incoming), unless it is older than the copy it would replace (`isStaleCopy`): a
+ * page read before an edit or a delete committed must not bring the old row back. Neither input
+ * is mutated; an empty `incoming` returns `current` itself so a UI can skip the render.
  */
 export function mergeMessages(
   current: readonly MessageResponse[],
@@ -34,6 +47,8 @@ export function mergeMessages(
   const idByClientKey = new Map<string, string>();
   const clientKey = (message: MessageResponse) => `${message.authorId}\0${message.clientMsgId}`;
   const add = (message: MessageResponse) => {
+    const known = byId.get(message.id);
+    if (known !== undefined && isStaleCopy(known, message)) return;
     const keyedId = idByClientKey.get(clientKey(message));
     if (keyedId !== undefined && keyedId !== message.id) byId.delete(keyedId);
     byId.set(message.id, message);
@@ -155,9 +170,13 @@ export function resetFeed(
   const top = maxSeq(latest);
   const newer =
     top === null ? current : current.filter((message) => BigInt(message.seq) > BigInt(top));
-  // Through `mergeMessages` from empty, so the result is deduped and sorted even when the page
-  // arrives out of order; the page's copy of a message wins over a live one (it is the later read).
-  return mergeMessages([], [...newer, ...latest]);
+  // The current copies of the page's own messages go in first, only so that a stale page copy
+  // cannot replace a newer one (an edit or a delete applied while the request ran, `isStaleCopy`).
+  const pageIds = new Set(latest.map((message) => message.id));
+  const known = current.filter((message) => pageIds.has(message.id));
+  // Through `mergeMessages`, so the result is deduped and sorted even when the page arrives out of
+  // order; otherwise the page's copy of a message wins over a live one (it is the later read).
+  return mergeMessages(known, [...newer, ...latest]);
 }
 
 /** `CatchUpResult` applied to a confirmed feed: `mergeMessages` or `resetFeed`. */
