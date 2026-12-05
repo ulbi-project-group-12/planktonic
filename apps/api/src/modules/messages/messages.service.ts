@@ -145,8 +145,8 @@ export class MessagesService {
 
   /**
    * Edits one of the caller's own messages, atomically on the `version` the client read.
-   * A missing or inaccessible channel is `404`; an archived channel or one the caller cannot write
-   * to is `403 message.edit_forbidden`. A message that does not exist, belongs to someone else, or
+   * A missing or inaccessible channel is `404` (also when read access ends mid-request); a readable
+   * channel that is archived or the caller cannot write to is `403 message.edit_forbidden`. A message that does not exist, belongs to someone else, or
    * was edited concurrently is classified into `404`, `403` and `409` respectively.
    */
   async update(
@@ -156,18 +156,20 @@ export class MessagesService {
     body: string,
     version: number,
   ): Promise<MessageResponse> {
-    const channel = await this.access.assertCanRead({ id: userId }, channelId);
-    if (!(await this.access.can({ id: userId }, 'channel.message.send', { channel }))) {
+    const user = { id: userId };
+    const channel = await this.access.assertCanRead(user, channelId);
+    if (!(await this.access.can(user, 'channel.message.send', { channel }))) {
+      // Read access may have ended since `assertCanRead`: then the message is no longer visible to
+      // the caller, which is `404` like any inaccessible message, not a refused write.
+      if (!(await this.access.can(user, 'channel.read', { channel }))) {
+        throw apiError(404, 'message.not_found');
+      }
       throw apiError(403, 'message.edit_forbidden');
     }
-    const result = await this.repository.update(
-      channelId,
-      messageId,
-      userId,
-      body,
-      version,
-      (facts) => this.access.canSendMessageFacts(facts),
-    );
+    const result = await this.repository.update(channelId, messageId, userId, body, version, {
+      canRead: (facts) => this.access.canReadChannelFacts(facts),
+      canSend: (facts) => this.access.canSendMessageFacts(facts),
+    });
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');
     if (result === 'conflict') throw apiError(409, 'message.version_conflict');

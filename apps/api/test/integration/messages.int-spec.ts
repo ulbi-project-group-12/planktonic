@@ -547,9 +547,10 @@ describe('message edits (UL-195)', () => {
     const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
     const access = stand.apps[0]!.get(AccessService);
     const edit = (version: number) =>
-      repository().update(channelId, posted.id, DEFAULT_AUTHOR_ID, 'edited', version, (facts) =>
-        access.canSendMessageFacts(facts),
-      );
+      repository().update(channelId, posted.id, DEFAULT_AUTHOR_ID, 'edited', version, {
+        canRead: (facts) => access.canReadChannelFacts(facts),
+        canSend: (facts) => access.canSendMessageFacts(facts),
+      });
 
     expect(await edit(posted.version)).toMatchObject({ body: 'edited', version: 2 });
 
@@ -563,7 +564,8 @@ describe('message edits (UL-195)', () => {
     await stand.prisma.projectMember.delete({
       where: { projectId_userId: { projectId: channel.projectId!, userId: DEFAULT_AUTHOR_ID } },
     });
-    expect(await edit(2)).toBe('forbidden');
+    // Lost read access hides the message: not found, not a refused write.
+    expect(await edit(2)).toBe('not_found');
 
     const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
     expect(row.body).toBe('edited');

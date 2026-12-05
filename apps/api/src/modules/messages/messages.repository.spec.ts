@@ -103,6 +103,7 @@ describe('MessagesRepository.create', () => {
 });
 
 describe('MessagesRepository.update', () => {
+  const allowed = { canRead: () => true, canSend };
   const updatedRow: MessageRow = {
     ...row,
     body: 'edited',
@@ -128,7 +129,7 @@ describe('MessagesRepository.update', () => {
   it('returns the updated row when the conditional update matches', async () => {
     const repository = setup(vi.fn(), mockTransaction({ count: 1 }, updatedRow));
 
-    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, canSend)).resolves.toEqual(
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toEqual(
       updatedRow,
     );
   });
@@ -151,7 +152,7 @@ describe('MessagesRepository.update', () => {
     });
     const repository = setup(vi.fn(), $transaction);
 
-    await repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, canSend);
+    await repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed);
     expect(capturedTx?.message.updateMany).toHaveBeenCalledWith({
       where: {
         id: row.id,
@@ -178,30 +179,51 @@ describe('MessagesRepository.update', () => {
     });
     const repository = setup(vi.fn(), $transaction);
 
-    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, canSend)).resolves.toBe(
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
       'not_found',
     );
   });
 
-  it('returns forbidden when the in-transaction access check fails', async () => {
+  function lockedFactsOnly() {
+    const updateMany = vi.fn();
     const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
       const tx = {
         $queryRaw: mockQueryRaw(publicChannelFacts),
-        message: { updateMany: vi.fn(), findUnique: vi.fn() },
+        message: { updateMany, findUnique: vi.fn() },
       };
       return callback(tx);
     });
-    const repository = setup(vi.fn(), $transaction);
+    return { repository: setup(vi.fn(), $transaction), updateMany };
+  }
+
+  it('returns forbidden when the channel is readable but refuses writes', async () => {
+    const { repository, updateMany } = lockedFactsOnly();
 
     await expect(
-      repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, () => false),
+      repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, {
+        canRead: () => true,
+        canSend: () => false,
+      }),
     ).resolves.toBe('forbidden');
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('returns not_found when read access was lost before the locked re-check', async () => {
+    const { repository, updateMany } = lockedFactsOnly();
+
+    await expect(
+      repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, {
+        canRead: () => false,
+        canSend: () => false,
+      }),
+    ).resolves.toBe('not_found');
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it('returns not_found when the message does not exist', async () => {
     const repository = setup(vi.fn(), mockTransaction({ count: 0 }, null));
 
-    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, canSend)).resolves.toBe(
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
       'not_found',
     );
   });
@@ -212,7 +234,7 @@ describe('MessagesRepository.update', () => {
       mockTransaction({ count: 0 }, { ...row, channelId: '00000000-0000-7000-8000-000000000099' }),
     );
 
-    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, canSend)).resolves.toBe(
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
       'not_found',
     );
   });
@@ -223,7 +245,7 @@ describe('MessagesRepository.update', () => {
       mockTransaction({ count: 0 }, { ...row, authorId: '00000000-0000-7000-8000-000000000009' }),
     );
 
-    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, canSend)).resolves.toBe(
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
       'forbidden',
     );
   });
@@ -231,7 +253,7 @@ describe('MessagesRepository.update', () => {
   it('returns conflict when the author matches but the version does not', async () => {
     const repository = setup(vi.fn(), mockTransaction({ count: 0 }, { ...row, version: 2 }));
 
-    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, canSend)).resolves.toBe(
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
       'conflict',
     );
   });

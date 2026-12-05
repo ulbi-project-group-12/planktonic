@@ -28,6 +28,7 @@ const publish = vi.fn();
 const assertCanRead = vi.fn<AccessService['assertCanRead']>();
 const can = vi.fn<AccessService['can']>();
 const canSendMessageFacts = vi.fn<AccessService['canSendMessageFacts']>();
+const canReadChannelFacts = vi.fn<AccessService['canReadChannelFacts']>();
 
 const readableChannel = {
   id: CHANNEL,
@@ -44,6 +45,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
   assertCanRead.mockReset().mockResolvedValue(readableChannel);
   can.mockReset().mockResolvedValue(true);
   canSendMessageFacts.mockReset().mockReturnValue(true);
+  canReadChannelFacts.mockReset().mockReturnValue(true);
   const moduleRef = await Test.createTestingModule({
     providers: [
       MessagesService,
@@ -54,7 +56,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
       { provide: RealtimePublisher, useValue: { publishToChannel: publish } },
       {
         provide: AccessService,
-        useValue: { assertCanRead, can, canSendMessageFacts, ...access },
+        useValue: { assertCanRead, can, canSendMessageFacts, canReadChannelFacts, ...access },
       },
       MetricsService,
     ],
@@ -406,26 +408,53 @@ describe('MessagesService', () => {
         AUTHOR,
         'edited',
         1,
-        expect.any(Function),
+        expect.objectContaining({
+          canRead: expect.any(Function) as unknown,
+          canSend: expect.any(Function) as unknown,
+        }),
       );
     });
 
-    it('forwards the in-transaction send check to the access service', async () => {
+    it('forwards the in-transaction read and send checks to the access service', async () => {
       const update = vi.fn().mockResolvedValue(updatedRow);
       const service = await setup({ update });
 
       await service.update(CHANNEL, row.id, AUTHOR, 'edited', 1);
-      const passedChecker = update.mock.calls[0]?.[5] as (facts: unknown) => boolean;
-      passedChecker({});
+      const checks = update.mock.calls[0]?.[5] as {
+        canRead: (facts: unknown) => boolean;
+        canSend: (facts: unknown) => boolean;
+      };
+      checks.canRead({});
+      checks.canSend({});
+      expect(canReadChannelFacts).toHaveBeenCalled();
       expect(canSendMessageFacts).toHaveBeenCalled();
     });
 
-    it('throws 403 when the channel denies editing (archived or no write access)', async () => {
-      const service = await setup({}, { can: vi.fn().mockResolvedValue(false) });
-
-      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
-        ForbiddenException,
+    it('throws 403 edit_forbidden when the readable channel denies editing (archived or no write access)', async () => {
+      const update = vi.fn();
+      const service = await setup(
+        { update },
+        {
+          can: vi.fn((_user, permission: string) => Promise.resolve(permission === 'channel.read')),
+        },
       );
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'message.edit_forbidden' },
+      });
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('throws 404 not_found when read access ends between assertCanRead and the send check', async () => {
+      const update = vi.fn();
+      const service = await setup({ update }, { can: vi.fn().mockResolvedValue(false) });
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toMatchObject({
+        status: 404,
+        response: { code: 'message.not_found' },
+      });
+      expect(update).not.toHaveBeenCalled();
     });
 
     it('throws 404 when the repository cannot find the message', async () => {
