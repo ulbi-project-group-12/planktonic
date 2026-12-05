@@ -85,10 +85,17 @@ export const OpenDirectMessageResponseSchema = z.object({ channelId: z.uuidv7() 
 
 export type OpenDirectMessageResponse = z.infer<typeof OpenDirectMessageResponseSchema>;
 
+/**
+ * Most people a creator can add to a group besides themselves, so a group has at most 50 members.
+ * Bounds the participant lock query and the `channel_members` rows one request can create.
+ */
+export const GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS = 49;
+
 export const CreateGroupConversationRequestSchema = z.object({
   userIds: z
     .array(z.uuid())
     .min(2)
+    .max(GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS)
     .refine((ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length, {
       message: 'Select distinct participants',
     }),

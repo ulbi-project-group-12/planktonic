@@ -11,6 +11,7 @@ import {
   ChannelDetailsResponseSchema,
   CreateChannelRequestSchema,
   CreateGroupConversationRequestSchema,
+  GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS,
   ListChannelInvitesResponseSchema,
   ListDirectMessagesResponseSchema,
   OpenDirectMessageRequestSchema,
@@ -195,6 +196,24 @@ describe('group conversation creation (UL-182)', () => {
     { userIds: [borisId, 'vera'] },
   ])('rejects invalid participant selection $userIds', (body) => {
     expect(CreateGroupConversationRequestSchema.safeParse(body).success).toBe(false);
+  });
+
+  it('caps the participants at GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS', () => {
+    const ids = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) => `019a8f00-0000-7000-8000-${index.toString(16).padStart(12, '0')}`,
+      );
+    expect(
+      CreateGroupConversationRequestSchema.safeParse({
+        userIds: ids(GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS),
+      }).success,
+    ).toBe(true);
+    expect(
+      CreateGroupConversationRequestSchema.safeParse({
+        userIds: ids(GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS + 1),
+      }).success,
+    ).toBe(false);
   });
 });
 

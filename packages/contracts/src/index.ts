@@ -28,6 +28,7 @@ export {
   CreateChannelRequestSchema,
   type CreateGroupConversationRequest,
   CreateGroupConversationRequestSchema,
+  GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS,
   type CreateGroupConversationResponse,
   CreateGroupConversationResponseSchema,
   type ChannelPendingInvite,

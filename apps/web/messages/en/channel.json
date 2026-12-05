@@ -20,7 +20,7 @@
   "groupCreate": {
     "button": "New group conversation",
     "title": "New group conversation",
-    "hint": "Choose at least two people from this workspace.",
+    "hint": "Choose two to {max} people from this workspace.",
     "create": "Create conversation",
     "creating": "Creating…",
     "peopleFailed": "Could not load workspace members.",

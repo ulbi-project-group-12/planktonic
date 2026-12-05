@@ -1,5 +1,6 @@
 'use client';
 
+import { GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS } from '@app/contracts';
 import { Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -27,6 +28,8 @@ export function CreateGroupConversation({ workspaceSlug }: { workspaceSlug: stri
     .filter(({ userId }) => selection.includes(userId))
     .map(({ userId }) => userId);
   const peopleFailed = members.isError || me.isError;
+  const selectionValid =
+    selectedIds.length >= 2 && selectedIds.length <= GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS;
 
   function close() {
     if (create.isPending) return;
@@ -56,9 +59,9 @@ export function CreateGroupConversation({ workspaceSlug }: { workspaceSlug: stri
         onClose={close}
         primaryAction={{
           label: create.isPending ? t('creating') : t('create'),
-          disabled: create.isPending || peopleFailed || selectedIds.length < 2,
+          disabled: create.isPending || peopleFailed || !selectionValid,
           onClick: () => {
-            if (create.isPending || peopleFailed || selectedIds.length < 2) return;
+            if (create.isPending || peopleFailed || !selectionValid) return;
             const pathname = window.location.pathname;
             create.mutate(
               { userIds: selectedIds },
@@ -77,7 +80,9 @@ export function CreateGroupConversation({ workspaceSlug }: { workspaceSlug: stri
         secondaryAction={{ label: tCommon('cancel'), disabled: create.isPending, onClick: close }}
       >
         <div className="flex flex-col gap-3" aria-busy={create.isPending}>
-          <Typography as="p">{t('hint')}</Typography>
+          <Typography as="p">
+            {t('hint', { max: GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS })}
+          </Typography>
           {peopleFailed ? (
             <Alert palette="danger" title={t('peopleFailed')} />
           ) : members.isPending || me.isPending ? (
