@@ -1144,3 +1144,71 @@ it('returns the mock return address of the address whose code is verified', asyn
     accessToken: 'msw-access-token',
   });
 });
+
+it('lists and opens only the groups the mock user is in, like the api', async () => {
+  await postWorkspace({ name: 'Group Team', slug: 'group-team' });
+  const maria = '019a8f00-0000-7000-8000-000000000201';
+  const dmitry = '019a8f00-0000-7000-8000-000000000202';
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/group-team/group-conversations',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userIds: [maria, dmitry] }),
+    },
+  );
+  expect(created.status).toBe(201);
+  const { channelId: ownId } = (await created.json()) as { channelId: string };
+
+  // A group of two colleagues without the mock user, as another session would create it.
+  const channelsKey = 'api-mocks.channels';
+  const before = localStorage.getItem(channelsKey);
+  const otherId = uuidv7();
+  try {
+    const map = new Map<string, unknown>(JSON.parse(before ?? '[]') as [string, unknown][]);
+    map.set(otherId, {
+      id: otherId,
+      workspaceSlug: 'group-team',
+      projectKey: null,
+      name: '',
+      description: '',
+      type: 'GROUP',
+      archivedAt: null,
+      createdById: maria,
+      groupMembers: [
+        { userId: maria, name: 'Мария Соколова', active: true },
+        { userId: dmitry, name: 'Дмитрий Лебедев', active: true },
+      ],
+    });
+    localStorage.setItem(channelsKey, JSON.stringify([...map.entries()]));
+    server.resetHandlers(...createApiHandlers());
+
+    const list = await fetch(
+      'http://api.example.invalid/api/workspaces/group-team/group-conversations',
+    );
+    expect(await list.json()).toEqual([
+      {
+        channelId: ownId,
+        participants: [
+          { userId: maria, name: 'Мария Соколова', active: true },
+          { userId: dmitry, name: 'Дмитрий Лебедев', active: true },
+        ],
+      },
+    ]);
+    const own = await fetch(
+      `http://api.example.invalid/api/workspaces/group-team/channels/${ownId}`,
+    );
+    expect(await own.json()).toMatchObject({
+      type: 'GROUP',
+      groupParticipants: [{ userId: maria }, { userId: dmitry }],
+    });
+    const other = await fetch(
+      `http://api.example.invalid/api/workspaces/group-team/channels/${otherId}`,
+    );
+    expect(other.status).toBe(404);
+  } finally {
+    if (before === null) localStorage.removeItem(channelsKey);
+    else localStorage.setItem(channelsKey, before);
+    server.resetHandlers(...createApiHandlers());
+  }
+});

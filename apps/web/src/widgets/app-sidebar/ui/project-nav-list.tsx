@@ -18,6 +18,12 @@ const sectionCaptionClass = cn(
   'text-caption font-bold uppercase tracking-wider text-fg-muted',
 );
 
+const createLinkClass = cn(
+  'flex size-8 shrink-0 items-center justify-center rounded-button text-fg-muted outline-none',
+  'hover:bg-sunken hover:text-fg-primary',
+  'focus-visible:ring-3 focus-visible:ring-brand-ring',
+);
+
 interface ProjectNavListProps {
   workspaceSlug: string;
 }
@@ -68,11 +74,7 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
             <Link
               href={routes.projectCreate(workspaceSlug)}
               aria-label={t('create')}
-              className={cn(
-                'flex size-6 items-center justify-center rounded-button text-fg-muted outline-none',
-                'hover:bg-sunken hover:text-fg-primary',
-                'focus-visible:ring-3 focus-visible:ring-brand-ring',
-              )}
+              className={createLinkClass}
             >
               <Plus className="size-4" />
             </Link>
@@ -106,7 +108,7 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
             const href = routes.project(workspaceSlug, project.key);
             return (
               <div key={project.id} className="flex flex-col gap-1">
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 pr-3">
                   <div className="min-w-0 flex-1">
                     <NavItem href={href} active={pathname === href}>
                       {/* A name can be 80 characters without a space: one line, the rest in the title. */}
@@ -120,11 +122,7 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
                       <Link
                         href={routes.channelCreate(workspaceSlug, project.key)}
                         aria-label={t('createChannelIn', { project: project.name })}
-                        className={cn(
-                          'flex size-6 shrink-0 items-center justify-center rounded-button text-fg-muted outline-none',
-                          'hover:bg-sunken hover:text-fg-primary',
-                          'focus-visible:ring-3 focus-visible:ring-brand-ring',
-                        )}
+                        className={createLinkClass}
                       >
                         <Plus className="size-4" />
                       </Link>
