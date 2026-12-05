@@ -39,11 +39,30 @@ function decodeKey(rawKey: string): string {
   }
 }
 
+/** The path as a browser will resolve it in the return address; dot segments must not hide an invite. */
+function normalizeInAppPath(value: string): string {
+  if (!value.startsWith('/')) return value;
+  try {
+    return new URL(value, 'http://in-app.invalid').pathname;
+  } catch {
+    return value;
+  }
+}
+
 function isSensitiveParam(rawParam: string): boolean {
   const key = decodeKey(rawParam.split('=')[0] ?? '').toLowerCase();
   // `token` carries invite and file-download credentials; `X-Amz-*` is the S3 presigned
   // query (X-Amz-Signature included), which authorizes whoever holds it.
-  return key === 'token' || key.startsWith('x-amz-');
+  if (key === 'token' || key.startsWith('x-amz-')) return true;
+  // `next` is usually an innocent in-app path, but the OAuth start carries it in the query,
+  // and for an invited guest that path *is* the invite credential (`/invite/<token>` or
+  // `/channel-invite/…/<inviteId>`). A logged `next` of that shape redeems the invitation,
+  // so such a value is stripped like any other credential; innocent ones stay for debugging.
+  if (key === 'next') {
+    const value = decodeKey(rawParam.split('=').slice(1).join('='));
+    return /^\/?(invite|channel-invite)\//i.test(normalizeInAppPath(value));
+  }
+  return false;
 }
 
 // Routes whose path carries a credential: the invite token of `/api/invites/:token` and

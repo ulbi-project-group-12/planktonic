@@ -35,6 +35,29 @@ describe('stripSensitiveQueryParams', () => {
   it('keeps a param merely containing the word token', () => {
     expect(stripSensitiveQueryParams('/x?csrf_token_marker=1')).toBe('/x?csrf_token_marker=1');
   });
+
+  it('strips a next that carries an invite credential, keeps an innocent one', () => {
+    expect(stripSensitiveQueryParams('/api/auth/github?next=%2Finvite%2Fsecret-invite-token')).toBe(
+      '/api/auth/github',
+    );
+    expect(
+      stripSensitiveQueryParams(
+        '/api/auth/github?next=%2Fchannel-invite%2Fteam%2Fchan%2Fsecret-invite-id',
+      ),
+    ).toBe('/api/auth/github');
+    // A browser resolves dot segments before navigating, so `/workspaces/../invite/<token>`
+    // is the same invite credential as `/invite/<token>` and must be stripped too.
+    expect(
+      stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces%2F..%2Finvite%2Fsecret'),
+    ).toBe('/api/auth/github');
+    expect(
+      stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces%2F%2e%2e%2Finvite%2Fsecret'),
+    ).toBe('/api/auth/github');
+    // Ordinary return addresses are not credentials and stay in the log for debugging.
+    expect(stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces')).toBe(
+      '/api/auth/github?next=%2Fworkspaces',
+    );
+  });
 });
 
 describe('loggableUrl', () => {
