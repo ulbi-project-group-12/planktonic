@@ -2300,6 +2300,14 @@ export const getChannelGetByIdResponseMock = (
     },
     undefined,
   ]),
+  groupParticipants: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      userId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      active: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -2321,6 +2329,14 @@ export const getChannelGetByIdResponseMock200 = (
       name: faker.string.alpha({ length: { min: 10, max: 20 } }),
       active: faker.datatype.boolean(),
     },
+    undefined,
+  ]),
+  groupParticipants: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      userId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      active: faker.datatype.boolean(),
+    })),
     undefined,
   ]),
   ...overrideResponse,

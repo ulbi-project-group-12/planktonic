@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
-import { groupConversationTitle, useChannel, useGroupConversations } from '@/entities/channel';
+import { groupConversationTitle, useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
@@ -36,8 +36,6 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
   const workspace = useWorkspace(workspaceSlug);
-  const isGroup = channel.data?.type === 'GROUP';
-  const groups = useGroupConversations(workspaceSlug, isGroup);
   // Counts this user's sends, so the feed follows to the message they just posted.
   const [sentCount, setSentCount] = useState(0);
 
@@ -85,6 +83,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
 
   const isPrivate = channel.data.type === 'PRIVATE';
   const isDirectMessage = channel.data.type === 'DM';
+  const isGroup = channel.data.type === 'GROUP';
   const peer = channel.data.directMessagePeer;
   const isConversation = isDirectMessage || isGroup;
   const Icon = isConversation ? Mail : isPrivate ? Lock : Hash;
@@ -92,8 +91,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   if (isDirectMessage) {
     title = peer?.name ?? t('directMessage');
   } else if (isGroup) {
-    const group = groups.data?.find((entry) => entry.channelId === channelId);
-    title = groupConversationTitle(group?.participants, t('groupConversation'));
+    title = groupConversationTitle(channel.data.groupParticipants, t('groupConversation'));
   }
   const channelDisplayName = isConversation ? title : `# ${title}`;
   const isArchived = channel.data.archivedAt !== null;

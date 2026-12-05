@@ -133,6 +133,35 @@ describe('ChannelView', () => {
     }
   });
 
+  it('titles a group by its other participants from the channel details alone', async () => {
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`, () =>
+        HttpResponse.json({
+          id: CHANNEL_ID,
+          name: '',
+          description: '',
+          type: 'GROUP',
+          archivedAt: null,
+          canManageChannel: false,
+          groupParticipants: [
+            { userId: uuidv7(), name: 'Мария', active: true },
+            { userId: uuidv7(), name: 'Борис', active: true },
+          ],
+        }),
+      ),
+      // The sidebar's group list failing must not cost the header its names.
+      http.get(`*/api/workspaces/${SLUG}/group-conversations`, () =>
+        HttpResponse.json({ message: 'boom' }, { status: 500 }),
+      ),
+    );
+    renderWithApi(view());
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Мария, Борис' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+  });
+
   it('swaps the composer and the read-only notice live when the DM peer leaves and comes back', async () => {
     let active = true;
     let detailReads = 0;

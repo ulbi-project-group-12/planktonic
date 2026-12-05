@@ -136,7 +136,15 @@ describe('workspace group creation (UL-182)', () => {
 
     const participantIds = [DEFAULT_AUTHOR_ID, member.id, wsMember.id];
     for (const userId of participantIds) {
-      expect((await api(userId, byId(channelId))).status).toBe(200);
+      const details = await api(userId, byId(channelId));
+      expect(details.status).toBe(200);
+      const { groupParticipants, directMessagePeer } = ChannelDetailsResponseSchema.parse(
+        await details.json(),
+      );
+      expect(directMessagePeer).toBeUndefined();
+      expect(groupParticipants?.map((participant) => participant.userId).sort()).toEqual(
+        participantIds.filter((id) => id !== userId).sort(),
+      );
       const list = await api(userId, groups);
       expect(list.status).toBe(200);
       const [group] = ListGroupConversationsResponseSchema.parse(await list.json());

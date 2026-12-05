@@ -355,10 +355,15 @@ export class ChannelsService {
       channel.type === 'DM'
         ? await this.repository.findDirectMessagePeer(workspace.id, channel.id, userId)
         : undefined;
+    const groupParticipants =
+      channel.type === 'GROUP'
+        ? await this.repository.findGroupParticipants(workspace.id, channel.id, userId)
+        : undefined;
     return ChannelDetailsResponseSchema.parse({
       ...toResponse(channel),
       canManageChannel,
       ...(directMessagePeer ? { directMessagePeer } : {}),
+      ...(groupParticipants ? { groupParticipants } : {}),
     });
   }
 

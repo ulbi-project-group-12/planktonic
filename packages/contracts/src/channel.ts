@@ -124,6 +124,8 @@ export type ListGroupConversationsResponse = z.infer<typeof ListGroupConversatio
 export const ChannelDetailsResponseSchema = ChannelResponseSchema.extend({
   canManageChannel: z.boolean(),
   directMessagePeer: DirectMessagePeerSchema.optional(),
+  /** For a `GROUP` (UL-182): the participants other than the caller, as the group list names them. */
+  groupParticipants: z.array(DirectMessagePeerSchema).optional(),
 });
 
 export type ChannelDetailsResponse = z.infer<typeof ChannelDetailsResponseSchema>;

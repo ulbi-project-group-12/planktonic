@@ -254,6 +254,16 @@ export class ChannelsRepository {
     return member ? toDirectMessagePeer(member.user) : undefined;
   }
 
+  /** The participants of a group other than `userId`, in the order the group list shows them. */
+  async findGroupParticipants(workspaceId: string, channelId: string, userId: string) {
+    const members = await this.prisma.channelMember.findMany({
+      where: { channelId, userId: { not: userId } },
+      orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }],
+      select: { user: { select: directMessagePeerSelect(workspaceId) } },
+    });
+    return members.map(({ user }) => toDirectMessagePeer(user));
+  }
+
   /**
    * Update a manageable channel inside a transaction: re-read the channel and the memberships
    * under row locks, re-apply the management rule, refuse to touch an archived channel, and

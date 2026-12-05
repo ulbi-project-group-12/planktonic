@@ -136,6 +136,7 @@ export * from './channelCreateInvite409';
 export * from './channelCreateInviteBody';
 export * from './channelGetById200';
 export * from './channelGetById200DirectMessagePeer';
+export * from './channelGetById200GroupParticipantsItem';
 export * from './channelGetById200Type';
 export * from './channelGetById400';
 export * from './channelGetById400Code';
