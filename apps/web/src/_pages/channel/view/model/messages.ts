@@ -49,6 +49,14 @@ export const CHANNEL_MESSAGES_LIMIT = 50;
 /** How long the client waits for a message send before treating it as a timeout. */
 const SEND_TIMEOUT_MS = 10_000;
 
+/** Abort controllers for sends currently in flight, keyed by `clientMsgId`. */
+const sendControllers = new Map<string, AbortController>();
+
+/** Aborts one in-flight send, if it is still pending. */
+export function abortSend(clientMsgId: string): void {
+  sendControllers.get(clientMsgId)?.abort();
+}
+
 const historyParams = { limit: String(CHANNEL_MESSAGES_LIMIT) } as const;
 
 /** Client-side page kept in the TanStack Query cache: confirmed messages plus outgoing rows. */
@@ -223,7 +231,11 @@ export function useSendMessage(channelId: string) {
     mutation: {
       retry: false,
       mutationFn: async (variables) => {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          throw new TypeError('offline');
+        }
         const controller = new AbortController();
+        sendControllers.set(variables.data.clientMsgId, controller);
         const timeout = setTimeout(() => {
           controller.abort();
         }, SEND_TIMEOUT_MS);
@@ -233,6 +245,7 @@ export function useSendMessage(channelId: string) {
           });
         } finally {
           clearTimeout(timeout);
+          sendControllers.delete(variables.data.clientMsgId);
         }
       },
       onMutate: async (variables) => {
@@ -289,6 +302,7 @@ export function removeOutgoingMessage(
   channelId: string,
   clientMsgId: string,
 ): void {
+  abortSend(clientMsgId);
   const queryKey = messagesQueryKey(channelId);
   removePendingChannelSend(channelId, clientMsgId);
   queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) => {

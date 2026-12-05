@@ -1028,7 +1028,44 @@ describe('ChannelView', () => {
 
     await waitFor(() => {
       expect(within(list).queryByText('Cancel me')).not.toBeInTheDocument();
+      const sendButton = screen.getByRole('button', { name: 'Send' });
+      expect(sendButton).not.toHaveAttribute('data-loading');
     });
+  });
+
+  it('fails immediately when the browser reports it is offline', async () => {
+    const channel = await postChannel({ name: 'offline' });
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    Object.defineProperty(window.navigator, 'onLine', {
+      value: false,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const input = await screen.findByLabelText('Message');
+      await user.type(input, 'No network');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+
+      const list = await screen.findByRole('list', { name: 'Channel messages' });
+      await waitFor(async () => {
+        const row = await within(list).findByText('No network');
+        expect(row.closest('article')).toHaveTextContent(/Not sent/);
+        expect(
+          within(row.closest('article')!).getByRole('button', { name: 'Retry' }),
+        ).toBeInTheDocument();
+        expect(
+          within(row.closest('article')!).getByRole('button', { name: 'Delete' }),
+        ).toBeInTheDocument();
+      });
+    } finally {
+      Object.defineProperty(window.navigator, 'onLine', {
+        value: true,
+        configurable: true,
+        writable: true,
+      });
+    }
   });
 
   it('shows a message sent while the first history load is still pending', async () => {
