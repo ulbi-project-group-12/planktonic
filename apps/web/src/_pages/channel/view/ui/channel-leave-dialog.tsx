@@ -11,6 +11,8 @@ import { Alert, Button, Modal, Typography } from '@/shared/ui';
 interface ChannelLeaveDialogProps {
   workspaceSlug: string;
   channelId: string;
+  /** A PRIVATE channel (UL-463) or a group conversation (UL-475): only the wording differs. */
+  kind?: 'channel' | 'group';
 }
 
 function isOnChannel(workspaceSlug: string, channelId: string): boolean {
@@ -18,8 +20,12 @@ function isOnChannel(workspaceSlug: string, channelId: string): boolean {
   return current === routes.channel(workspaceSlug, channelId).toLowerCase();
 }
 
-export function ChannelLeaveDialog({ workspaceSlug, channelId }: ChannelLeaveDialogProps) {
-  const t = useTranslations('channel.leave');
+export function ChannelLeaveDialog({
+  workspaceSlug,
+  channelId,
+  kind = 'channel',
+}: ChannelLeaveDialogProps) {
+  const t = useTranslations(kind === 'group' ? 'channel.leaveGroup' : 'channel.leave');
   const tCommon = useTranslations('common.actions');
   const [open, setOpen] = useState(false);
   const router = useRouter();

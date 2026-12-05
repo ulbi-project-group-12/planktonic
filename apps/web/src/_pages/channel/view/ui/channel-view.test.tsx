@@ -162,6 +162,40 @@ describe('ChannelView', () => {
     expect(screen.getByRole('textbox')).toBeInTheDocument();
   });
 
+  it('leaves a group conversation after confirmation and drops it from the group list', async () => {
+    const created = await fetch(
+      `http://api.example.invalid/api/workspaces/${SLUG}/group-conversations`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          userIds: ['019a8f00-0000-7000-8000-000000000201', '019a8f00-0000-7000-8000-000000000202'],
+        }),
+      },
+    );
+    expect(created.status).toBe(201);
+    const { channelId } = (await created.json()) as { channelId: string };
+    window.history.replaceState(null, '', `/workspaces/${SLUG}/channels/${channelId}`);
+
+    const user = userEvent.setup();
+    renderWithApi(view(channelId));
+    await user.click(await screen.findByRole('button', { name: 'Leave group' }));
+    const dialog = within(
+      screen.getByRole('dialog', {
+        name: 'Are you sure you want to leave this group conversation?',
+      }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Leave' }));
+
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith(`/workspaces/${SLUG}`);
+    });
+    const groups = await fetch(
+      `http://api.example.invalid/api/workspaces/${SLUG}/group-conversations`,
+    );
+    expect(await groups.json()).toEqual([]);
+  });
+
   it('swaps the composer and the read-only notice live when the DM peer leaves and comes back', async () => {
     let active = true;
     let detailReads = 0;

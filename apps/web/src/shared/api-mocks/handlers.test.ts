@@ -1212,3 +1212,33 @@ it('lists and opens only the groups the mock user is in, like the api', async ()
     server.resetHandlers(...createApiHandlers());
   }
 });
+
+it('lets the mock user leave a group, which then disappears from their list', async () => {
+  await postWorkspace({ name: 'Leave Team', slug: 'leave-team' });
+  const maria = '019a8f00-0000-7000-8000-000000000201';
+  const dmitry = '019a8f00-0000-7000-8000-000000000202';
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/leave-team/group-conversations',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userIds: [maria, dmitry] }),
+    },
+  );
+  const { channelId } = (await created.json()) as { channelId: string };
+  const leave = () =>
+    fetch(`http://api.example.invalid/api/workspaces/leave-team/channels/${channelId}/leave`, {
+      method: 'POST',
+    });
+
+  expect((await leave()).status).toBe(204);
+  const list = await fetch(
+    'http://api.example.invalid/api/workspaces/leave-team/group-conversations',
+  );
+  expect(await list.json()).toEqual([]);
+  const details = await fetch(
+    `http://api.example.invalid/api/workspaces/leave-team/channels/${channelId}`,
+  );
+  expect(details.status).toBe(404);
+  expect((await leave()).status).toBe(404);
+});

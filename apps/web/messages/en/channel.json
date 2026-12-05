@@ -79,6 +79,14 @@
     "pending": "Leaving…",
     "failed": "Couldn’t leave the channel. Try again."
   },
+  "leaveGroup": {
+    "button": "Leave group",
+    "title": "Are you sure you want to leave this group conversation?",
+    "description": "You’ll lose access to the conversation and its message history. Only a new group conversation can bring you back.",
+    "confirm": "Leave",
+    "pending": "Leaving…",
+    "failed": "Couldn’t leave the group conversation. Try again."
+  },
   "members": "Members",
   "membersTitle": "Channel members",
   "loadingMembers": "Loading members",

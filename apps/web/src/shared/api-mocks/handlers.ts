@@ -967,6 +967,23 @@ function createChannelHandlers(
         });
       },
     ),
+    // Leaving a group (UL-475): the mock user's participation ends, like the api's
+    // `channel_members` row. A PRIVATE channel's leave falls through to the next handler.
+    http.post<{ slug: string; channelId: string }>(
+      '*/api/workspaces/:slug/channels/:channelId/leave',
+      ({ params }) => {
+        if (!workspaces.get(params.slug)) return channelNotFound();
+        const channel = channels.get(params.channelId);
+        if (channel?.workspaceSlug !== params.slug || channel.type !== 'GROUP') return undefined;
+        if (!othersInGroup(channel)) return channelNotFound();
+        channels.set(channel.id, {
+          ...channel,
+          groupMembers: channel.groupMembers?.filter(({ userId }) => userId !== currentUser.id),
+        });
+        saveMap(CHANNELS_KEY, channels);
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
     http.patch<{ slug: string; channelId: string }>(
       '*/api/workspaces/:slug/channels/:channelId',
       async ({ params, request }) => {
