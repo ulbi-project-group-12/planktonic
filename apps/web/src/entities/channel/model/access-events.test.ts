@@ -9,6 +9,7 @@ import {
   createQueryClient,
   getChannelGetByIdQueryKey,
   getChannelListDirectMessagesQueryKey,
+  getChannelListGroupConversationsQueryKey,
   getChannelListMembersQueryKey,
   getChannelListQueryKey,
   getMessagesListQueryKey,
@@ -281,6 +282,32 @@ describe('subscribeToChannelAccess', () => {
     unsubscribe();
     pending.stop();
     loaded.stop();
+  });
+
+  it('cancels a group list whose first load is in flight on a reconnect', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const groups = getChannelListGroupConversationsQueryKey('team');
+    // The first list load read `[]` before the disconnect; a group was created meanwhile.
+    const pending = observeDetail(queryClient, groups);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit('disconnect');
+    emit('connect');
+    await vi.waitFor(() => {
+      expect(pending.answers).toHaveLength(2);
+    });
+    const fresh = [{ channelId: GROUP, participants: [] }];
+    pending.answers[1]!(fresh);
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(groups)).toEqual(fresh);
+    });
+    pending.answers[0]!([]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queryClient.getQueryData(groups)).toEqual(fresh);
+
+    unsubscribe();
+    pending.stop();
   });
 
   it('refetches the channel lists on a reconnect, when a channel:removed may have been missed', async () => {

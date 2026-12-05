@@ -1,4 +1,4 @@
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { type Query, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import {
   CHANNEL_CHANGED_EVENT,
@@ -217,11 +217,12 @@ export function subscribeToChannelAccess(
         isConversationDetail(queryClient, query) || isFirstDetailLoadInFlight(query),
     });
     const isConversation = (query: object) => conversations.some((detail) => detail === query);
-    void queryClient.cancelQueries({ predicate: isConversation }).then(() =>
-      queryClient.invalidateQueries({
-        predicate: (query) => isListKey(firstKey(query)) || isConversation(query),
-      }),
-    );
+    // The lists are cancelled too: a first list load that read before a missed event would
+    // otherwise absorb the refetch and land its stale answer (TanStack cancels only on data).
+    const isStale = (query: Query) => isListKey(firstKey(query)) || isConversation(query);
+    void queryClient
+      .cancelQueries({ predicate: isStale })
+      .then(() => queryClient.invalidateQueries({ predicate: isStale }));
   };
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
