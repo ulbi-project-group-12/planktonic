@@ -1135,8 +1135,11 @@ describe('ChannelView', () => {
         expect(row.closest('article')).toHaveTextContent(/Sending/);
       });
 
+      const cancelButton = await within(list).findByRole('button', { name: 'Cancel' });
       markdownRenderLog.length = 0;
-      await user.click(await within(list).findByRole('button', { name: 'Cancel' }));
+      act(() => {
+        fireEvent.click(cancelButton);
+      });
 
       await waitFor(() => {
         expect(within(list).queryByText('Cancel me')).not.toBeInTheDocument();
@@ -1144,7 +1147,9 @@ describe('ChannelView', () => {
       // React commits the cancel together with the feed update, so every confirmed row that
       // re-rendered here would delay the composer's visual clear by its Markdown parse (UL-193:
       // ~1 s of "sending" on a slow machine with a full feed). Memoized rows must skip the pass.
-      expect(markdownRenderLog).toEqual([]);
+      // The outgoing row being cancelled is allowed to render; only confirmed messages must not.
+      const confirmedBodies = ['first confirmed', 'second confirmed', 'third confirmed'];
+      expect(markdownRenderLog.filter((body) => confirmedBodies.includes(body))).toEqual([]);
     } finally {
       releasePost();
     }
