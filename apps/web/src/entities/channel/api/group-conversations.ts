@@ -29,8 +29,13 @@ export function useCreateGroupConversation(slug: string) {
       CreateGroupConversationResponseSchema.parse(
         await channelCreateGroupConversation(slug, input),
       ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: getChannelListGroupConversationsQueryKey(slug) }),
+    onSuccess: async () => {
+      const queryKey = getChannelListGroupConversationsQueryKey(slug);
+      // A list request still in flight started before the group existed. Invalidating alone
+      // would attach to it, so drop it and fetch again.
+      await queryClient.cancelQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey });
+    },
   });
 }
 
