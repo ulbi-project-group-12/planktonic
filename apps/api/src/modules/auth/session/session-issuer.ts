@@ -72,6 +72,28 @@ export class SessionIssuer {
   }
 
   /**
+   * An external-account login's session: written only while the exact provider link that
+   * authorized the sign-in ticket still belongs to this active user. `null` when the link or
+   * the account was revoked between the OAuth callback and the ticket completion.
+   */
+  async issueForExternalAccount(
+    userId: string,
+    provider: string,
+    providerAccountId: string,
+    userAgent?: string,
+    fillLocale?: Locale,
+  ): Promise<IssuedSession | null> {
+    const { row, ...session } = await this.prepare(userId, userAgent);
+    const created = await this.sessionRepository.createIfExternalAccountCurrent(
+      row,
+      provider,
+      providerAccountId,
+      fillLocale,
+    );
+    return created ? session : null;
+  }
+
+  /**
    * Signs the tokens of a new session without writing it: the caller inserts `row` inside its own
    * transaction, so the session exists only if whatever else that transaction does commits too.
    */

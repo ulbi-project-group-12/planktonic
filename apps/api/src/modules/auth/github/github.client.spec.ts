@@ -148,6 +148,31 @@ describe('GithubClient profile reads', () => {
     ]);
   });
 
+  it('follows the email pagination until a short page', async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      email: `octocat+${String(index)}@example.com`,
+      primary: index === 0,
+      verified: true,
+    }));
+    const fetchMock = mockFetch((input) => {
+      const url = new URL(String(input));
+      if (url.searchParams.get('page') === '2') {
+        return jsonResponse([
+          { email: 'octocat+last@example.com', primary: false, verified: true },
+        ]);
+      }
+      return jsonResponse(firstPage);
+    });
+
+    const emails = await client().fetchEmails('gho_token');
+
+    expect(emails).toHaveLength(101);
+    expect(emails.at(-1)?.email).toBe('octocat+last@example.com');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('per_page=100');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('page=2');
+  });
+
   it('refuses a malformed user answer', async () => {
     mockFetch(() => jsonResponse({ login: 'octocat' }));
     await expect(client().fetchUser('t')).rejects.toBeInstanceOf(GithubUpstreamError);

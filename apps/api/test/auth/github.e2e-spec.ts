@@ -107,6 +107,7 @@ beforeAll(async () => {
     .overrideProvider(SessionRepository)
     .useValue({
       create: vi.fn(() => Promise.resolve(true)),
+      createIfExternalAccountCurrent: vi.fn(() => Promise.resolve(true)),
       findActiveByIdWithUser: findActiveSession,
     })
     .overrideProvider(EmailLinkRepository)

@@ -65,6 +65,16 @@ describe('stripSensitiveQueryParams', () => {
     expect(
       stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces%2F%2e%2e%2Finvite%2Fsecret'),
     ).toBe('/api/auth/github');
+    // The raw value is what reaches the log: dot segments must not hide a credential there,
+    // even when the browser-normalized destination itself is innocent.
+    expect(
+      stripSensitiveQueryParams('/api/auth/github?next=%2Finvite%2Fsecret%2F..%2F..%2Fworkspaces'),
+    ).toBe('/api/auth/github');
+    expect(
+      stripSensitiveQueryParams(
+        '/api/auth/github?next=%2Fapi%2Finvites%2Fsecret%2F..%2F..%2Ffiles',
+      ),
+    ).toBe('/api/auth/github');
     // The api-invite route itself is an in-app path too, and its path segment is the credential.
     expect(stripSensitiveQueryParams('/api/auth/github?next=%2Fapi%2Finvites%2Fsecret')).toBe(
       '/api/auth/github',

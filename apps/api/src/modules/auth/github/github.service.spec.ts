@@ -60,7 +60,10 @@ interface Harness {
     deleteLink: ReturnType<typeof vi.fn>;
     findTombstone: ReturnType<typeof vi.fn>;
   };
-  sessionIssuer: { issue: ReturnType<typeof vi.fn> };
+  sessionIssuer: {
+    issue: ReturnType<typeof vi.fn>;
+    issueForExternalAccount: ReturnType<typeof vi.fn>;
+  };
 }
 
 function harness(): Harness {
@@ -111,14 +114,14 @@ function harness(): Harness {
     deleteLink: vi.fn(() => Promise.resolve(true)),
     findTombstone: vi.fn(() => Promise.resolve(false)),
   };
+  const issued = {
+    accessToken: 'access-token',
+    refreshToken: 'refresh-token',
+    sessionId: 'sid',
+  };
   const sessionIssuer = {
-    issue: vi.fn(() =>
-      Promise.resolve({
-        accessToken: 'access-token',
-        refreshToken: 'refresh-token',
-        sessionId: 'sid',
-      }),
-    ),
+    issue: vi.fn(() => Promise.resolve(issued)),
+    issueForExternalAccount: vi.fn(() => Promise.resolve(issued)),
   };
   const config = { get: (key: string) => (key === 'APP_PUBLIC_URL' ? undefined : undefined) };
   const limiter = { consume: vi.fn(() => Promise.resolve({ allowed: true, retryAfterMs: 0 })) };
@@ -508,9 +511,32 @@ describe('handleCallback — the identity matrix', () => {
 
     expect(result.redirectUrl).toMatch(/^http:\/\/localhost:3000\/login\/github#ticket=.{43}$/);
     const ticketKey = [...h.redis.data.keys()].find((k) => k.includes('signin-ticket'));
-    const data = JSON.parse(h.redis.data.get(ticketKey!)!) as { userId: string };
+    const data = JSON.parse(h.redis.data.get(ticketKey!)!) as {
+      userId: string;
+      providerAccountId?: string | null;
+    };
     expect(data.userId).toBe('linked-user');
+    expect(data.providerAccountId).toBe('42');
     expect(h.repository.createUserWithLink).not.toHaveBeenCalled();
+  });
+
+  it('signs in through a known link without requiring a current verified email', async () => {
+    const h = harness();
+    h.repository.findLinkWithUser.mockResolvedValue({
+      id: 'link-id',
+      userId: 'linked-user',
+      providerLogin: 'octocat',
+      email: 'octocat@example.com',
+      createdAt: new Date(),
+      user: { id: 'linked-user', deactivatedAt: null },
+    });
+    h.client.fetchEmails.mockRejectedValue(new GithubUpstreamError('emails are unavailable'));
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toMatch(/#ticket=.{43}$/);
+    expect(h.client.fetchEmails).not.toHaveBeenCalled();
   });
 
   it('refuses a deactivated account even with a known link', async () => {
@@ -594,6 +620,49 @@ describe('handleCallback — the identity matrix', () => {
     expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_account_taken`);
   });
 
+  it('signs in when a concurrent callback won the same account creation race', async () => {
+    const h = harness();
+    h.repository.findActiveUserByEmail
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ id: 'user-id', emailVerifiedAt: new Date() });
+    h.repository.createUserWithLink.mockResolvedValue(null);
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toMatch(/#ticket=.{43}$/);
+    expect(h.repository.autoLinkIfAbsent).toHaveBeenCalledWith(
+      'user-id',
+      '42',
+      'octocat',
+      'octocat@example.com',
+    );
+  });
+
+  it('signs in through the link created by a concurrent callback winner', async () => {
+    const h = harness();
+    h.repository.createUserWithLink.mockResolvedValue(null);
+    h.repository.findLinkWithUser
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({
+        id: 'link-id',
+        userId: 'winner-id',
+        providerLogin: 'octocat',
+        email: 'octocat@example.com',
+        createdAt: new Date(),
+        user: { id: 'winner-id', deactivatedAt: null },
+      });
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toMatch(/#ticket=.{43}$/);
+    const ticketKey = [...h.redis.data.keys()].find((k) => k.includes('signin-ticket'));
+    const data = JSON.parse(h.redis.data.get(ticketKey!)!) as { userId: string };
+    expect(data.userId).toBe('winner-id');
+  });
+
   it('refuses account creation when the insert conflicts (a deactivated account holds the address)', async () => {
     const h = harness();
     h.repository.createUserWithLink.mockResolvedValue(null);
@@ -675,7 +744,42 @@ describe('completeLogin', () => {
       next: '/invite/abc',
       cookieState: flow.state,
     });
-    expect(h.sessionIssuer.issue).toHaveBeenCalledWith('new-user-id', 'UA', 'en');
+    expect(h.sessionIssuer.issueForExternalAccount).toHaveBeenCalledWith(
+      'new-user-id',
+      'github',
+      '42',
+      'UA',
+      'en',
+    );
+    expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+  });
+
+  it('does not issue a session when the ticket’s GitHub link was revoked after the callback', async () => {
+    const h = harness();
+    const { ticket, flow } = await signinTicket(h);
+    h.sessionIssuer.issueForExternalAccount.mockResolvedValue(null);
+
+    await expectApiError(
+      h.service.completeLogin(ticket, cookieFor(flow), 'UA', LOCALE, '127.0.0.1'),
+      401,
+      'auth.unauthorized',
+    );
+    expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+  });
+
+  it('uses the verified-email basis when another deliberate GitHub link already exists', async () => {
+    const h = harness();
+    h.repository.findActiveUserByEmail.mockResolvedValue({
+      id: 'user-id',
+      emailVerifiedAt: new Date(),
+    });
+    h.repository.autoLinkIfAbsent.mockResolvedValue({ outcome: 'already-linked' });
+    const { ticket, flow } = await signinTicket(h);
+
+    await h.service.completeLogin(ticket, cookieFor(flow), 'UA', LOCALE, '127.0.0.1');
+
+    expect(h.sessionIssuer.issue).toHaveBeenCalledWith('user-id', 'UA', 'en');
+    expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
   });
 
   it('does not issue a session when the owner was deactivated after the callback', async () => {

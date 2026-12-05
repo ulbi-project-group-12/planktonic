@@ -114,12 +114,18 @@ export class GithubClient {
 
   /** Every address of the account; which ones count as proved is the caller's decision. */
   async fetchEmails(token: string): Promise<GithubEmailRow[]> {
-    const payload = await this.apiGet('/user/emails', token);
-    const parsed = z.array(EmailRowSchema).safeParse(payload);
-    if (!parsed.success) {
-      throw new GithubUpstreamError('/user/emails answered in an unexpected shape');
+    const rows: GithubEmailRow[] = [];
+    // GitHub paginates this collection. A full page means there may be more; a short page is
+    // the end. Reading only page one can miss the deliverable verified address of a large account.
+    for (let page = 1; ; page += 1) {
+      const payload = await this.apiGet(`/user/emails?per_page=100&page=${String(page)}`, token);
+      const parsed = z.array(EmailRowSchema).safeParse(payload);
+      if (!parsed.success) {
+        throw new GithubUpstreamError('/user/emails answered in an unexpected shape');
+      }
+      rows.push(...parsed.data);
+      if (parsed.data.length < 100) return rows;
     }
-    return parsed.data;
   }
 
   /**

@@ -52,7 +52,11 @@ describe('GithubOAuthStore', () => {
 
     await store.saveState('same', stateData, 1000);
     const binding = { state: 'the-state', nonce: 'the-nonce' };
-    await store.saveSigninTicket('same', { userId: 'u1', next: null, ...binding }, 1000);
+    await store.saveSigninTicket(
+      'same',
+      { userId: 'u1', providerAccountId: '42', next: null, ...binding },
+      1000,
+    );
     await store.saveLinkTicket(
       'same',
       { userId: 'u1', providerAccountId: '42', login: 'octocat', email: null, ...binding },
@@ -61,6 +65,7 @@ describe('GithubOAuthStore', () => {
 
     await expect(store.takeSigninTicket('same')).resolves.toEqual({
       userId: 'u1',
+      providerAccountId: '42',
       next: null,
       ...binding,
     });

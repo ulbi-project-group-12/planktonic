@@ -3,6 +3,7 @@ import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { UNUSABLE_PASSWORD_HASH } from '../email-ownership.js';
+import { lockExternalAccountUserProvider } from '../external-account-lock.repository.js';
 
 export const GITHUB_PROVIDER = 'github';
 
@@ -138,7 +139,7 @@ export class GithubOAuthRepository {
     email: string | null,
   ): Promise<AutoLinkOutcome> {
     return this.prisma.$transaction(async (tx) => {
-      await lockUserProvider(tx, userId);
+      await lockExternalAccountUserProvider(tx, userId, GITHUB_PROVIDER);
       const current = await tx.externalAccount.findFirst({
         where: { userId, provider: GITHUB_PROVIDER },
         select: {
@@ -150,17 +151,20 @@ export class GithubOAuthRepository {
           createdAt: true,
         },
       });
-      if (current) {
-        return current.providerAccountId === providerAccountId
-          ? { outcome: 'exists', row: externalAccountRow(current) }
-          : { outcome: 'already-linked' };
-      }
-
+      // The incoming identity's revocation wins even when the user already linked a different
+      // GitHub account: replacing A with B must not make A usable for sign-in again merely
+      // because B exists. The tombstone is checked under the same advisory lock either way.
       const tombstone = await tx.externalAccountTombstone.findFirst({
         where: { userId, provider: GITHUB_PROVIDER, providerAccountId },
         select: { userId: true },
       });
       if (tombstone) return { outcome: 'tombstoned' };
+
+      if (current) {
+        return current.providerAccountId === providerAccountId
+          ? { outcome: 'exists', row: externalAccountRow(current) }
+          : { outcome: 'already-linked' };
+      }
 
       const inserted = await insertLink(tx, userId, providerAccountId, providerLogin, email);
       if (inserted) return { outcome: 'created', row: inserted };
@@ -197,7 +201,7 @@ export class GithubOAuthRepository {
   ): Promise<LinkOutcome> {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await lockUserProvider(tx, userId);
+        await lockExternalAccountUserProvider(tx, userId, GITHUB_PROVIDER);
         const inserted = await insertLink(tx, userId, providerAccountId, providerLogin, email);
         if (inserted) {
           await liftTombstone(tx, userId, providerAccountId);
@@ -261,7 +265,7 @@ export class GithubOAuthRepository {
    */
   async deleteLink(userId: string): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
-      await lockUserProvider(tx, userId);
+      await lockExternalAccountUserProvider(tx, userId, GITHUB_PROVIDER);
       const removed = await deleteUserLinksReturning(tx, userId);
       if (removed.length === 0) return false;
       for (const row of removed) {
@@ -280,12 +284,6 @@ function isUniqueViolation(error: unknown): boolean {
 class ReplacementConflictError extends Error {}
 
 type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
-
-/** Serializes every mutation of one user's links for one provider inside the transaction. */
-async function lockUserProvider(tx: Tx, userId: string): Promise<void> {
-  await tx.$executeRaw`
-    SELECT pg_advisory_xact_lock(hashtext(${userId}), hashtext(${GITHUB_PROVIDER}))`;
-}
 
 /** The revocation is idempotent: unlinking twice, or a replacement over a tombstone, changes nothing. */
 async function upsertTombstone(tx: Tx, userId: string, providerAccountId: string): Promise<void> {

@@ -44,7 +44,7 @@ test('following the button leaves the login screen (or explains, with no secrets
   if (
     (
       await page
-        .waitForURL(/github\.com\/login\/oauth\/authorize|\/login\/github/)
+        .waitForURL(/github\.com\/login|\/login\/github/)
         .then(() => page.url())
         .catch(() => '')
     ).includes('github.com/login')

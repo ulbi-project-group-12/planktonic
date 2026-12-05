@@ -15,7 +15,11 @@ import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.
 import { SessionIssuer } from '../session/session-issuer.js';
 import { GithubClient, GithubUpstreamError } from './github.client.js';
 import { GithubOAuthConnection } from './github.connection.js';
-import { GithubAccountTakenError, GithubOAuthRepository } from './github.repository.js';
+import {
+  GITHUB_PROVIDER,
+  GithubAccountTakenError,
+  GithubOAuthRepository,
+} from './github.repository.js';
 import {
   clearOauthNonceCookie,
   generateCodeVerifier,
@@ -209,10 +213,52 @@ export class GithubOAuthService {
 
     let token: string;
     let ghUser: { id: number; login: string; name: string | null };
-    let emails: { email: string; primary: boolean; verified: boolean }[];
     try {
       token = await this.client.exchangeCode(params.code, record.verifier);
       ghUser = await this.client.fetchUser(token);
+    } catch (error) {
+      if (error instanceof GithubUpstreamError)
+        return failure(donePath, 'auth.github_upstream', true);
+      throw error;
+    }
+
+    // The finish can still fail after the identity resolved — a dead Redis cannot save the
+    // ticket. The browser is mid-navigation, so even that is a redirect, never a JSON error;
+    // the 503 shape is what the connection throws (anything else is a genuine bug and rethrown).
+    const finishOrUnavailable = async (
+      finish: () => Promise<CallbackResult>,
+    ): Promise<CallbackResult> => {
+      try {
+        return await finish();
+      } catch (error) {
+        if (error instanceof HttpException && error.getStatus() === 503) {
+          return failure(donePath, 'auth.github_unavailable', true);
+        }
+        throw error;
+      }
+    };
+
+    const providerAccountId = String(ghUser.id);
+    // An already linked GitHub identity proves itself by the stable provider id. In particular,
+    // a repeat sign-in does not depend on the current state of the account's email list: the
+    // owner may later make every address private without losing the link they explicitly created.
+    const knownLink =
+      record.mode === 'login' ? await this.repository.findLinkWithUser(providerAccountId) : null;
+    if (knownLink) {
+      return finishOrUnavailable(async () => {
+        if (knownLink.user.deactivatedAt) return failure(donePath, 'auth.unauthorized', true);
+        return this.signinRedirect(
+          knownLink.userId,
+          record.next,
+          state,
+          record.nonce,
+          providerAccountId,
+        );
+      });
+    }
+
+    let emails: { email: string; primary: boolean; verified: boolean }[];
+    try {
       emails = await this.client.fetchEmails(token);
     } catch (error) {
       if (error instanceof GithubUpstreamError)
@@ -232,15 +278,11 @@ export class GithubOAuthService {
       : primary;
     if (!identityEmail) return failure(donePath, 'auth.github_no_deliverable_email', true);
 
-    const providerAccountId = String(ghUser.id);
-    // The finish can still fail after the identity resolved — a dead Redis cannot save the
-    // ticket. The browser is mid-navigation, so even that is a redirect, never a JSON error;
-    // the 503 shape is what the connection throws (anything else is a genuine bug and rethrown).
-    try {
+    return finishOrUnavailable(async () => {
       if (record.mode === 'link') {
         // A link flow always names its user at the start; a record without one is not a real one.
         if (!record.userId) return failure(donePath, 'auth.github_state_invalid', true);
-        return await this.finishLink(
+        return this.finishLink(
           record.userId,
           providerAccountId,
           ghUser.login,
@@ -249,7 +291,7 @@ export class GithubOAuthService {
           record.nonce,
         );
       }
-      return await this.finishLogin(
+      return this.finishLogin(
         providerAccountId,
         ghUser,
         identityEmail.email,
@@ -258,12 +300,7 @@ export class GithubOAuthService {
         state,
         record.nonce,
       );
-    } catch (error) {
-      if (error instanceof HttpException && error.getStatus() === 503) {
-        return failure(donePath, 'auth.github_unavailable', true);
-      }
-      throw error;
-    }
+    });
   }
 
   /**
@@ -296,7 +333,23 @@ export class GithubOAuthService {
         message: 'The account is deactivated or no longer exists',
       });
     }
-    const session = await this.sessionIssuer.issue(data.userId, userAgent, locale);
+    const session = data.providerAccountId
+      ? await this.sessionIssuer.issueForExternalAccount(
+          data.userId,
+          GITHUB_PROVIDER,
+          data.providerAccountId,
+          userAgent,
+          locale,
+        )
+      : await this.sessionIssuer.issue(data.userId, userAgent, locale);
+    // A ticket that named a concrete GitHub link dies with that link: unlinking or replacing it
+    // after the callback must not leave a two-minute window in which the revoked identity can
+    // still create a session. The conditional insert above is atomic with the link lookup.
+    if (!session) {
+      throw apiError(401, 'auth.unauthorized', {
+        message: 'The account is deactivated or no longer exists',
+      });
+    }
     return { ...session, next: data.next ?? undefined, cookieState: data.state };
   }
 
@@ -383,14 +436,10 @@ export class GithubOAuthService {
       redirectUrl: `${this.appUrl()}${LOGIN_DONE_PATH}#error=${code}`,
       cookies: [clearOauthNonceCookie(state, this.secure())],
     });
-    const link = await this.repository.findLinkWithUser(providerAccountId);
-    if (link) {
-      if (link.user.deactivatedAt) return failure('auth.unauthorized');
-      return this.signinRedirect(link.userId, next, state, nonce);
-    }
-
-    const existing = await this.repository.findActiveUserByEmail(email);
-    if (existing) {
+    const signinVerifiedMatch = async (existing: {
+      id: string;
+      emailVerifiedAt: Date | null;
+    }): Promise<CallbackResult> => {
       // The address matches, but its owner never proved it locally: linking now would hand the
       // account to whoever controls the GitHub — the pre-hijacking the ticket asks about. The
       // owner can prove the address first (email-link sign-in) and link afterwards.
@@ -407,8 +456,23 @@ export class GithubOAuthService {
       );
       if (linked.outcome === 'tombstoned') return failure('auth.github_unlinked');
       if (linked.outcome === 'taken') return failure('auth.github_account_taken');
-      return this.signinRedirect(existing.id, next, state, nonce);
+      return this.signinRedirect(
+        existing.id,
+        next,
+        state,
+        nonce,
+        linked.outcome === 'already-linked' ? null : providerAccountId,
+      );
+    };
+
+    const link = await this.repository.findLinkWithUser(providerAccountId);
+    if (link) {
+      if (link.user.deactivatedAt) return failure('auth.unauthorized');
+      return this.signinRedirect(link.userId, next, state, nonce, providerAccountId);
     }
+
+    const existing = await this.repository.findActiveUserByEmail(email);
+    if (existing) return signinVerifiedMatch(existing);
 
     let created: { id: string } | null;
     try {
@@ -425,9 +489,20 @@ export class GithubOAuthService {
       if (error instanceof GithubAccountTakenError) return failure('auth.github_account_taken');
       throw error;
     }
-    // The address belongs to a deactivated account: no sign-in, and nothing is created.
-    if (!created) return failure('auth.unauthorized');
-    return this.signinRedirect(created.id, next, state, nonce);
+    // The insert conflict can also be the benign race of two callbacks for the same GitHub
+    // identity: the winner may already have committed both the user and the link. Re-read that
+    // state once instead of mistaking the winner's success for a deactivated account.
+    if (!created) {
+      const racedLink = await this.repository.findLinkWithUser(providerAccountId);
+      if (racedLink) {
+        if (racedLink.user.deactivatedAt) return failure('auth.unauthorized');
+        return this.signinRedirect(racedLink.userId, next, state, nonce, providerAccountId);
+      }
+      const racedUser = await this.repository.findActiveUserByEmail(email);
+      if (racedUser) return signinVerifiedMatch(racedUser);
+      return failure('auth.unauthorized');
+    }
+    return this.signinRedirect(created.id, next, state, nonce, providerAccountId);
   }
 
   /** The end of a linking callback: never links directly, only issues the confirmation ticket. */
@@ -469,10 +544,15 @@ export class GithubOAuthService {
     next: string | null,
     state: string,
     nonce: string,
+    providerAccountId: string | null,
   ): Promise<CallbackResult> {
     const ticket = generateTicket();
     await this.connection.run((store) =>
-      store.saveSigninTicket(ticket, { userId, next, state, nonce }, TICKET_TTL_MS),
+      store.saveSigninTicket(
+        ticket,
+        { userId, providerAccountId, next, state, nonce },
+        TICKET_TTL_MS,
+      ),
     );
     // No cookies here: the flow's nonce cookie deliberately survives, the completion needs it.
     return { redirectUrl: `${this.appUrl()}${LOGIN_DONE_PATH}#ticket=${ticket}`, cookies: [] };

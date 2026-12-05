@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
+import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { useStand } from './support/stand.js';
 
@@ -87,6 +88,18 @@ it('automatic linking never replaces a deliberately linked different account', a
   expect((await linkOf(ada.id))?.providerAccountId).toBe('github-1');
 });
 
+it('a tombstoned incoming account stays revoked when another GitHub link exists', async () => {
+  const ada = await createUser('ada');
+  const repo = repository();
+  await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+  await repo.upsertLink(ada.id, 'github-2', 'other-gh', null);
+
+  const result = await repo.autoLinkIfAbsent(ada.id, 'github-1', 'ada-gh', null);
+
+  expect(result.outcome).toBe('tombstoned');
+  expect((await linkOf(ada.id))?.providerAccountId).toBe('github-2');
+});
+
 it('automatic linking respects a tombstone and never lifts it', async () => {
   const ada = await createUser('ada');
   const repo = repository();
@@ -114,6 +127,35 @@ it('automatic linking and unlinking stay ordered as one revocation', async () =>
   expect(['exists', 'tombstoned']).toContain(auto.outcome);
   expect(await linkOf(ada.id)).toBeNull();
   expect(await repo.findTombstone(ada.id, 'github-1')).toBe(true);
+});
+
+it('a session is written only while the ticket’s external account link is still current', async () => {
+  const ada = await createUser('ada');
+  const oauth = repository();
+  const sessions = new SessionRepository(stand.prisma as unknown as PrismaService);
+  await oauth.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+  const sessionRow = {
+    id: crypto.randomUUID(),
+    userId: ada.id,
+    browser: null,
+    os: null,
+    refreshTokenHash: 'hash',
+    expiresAt: new Date(Date.now() + 60_000),
+  };
+
+  await expect(
+    sessions.createIfExternalAccountCurrent(sessionRow, 'github', 'github-1'),
+  ).resolves.toBe(true);
+  await oauth.deleteLink(ada.id);
+  await expect(
+    sessions.createIfExternalAccountCurrent(
+      { ...sessionRow, id: crypto.randomUUID() },
+      'github',
+      'github-1',
+    ),
+  ).resolves.toBe(false);
+
+  expect(await stand.prisma.session.count({ where: { userId: ada.id } })).toBe(1);
 });
 
 it('repeated linking of the same account is a no-op, another user gets taken', async () => {

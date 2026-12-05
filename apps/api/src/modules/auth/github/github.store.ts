@@ -25,6 +25,9 @@ export type GithubOAuthStateData = z.infer<typeof StateDataSchema>;
  */
 const SigninTicketDataSchema = z.object({
   userId: z.string().min(1),
+  // The exact GitHub identity whose link authorized the ticket, or null when the basis was a
+  // verified-email match that deliberately did not create/replace a link.
+  providerAccountId: z.string().min(1).nullable(),
   next: z.string().nullable(),
   state: z.string().min(1),
   nonce: z.string().min(1),

@@ -75,8 +75,14 @@ function isSensitiveParam(rawParam: string): boolean {
   // so such a value is stripped like any other credential; innocent ones stay for debugging.
   if (key === 'next') {
     const value = decodeKey(rawParam.split('=').slice(1).join('='));
+    const rawPath = value.split(/[?#]/)[0] ?? value;
     const path = normalizeInAppPath(value);
+    // Both forms are checked: normalization is what the browser will navigate to, but the raw
+    // value is what this filter writes to the log. A credential removed by dot-segment
+    // normalization is therefore still a credential leak when the raw string survives.
     return (
+      /^\/?(invite|channel-invite)\//i.test(rawPath) ||
+      redactSecretPathSegments(rawPath) !== rawPath ||
       /^\/?(invite|channel-invite)\//i.test(path) ||
       redactSecretPathSegments(path) !== path ||
       hasCredentialQuery(value)
