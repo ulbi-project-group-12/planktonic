@@ -61,7 +61,7 @@ async function openChannel(page: import('@playwright/test').Page) {
   // The feed is ready when the first page of history rendered (list or empty state).
   await expect(
     page
-      .getByRole('list', { name: t('chat.feed.label') })
+      .getByRole('log', { name: t('chat.feed.label') })
       .or(page.getByText(t('chat.feed.emptyTitle'))),
   ).toBeVisible();
 }
@@ -88,7 +88,7 @@ test('fails fast when the browser is offline and never delivers the message behi
     // composer is ready for the next message right away.
     const notSentText = t('chat.feed.notSent', { reason: t('chat.feed.failure.network') });
     const row = page
-      .getByRole('list', { name: t('chat.feed.label') })
+      .getByRole('log', { name: t('chat.feed.label') })
       .getByRole('article')
       .filter({ hasText: marker });
     await expect(row).toContainText(notSentText);
@@ -122,7 +122,7 @@ test('fails fast when the browser is offline and never delivers the message behi
     await expect(row).not.toContainText(t('chat.feed.sending'));
     await expect(row).not.toContainText(notSentText);
     await expect(
-      page.getByRole('list', { name: t('chat.feed.label') }).getByText(marker),
+      page.getByRole('log', { name: t('chat.feed.label') }).getByText(marker),
     ).toHaveCount(1);
     await expect(sendButton).toBeVisible();
     expect(await sendButton.getAttribute('data-loading')).toBeNull();
@@ -153,7 +153,7 @@ test('cancel while sending clears within a frame and the abandoned answer does n
 
   try {
     await openChannel(page);
-    const list = page.getByRole('list', { name: t('chat.feed.label') });
+    const list = page.getByRole('log', { name: t('chat.feed.label') });
 
     const firstPost = page.waitForRequest(
       (request) => request.method() === 'POST' && request.url().includes(MESSAGES_URL),
@@ -213,10 +213,12 @@ test('cancel clears the composer promptly with a full feed and a throttled CPU',
 }) => {
   const marker = `ul193-${randomUUID()}`;
 
-  // A feed at the page-size cap of confirmed messages: without the memoized message rows,
-  // the cancel's React commit re-parsed every row's Markdown and held the composer's visual
-  // clear hostage (~0.7 s at 6× CPU throttle vs ~0.09 s memoized; UL-193). The API wants the
-  // in-memory Bearer token, so trade the stored refresh cookie for one first.
+  // A feed at the page-size cap of confirmed messages: without the memoized message rows, the
+  // cancel's React commit re-parses the Markdown of every mounted row and holds the composer's
+  // visual clear hostage (UL-193; with the virtual feed at 6× CPU throttle: ~0.8 s unmemoized
+  // vs ~0.4 s memoized — before UL-189's virtualization it was ~0.7 s vs ~0.09 s on a plain
+  // fifty-row list). The API wants the in-memory Bearer token, so trade the stored refresh
+  // cookie for one first.
   const refresh = await page.request.post('/api/auth/refresh');
   expect(refresh.ok()).toBe(true);
   const { accessToken } = (await refresh.json()) as { accessToken: string };
@@ -243,9 +245,21 @@ test('cancel clears the composer promptly with a full feed and a throttled CPU',
   const cdp = await context.newCDPSession(page);
 
   try {
+    // The virtual feed mounts only the tail of the page, so the full load is proven by the GET
+    // answer itself: the newest server page carries all fifty filler messages.
+    const fullPage = page.waitForResponse(async (response) => {
+      if (response.request().method() !== 'GET' || !response.url().includes(MESSAGES_URL)) {
+        return false;
+      }
+      const body = (await response.json().catch(() => undefined)) as
+        { messages?: unknown[] } | undefined;
+      return Array.isArray(body?.messages) && body.messages.length === 50;
+    });
     await openChannel(page);
-    const list = page.getByRole('list', { name: t('chat.feed.label') });
-    await expect(list.getByRole('article')).toHaveCount(50);
+    await fullPage;
+    const list = page.getByRole('log', { name: t('chat.feed.label') });
+    // The virtual list opens at the newest end: the last filler row is mounted and visible.
+    await expect(list.getByText(/filler 49/)).toBeVisible();
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
 
     await page.getByLabel(t('chat.composer.label'), { exact: true }).fill(marker);
@@ -256,9 +270,12 @@ test('cancel clears the composer promptly with a full feed and a throttled CPU',
     await page.evaluate(ARM_CLICK_TIMESTAMP);
     await row.getByRole('button', { name: t('common.actions.cancel') }).click();
     const clearedMs = await page.evaluate<number>(CLEARED_SINCE_CLICK);
-    // Wall-clock budget with a wide margin on both sides of the measured values.
+    // Wall-clock budget between the measured populations at 6× throttle with the virtual feed:
+    // ~380-430 ms with the memoized rows, ~790-830 ms without (the pre-virtualization feed
+    // cleared in ~90 ms; the virtual list's own commit is the new baseline). The strict memo
+    // guard is the render-count test in channel-view.test.tsx.
     expect(clearedMs).toBeGreaterThanOrEqual(0);
-    expect(clearedMs).toBeLessThan(250);
+    expect(clearedMs).toBeLessThan(600);
     expect(await list.getByText(marker).count()).toBe(0);
   } finally {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => undefined);

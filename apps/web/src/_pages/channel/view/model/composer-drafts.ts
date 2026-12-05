@@ -71,6 +71,12 @@ export function usePendingChannelSends(channelId: string): readonly OutgoingMess
   return useMemo(() => state.pendingSends[channelId] ?? [], [state.pendingSends, channelId]);
 }
 
+/** Whether one channel still has a backed-up outgoing send under this `clientMsgId`. */
+export function hasPendingChannelSend(channelId: string, clientMsgId: string): boolean {
+  const rows = composerDraftsStore.getState().pendingSends[channelId] ?? [];
+  return rows.some((row) => keyOf(row.clientMsgId) === keyOf(clientMsgId));
+}
+
 /**
  * Backs up one outgoing send outside the query cache. If a row with the same `clientMsgId` already
  * exists, its `createdAt` is preserved so retries keep the original position in the feed.

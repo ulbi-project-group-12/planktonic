@@ -29,6 +29,8 @@ function confirmed(id: string, clientMsgId: string): MessageResponse {
     clientMsgId,
     body: 'confirmed',
     createdAt: '2026-12-05T00:00:00.000Z',
+    version: 1,
+    editedAt: null,
   };
 }
 

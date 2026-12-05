@@ -2,12 +2,18 @@
   "feed": {
     "label": "Channel messages",
     "loading": "Loading messages",
+    "loadingOlder": "Loading older messages",
+    "loadOlder": "Load earlier messages",
+    "retryOlder": "Retry loading older messages",
     "loadFailed": "Couldn't load messages.",
     "emptyTitle": "No messages in this channel yet",
     "emptyHint": "Write the first message below.",
     "unknownAuthor": "Member",
+    "backToLatest": "Back to latest messages",
     "newMessages": "New messages",
     "messageActions": "Message actions",
+    "editAction": "Edit",
+    "edited": "edited",
     "sendStatus": "Send status",
     "sending": "Sending…",
     "notSent": "Not sent: {reason}",
@@ -53,6 +59,21 @@
     "codeTooltip": "Code · Ctrl+E",
     "keyboardHint": "Enter — send · Shift+Enter — new line",
     "tooLong": "Shorten the message to {max} characters"
+  },
+  "editor": {
+    "label": "Edit message",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "empty": "The message cannot be empty.",
+    "tooLong": "Shorten the message to {max} characters.",
+    "versionConflict": "The message was edited elsewhere. Review it and try again.",
+    "conflict": {
+      "latestLabel": "Latest saved version",
+      "overwrite": "Save my text over it",
+      "latestFailed": "Couldn't load the latest saved version.",
+      "retryLatest": "Load again"
+    }
   },
   "connection": {
     "status": "Connection: {state}",

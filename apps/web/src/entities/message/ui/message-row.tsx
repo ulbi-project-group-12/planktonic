@@ -43,6 +43,7 @@ interface MessageRowProps {
   timeAccessories?: ReactNode;
   children?: ReactNode;
   className?: string;
+  tabIndex?: number;
 }
 
 function actionIsVisible(action: MessageRowAction, context: MessageActionContext): boolean {
@@ -66,6 +67,7 @@ const MessageRow = memo(function MessageRow({
   timeAccessories,
   children,
   className,
+  tabIndex,
 }: MessageRowProps) {
   const t = useTranslations('chat.feed');
   const format = useFormatter();
@@ -74,6 +76,7 @@ const MessageRow = memo(function MessageRow({
 
   return (
     <article
+      tabIndex={tabIndex}
       data-message-id={message.id}
       {...(message.seq !== undefined ? { 'data-message-seq': message.seq } : {})}
       className={cn(

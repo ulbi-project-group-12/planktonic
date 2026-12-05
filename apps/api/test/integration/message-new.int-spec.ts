@@ -181,6 +181,8 @@ async function expectOnly(
     clientMsgId: randomUUIDv7(),
     body: `control for ${client.id ?? ''}`,
     createdAt: new Date().toISOString(),
+    version: 1,
+    editedAt: null,
   });
   app.get(RealtimePublisher).publish(userRoom(userId), MESSAGE_NEW_EVENT, { message: control });
   await events.waitForCount(expected.length + 1);

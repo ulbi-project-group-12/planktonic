@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ChannelMessageParams,
   ClientMsgId,
   CreateMessageBody,
   GetMessagesQuery,
   MessageResponse,
   MessageSeq,
+  UpdateMessageBody,
 } from './message.js';
 
 describe('MessageSeq', () => {
@@ -18,18 +20,52 @@ describe('MessageSeq', () => {
 });
 
 describe('MessageResponse', () => {
-  it('requires seq as a string', () => {
-    const message = {
-      id: '00000000-0000-7000-8000-000000000003',
-      seq: '7',
-      channelId: '00000000-0000-7000-8000-000000000001',
-      authorId: '00000000-0000-7000-8000-000000000002',
-      clientMsgId: '019a8f00-0000-7000-8000-000000000004',
-      body: 'hello',
-      createdAt: '2026-11-16T10:00:00.000Z',
-    };
+  const message = {
+    id: '00000000-0000-7000-8000-000000000003',
+    seq: '7',
+    channelId: '00000000-0000-7000-8000-000000000001',
+    authorId: '00000000-0000-7000-8000-000000000002',
+    clientMsgId: '019a8f00-0000-7000-8000-000000000004',
+    body: 'hello',
+    createdAt: '2026-11-16T10:00:00.000Z',
+    version: 1,
+    editedAt: null,
+  };
+
+  it('requires seq as a string and version/editedAt as the contract says', () => {
     expect(MessageResponse.safeParse(message).success).toBe(true);
     expect(MessageResponse.safeParse({ ...message, seq: 7 }).success).toBe(false);
+    expect(MessageResponse.safeParse({ ...message, version: '1' }).success).toBe(false);
+    expect(MessageResponse.safeParse({ ...message, version: 0 }).success).toBe(false);
+    expect(MessageResponse.safeParse({ ...message, editedAt: undefined }).success).toBe(false);
+    expect(
+      MessageResponse.safeParse({ ...message, editedAt: '2026-11-16T12:00:00.000Z' }).success,
+    ).toBe(true);
+  });
+});
+
+describe('ChannelMessageParams', () => {
+  it('requires two UUIDs and preserves their case', () => {
+    const params = {
+      channelId: '00000000-0000-7000-8000-000000000001',
+      messageId: '019a8f00-0000-7000-8000-000000000004',
+    };
+    expect(ChannelMessageParams.parse(params)).toEqual(params);
+    expect(ChannelMessageParams.safeParse({ ...params, messageId: 'not-a-uuid' }).success).toBe(
+      false,
+    );
+    expect(ChannelMessageParams.safeParse({ channelId: params.channelId }).success).toBe(false);
+  });
+});
+
+describe('UpdateMessageBody', () => {
+  it('requires a non-empty body within the limit and a positive integer version', () => {
+    expect(UpdateMessageBody.safeParse({ body: 'edited', version: 1 }).success).toBe(true);
+    expect(UpdateMessageBody.safeParse({ body: '', version: 1 }).success).toBe(false);
+    expect(UpdateMessageBody.safeParse({ body: 'x'.repeat(4001), version: 1 }).success).toBe(false);
+    expect(UpdateMessageBody.safeParse({ body: 'edited', version: '1' }).success).toBe(false);
+    expect(UpdateMessageBody.safeParse({ body: 'edited', version: 0 }).success).toBe(false);
+    expect(UpdateMessageBody.safeParse({ body: 'edited' }).success).toBe(false);
   });
 });
 

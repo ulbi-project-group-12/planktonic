@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
 import {
-  useQueryClient,
-  type DataTag,
+  type InfiniteData,
   type QueryClient,
-  type QueryKey,
-  type UseQueryResult,
+  replaceEqualDeep,
+  useInfiniteQuery,
+  useQueryClient,
 } from '@tanstack/react-query';
 import {
   isSeqGap,
@@ -13,38 +13,33 @@ import {
   MessageNewEvent,
   type MessageResponse,
   resetFeed,
+  syncedSeq,
 } from '@app/contracts';
 import {
   type AppSocket,
+  getApiErrorCode,
   getMessagesListQueryKey,
   getSocket,
-  messagesCreate,
   type MessagesList200,
+  messagesCreate,
   messagesList,
+  type MessagesUpdateMutationVariables,
   useMessagesCreate,
-  useMessagesList,
+  useMessagesUpdate,
 } from '@/shared/api';
 import {
-  addPendingOutgoing,
-  buildFeedRows,
-  classifySendError,
-  confirmOutgoing,
-  failOutgoing,
-  removeOutgoing,
-  sendAnnouncement,
-  type OutgoingMessage,
-  type FeedRow,
-  type SendAnnouncement,
-} from './outgoing-messages';
-import {
   addPendingChannelSend,
+  clearSubmittedChannelDraft,
   confirmPendingChannelSend,
   failPendingChannelSend,
+  hasPendingChannelSend,
   removePendingChannelSend,
 } from './composer-drafts';
+import { classifySendError } from './outgoing-messages';
 
-/** The simple channel page of UL-183 shows the newest fifty messages. */
+/** Number of messages requested for one page. */
 export const CHANNEL_MESSAGES_LIMIT = 50;
+export const CHANNEL_MESSAGES_MAX_PAGES = 10;
 
 /** How long the client waits for a message send before treating it as a timeout. */
 const SEND_TIMEOUT_MS = 5_000;
@@ -69,48 +64,187 @@ export function abortSend(clientMsgId: string): void {
 
 const historyParams = { limit: String(CHANNEL_MESSAGES_LIMIT) } as const;
 
-/** Client-side page kept in the TanStack Query cache: confirmed messages plus outgoing rows. */
-export interface ChannelFeedPage {
-  readonly messages: readonly MessageResponse[];
-  readonly hasMore: boolean;
-  readonly outgoing: readonly OutgoingMessage[];
+// Each page stores its first row's index relative to the live page at the start of the session.
+type ChannelMessagesPage = MessagesList200 & { offset?: number };
+interface HistoryCursor {
+  beforeSeq: string;
+  endOffset: number;
+}
+type ChannelMessagesData = InfiniteData<ChannelMessagesPage, HistoryCursor | null>;
+
+const isViewingHistory = (data?: ChannelMessagesData) => data?.pageParams[0] != null;
+
+function olderCursor(page: ChannelMessagesPage): HistoryCursor | undefined {
+  const oldest = page.messages[0];
+  return page.hasMore && oldest
+    ? { beforeSeq: oldest.seq, endOffset: page.offset ?? 0 }
+    : undefined;
 }
 
-function messagesQueryKey(channelId: string) {
-  return getMessagesListQueryKey(channelId, historyParams);
+function readOlderCursor(data: ChannelMessagesData) {
+  const oldestPage = data.pages.at(-1);
+  return oldestPage ? olderCursor(oldestPage) : undefined;
 }
 
-function insertMessage(page: ChannelFeedPage, message: MessageResponse): ChannelFeedPage {
+export function messagesQueryKey(channelId: string) {
+  return [...getMessagesListQueryKey(channelId, historyParams), 'infinite'] as const;
+}
+
+function selectMessages(data: ChannelMessagesData) {
+  return {
+    messages: data.pages.toReversed().flatMap((page) => page.messages),
+    offset: data.pages.at(-1)?.offset ?? 0,
+    isViewingHistory: isViewingHistory(data),
+  };
+}
+
+// A live page can receive messages beyond one server page. Roll over in batches so an open
+// channel stays bounded even when the user has loaded history and keeps receiving messages.
+function splitLivePage(data: ChannelMessagesData): ChannelMessagesData {
+  const [live, ...history] = data.pages;
+  if (!live || isViewingHistory(data) || live.messages.length < 2 * CHANNEL_MESSAGES_LIMIT) {
+    return data;
+  }
+
+  const liveOffset = live.offset ?? 0;
+  const pages: ChannelMessagesPage[] = [];
+  const pageParams: ChannelMessagesData['pageParams'] = [null];
+  for (let end = live.messages.length; end > 0;) {
+    const start = Math.max(0, end - CHANNEL_MESSAGES_LIMIT);
+    const messages = live.messages.slice(start, end);
+    pages.push({ messages, offset: liveOffset + start, hasMore: start > 0 || live.hasMore });
+    const oldest = messages[0];
+    if (start > 0 && oldest) {
+      pageParams.push({ beforeSeq: oldest.seq, endOffset: liveOffset + start });
+    }
+    end = start;
+  }
+
+  return {
+    pages: [...pages, ...history],
+    pageParams: [...pageParams, ...data.pageParams.slice(1)],
+  };
+}
+
+/**
+ * Applies the page limit to `pages` and `pageParams` together. A refresh or a live update keeps the
+ * newest pages; a history read keeps the page it asked for and drops the newest edge instead, like
+ * `maxPages` does for `fetchNextPage`.
+ */
+function limitPages(data: ChannelMessagesData, keep: 'newest' | 'oldest'): ChannelMessagesData {
+  const excess = data.pages.length - CHANNEL_MESSAGES_MAX_PAGES;
+  if (excess <= 0) return data;
+  return keep === 'newest'
+    ? {
+        pages: data.pages.slice(0, CHANNEL_MESSAGES_MAX_PAGES),
+        pageParams: data.pageParams.slice(0, CHANNEL_MESSAGES_MAX_PAGES),
+      }
+    : { pages: data.pages.slice(excess), pageParams: data.pageParams.slice(excess) };
+}
+
+function boundLivePage(
+  data: ChannelMessagesData,
+  keep: 'newest' | 'oldest' = 'newest',
+): ChannelMessagesData {
+  return limitPages(splitLivePage(data), keep);
+}
+
+function insertMessage(
+  page: ChannelMessagesPage,
+  message: MessageResponse,
+  keepBoundary: boolean,
+): ChannelMessagesPage {
   const merged = mergeMessages(page.messages, [message]);
   return {
     ...page,
-    messages: merged.slice(-CHANNEL_MESSAGES_LIMIT),
+    messages: keepBoundary ? [...merged] : merged.slice(-CHANNEL_MESSAGES_LIMIT),
     hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
-    outgoing: confirmOutgoing(page.outgoing, message.clientMsgId),
   };
 }
 
 function mergeRefetchedPage(
-  current: ChannelFeedPage | undefined,
+  current: ChannelMessagesPage | undefined,
   page: MessagesList200,
-): ChannelFeedPage {
-  if (!current) return { ...page, outgoing: [] };
+  keepBoundary: boolean,
+): ChannelMessagesPage {
+  if (!current) return page;
+  const oldest = current.messages[0];
+  const syncedThrough = keepBoundary ? syncedSeq(current.messages) : null;
+  const firstFetched = page.messages[0];
+  if (
+    keepBoundary &&
+    oldest &&
+    syncedThrough !== null &&
+    firstFetched &&
+    BigInt(firstFetched.seq) <= BigInt(syncedThrough) + 1n
+  ) {
+    // Preserve the cursor between the live page and the loaded history on polling or reconnect.
+    const boundary = BigInt(oldest.seq);
+    const fresh = page.messages.filter((message) => BigInt(message.seq) >= boundary);
+    return {
+      messages: [...mergeMessages(current.messages, fresh)],
+      hasMore: current.hasMore,
+      offset: current.offset,
+    };
+  }
+  // A fresh page beyond the contiguous range needs a new cursor so history reads fill the gap.
   const merged = resetFeed(current.messages, page.messages);
-  const confirmedKeys = new Set(page.messages.map((message) => message.clientMsgId.toLowerCase()));
-  const outgoing = current.outgoing.filter(
-    (row) => !confirmedKeys.has(row.clientMsgId.toLowerCase()),
-  );
+  const messages = merged.slice(-CHANNEL_MESSAGES_LIMIT);
+  const newOldest = messages[0];
+  const offset =
+    keepBoundary && oldest && newOldest
+      ? (current.offset ?? 0) + Number(BigInt(newOldest.seq) - BigInt(oldest.seq))
+      : current.offset;
   return {
     ...page,
-    messages: merged.slice(-CHANNEL_MESSAGES_LIMIT),
+    offset,
+    messages,
     hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
-    outgoing,
   };
+}
+
+function preserveLiveTail(
+  current: ChannelMessagesData | undefined,
+  incoming: ChannelMessagesData,
+): ChannelMessagesData {
+  const [fresh, ...history] = incoming.pages;
+  if (!current || !fresh || isViewingHistory(current) || isViewingHistory(incoming)) {
+    return incoming;
+  }
+  // A refresh of several pages can receive live events after the newest page has already loaded,
+  // and those events may have split the live page more than once meanwhile: collect what is newer
+  // than the response from every cached page, not only the first one.
+  const freshNewest = fresh.messages.at(-1);
+  const newer = current.pages
+    .flatMap((page) => page.messages)
+    .filter((message) => !freshNewest || BigInt(message.seq) > BigInt(freshNewest.seq));
+  if (newer.length === 0) return incoming;
+
+  const messages = resetFeed(newer, fresh.messages);
+  const keepBoundary = history.length > 0;
+  return {
+    ...incoming,
+    pages: [
+      {
+        ...fresh,
+        messages: keepBoundary ? [...messages] : messages.slice(-CHANNEL_MESSAGES_LIMIT),
+        hasMore: fresh.hasMore || (!keepBoundary && messages.length > CHANNEL_MESSAGES_LIMIT),
+      },
+      ...history,
+    ],
+  };
+}
+
+export function returnToLatestMessages(queryClient: QueryClient, channelId: string): void {
+  void queryClient.resetQueries({ queryKey: messagesQueryKey(channelId), exact: true });
 }
 
 /** Drops any older in-flight read, then refetches the newest page. */
 function refetchMessages(queryClient: QueryClient, channelId: string): void {
   const queryKey = messagesQueryKey(channelId);
+  if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
+  // Before the first page arrives an invalidation would join that in-flight request, which may
+  // have read the channel before the change committed: cancel it so the refetch starts now.
   void queryClient
     .cancelQueries({ queryKey })
     .then(() => queryClient.invalidateQueries({ queryKey }));
@@ -121,19 +255,44 @@ function refetchMessages(queryClient: QueryClient, channelId: string): void {
  * cache. A seq above a gap means something before it never reached this client (an event lost on
  * a live connection, or posted while the socket was down): the message is still shown, and the
  * page is refetched so the hole does not stay until a reload. Without a cached page there is
- * nothing to patch, so the page is read.
+ * nothing to patch, so the page is read. A confirmation under a key this client is still sending
+ * also settles that outgoing row, so a lost POST answer never leaves a ghost "sending" row.
  */
 function applyMessage(queryClient: QueryClient, channelId: string, message: MessageResponse): void {
+  // An own send confirmed by the broadcast (its POST answer was lost) must not vanish: the row
+  // leaves the backup store only together with the canonical copy becoming reachable.
+  const ownSend = hasPendingChannelSend(channelId, message.clientMsgId);
+  confirmPendingChannelSend(channelId, message.clientMsgId);
   const queryKey = messagesQueryKey(channelId);
-  const page = queryClient.getQueryData<ChannelFeedPage>(queryKey);
+  const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+  // Once the live page has been evicted, the latest messages belong outside this window. Someone
+  // else's message never moves the reader; the reader's own confirmed send returns the feed to
+  // the latest page, exactly like its POST answer would have.
+  if (isViewingHistory(data)) {
+    if (ownSend) returnToLatestMessages(queryClient, channelId);
+    return;
+  }
+  const page = data?.pages[0];
   if (!page) {
     refetchMessages(queryClient, channelId);
     return;
   }
+  const oldest = page.messages[0];
+  const state = queryClient.getQueryState(queryKey);
+  const loadingHistory =
+    state?.fetchStatus !== 'idle' && state?.fetchMeta?.fetchMore?.direction === 'forward';
   const gap = isSeqGap(page.messages, message, page.messages.length === 0 ? '0' : null);
-  queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) =>
-    current ? insertMessage(current, message) : current,
-  );
+  queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
+    const newestPage = current?.pages[0];
+    if (!current || !newestPage) return current;
+    const keepBoundary = loadingHistory || current.pages.length > 1;
+    if (keepBoundary && oldest && BigInt(message.seq) < BigInt(oldest.seq)) return current;
+
+    return {
+      ...current,
+      pages: [insertMessage(newestPage, message, keepBoundary), ...current.pages.slice(1)],
+    };
+  });
   if (gap) refetchMessages(queryClient, channelId);
 }
 
@@ -182,10 +341,12 @@ export function subscribeToChannelMessages(
   };
   socket.on(MESSAGE_NEW_EVENT, onMessage);
   socket.on('connect', onConnect);
-  void queryClient.invalidateQueries(
-    { queryKey: messagesQueryKey(channelId) },
-    { cancelRefetch: false },
-  );
+  const queryKey = messagesQueryKey(channelId);
+  if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
+    returnToLatestMessages(queryClient, channelId);
+  } else {
+    void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+  }
   return () => {
     socket.off(MESSAGE_NEW_EVENT, onMessage);
     socket.off('connect', onConnect);
@@ -209,34 +370,88 @@ export function useLiveChannelMessages(channelId: string): void {
  */
 export const FEED_RECOVERY_INTERVAL_MS = 60_000;
 
-export function useChannelMessages(
-  channelId: string,
-): UseQueryResult<ChannelFeedPage> & { queryKey: DataTag<QueryKey, ChannelFeedPage> } {
+export function useChannelMessages(channelId: string) {
   const queryClient = useQueryClient();
-  return useMessagesList(channelId, historyParams, {
-    query: {
-      refetchInterval: FEED_RECOVERY_INTERVAL_MS,
-      refetchOnWindowFocus: 'always',
-      queryFn: async ({ signal }) => {
-        const page = await messagesList(channelId, historyParams, { signal });
-        return mergeRefetchedPage(
-          queryClient.getQueryData<ChannelFeedPage>(messagesQueryKey(channelId)),
-          page,
-        ) as unknown as MessagesList200;
-      },
+  const queryKey = messagesQueryKey(channelId);
+  return useInfiniteQuery({
+    queryKey,
+    initialPageParam: null as HistoryCursor | null,
+    getNextPageParam: olderCursor,
+    maxPages: CHANNEL_MESSAGES_MAX_PAGES,
+    structuralSharing: (previous, next) => {
+      // The observer also applies structural sharing to the selected flat list.
+      if (!next || typeof next !== 'object' || !('pages' in next)) {
+        return replaceEqualDeep(previous, next);
+      }
+      const current = previous as ChannelMessagesData | undefined;
+      const incoming = next as ChannelMessagesData;
+      const oldest = incoming.pages.at(-1);
+      const cursor = incoming.pageParams.at(-1);
+      const expectedCursor = current && readOlderCursor(current);
+      const state = queryClient.getQueryState(queryKey);
+      const fetchingOlder =
+        state?.fetchStatus !== 'idle' && state?.fetchMeta?.fetchMore?.direction === 'forward';
+      if (
+        fetchingOlder &&
+        current &&
+        oldest &&
+        cursor &&
+        cursor.beforeSeq === expectedCursor?.beforeSeq
+      ) {
+        // Preserve live updates that arrived while the history request used its cache snapshot.
+        // The limit applies after the live page is split, so the page just read is never dropped.
+        const merged = {
+          pages: [...current.pages, oldest],
+          pageParams: [...current.pageParams, cursor],
+        };
+        return replaceEqualDeep(current, boundLivePage(merged, 'oldest'));
+      }
+      const settled = fetchingOlder ? incoming : boundLivePage(preserveLiveTail(current, incoming));
+      return replaceEqualDeep(current, settled);
     },
-  }) as UseQueryResult<ChannelFeedPage> & { queryKey: DataTag<QueryKey, ChannelFeedPage> };
+    refetchInterval: (query) =>
+      isViewingHistory(query.state.data) ? false : FEED_RECOVERY_INTERVAL_MS,
+    refetchOnWindowFocus: (query) => (isViewingHistory(query.state.data) ? false : 'always'),
+    refetchOnMount: (query) => !isViewingHistory(query.state.data),
+    select: selectMessages,
+    queryFn: async ({ pageParam, signal }) => {
+      if (pageParam !== null) {
+        const page = await messagesList(
+          channelId,
+          { ...historyParams, beforeSeq: pageParam.beforeSeq },
+          { signal },
+        );
+        // Any fetched page can carry one of this client's sends (a lost POST answer, or a
+        // timeout after the server committed): history confirms it and the outgoing row goes,
+        // so canonical and "unsent" copies never show together.
+        for (const message of page.messages) {
+          confirmPendingChannelSend(channelId, message.clientMsgId);
+        }
+        return { ...page, offset: pageParam.endOffset - page.messages.length };
+      }
+
+      const page = await messagesList(channelId, historyParams, { signal });
+      // History that already holds one of this client's sends confirms it: a lost POST answer
+      // (or a timeout after the server committed) never leaves the outgoing row behind.
+      for (const message of page.messages) {
+        confirmPendingChannelSend(channelId, message.clientMsgId);
+      }
+      const current = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+      return mergeRefetchedPage(current?.pages[0], page, (current?.pages.length ?? 0) > 1);
+    },
+  });
 }
 
 /**
- * Sends one message. An optimistic pending row is inserted synchronously (`onMutate`), the canonical
- * 201 or `message:new` confirms it, and a network/server/5xx error turns it into a failed row with
- * Retry. `clientMsgId` is created once per logical message and reused on Retry. No automatic
- * retries: the user chooses when to retry.
+ * Sends one message. An optimistic pending row is backed up in the composer store synchronously
+ * (`onMutate`), the canonical 201, a live `message:new` or a refetched page confirms it, and a
+ * network/server/5xx error turns it into a failed row with Retry. `clientMsgId` is created once
+ * per logical message and reused on Retry. No automatic retries: the user chooses when to retry.
+ * The confirmed message goes into the live page; if the sender has scrolled past the cache
+ * window, the latest page is reloaded so the confirmed message is visible again.
  */
 export function useSendMessage(channelId: string) {
   const queryClient = useQueryClient();
-  const queryKey = messagesQueryKey(channelId);
   return useMessagesCreate({
     mutation: {
       retry: false,
@@ -283,74 +498,121 @@ export function useSendMessage(channelId: string) {
           sendPromise.catch(() => undefined);
         }
       },
-      onMutate: async (variables) => {
-        const { clientMsgId, body } = variables.data;
-        await queryClient.cancelQueries({ queryKey });
-        const previous = queryClient.getQueryData<ChannelFeedPage>(queryKey);
-        const createdAt = Date.now();
-        addPendingChannelSend(channelId, { clientMsgId, body, createdAt, status: 'pending' });
-        queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) => {
-          if (!current) {
-            return {
-              messages: [],
-              hasMore: false,
-              outgoing: [{ clientMsgId, body, createdAt, status: 'pending' }],
-            };
-          }
-          return {
-            ...current,
-            outgoing: addPendingOutgoing(current.outgoing, clientMsgId, body),
-          };
+      onMutate: (variables) => {
+        addPendingChannelSend(channelId, {
+          clientMsgId: variables.data.clientMsgId,
+          body: variables.data.body,
+          createdAt: Date.now(),
+          status: 'pending',
         });
-        // If this was the first load of the channel, the cancelled in-flight read may never resolve,
-        // so start a fresh fetch so history is loaded even if the send later fails.
-        if (!previous) {
-          void queryClient.invalidateQueries({ queryKey });
+        // A send submitted while reading history belongs to the newest end: return the feed to
+        // the latest page right away, so the optimistic row — and a failure with its Retry, if
+        // the send never lands — is visible instead of hanging outside the old window.
+        if (
+          isViewingHistory(
+            queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(channelId)),
+          )
+        ) {
+          returnToLatestMessages(queryClient, channelId);
         }
-        return previous;
       },
-      onSuccess: (message) => {
-        applyMessage(queryClient, channelId, message);
+      onSuccess: (message, variables) => {
+        const data = queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(channelId));
+        if (isViewingHistory(data)) {
+          returnToLatestMessages(queryClient, channelId);
+        } else {
+          applyMessage(queryClient, channelId, message);
+        }
         confirmPendingChannelSend(channelId, message.clientMsgId);
+        clearSubmittedChannelDraft(channelId, variables.data.clientMsgId);
       },
       onError: (error, variables) => {
-        const failure = classifySendError(error);
-        failPendingChannelSend(channelId, variables.data.clientMsgId, failure);
-        queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) => {
-          if (!current) return current;
-          return {
-            ...current,
-            outgoing: failOutgoing(current.outgoing, variables.data.clientMsgId, failure),
-          };
-        });
+        failPendingChannelSend(channelId, variables.data.clientMsgId, classifySendError(error));
       },
     },
   });
 }
 
 /**
- * Drops one outgoing/failed row from the channel cache and from the backup store. Called when the
- * user dismisses a failed send or cancels a pending send that has not left the client yet.
+ * Drops one outgoing/failed row from the backup store and aborts its request. Called when the
+ * user dismisses a failed send or cancels a pending send that has not left the client yet: the
+ * cancellable race in `mutationFn` settles the mutation for good, so a late answer never
+ * resurrects the row.
  */
-export function removeOutgoingMessage(
-  queryClient: QueryClient,
-  channelId: string,
-  clientMsgId: string,
-): void {
+export function removeOutgoingMessage(channelId: string, clientMsgId: string): void {
   abortSend(clientMsgId);
-  const queryKey = messagesQueryKey(channelId);
   removePendingChannelSend(channelId, clientMsgId);
-  queryClient.setQueryData<ChannelFeedPage>(queryKey, (current) => {
-    if (!current) return current;
-    return { ...current, outgoing: removeOutgoing(current.outgoing, clientMsgId) };
+}
+
+/** What the editing session learns from a save, wherever the editor is mounted at the time. */
+export interface EditMessageCallbacks {
+  onSaved?: (message: MessageResponse, variables: MessagesUpdateMutationVariables) => void;
+  onError?: (error: unknown, variables: MessagesUpdateMutationVariables) => void;
+}
+
+/**
+ * Edits one of the caller's own messages. On success the cached feed of the message's channel is
+ * patched in place: only the matching message is replaced by the canonical response, order,
+ * cursors and `hasMore` stay. On a version conflict that feed is invalidated so a background
+ * refetch updates the rest of it, but the draft is kept.
+ *
+ * The channel comes from each request's variables, never from the hook's current props: the user
+ * may have switched channels while a save was pending, and its answer belongs to the channel it
+ * was sent to. The callbacks are hook-level (they belong to the mutation, not to one `mutate`
+ * call), so they still run when the component that started the save has unmounted meanwhile.
+ */
+export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
+  const queryClient = useQueryClient();
+  return useMessagesUpdate({
+    mutation: {
+      onSuccess: async (message, variables) => {
+        const queryKey = messagesQueryKey(variables.channelId);
+        // A read still in flight started before the edit and would bring the old text back, so it
+        // is cancelled. Its rollback keeps live messages added meanwhile: query-core moves the
+        // revert point along with every `setQueryData` made during the fetch.
+        await queryClient.cancelQueries({ queryKey });
+        queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
+          if (!current) return current;
+          return {
+            ...current,
+            pages: current.pages.map((page) => {
+              const index = page.messages.findIndex((item) => item.id === message.id);
+              if (index === -1) return page;
+              const messages = [...page.messages];
+              messages[index] = message;
+              return { ...page, messages };
+            }),
+          };
+        });
+        callbacks.onSaved?.(message, variables);
+      },
+      onError: (error, variables) => {
+        if (getApiErrorCode(error)?.code === 'message.version_conflict') {
+          void queryClient.invalidateQueries({ queryKey: messagesQueryKey(variables.channelId) });
+        }
+        callbacks.onError?.(error, variables);
+      },
+    },
   });
 }
 
-export { sendAnnouncement, type SendAnnouncement };
-export { buildFeedRows, keyOf, type FeedRow, type OutgoingMessage } from './outgoing-messages';
-
-/** The rows shown in the feed: confirmed messages followed by outgoing rows. */
-export function useChannelFeedRows(channelId: string): readonly FeedRow[] {
-  const { data } = useChannelMessages(channelId);
-  return buildFeedRows(data?.messages ?? [], data?.outgoing ?? []);
+/**
+ * Reads the stored version of one message by its `seq` (the page right after `seq - 1`, one row),
+ * without touching the feed cache. The editor uses it after a version conflict to show the text
+ * another tab saved, whether or not that message is still on the cached page. `null` when the
+ * message is gone.
+ */
+export async function fetchLatestMessage(
+  channelId: string,
+  messageId: string,
+  seq: string,
+): Promise<MessageResponse | null> {
+  const page = await messagesList(channelId, {
+    afterSeq: (BigInt(seq) - 1n).toString(),
+    limit: '1',
+  });
+  return page.messages.find((message) => message.id === messageId) ?? null;
 }
+
+export { sendAnnouncement, type SendAnnouncement } from './outgoing-messages';
+export { buildFeedRows, keyOf, type FeedRow, type OutgoingMessage } from './outgoing-messages';

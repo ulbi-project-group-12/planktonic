@@ -155,6 +155,8 @@ function eventFor(room: string): MessageNewEvent {
       clientMsgId: randomUUIDv7(),
       body: room,
       createdAt: new Date().toISOString(),
+      version: 1,
+      editedAt: null,
     },
   };
 }
