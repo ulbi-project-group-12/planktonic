@@ -149,7 +149,7 @@ export class WorkspaceService {
     }
     if (readableBefore) await this.announceLostChannels(workspaceId, userId, readableBefore);
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);
-    await this.announceDirectMessagesChanged(workspaceId, workspace.slug, userId);
+    await this.announceConversationsChanged(workspaceId, workspace.slug, userId);
   }
 
   /** Channels of this workspace the user may read now, or null (logged) when that fails. */
@@ -219,14 +219,10 @@ export class WorkspaceService {
   }
 
   /**
-   * After a committed change of the user's workspace membership (removal, joining back), tells
-   * the other participant of each of the user's DMs here that the DM changed: it no longer accepts
-   * messages, or accepts them again (UL-181). Sent through `publishToChannel`, so it reaches the
-   * DM's current readers only (ADR-0006): a removed user is no longer one of them, a user who
-   * joined back is again. Like every event it only refreshes the UI — sending is checked by the
-   * server — so a failure here is logged and costs a stale composer until the next refetch.
+   * Refreshes DMs and groups after a committed workspace removal or rejoin. The publisher
+   * sends to current readers (ADR-0006), including a returning member after access is restored.
    */
-  private async announceDirectMessagesChanged(
+  private async announceConversationsChanged(
     workspaceId: string,
     workspaceSlug: string,
     userId: string,
@@ -235,10 +231,10 @@ export class WorkspaceService {
     let slug: WorkspaceSlug;
     try {
       slug = WorkspaceSlug.parse(workspaceSlug);
-      channelIds = await this.repository.listDirectMessageIds(workspaceId, userId);
+      channelIds = await this.repository.listConversationIds(workspaceId, userId);
     } catch (error) {
       this.logger.error(
-        `Failed to announce the direct messages of user:${userId} in workspace:${workspaceId}`,
+        `Failed to announce the conversations of user:${userId} in workspace:${workspaceId}`,
         error instanceof Error ? error.stack : String(error),
       );
       return;
@@ -511,7 +507,7 @@ export class WorkspaceService {
     const { workspaceId, ...accepted } = await this.repository.acceptInvite(tokenHash, userId);
     if (accepted.outcome === 'joined') {
       // A member who comes back can be written to again in their old DMs (UL-181).
-      await this.announceDirectMessagesChanged(
+      await this.announceConversationsChanged(
         workspaceId,
         accepted.workspaceSlug,
         userId.toLowerCase(),

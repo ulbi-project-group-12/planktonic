@@ -6,9 +6,12 @@ import {
   ChannelDetailsResponseSchema,
   ChannelNameConflictResponseSchema,
   ChannelResponseSchema,
+  CreateGroupConversationResponseSchema,
+  CreateInviteResponseSchema,
   ListChannelInvitesResponseSchema,
   ListChannelsResponseSchema,
   ListDirectMessagesResponseSchema,
+  ListGroupConversationsResponseSchema,
   OpenDirectMessageResponseSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
@@ -105,6 +108,126 @@ async function openDirectMessage(actorId: string, userId: string, path = directM
   expect(response.status).toBe(200);
   return OpenDirectMessageResponseSchema.parse(await response.json()).channelId;
 }
+
+describe('workspace group creation (UL-182)', () => {
+  const groups = '/workspaces/team/group-conversations';
+
+  it('creates a group readable only by the creator and the selected workspace members', async () => {
+    const { workspace, member, wsMember, wsAdmin, outsider } = await setupProject();
+    const response = await api(DEFAULT_AUTHOR_ID, groups, {
+      body: { userIds: [member.id.toUpperCase(), wsMember.id] },
+    });
+
+    expect(response.status).toBe(201);
+    const { channelId } = CreateGroupConversationResponseSchema.parse(await response.json());
+    const channel = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: channelId },
+      include: { members: true },
+    });
+    expect(channel).toMatchObject({
+      workspaceId: workspace.id,
+      projectId: null,
+      createdById: DEFAULT_AUTHOR_ID,
+      type: ChannelType.GROUP,
+    });
+    expect(channel.members.map(({ userId }) => userId).sort()).toEqual(
+      [DEFAULT_AUTHOR_ID, member.id, wsMember.id].sort(),
+    );
+
+    const participantIds = [DEFAULT_AUTHOR_ID, member.id, wsMember.id];
+    for (const userId of participantIds) {
+      expect((await api(userId, byId(channelId))).status).toBe(200);
+      const list = await api(userId, groups);
+      expect(list.status).toBe(200);
+      const [group] = ListGroupConversationsResponseSchema.parse(await list.json());
+      expect(group?.channelId).toBe(channelId);
+      expect(group?.participants.map((participant) => participant.userId).sort()).toEqual(
+        participantIds.filter((id) => id !== userId).sort(),
+      );
+      expect(group?.participants.every((participant) => participant.active)).toBe(true);
+    }
+    for (const userId of [wsAdmin.id, outsider.id]) {
+      expect((await api(userId, byId(channelId))).status).toBe(404);
+    }
+    const nonParticipantList = await api(wsAdmin.id, groups);
+    expect(nonParticipantList.status).toBe(200);
+    expect(await nonParticipantList.json()).toEqual([]);
+    expect((await api(outsider.id, groups)).status).toBe(404);
+
+    const removed = await api(DEFAULT_AUTHOR_ID, `/workspaces/team/members/${member.id}`, {
+      method: 'DELETE',
+    });
+    expect(removed.status).toBe(204);
+    expect((await api(member.id, groups)).status).toBe(404);
+    expect((await api(member.id, byId(channelId))).status).toBe(404);
+    expect((await api(wsMember.id, byId(channelId))).status).toBe(200);
+
+    const invite = await api(DEFAULT_AUTHOR_ID, '/workspaces/team/invites', {
+      body: { role: 'MEMBER' },
+    });
+    expect(invite.status).toBe(201);
+    const { token } = CreateInviteResponseSchema.parse(await invite.json());
+    const publish = vi.spyOn(stand.apps[0]!.get(RealtimeService), 'publishToChannel');
+    try {
+      const accepted = await api(member.id, `/invites/${token}/accept`, { body: {} });
+      expect(accepted.status).toBe(200);
+      expect(publish).toHaveBeenCalledWith(channelId, 'direct-messages:changed', {
+        workspaceSlug: 'team',
+        channelId,
+      });
+    } finally {
+      publish.mockRestore();
+    }
+    const restored = await api(member.id, groups);
+    expect(restored.status).toBe(200);
+    expect(ListGroupConversationsResponseSchema.parse(await restored.json())).toMatchObject([
+      { channelId },
+    ]);
+  });
+
+  it('creates separate conversations for the same participants', async () => {
+    const { member, wsMember } = await setupProject();
+    const body = { userIds: [member.id, wsMember.id] };
+
+    const first = await api(DEFAULT_AUTHOR_ID, groups, { body });
+    const second = await api(DEFAULT_AUTHOR_ID, groups, { body });
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    const { channelId: firstId } = CreateGroupConversationResponseSchema.parse(await first.json());
+    const { channelId: secondId } = CreateGroupConversationResponseSchema.parse(
+      await second.json(),
+    );
+    expect(secondId).not.toBe(firstId);
+
+    const list = await api(member.id, groups);
+    expect(list.status).toBe(200);
+    const conversations = ListGroupConversationsResponseSchema.parse(await list.json());
+    expect(conversations.map(({ channelId }) => channelId).sort()).toEqual(
+      [firstId, secondId].sort(),
+    );
+  });
+
+  it('rejects outsiders and selecting the creator without leaving a partial group', async () => {
+    const { workspace, member, wsMember, outsider } = await setupProject();
+    const invalid = await api(DEFAULT_AUTHOR_ID, groups, {
+      body: { userIds: [DEFAULT_AUTHOR_ID, member.id, wsMember.id] },
+    });
+    expect(invalid.status).toBe(400);
+    const missingMember = await api(DEFAULT_AUTHOR_ID, groups, {
+      body: { userIds: [member.id, outsider.id] },
+    });
+    expect(missingMember.status).toBe(404);
+    const missingActor = await api(outsider.id, groups, {
+      body: { userIds: [member.id, wsMember.id] },
+    });
+    expect(missingActor.status).toBe(404);
+    expect(
+      await stand.prisma.channel.count({
+        where: { workspaceId: workspace.id, type: ChannelType.GROUP },
+      }),
+    ).toBe(0);
+  });
+});
 
 describe('workspace direct messages (UL-181)', () => {
   it('opens the same DM from both directions concurrently and keeps one channel per workspace', async () => {

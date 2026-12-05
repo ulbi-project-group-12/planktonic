@@ -13,12 +13,13 @@ import {
   type AppSocket,
   getChannelGetByIdQueryKey,
   getChannelListDirectMessagesQueryKey,
+  getChannelListGroupConversationsQueryKey,
   getChannelListMembersQueryKey,
   getSocket,
   sessionStore,
 } from '@/shared/api';
 
-const DIRECT_MESSAGE_LIST_KEY = /^\/api\/workspaces\/[^/]+\/direct-messages$/;
+const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
 
@@ -54,7 +55,7 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
       predicate: (query) => {
         const key = firstKey(query);
         return (
-          DIRECT_MESSAGE_LIST_KEY.test(key) ||
+          CONVERSATION_LIST_KEY.test(key) ||
           PROJECT_CHANNEL_LIST_KEY.test(key) ||
           isLostChannel(key)
         );
@@ -134,6 +135,7 @@ export function applyDirectMessagesChanged(
   };
   return Promise.all([
     refetch(getChannelListDirectMessagesQueryKey(workspaceSlug)),
+    refetch(getChannelListGroupConversationsQueryKey(workspaceSlug)),
     refetch(getChannelGetByIdQueryKey(workspaceSlug, channelId)),
   ]).then(() => undefined);
 }
@@ -188,7 +190,7 @@ export function subscribeToChannelAccess(
     const refetchProjects = missedEvents;
     missedEvents = false;
     const isListKey = (key: string) =>
-      DIRECT_MESSAGE_LIST_KEY.test(key) || (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key));
+      CONVERSATION_LIST_KEY.test(key) || (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key));
     if (!refetchProjects) {
       void queryClient.invalidateQueries({ predicate: (query) => isListKey(firstKey(query)) });
       return;
