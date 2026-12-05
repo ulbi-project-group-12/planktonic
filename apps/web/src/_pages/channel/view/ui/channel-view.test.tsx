@@ -1012,23 +1012,26 @@ describe('ChannelView', () => {
     const channel = await postChannel({ name: 'full-page' });
     for (let i = 1; i <= 50; i += 1) await postMessage(channel.id, `old ${String(i)}`);
     const restore = layOutFeed();
-    const user = userEvent.setup();
-    renderWithApi(view(channel.id));
+    try {
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
 
-    const list = await screen.findByRole('log', { name: 'Channel messages' });
-    expect(await within(list).findByText('old 50')).toBeInTheDocument();
-    expect(within(list).queryByText('old 1')).not.toBeInTheDocument();
-    // The sender had scrolled up to read: their own message still brings them to the end.
-    list.scrollTop = 0;
-    fireEvent.scroll(list);
-    expect(await within(list).findByText('old 1')).toBeInTheDocument();
-    expect(within(list).queryByText('old 50')).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText('Message'), 'newest');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+      const list = await screen.findByRole('log', { name: 'Channel messages' });
+      expect(await within(list).findByText('old 50')).toBeInTheDocument();
+      expect(within(list).queryByText('old 1')).not.toBeInTheDocument();
+      // The sender had scrolled up to read: their own message still brings them to the end.
+      list.scrollTop = 0;
+      fireEvent.scroll(list);
+      expect(await within(list).findByText('old 1')).toBeInTheDocument();
+      expect(within(list).queryByText('old 50')).not.toBeInTheDocument();
+      await user.type(screen.getByLabelText('Message'), 'newest');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
 
-    expect(await within(list).findByText('newest')).toBeInTheDocument();
-    expect(within(list).queryByText('old 2')).not.toBeInTheDocument();
-    restore();
+      expect(await within(list).findByText('newest')).toBeInTheDocument();
+      expect(within(list).queryByText('old 2')).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
   });
 
   /** jsdom lays nothing out: a 1000 px feed in a 300 px window. */
@@ -1060,63 +1063,72 @@ describe('ChannelView', () => {
     const channel = await postChannel({ name: 'follow' });
     await postMessage(channel.id, 'first');
     const restore = layOutFeed();
-    const { queryClient } = renderWithApi(view(channel.id));
-    const list = await screen.findByRole('log', { name: 'Channel messages' });
-    // At the end of a 1000 px feed in a 300 px window.
-    list.scrollTop = 700;
-    fireEvent.scroll(list);
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const list = await screen.findByRole('log', { name: 'Channel messages' });
+      // At the end of a 1000 px feed in a 300 px window.
+      list.scrollTop = 700;
+      fireEvent.scroll(list);
 
-    await postMessage(channel.id, 'from someone else');
-    await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
+      await postMessage(channel.id, 'from someone else');
+      await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
 
-    expect(await within(list).findByText('from someone else')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
-    restore();
+      expect(await within(list).findByText('from someone else')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
   });
 
   it('keeps the place of a reader scrolled up and offers to jump to new messages', async () => {
     const channel = await postChannel({ name: 'reading-history' });
     for (let i = 1; i <= 20; i += 1) await postMessage(channel.id, `old ${String(i)}`);
     const restore = layOutFeed();
-    const user = userEvent.setup();
-    const { queryClient } = renderWithApi(view(channel.id));
-    const list = await screen.findByRole('log', { name: 'Channel messages' });
-    await within(list).findByText('old 20');
-    list.scrollTop = 100;
-    fireEvent.scroll(list);
-    expect(await within(list).findByText('old 3')).toBeInTheDocument();
+    try {
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(view(channel.id));
+      const list = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(list).findByText('old 20');
+      list.scrollTop = 100;
+      fireEvent.scroll(list);
+      expect(await within(list).findByText('old 3')).toBeInTheDocument();
 
-    await postMessage(channel.id, 'arrived while reading');
-    await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
+      await postMessage(channel.id, 'arrived while reading');
+      await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
 
-    const newer = await screen.findByRole('button', { name: 'New messages' });
-    expect(within(list).queryByText('arrived while reading')).not.toBeInTheDocument();
-    expect(within(list).getByText('old 3')).toBeInTheDocument();
-    await user.click(newer);
-    expect(await within(list).findByText('arrived while reading')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
-    restore();
+      const newer = await screen.findByRole('button', { name: 'New messages' });
+      expect(within(list).queryByText('arrived while reading')).not.toBeInTheDocument();
+      expect(within(list).getByText('old 3')).toBeInTheDocument();
+      await user.click(newer);
+      expect(await within(list).findByText('arrived while reading')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
   });
 
   it('hides the new messages button once the reader scrolls to the end', async () => {
     const channel = await postChannel({ name: 'scroll-down' });
     await postMessage(channel.id, 'old');
     const restore = layOutFeed();
-    const { queryClient } = renderWithApi(view(channel.id));
-    const list = await screen.findByRole('log', { name: 'Channel messages' });
-    list.scrollTop = 0;
-    fireEvent.scroll(list);
-    await postMessage(channel.id, 'new');
-    await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
-    expect(await screen.findByRole('button', { name: 'New messages' })).toBeInTheDocument();
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const list = await screen.findByRole('log', { name: 'Channel messages' });
+      list.scrollTop = 0;
+      fireEvent.scroll(list);
+      await postMessage(channel.id, 'new');
+      await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
+      expect(await screen.findByRole('button', { name: 'New messages' })).toBeInTheDocument();
 
-    list.scrollTop = 690;
-    fireEvent.scroll(list);
+      list.scrollTop = 690;
+      fireEvent.scroll(list);
 
-    await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
-    });
-    restore();
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
+      });
+    } finally {
+      restore();
+    }
   });
 
   it('opens at the newest message when an initial load succeeds on retry', async () => {
@@ -1190,6 +1202,117 @@ describe('ChannelView', () => {
       expect(within(feed).getByText('old 2')).toBeInTheDocument();
     } finally {
       release();
+      restore();
+    }
+  });
+
+  it('offers a button for history when the newest page fits the viewport', async () => {
+    const channel = await postChannel({ name: 'short-feed' });
+    for (let i = 1; i <= 52; i += 1) await postMessage(channel.id, `old ${String(i)}`);
+    const historyRead = vi.fn();
+    server.use(
+      http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+        const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+        if (beforeSeq !== null) historyRead(beforeSeq);
+      }),
+    );
+    const restore = layOutFeed();
+    // Fifty 60 px rows in a viewport taller than all of them: the feed cannot scroll.
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(5000);
+    try {
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('old 52');
+
+      await user.click(await screen.findByRole('button', { name: 'Load earlier messages' }));
+
+      await waitFor(() => {
+        expect(historyRead).toHaveBeenCalledExactlyOnceWith('3');
+      });
+      await waitFor(() => {
+        expect(
+          queryClient
+            .getQueryData<InfiniteData<{ messages: unknown[] }>>(messagesQueryKey(channel.id))
+            ?.pages.flatMap((page) => page.messages),
+        ).toHaveLength(52);
+      });
+      await waitFor(() => {
+        expect(
+          screen.queryByRole('button', { name: 'Load earlier messages' }),
+        ).not.toBeInTheDocument();
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('stops restoring the reading position once the reader scrolls after a prepend', async () => {
+    const channel = await postChannel({ name: 'scroll-after-prepend' });
+    for (let i = 1; i <= 51; i += 1) await postMessage(channel.id, `old ${String(i)}`);
+    const restore = layOutFeed();
+    let scroller: HTMLElement | undefined;
+    const originalRect = Element.prototype.getBoundingClientRect;
+    // Every row sits 500 px below the top of the feed, moved by the feed's own scroll position.
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (!(this instanceof HTMLElement) || !this.dataset.messageSeq || !scroller) {
+        return originalRect.call(this);
+      }
+      const top = 500 - scroller.scrollTop;
+      return DOMRect.fromRect({ x: 0, y: top, width: 100, height: 60 });
+    });
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextFrame = 0;
+    // Frames run only when the test says so, from the history load on.
+    const holdFrames = () => [
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        nextFrame += 1;
+        frames.set(nextFrame, callback);
+        return nextFrame;
+      }),
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+        frames.delete(id);
+      }),
+    ];
+    let heldFrames: { mockRestore: () => void }[] = [];
+    const flushFrame = () => {
+      const pending = [...frames.values()];
+      frames.clear();
+      act(() => {
+        for (const callback of pending) callback(performance.now());
+      });
+    };
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      scroller = feed;
+      await within(feed).findByText('old 51');
+      // Near the top, but not yet close enough to read history: the oldest rows are rendered.
+      feed.scrollTop = 130;
+      fireEvent.scroll(feed);
+      await within(feed).findByText('old 2');
+      heldFrames = holdFrames();
+      feed.scrollTop = 0;
+      fireEvent.scroll(feed);
+      await waitFor(() => {
+        expect(
+          queryClient.getQueryData<InfiniteData<unknown>>(messagesQueryKey(channel.id))?.pages,
+        ).toHaveLength(2);
+      });
+
+      flushFrame();
+      // The reader scrolls while the rows are still being measured.
+      fireEvent.wheel(feed);
+      feed.scrollTop = 250;
+      fireEvent.scroll(feed);
+      for (let frame = 0; frame < 6; frame += 1) flushFrame();
+
+      expect(feed.scrollTop).toBe(250);
+    } finally {
+      for (const spy of heldFrames) spy.mockRestore();
+      rect.mockRestore();
       restore();
     }
   });

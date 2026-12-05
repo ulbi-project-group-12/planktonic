@@ -308,6 +308,154 @@ describe('useChannelMessages', () => {
     expect(reads).toHaveBeenCalledTimes(readCount);
   });
 
+  it('keeps every live message that split the live page while a refetch was in flight', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const range = (start: number, end: number) =>
+      Array.from({ length: end - start + 1 }, (_, index) => String(start + index));
+    let hold = false;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const historyRead = vi.fn();
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, async ({ request }) => {
+        const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+        const end = beforeSeq === null ? 150 : Number(beforeSeq) - 1;
+        if (beforeSeq !== null && hold) {
+          historyRead(beforeSeq);
+          await gate;
+        }
+        return HttpResponse.json({
+          messages: range(end - CHANNEL_MESSAGES_LIMIT + 1, end).map((seq) => msg(Number(seq))),
+          hasMore: true,
+        });
+      }),
+    );
+    let feed: ReturnType<typeof useChannelMessages> | undefined;
+    renderWithApi(
+      createElement(MessagesProbe, {
+        observe: (result: ReturnType<typeof useChannelMessages>) => {
+          feed = { ...result };
+        },
+      }),
+      { queryClient },
+    );
+    await waitFor(() => {
+      expect(feed?.hasNextPage).toBe(true);
+    });
+    await act(async () => {
+      await feed?.fetchNextPage();
+    });
+
+    hold = true;
+    const refetch = queryClient.refetchQueries({ queryKey: queryKey() });
+    try {
+      await waitFor(() => {
+        expect(historyRead).toHaveBeenCalledOnce();
+      });
+      // Two splits of the live page while the history page of the refresh is still in flight.
+      act(() => {
+        for (let seq = 151; seq <= 250; seq += 1) {
+          applyMessageNewEvent(queryClient, CHANNEL, { message: msg(seq) });
+        }
+      });
+      expect(
+        queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages,
+      ).toHaveLength(4);
+    } finally {
+      release();
+    }
+    await refetch;
+
+    const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+    expect(data?.pages.toReversed().flatMap((page) => page.messages.map((m) => m.seq))).toEqual(
+      range(51, 250),
+    );
+    expect(data?.pages).toHaveLength(data?.pageParams.length ?? -1);
+    expect(feed?.data?.isViewingHistory).toBe(false);
+  });
+
+  it('keeps the history page just read when live messages split the live page meanwhile', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const newest = CHANNEL_MESSAGES_LIMIT * (CHANNEL_MESSAGES_MAX_PAGES + 2);
+    let hold = false;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, async ({ request }) => {
+        const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+        if (beforeSeq !== null && hold) await gate;
+        const end = beforeSeq === null ? newest : Number(beforeSeq) - 1;
+        const start = Math.max(1, end - CHANNEL_MESSAGES_LIMIT + 1);
+        return HttpResponse.json({
+          messages: Array.from({ length: end - start + 1 }, (_, index) => msg(start + index)),
+          hasMore: start > 1,
+        });
+      }),
+    );
+    let feed: ReturnType<typeof useChannelMessages> | undefined;
+    renderWithApi(
+      createElement(MessagesProbe, {
+        observe: (result: ReturnType<typeof useChannelMessages>) => {
+          feed = { ...result };
+        },
+      }),
+      { queryClient },
+    );
+    await waitFor(() => {
+      expect(feed?.hasNextPage).toBe(true);
+    });
+    for (let index = 1; index < CHANNEL_MESSAGES_MAX_PAGES - 1; index += 1) {
+      await act(async () => {
+        await feed?.fetchNextPage();
+      });
+    }
+    expect(queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages).toHaveLength(
+      CHANNEL_MESSAGES_MAX_PAGES - 1,
+    );
+    // The oldest page read so far starts here; the tenth page ends right below it.
+    const requestedEnd = newest - (CHANNEL_MESSAGES_MAX_PAGES - 1) * CHANNEL_MESSAGES_LIMIT;
+
+    hold = true;
+    let loading: Promise<unknown> | undefined;
+    try {
+      act(() => {
+        loading = feed?.fetchNextPage();
+      });
+      await waitFor(() => {
+        expect(queryClient.getQueryState(queryKey())?.fetchMeta?.fetchMore?.direction).toBe(
+          'forward',
+        );
+      });
+      act(() => {
+        for (let seq = newest + 1; seq <= newest + CHANNEL_MESSAGES_LIMIT; seq += 1) {
+          applyMessageNewEvent(queryClient, CHANNEL, { message: msg(seq) });
+        }
+      });
+    } finally {
+      release();
+    }
+    await act(async () => {
+      await loading;
+    });
+
+    const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+    expect(data?.pages).toHaveLength(CHANNEL_MESSAGES_MAX_PAGES);
+    expect(data?.pageParams).toHaveLength(CHANNEL_MESSAGES_MAX_PAGES);
+    expect(data?.pages.at(-1)?.messages.map((message) => message.seq)).toEqual(
+      Array.from({ length: CHANNEL_MESSAGES_LIMIT }, (_, index) =>
+        String(requestedEnd - CHANNEL_MESSAGES_LIMIT + 1 + index),
+      ),
+    );
+    await waitFor(() => {
+      expect(feed?.data?.isViewingHistory).toBe(true);
+    });
+    expect(feed?.data?.messages.at(-1)?.seq).toBe(String(newest));
+  });
+
   it('keeps a live message that arrives while a refetch is in flight', async () => {
     const queryClient = createQueryClient({ retry: false });
     const stalePage = { messages: [msg(1), msg(2)], hasMore: false };

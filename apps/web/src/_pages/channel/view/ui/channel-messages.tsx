@@ -28,6 +28,10 @@ const AT_BOTTOM_SLACK_PX = 48;
 const LOAD_OLDER_THRESHOLD_PX = 120;
 // Virtuoso requires positive indices. Leave room to prepend the channel's history.
 const INITIAL_ITEM_INDEX = 1_000_000_000;
+/** Frames over which a prepend keeps the reading position while rows are measured. */
+const RESTORE_FRAMES = 6;
+/** Input that starts a scroll of the user's own: it ends the restoring of the reading position. */
+const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
 function isAtBottom(list: HTMLElement): boolean {
   return list.scrollHeight - list.scrollTop - list.clientHeight <= AT_BOTTOM_SLACK_PX;
@@ -114,9 +118,18 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
       return;
     }
 
-    // Rows of different heights are measured over successive frames after a prepend.
+    // Rows of different heights are measured over successive frames after a prepend. Only that shift
+    // is compensated: once the user starts scrolling, the position is theirs and is left alone.
     let frame = 0;
     let attempts = 0;
+    const userInput = new AbortController();
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      userInput.abort();
+    };
+    for (const type of USER_SCROLL_EVENTS) {
+      scroller.addEventListener(type, stop, { passive: true, signal: userInput.signal });
+    }
     const restore = () => {
       const row = scroller.querySelector(`[data-message-seq="${anchor.seq}"]`);
       if (row) {
@@ -129,12 +142,14 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
           listRef.current?.scrollToIndex({ index, align: 'start', offset: -anchor.top });
       }
       attempts += 1;
-      if (attempts < 6) frame = requestAnimationFrame(restore);
+      if (attempts < RESTORE_FRAMES) {
+        frame = requestAnimationFrame(restore);
+      } else {
+        stop();
+      }
     };
     frame = requestAnimationFrame(restore);
-    return () => {
-      cancelAnimationFrame(frame);
-    };
+    return stop;
   }, [channelId, messages.isFetchingNextPage, oldestSeq, rows]);
 
   // Whether the reader was at the newest end before the latest change. Updated on scroll, so it
@@ -146,6 +161,10 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   // so switching channels never carries the button over.
   const [unseenIn, setUnseenIn] = useState<string | null>(null);
   const hasUnseen = unseenIn === channelId;
+  // A feed shorter than its viewport never scrolls, so scrolling up cannot ask for history: it
+  // gets a button instead. Keyed by channel, like `unseenIn`.
+  const [fitsIn, setFitsIn] = useState<string | null>(null);
+  const fitsViewport = fitsIn === channelId;
 
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
@@ -234,6 +253,10 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
         initialTopMostItemIndex={{ index: 'LAST', align: 'end' }}
         computeItemKey={(_, message) => message.id}
         increaseViewportBy={{ top: 200, bottom: 200 }}
+        totalListHeightChanged={(height) => {
+          const viewport = scrollerRef.current?.clientHeight ?? 0;
+          setFitsIn(viewport > 0 && height <= viewport ? channelId : null);
+        }}
         onFocus={(event) => {
           if (event.target !== event.currentTarget && event.target instanceof HTMLElement) {
             event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -271,13 +294,21 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
           </div>
         )}
       />
-      {messages.isFetchingNextPage || messages.isFetchNextPageError ? (
+      {messages.isFetchingNextPage ||
+      messages.isFetchNextPageError ||
+      (fitsViewport && hasNextPage) ? (
         <div className="absolute top-2 left-1/2 -translate-x-1/2">
           {messages.isFetchingNextPage ? (
             <Spinner size="s" role="status" aria-label={t('loadingOlder')} />
           ) : (
-            <Button type="button" size="s" variant="secondary" onClick={loadOlder}>
-              {t('retryOlder')}
+            <Button
+              type="button"
+              size="s"
+              variant="secondary"
+              disabled={isFetching}
+              onClick={loadOlder}
+            >
+              {t(messages.isFetchNextPageError ? 'retryOlder' : 'loadOlder')}
             </Button>
           )}
         </div>

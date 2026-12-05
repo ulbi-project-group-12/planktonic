@@ -67,7 +67,7 @@ function selectMessages(data: ChannelMessagesData) {
 
 // A live page can receive messages beyond one server page. Roll over in batches so an open
 // channel stays bounded even when the user has loaded history and keeps receiving messages.
-function boundLivePage(data: ChannelMessagesData): ChannelMessagesData {
+function splitLivePage(data: ChannelMessagesData): ChannelMessagesData {
   const [live, ...history] = data.pages;
   if (!live || isViewingHistory(data) || live.messages.length < 2 * CHANNEL_MESSAGES_LIMIT) {
     return data;
@@ -88,9 +88,32 @@ function boundLivePage(data: ChannelMessagesData): ChannelMessagesData {
   }
 
   return {
-    pages: [...pages, ...history].slice(0, CHANNEL_MESSAGES_MAX_PAGES),
-    pageParams: [...pageParams, ...data.pageParams.slice(1)].slice(0, CHANNEL_MESSAGES_MAX_PAGES),
+    pages: [...pages, ...history],
+    pageParams: [...pageParams, ...data.pageParams.slice(1)],
   };
+}
+
+/**
+ * Applies the page limit to `pages` and `pageParams` together. A refresh or a live update keeps the
+ * newest pages; a history read keeps the page it asked for and drops the newest edge instead, like
+ * `maxPages` does for `fetchNextPage`.
+ */
+function limitPages(data: ChannelMessagesData, keep: 'newest' | 'oldest'): ChannelMessagesData {
+  const excess = data.pages.length - CHANNEL_MESSAGES_MAX_PAGES;
+  if (excess <= 0) return data;
+  return keep === 'newest'
+    ? {
+        pages: data.pages.slice(0, CHANNEL_MESSAGES_MAX_PAGES),
+        pageParams: data.pageParams.slice(0, CHANNEL_MESSAGES_MAX_PAGES),
+      }
+    : { pages: data.pages.slice(excess), pageParams: data.pageParams.slice(excess) };
+}
+
+function boundLivePage(
+  data: ChannelMessagesData,
+  keep: 'newest' | 'oldest' = 'newest',
+): ChannelMessagesData {
+  return limitPages(splitLivePage(data), keep);
 }
 
 function insertMessage(
@@ -151,23 +174,20 @@ function preserveLiveTail(
   current: ChannelMessagesData | undefined,
   incoming: ChannelMessagesData,
 ): ChannelMessagesData {
-  const cached = current?.pages[0];
   const [fresh, ...history] = incoming.pages;
-  const cachedNewest = cached?.messages.at(-1);
-  const freshNewest = fresh?.messages.at(-1);
-  if (
-    !cached ||
-    !fresh ||
-    !cachedNewest ||
-    isViewingHistory(current) ||
-    isViewingHistory(incoming)
-  ) {
+  if (!current || !fresh || isViewingHistory(current) || isViewingHistory(incoming)) {
     return incoming;
   }
-  if (freshNewest && BigInt(freshNewest.seq) >= BigInt(cachedNewest.seq)) return incoming;
+  // A refresh of several pages can receive live events after the newest page has already loaded,
+  // and those events may have split the live page more than once meanwhile: collect what is newer
+  // than the response from every cached page, not only the first one.
+  const freshNewest = fresh.messages.at(-1);
+  const newer = current.pages
+    .flatMap((page) => page.messages)
+    .filter((message) => !freshNewest || BigInt(message.seq) > BigInt(freshNewest.seq));
+  if (newer.length === 0) return incoming;
 
-  // A refresh of several pages can receive a live event after the newest page has already loaded.
-  const messages = resetFeed(cached.messages, fresh.messages);
+  const messages = resetFeed(newer, fresh.messages);
   const keepBoundary = history.length > 0;
   return {
     ...incoming,
@@ -336,8 +356,12 @@ export function useChannelMessages(channelId: string) {
         cursor.beforeSeq === expectedCursor?.beforeSeq
       ) {
         // Preserve live updates that arrived while the history request used its cache snapshot.
-        const pages = [...current.pages, oldest].slice(-CHANNEL_MESSAGES_MAX_PAGES);
-        return replaceEqualDeep(current, boundLivePage({ pages, pageParams: incoming.pageParams }));
+        // The limit applies after the live page is split, so the page just read is never dropped.
+        const merged = {
+          pages: [...current.pages, oldest],
+          pageParams: [...current.pageParams, cursor],
+        };
+        return replaceEqualDeep(current, boundLivePage(merged, 'oldest'));
       }
       const settled = fetchingOlder ? incoming : boundLivePage(preserveLiveTail(current, incoming));
       return replaceEqualDeep(current, settled);
