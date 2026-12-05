@@ -2,10 +2,14 @@
   "feed": {
     "label": "Channel messages",
     "loading": "Loading messages",
+    "loadingOlder": "Loading older messages",
+    "loadOlder": "Load earlier messages",
+    "retryOlder": "Retry loading older messages",
     "loadFailed": "Couldn't load messages.",
     "emptyTitle": "No messages in this channel yet",
     "emptyHint": "Write the first message below.",
     "unknownAuthor": "Member",
+    "backToLatest": "Back to latest messages",
     "newMessages": "New messages",
     "messageActions": "Message actions"
   },

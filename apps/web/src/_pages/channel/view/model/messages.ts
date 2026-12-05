@@ -1,5 +1,11 @@
 import { useEffect } from 'react';
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  type QueryClient,
+  replaceEqualDeep,
+  useInfiniteQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   isSeqGap,
   MESSAGE_NEW_EVENT,
@@ -7,6 +13,7 @@ import {
   MessageNewEvent,
   type MessageResponse,
   resetFeed,
+  syncedSeq,
 } from '@app/contracts';
 import {
   type AppSocket,
@@ -15,44 +22,194 @@ import {
   type MessagesList200,
   messagesList,
   useMessagesCreate,
-  useMessagesList,
 } from '@/shared/api';
 import { clearSentChannelDraft } from './composer-drafts';
 
-/** The simple channel page of UL-183 shows the newest fifty messages. */
+/** Number of messages requested for one page. */
 export const CHANNEL_MESSAGES_LIMIT = 50;
+export const CHANNEL_MESSAGES_MAX_PAGES = 10;
 
 const historyParams = { limit: String(CHANNEL_MESSAGES_LIMIT) } as const;
 
-function messagesQueryKey(channelId: string) {
-  return getMessagesListQueryKey(channelId, historyParams);
+// Each page stores its first row's index relative to the live page at the start of the session.
+type ChannelMessagesPage = MessagesList200 & { offset?: number };
+interface HistoryCursor {
+  beforeSeq: string;
+  endOffset: number;
+}
+type ChannelMessagesData = InfiniteData<ChannelMessagesPage, HistoryCursor | null>;
+
+const isViewingHistory = (data?: ChannelMessagesData) => data?.pageParams[0] != null;
+
+function olderCursor(page: ChannelMessagesPage): HistoryCursor | undefined {
+  const oldest = page.messages[0];
+  return page.hasMore && oldest
+    ? { beforeSeq: oldest.seq, endOffset: page.offset ?? 0 }
+    : undefined;
 }
 
-function insertMessage(page: MessagesList200, message: MessageResponse): MessagesList200 {
+function readOlderCursor(data: ChannelMessagesData) {
+  const oldestPage = data.pages.at(-1);
+  return oldestPage ? olderCursor(oldestPage) : undefined;
+}
+
+export function messagesQueryKey(channelId: string) {
+  return [...getMessagesListQueryKey(channelId, historyParams), 'infinite'] as const;
+}
+
+function selectMessages(data: ChannelMessagesData) {
+  return {
+    messages: data.pages.toReversed().flatMap((page) => page.messages),
+    offset: data.pages.at(-1)?.offset ?? 0,
+    isViewingHistory: isViewingHistory(data),
+  };
+}
+
+// A live page can receive messages beyond one server page. Roll over in batches so an open
+// channel stays bounded even when the user has loaded history and keeps receiving messages.
+function splitLivePage(data: ChannelMessagesData): ChannelMessagesData {
+  const [live, ...history] = data.pages;
+  if (!live || isViewingHistory(data) || live.messages.length < 2 * CHANNEL_MESSAGES_LIMIT) {
+    return data;
+  }
+
+  const liveOffset = live.offset ?? 0;
+  const pages: ChannelMessagesPage[] = [];
+  const pageParams: ChannelMessagesData['pageParams'] = [null];
+  for (let end = live.messages.length; end > 0;) {
+    const start = Math.max(0, end - CHANNEL_MESSAGES_LIMIT);
+    const messages = live.messages.slice(start, end);
+    pages.push({ messages, offset: liveOffset + start, hasMore: start > 0 || live.hasMore });
+    const oldest = messages[0];
+    if (start > 0 && oldest) {
+      pageParams.push({ beforeSeq: oldest.seq, endOffset: liveOffset + start });
+    }
+    end = start;
+  }
+
+  return {
+    pages: [...pages, ...history],
+    pageParams: [...pageParams, ...data.pageParams.slice(1)],
+  };
+}
+
+/**
+ * Applies the page limit to `pages` and `pageParams` together. A refresh or a live update keeps the
+ * newest pages; a history read keeps the page it asked for and drops the newest edge instead, like
+ * `maxPages` does for `fetchNextPage`.
+ */
+function limitPages(data: ChannelMessagesData, keep: 'newest' | 'oldest'): ChannelMessagesData {
+  const excess = data.pages.length - CHANNEL_MESSAGES_MAX_PAGES;
+  if (excess <= 0) return data;
+  return keep === 'newest'
+    ? {
+        pages: data.pages.slice(0, CHANNEL_MESSAGES_MAX_PAGES),
+        pageParams: data.pageParams.slice(0, CHANNEL_MESSAGES_MAX_PAGES),
+      }
+    : { pages: data.pages.slice(excess), pageParams: data.pageParams.slice(excess) };
+}
+
+function boundLivePage(
+  data: ChannelMessagesData,
+  keep: 'newest' | 'oldest' = 'newest',
+): ChannelMessagesData {
+  return limitPages(splitLivePage(data), keep);
+}
+
+function insertMessage(
+  page: ChannelMessagesPage,
+  message: MessageResponse,
+  keepBoundary: boolean,
+): ChannelMessagesPage {
   const merged = mergeMessages(page.messages, [message]);
   return {
     ...page,
-    messages: merged.slice(-CHANNEL_MESSAGES_LIMIT),
+    messages: keepBoundary ? [...merged] : merged.slice(-CHANNEL_MESSAGES_LIMIT),
     hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
   };
 }
 
 function mergeRefetchedPage(
-  current: MessagesList200 | undefined,
+  current: ChannelMessagesPage | undefined,
   page: MessagesList200,
-): MessagesList200 {
+  keepBoundary: boolean,
+): ChannelMessagesPage {
   if (!current) return page;
+  const oldest = current.messages[0];
+  const syncedThrough = keepBoundary ? syncedSeq(current.messages) : null;
+  const firstFetched = page.messages[0];
+  if (
+    keepBoundary &&
+    oldest &&
+    syncedThrough !== null &&
+    firstFetched &&
+    BigInt(firstFetched.seq) <= BigInt(syncedThrough) + 1n
+  ) {
+    // Preserve the cursor between the live page and the loaded history on polling or reconnect.
+    const boundary = BigInt(oldest.seq);
+    const fresh = page.messages.filter((message) => BigInt(message.seq) >= boundary);
+    return {
+      messages: [...mergeMessages(current.messages, fresh)],
+      hasMore: current.hasMore,
+      offset: current.offset,
+    };
+  }
+  // A fresh page beyond the contiguous range needs a new cursor so history reads fill the gap.
   const merged = resetFeed(current.messages, page.messages);
+  const messages = merged.slice(-CHANNEL_MESSAGES_LIMIT);
+  const newOldest = messages[0];
+  const offset =
+    keepBoundary && oldest && newOldest
+      ? (current.offset ?? 0) + Number(BigInt(newOldest.seq) - BigInt(oldest.seq))
+      : current.offset;
   return {
     ...page,
-    messages: merged.slice(-CHANNEL_MESSAGES_LIMIT),
+    offset,
+    messages,
     hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
   };
+}
+
+function preserveLiveTail(
+  current: ChannelMessagesData | undefined,
+  incoming: ChannelMessagesData,
+): ChannelMessagesData {
+  const [fresh, ...history] = incoming.pages;
+  if (!current || !fresh || isViewingHistory(current) || isViewingHistory(incoming)) {
+    return incoming;
+  }
+  // A refresh of several pages can receive live events after the newest page has already loaded,
+  // and those events may have split the live page more than once meanwhile: collect what is newer
+  // than the response from every cached page, not only the first one.
+  const freshNewest = fresh.messages.at(-1);
+  const newer = current.pages
+    .flatMap((page) => page.messages)
+    .filter((message) => !freshNewest || BigInt(message.seq) > BigInt(freshNewest.seq));
+  if (newer.length === 0) return incoming;
+
+  const messages = resetFeed(newer, fresh.messages);
+  const keepBoundary = history.length > 0;
+  return {
+    ...incoming,
+    pages: [
+      {
+        ...fresh,
+        messages: keepBoundary ? [...messages] : messages.slice(-CHANNEL_MESSAGES_LIMIT),
+        hasMore: fresh.hasMore || (!keepBoundary && messages.length > CHANNEL_MESSAGES_LIMIT),
+      },
+      ...history,
+    ],
+  };
+}
+
+export function returnToLatestMessages(queryClient: QueryClient, channelId: string): void {
+  void queryClient.resetQueries({ queryKey: messagesQueryKey(channelId), exact: true });
 }
 
 /** Drops any older in-flight read, then refetches the newest page. */
 function refetchMessages(queryClient: QueryClient, channelId: string): void {
   const queryKey = messagesQueryKey(channelId);
+  if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
   // Before the first page arrives an invalidation would join that in-flight request, which may
   // have read the channel before the change committed: cancel it so the refetch starts now.
   void queryClient
@@ -69,15 +226,30 @@ function refetchMessages(queryClient: QueryClient, channelId: string): void {
  */
 function applyMessage(queryClient: QueryClient, channelId: string, message: MessageResponse): void {
   const queryKey = messagesQueryKey(channelId);
-  const page = queryClient.getQueryData<MessagesList200>(queryKey);
+  const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+  // Once the live page has been evicted, the latest messages belong outside this window.
+  if (isViewingHistory(data)) return;
+  const page = data?.pages[0];
   if (!page) {
     refetchMessages(queryClient, channelId);
     return;
   }
+  const oldest = page.messages[0];
+  const state = queryClient.getQueryState(queryKey);
+  const loadingHistory =
+    state?.fetchStatus !== 'idle' && state?.fetchMeta?.fetchMore?.direction === 'forward';
   const gap = isSeqGap(page.messages, message, page.messages.length === 0 ? '0' : null);
-  queryClient.setQueryData<MessagesList200>(queryKey, (current) =>
-    current ? insertMessage(current, message) : current,
-  );
+  queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
+    const newestPage = current?.pages[0];
+    if (!current || !newestPage) return current;
+    const keepBoundary = loadingHistory || current.pages.length > 1;
+    if (keepBoundary && oldest && BigInt(message.seq) < BigInt(oldest.seq)) return current;
+
+    return {
+      ...current,
+      pages: [insertMessage(newestPage, message, keepBoundary), ...current.pages.slice(1)],
+    };
+  });
   if (gap) refetchMessages(queryClient, channelId);
 }
 
@@ -126,10 +298,12 @@ export function subscribeToChannelMessages(
   };
   socket.on(MESSAGE_NEW_EVENT, onMessage);
   socket.on('connect', onConnect);
-  void queryClient.invalidateQueries(
-    { queryKey: messagesQueryKey(channelId) },
-    { cancelRefetch: false },
-  );
+  const queryKey = messagesQueryKey(channelId);
+  if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
+    returnToLatestMessages(queryClient, channelId);
+  } else {
+    void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+  }
   return () => {
     socket.off(MESSAGE_NEW_EVENT, onMessage);
     socket.off('connect', onConnect);
@@ -155,34 +329,80 @@ export const FEED_RECOVERY_INTERVAL_MS = 60_000;
 
 export function useChannelMessages(channelId: string) {
   const queryClient = useQueryClient();
-  return useMessagesList(channelId, historyParams, {
-    query: {
-      refetchInterval: FEED_RECOVERY_INTERVAL_MS,
-      refetchOnWindowFocus: 'always',
-      queryFn: async ({ signal }) => {
-        const page = await messagesList(channelId, historyParams, { signal });
-        return mergeRefetchedPage(
-          queryClient.getQueryData<MessagesList200>(messagesQueryKey(channelId)),
-          page,
+  const queryKey = messagesQueryKey(channelId);
+  return useInfiniteQuery({
+    queryKey,
+    initialPageParam: null as HistoryCursor | null,
+    getNextPageParam: olderCursor,
+    maxPages: CHANNEL_MESSAGES_MAX_PAGES,
+    structuralSharing: (previous, next) => {
+      // The observer also applies structural sharing to the selected flat list.
+      if (!next || typeof next !== 'object' || !('pages' in next)) {
+        return replaceEqualDeep(previous, next);
+      }
+      const current = previous as ChannelMessagesData | undefined;
+      const incoming = next as ChannelMessagesData;
+      const oldest = incoming.pages.at(-1);
+      const cursor = incoming.pageParams.at(-1);
+      const expectedCursor = current && readOlderCursor(current);
+      const state = queryClient.getQueryState(queryKey);
+      const fetchingOlder =
+        state?.fetchStatus !== 'idle' && state?.fetchMeta?.fetchMore?.direction === 'forward';
+      if (
+        fetchingOlder &&
+        current &&
+        oldest &&
+        cursor &&
+        cursor.beforeSeq === expectedCursor?.beforeSeq
+      ) {
+        // Preserve live updates that arrived while the history request used its cache snapshot.
+        // The limit applies after the live page is split, so the page just read is never dropped.
+        const merged = {
+          pages: [...current.pages, oldest],
+          pageParams: [...current.pageParams, cursor],
+        };
+        return replaceEqualDeep(current, boundLivePage(merged, 'oldest'));
+      }
+      const settled = fetchingOlder ? incoming : boundLivePage(preserveLiveTail(current, incoming));
+      return replaceEqualDeep(current, settled);
+    },
+    refetchInterval: (query) =>
+      isViewingHistory(query.state.data) ? false : FEED_RECOVERY_INTERVAL_MS,
+    refetchOnWindowFocus: (query) => (isViewingHistory(query.state.data) ? false : 'always'),
+    refetchOnMount: (query) => !isViewingHistory(query.state.data),
+    select: selectMessages,
+    queryFn: async ({ pageParam, signal }) => {
+      if (pageParam !== null) {
+        const page = await messagesList(
+          channelId,
+          { ...historyParams, beforeSeq: pageParam.beforeSeq },
+          { signal },
         );
-      },
+        return { ...page, offset: pageParam.endOffset - page.messages.length };
+      }
+
+      const page = await messagesList(channelId, historyParams, { signal });
+      const current = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+      return mergeRefetchedPage(current?.pages[0], page, (current?.pages.length ?? 0) > 1);
     },
   });
 }
 
 /**
- * Sends one message and inserts the canonical 201 answer into the newest-page cache, so it shows
- * at once. No extra read follows: what others posted before it either is already in the feed or
- * shows up as a seq gap below the answer, which refetches the page (`applyMessage`); what they post
- * after it arrives live, or with the refetch on the next `connect`. `mergeMessages` keeps this copy
- * and the sender's own `message:new` one row.
+ * Inserts the canonical POST response into the live page. If the sender has scrolled past the
+ * cache window, reload the latest page so the confirmed message is visible again.
  */
 export function useSendMessage(channelId: string) {
   const queryClient = useQueryClient();
   return useMessagesCreate({
     mutation: {
       onSuccess: (message, variables) => {
-        applyMessage(queryClient, channelId, message);
+        const data = queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(channelId));
+        if (isViewingHistory(data)) {
+          returnToLatestMessages(queryClient, channelId);
+        } else {
+          applyMessage(queryClient, channelId, message);
+        }
         clearSentChannelDraft(channelId, variables.data.clientMsgId);
       },
     },
