@@ -17,8 +17,18 @@
     "descriptionPlaceholder": "What this channel is about",
     "submit": "Create channel"
   },
+  "groupCreate": {
+    "button": "New group conversation",
+    "title": "New group conversation",
+    "hint": "Choose at least two people from this workspace.",
+    "create": "Create conversation",
+    "creating": "Creating…",
+    "peopleFailed": "Could not load workspace members.",
+    "failed": "Could not create the group conversation."
+  },
   "view": {
     "directMessage": "Direct message",
+    "groupConversation": "Group conversation",
     "directMessageUnavailable": "This person is no longer active in this workspace. You can still read the conversation.",
     "loading": "Loading the channel",
     "inWorkspace": "In workspace {workspace}",

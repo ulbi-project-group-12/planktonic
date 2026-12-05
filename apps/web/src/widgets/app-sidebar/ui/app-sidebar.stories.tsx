@@ -147,6 +147,55 @@ export const ActiveChannel: Story = {
   parameters: inWorkspace(`/workspaces/alpha-team/channels/${GENERAL_CHANNEL_ID}`),
 };
 
+const GROUP_CONVERSATION_ID = '019a8f00-0000-7000-8000-000000000301';
+
+export const GroupConversations: Story = {
+  loaders: withApiMocks(
+    workspaceListHandler,
+    workspaceDetailsHandler(true),
+    projectListHandler(projects),
+    ...channelHandlers,
+    http.get('*/api/workspaces/alpha-team/group-conversations', () =>
+      HttpResponse.json([
+        {
+          channelId: GROUP_CONVERSATION_ID,
+          participants: [
+            { userId: '019a8f00-0000-7000-8000-000000000302', name: 'Мария', active: true },
+            { userId: '019a8f00-0000-7000-8000-000000000303', name: 'Дмитрий', active: true },
+          ],
+        },
+      ]),
+    ),
+  ),
+  parameters: inWorkspace(`/workspaces/alpha-team/channels/${GROUP_CONVERSATION_ID}`),
+};
+
+export const GroupCreation: Story = {
+  loaders: [
+    async () => {
+      await startApiMocks({
+        workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+        handlers: [
+          workspaceListHandler,
+          workspaceDetailsHandler(true),
+          projectListHandler(projects),
+          ...channelHandlers,
+        ],
+      });
+      const workspace = await fetch('/api/workspaces', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug: 'alpha-team', name: 'Alpha Team' }),
+      });
+      if (!workspace.ok && workspace.status !== 409) {
+        throw new Error('Could not prepare the mock workspace');
+      }
+      return {};
+    },
+  ],
+  parameters: inWorkspace(),
+};
+
 export const EmptyProjects: Story = {
   loaders: withApiMocks(
     workspaceListHandler,

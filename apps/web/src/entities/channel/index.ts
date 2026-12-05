@@ -11,6 +11,11 @@ export {
   useUpdateChannel,
   useUpdateChannelMemberRole,
 } from './api/channels';
+export {
+  groupConversationTitle,
+  useCreateGroupConversation,
+  useGroupConversations,
+} from './api/group-conversations';
 export { channelFormSchema } from './model/form-schema';
 export type { ChannelFormValues, ChannelValidationKey } from './model/form-schema';
 export { useChannelFieldError } from './lib/use-channel-field-error';

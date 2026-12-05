@@ -67,6 +67,11 @@ import type {
   ChannelCreate404,
   ChannelCreate409,
   ChannelCreateBody,
+  ChannelCreateGroupConversation201,
+  ChannelCreateGroupConversation400,
+  ChannelCreateGroupConversation401,
+  ChannelCreateGroupConversation404,
+  ChannelCreateGroupConversationBody,
   ChannelCreateInvite201,
   ChannelCreateInvite400,
   ChannelCreateInvite401,
@@ -89,6 +94,10 @@ import type {
   ChannelListDirectMessages400,
   ChannelListDirectMessages401,
   ChannelListDirectMessages404,
+  ChannelListGroupConversations200Item,
+  ChannelListGroupConversations400,
+  ChannelListGroupConversations401,
+  ChannelListGroupConversations404,
   ChannelListInvites200Item,
   ChannelListInvites400,
   ChannelListInvites401,
@@ -1063,6 +1072,198 @@ export const getChannelOpenDirectMessageResponseMock403 = (
 export const getChannelOpenDirectMessageResponseMock404 = (
   overrideResponse: Partial<Extract<ChannelOpenDirectMessage404, object>> = {},
 ): ChannelOpenDirectMessage404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelListGroupConversationsResponseMock =
+  (): ChannelListGroupConversations200Item[] =>
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      channelId: faker.string.uuid(),
+      participants: Array.from(
+        { length: faker.number.int({ min: 1, max: 10 }) },
+        (_, i) => i + 1,
+      ).map(() => ({
+        userId: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        active: faker.datatype.boolean(),
+      })),
+    }));
+
+export const getChannelListGroupConversationsResponseMock200 =
+  (): ChannelListGroupConversations200Item[] =>
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      channelId: faker.string.uuid(),
+      participants: Array.from(
+        { length: faker.number.int({ min: 1, max: 10 }) },
+        (_, i) => i + 1,
+      ).map(() => ({
+        userId: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        active: faker.datatype.boolean(),
+      })),
+    }));
+
+export const getChannelListGroupConversationsResponseMock400 = (
+  overrideResponse: Partial<Extract<ChannelListGroupConversations400, object>> = {},
+): ChannelListGroupConversations400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getChannelListGroupConversationsResponseMock401 = (
+  overrideResponse: Partial<Extract<ChannelListGroupConversations401, object>> = {},
+): ChannelListGroupConversations401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelListGroupConversationsResponseMock404 = (
+  overrideResponse: Partial<Extract<ChannelListGroupConversations404, object>> = {},
+): ChannelListGroupConversations404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelCreateGroupConversationResponseMock = (
+  overrideResponse: Partial<Extract<ChannelCreateGroupConversation201, object>> = {},
+): ChannelCreateGroupConversation201 => ({ channelId: faker.string.uuid(), ...overrideResponse });
+
+export const getChannelCreateGroupConversationResponseMock201 = (
+  overrideResponse: Partial<Extract<ChannelCreateGroupConversation201, object>> = {},
+): ChannelCreateGroupConversation201 => ({ channelId: faker.string.uuid(), ...overrideResponse });
+
+export const getChannelCreateGroupConversationResponseMock400 =
+  (): ChannelCreateGroupConversation400 =>
+    faker.helpers.arrayElement([
+      {
+        statusCode: faker.helpers.arrayElement([400] as const),
+        code: faker.helpers.arrayElement(['validation.failed'] as const),
+        message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+          () => ({
+            path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+            params: faker.helpers.arrayElement([
+              {
+                ...{
+                  [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                    faker.string.alpha({ length: { min: 10, max: 20 } }),
+                    faker.number.float({ fractionDigits: 2 }),
+                  ]),
+                },
+              },
+              undefined,
+            ]),
+            message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          }),
+        ),
+      },
+      {
+        statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+        params: faker.helpers.arrayElement([
+          {
+            ...{
+              [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                faker.string.alpha({ length: { min: 10, max: 20 } }),
+                faker.number.float({ fractionDigits: 2 }),
+              ]),
+            },
+          },
+          undefined,
+        ]),
+        message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      },
+    ]);
+
+export const getChannelCreateGroupConversationResponseMock401 = (
+  overrideResponse: Partial<Extract<ChannelCreateGroupConversation401, object>> = {},
+): ChannelCreateGroupConversation401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelCreateGroupConversationResponseMock404 = (
+  overrideResponse: Partial<Extract<ChannelCreateGroupConversation404, object>> = {},
+): ChannelCreateGroupConversation404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -5877,6 +6078,278 @@ export const getChannelOpenDirectMessageMockHandler404 = (
             ? await overrideResponse(info)
             : overrideResponse
           : getChannelOpenDirectMessageResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListGroupConversationsMockHandler = (
+  overrideResponse?:
+    | ChannelListGroupConversations200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) =>
+        Promise<ChannelListGroupConversations200Item[]> | ChannelListGroupConversations200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListGroupConversationsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListGroupConversationsMockHandler200 = (
+  overrideResponse?:
+    | ChannelListGroupConversations200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) =>
+        Promise<ChannelListGroupConversations200Item[]> | ChannelListGroupConversations200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListGroupConversationsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListGroupConversationsMockHandler400 = (
+  overrideResponse?:
+    | ChannelListGroupConversations400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<ChannelListGroupConversations400> | ChannelListGroupConversations400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListGroupConversationsResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListGroupConversationsMockHandler401 = (
+  overrideResponse?:
+    | ChannelListGroupConversations401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<ChannelListGroupConversations401> | ChannelListGroupConversations401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListGroupConversationsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelListGroupConversationsMockHandler404 = (
+  overrideResponse?:
+    | ChannelListGroupConversations404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<ChannelListGroupConversations404> | ChannelListGroupConversations404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelListGroupConversationsResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelCreateGroupConversationMockHandler = (
+  overrideResponse?:
+    | ChannelCreateGroupConversation201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+        >[0],
+      ) => Promise<ChannelCreateGroupConversation201> | ChannelCreateGroupConversation201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelCreateGroupConversationBody>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelCreateGroupConversationResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelCreateGroupConversationMockHandler201 = (
+  overrideResponse?:
+    | ChannelCreateGroupConversation201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+        >[0],
+      ) => Promise<ChannelCreateGroupConversation201> | ChannelCreateGroupConversation201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelCreateGroupConversationBody>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelCreateGroupConversationResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelCreateGroupConversationMockHandler400 = (
+  overrideResponse?:
+    | ChannelCreateGroupConversation400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+        >[0],
+      ) => Promise<ChannelCreateGroupConversation400> | ChannelCreateGroupConversation400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelCreateGroupConversationBody>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelCreateGroupConversationResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelCreateGroupConversationMockHandler401 = (
+  overrideResponse?:
+    | ChannelCreateGroupConversation401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+        >[0],
+      ) => Promise<ChannelCreateGroupConversation401> | ChannelCreateGroupConversation401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelCreateGroupConversationBody>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelCreateGroupConversationResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelCreateGroupConversationMockHandler404 = (
+  overrideResponse?:
+    | ChannelCreateGroupConversation404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+        >[0],
+      ) => Promise<ChannelCreateGroupConversation404> | ChannelCreateGroupConversation404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelCreateGroupConversationBody>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelCreateGroupConversationResponseMock404(),
         { status: 404 },
       );
     },
@@ -10903,6 +11376,8 @@ export const getApiMock = () => [
   getAuthRevokeSessionMockHandler(),
   getChannelListDirectMessagesMockHandler(),
   getChannelOpenDirectMessageMockHandler(),
+  getChannelListGroupConversationsMockHandler(),
+  getChannelCreateGroupConversationMockHandler(),
   getChannelCreateMockHandler(),
   getChannelListMockHandler(),
   getChannelListInvitesMockHandler(),

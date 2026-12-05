@@ -77,6 +77,11 @@ import type {
   ChannelCreate404,
   ChannelCreate409,
   ChannelCreateBody,
+  ChannelCreateGroupConversation201,
+  ChannelCreateGroupConversation400,
+  ChannelCreateGroupConversation401,
+  ChannelCreateGroupConversation404,
+  ChannelCreateGroupConversationBody,
   ChannelCreateInvite201,
   ChannelCreateInvite400,
   ChannelCreateInvite401,
@@ -99,6 +104,10 @@ import type {
   ChannelListDirectMessages400,
   ChannelListDirectMessages401,
   ChannelListDirectMessages404,
+  ChannelListGroupConversations200Item,
+  ChannelListGroupConversations400,
+  ChannelListGroupConversations401,
+  ChannelListGroupConversations404,
   ChannelListInvites200Item,
   ChannelListInvites400,
   ChannelListInvites401,
@@ -1697,6 +1706,294 @@ export const useChannelOpenDirectMessage = <
   TContext
 > => {
   return useMutation(getChannelOpenDirectMessageMutationOptions(options), queryClient);
+};
+
+export const getChannelListGroupConversationsUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/group-conversations`;
+};
+
+/**
+ * @summary List group conversations
+ */
+export const channelListGroupConversations = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelListGroupConversations200Item[]> => {
+  return apiFetch<ChannelListGroupConversations200Item[]>(
+    getChannelListGroupConversationsUrl(slug),
+    {
+      ...options,
+      method: 'GET',
+    },
+  );
+};
+
+export const getChannelListGroupConversationsQueryKey = (slug: string) => {
+  return [`/api/workspaces/${slug}/group-conversations`] as const;
+};
+
+export const getChannelListGroupConversationsQueryOptions = <
+  TData = Awaited<ReturnType<typeof channelListGroupConversations>>,
+  TError = ErrorType<
+    | ChannelListGroupConversations400
+    | ChannelListGroupConversations401
+    | ChannelListGroupConversations404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getChannelListGroupConversationsQueryKey(slug);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof channelListGroupConversations>>> = ({
+    signal,
+  }) => channelListGroupConversations(slug, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ChannelListGroupConversationsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof channelListGroupConversations>>
+>;
+export type ChannelListGroupConversationsQueryError = ErrorType<
+  | ChannelListGroupConversations400
+  | ChannelListGroupConversations401
+  | ChannelListGroupConversations404
+>;
+
+/** @summary List group conversations */
+export function useChannelListGroupConversations<
+  TData = Awaited<ReturnType<typeof channelListGroupConversations>>,
+  TError = ErrorType<
+    | ChannelListGroupConversations400
+    | ChannelListGroupConversations401
+    | ChannelListGroupConversations404
+  >,
+>(
+  slug: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelListGroupConversations>>,
+          TError,
+          Awaited<ReturnType<typeof channelListGroupConversations>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List group conversations */
+export function useChannelListGroupConversations<
+  TData = Awaited<ReturnType<typeof channelListGroupConversations>>,
+  TError = ErrorType<
+    | ChannelListGroupConversations400
+    | ChannelListGroupConversations401
+    | ChannelListGroupConversations404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelListGroupConversations>>,
+          TError,
+          Awaited<ReturnType<typeof channelListGroupConversations>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List group conversations */
+export function useChannelListGroupConversations<
+  TData = Awaited<ReturnType<typeof channelListGroupConversations>>,
+  TError = ErrorType<
+    | ChannelListGroupConversations400
+    | ChannelListGroupConversations401
+    | ChannelListGroupConversations404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List group conversations */
+export function useChannelListGroupConversations<
+  TData = Awaited<ReturnType<typeof channelListGroupConversations>>,
+  TError = ErrorType<
+    | ChannelListGroupConversations400
+    | ChannelListGroupConversations401
+    | ChannelListGroupConversations404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getChannelListGroupConversationsQueryOptions(slug, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getChannelCreateGroupConversationUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/group-conversations`;
+};
+
+/**
+ * @summary Create a group conversation
+ */
+export const channelCreateGroupConversation = async (
+  slug: string,
+  channelCreateGroupConversationBody: ChannelCreateGroupConversationBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelCreateGroupConversation201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ChannelCreateGroupConversation201>(getChannelCreateGroupConversationUrl(slug), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(channelCreateGroupConversationBody),
+  });
+};
+
+export const getChannelCreateGroupConversationMutationKey = () =>
+  ['channelCreateGroupConversation'] as const;
+
+export const getChannelCreateGroupConversationMutationOptions = <
+  TError = ErrorType<
+    | ChannelCreateGroupConversation400
+    | ChannelCreateGroupConversation401
+    | ChannelCreateGroupConversation404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelCreateGroupConversation>>,
+    TError,
+    ChannelCreateGroupConversationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelCreateGroupConversation>>,
+  TError,
+  ChannelCreateGroupConversationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelCreateGroupConversationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelCreateGroupConversation>>,
+    ChannelCreateGroupConversationMutationVariables
+  > = (props) => {
+    const { slug, data } = props ?? {};
+
+    return channelCreateGroupConversation(slug, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelCreateGroupConversationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof channelCreateGroupConversation>>
+>;
+export type ChannelCreateGroupConversationMutationBody = ChannelCreateGroupConversationBody;
+export type ChannelCreateGroupConversationMutationError = ErrorType<
+  | ChannelCreateGroupConversation400
+  | ChannelCreateGroupConversation401
+  | ChannelCreateGroupConversation404
+>;
+export type ChannelCreateGroupConversationMutationVariables = {
+  slug: string;
+  data: ChannelCreateGroupConversationBody;
+};
+
+/** @summary Create a group conversation */
+export const useChannelCreateGroupConversation = <
+  TError = ErrorType<
+    | ChannelCreateGroupConversation400
+    | ChannelCreateGroupConversation401
+    | ChannelCreateGroupConversation404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelCreateGroupConversation>>,
+      TError,
+      ChannelCreateGroupConversationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelCreateGroupConversation>>,
+  TError,
+  ChannelCreateGroupConversationMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelCreateGroupConversationMutationOptions(options), queryClient);
 };
 
 export const getChannelCreateUrl = (slug: string, key: string) => {

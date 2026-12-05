@@ -5,6 +5,7 @@ import {
   EmailLinkVerifyRequestSchema,
   CreateChannelInviteRequestSchema,
   CreateChannelRequestSchema,
+  CreateGroupConversationRequestSchema,
   CreateInviteRequestSchema,
   CreateMessageBody,
   GetMessagesQuery,
@@ -689,8 +690,9 @@ interface MockChannel {
   projectKey: string | null;
   name: string;
   description: string;
-  type: 'PUBLIC' | 'PRIVATE' | 'DM';
+  type: 'PUBLIC' | 'PRIVATE' | 'DM' | 'GROUP';
   directMessagePeer?: DirectMessagePeer;
+  groupParticipants?: DirectMessagePeer[];
   /** Legacy persisted rows may lack this field; normalize to `null` after loading. */
   archivedAt?: string | null;
 }
@@ -715,7 +717,8 @@ function createChannelHandlers(
    * `MEMBER_BEARER`), a PRIVATE one only by its channel admin.
    */
   const canManage = (channel: MockChannel, request: Request) => {
-    if (channel.type === 'DM' || channel.archivedAt !== null) return false;
+    if (channel.type === 'DM' || channel.type === 'GROUP' || channel.archivedAt !== null)
+      return false;
     if (isChannelAdmin(rosters.get(channel.id))) return true;
     return channel.type === 'PUBLIC' && !isMember(request);
   };
@@ -784,6 +787,59 @@ function createChannelHandlers(
   });
 
   return [
+    http.get<{ slug: string }>('*/api/workspaces/:slug/group-conversations', ({ params }) => {
+      if (!workspaces.has(params.slug)) return workspaceNotFound();
+      return HttpResponse.json(
+        [...channels.values()]
+          .flatMap((channel) =>
+            channel.workspaceSlug === params.slug && channel.groupParticipants
+              ? [{ channelId: channel.id, participants: channel.groupParticipants }]
+              : [],
+          )
+          .reverse(),
+      );
+    }),
+    http.post<{ slug: string }>(
+      '*/api/workspaces/:slug/group-conversations',
+      async ({ params, request }) => {
+        const parsed = CreateGroupConversationRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        if (!workspaces.has(params.slug)) return workspaceNotFound();
+
+        const userIds = parsed.data.userIds.map((id) => id.toLowerCase());
+        if (userIds.includes(currentUser.id)) {
+          return HttpResponse.json({ statusCode: 400, code: 'request.invalid' }, { status: 400 });
+        }
+        const roster = loadMap<WorkspaceMember[]>(MEMBERS_KEY).get(params.slug) ?? [
+          SEED_MEMBER_MARIA,
+          SEED_MEMBER_DMITRY,
+        ];
+        const participants = roster
+          .filter(({ userId }) => userIds.includes(userId))
+          .map(({ userId, name }) => ({ userId, name, active: true }));
+        if (participants.length !== userIds.length) {
+          return HttpResponse.json(
+            { statusCode: 404, code: 'workspace.member_not_found' },
+            { status: 404 },
+          );
+        }
+        const channel: MockChannel = {
+          id: uuidv7(),
+          workspaceSlug: params.slug,
+          projectKey: null,
+          name: '',
+          description: '',
+          type: 'GROUP',
+          archivedAt: null,
+          groupParticipants: participants,
+        };
+        channels.set(channel.id, channel);
+        saveMap(CHANNELS_KEY, channels);
+        return HttpResponse.json({ channelId: channel.id }, { status: 201 });
+      },
+    ),
     http.get<{ slug: string }>('*/api/workspaces/:slug/direct-messages', ({ params }) => {
       if (!workspaces.has(params.slug)) return workspaceNotFound();
       const conversations = [...channels.values()].flatMap((channel) =>
