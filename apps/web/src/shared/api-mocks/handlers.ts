@@ -1,5 +1,6 @@
 import {
   type AuthSession,
+  ChannelMessageParams,
   EMAIL_LINK_TTL_MINUTES,
   EmailLinkRequestSchema,
   EmailLinkVerifyRequestSchema,
@@ -19,6 +20,7 @@ import {
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
   UpdateProjectRequestSchema,
+  UpdateMessageBody,
   toValidationIssue,
   type ValidationErrorResponse,
   type WorkspaceMember,
@@ -1326,6 +1328,8 @@ interface MockMessage {
   clientMsgId: string;
   body: string;
   createdAt: string;
+  version: number;
+  editedAt: string | null;
 }
 
 function toMessageResponse(message: MockMessage) {
@@ -1337,8 +1341,22 @@ function toMessageResponse(message: MockMessage) {
  * afterSeq/beforeSeq and a retry with the same clientMsgId returns the stored row. The map is in
  * localStorage like channels themselves, so a browser page reload still shows history.
  */
+function normalizeMessage(
+  message: Omit<MockMessage, 'version' | 'editedAt'> &
+    Partial<Pick<MockMessage, 'version' | 'editedAt'>>,
+): MockMessage {
+  return {
+    ...message,
+    version: message.version ?? 1,
+    editedAt: message.editedAt ?? null,
+  };
+}
+
 function createMessageHandlers(channels: Map<string, MockChannel>) {
   const messagesByChannel = loadMap<MockMessage[]>(MESSAGES_KEY);
+  for (const [channelId, list] of messagesByChannel) {
+    messagesByChannel.set(channelId, list.map(normalizeMessage));
+  }
   const saveMessages = () => {
     saveMap(MESSAGES_KEY, messagesByChannel);
   };
@@ -1419,10 +1437,87 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
           clientMsgId: key,
           body: parsed.data.body,
           createdAt: new Date().toISOString(),
+          version: 1,
+          editedAt: null,
         };
         messagesByChannel.set(channelId, [...list, message]);
         saveMessages();
         return HttpResponse.json(toMessageResponse(message), { status: 201 });
+      },
+    ),
+
+    http.patch<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/messages/:messageId',
+      async ({ params, request }) => {
+        const parsedParams = ChannelMessageParams.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { channelId, messageId } = parsedParams.data;
+        const parsed = UpdateMessageBody.safeParse(await request.json());
+        if (!parsed.success) {
+          return validationFailed(parsed.error.issues);
+        }
+
+        const channel = channels.get(channelId);
+        if (!channel) return channelNotFound();
+        if (channel.archivedAt !== null) {
+          return HttpResponse.json(
+            {
+              statusCode: 403,
+              code: 'message.edit_forbidden',
+              message: 'Message editing forbidden',
+              error: 'Forbidden',
+            },
+            { status: 403 },
+          );
+        }
+        const list = messagesByChannel.get(channelId) ?? [];
+        const message = list.find((item) => item.id === messageId);
+        if (!message) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'message.not_found',
+              message: 'Message not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        if (message.authorId !== currentUser.id) {
+          return HttpResponse.json(
+            {
+              statusCode: 403,
+              code: 'message.edit_forbidden',
+              message: 'Message editing forbidden',
+              error: 'Forbidden',
+            },
+            { status: 403 },
+          );
+        }
+        if (message.version !== parsed.data.version) {
+          return HttpResponse.json(
+            {
+              statusCode: 409,
+              code: 'message.version_conflict',
+              message: 'The message has been edited by someone else',
+              error: 'Conflict',
+            },
+            { status: 409 },
+          );
+        }
+
+        const updated: MockMessage = {
+          ...message,
+          body: parsed.data.body,
+          version: message.version + 1,
+          editedAt: new Date().toISOString(),
+        };
+        const next = list.map((item) => (item.id === message.id ? updated : item));
+        messagesByChannel.set(channelId, next);
+        saveMessages();
+        return HttpResponse.json(toMessageResponse(updated));
       },
     ),
   ];

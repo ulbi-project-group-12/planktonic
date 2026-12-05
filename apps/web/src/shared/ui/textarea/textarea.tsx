@@ -76,7 +76,11 @@ function Textarea({
         {...props}
       />
       {text ? (
-        <p id={textId} className={cn('text-caption', textClass)}>
+        <p
+          id={textId}
+          role={status === 'error' && message ? 'alert' : undefined}
+          className={cn('text-caption', textClass)}
+        >
           {text}
         </p>
       ) : null}

@@ -17,6 +17,8 @@ export interface MessageRow {
   clientMsgId: string;
   body: string;
   createdAt: Date;
+  editedAt: Date | null;
+  version: number;
 }
 
 /**
@@ -29,6 +31,18 @@ export interface CreateMessageRowResult {
 }
 
 export type CreateMessageRepositoryResult = CreateMessageRowResult | 'forbidden' | null;
+
+export type UpdateMessageRepositoryResult = MessageRow | 'not_found' | 'forbidden' | 'conflict';
+
+/**
+ * The two access decisions an edit takes on the facts read under row locks. They are separate so a
+ * caller who lost read access gets `not_found` (the message is no longer visible to them), while a
+ * readable channel that does not accept writes (archived, DM with a departed peer) is `forbidden`.
+ */
+export interface UpdateMessageAccess {
+  canRead: (facts: MessageSendFacts) => boolean;
+  canSend: (facts: MessageSendFacts) => boolean;
+}
 
 /** Prisma's error code for a unique-constraint violation. */
 const UNIQUE_VIOLATION = 'P2002';
@@ -282,6 +296,68 @@ export class MessagesRepository {
       channelRole,
       directMessagePeerActive,
     };
+  }
+
+  /**
+   * Conditionally updates a message inside a transaction. Access facts are re-read under row locks
+   * before the UPDATE, so removing the author from the workspace/project/channel or archiving the
+   * channel cannot slip between the controller-time check and the write.
+   *
+   * The UPDATE matches `id`, `channelId`, `authorId` and `version` at once, so the operation is
+   * atomic: a concurrent edit cannot slip between the read and the write. The matching row is locked
+   * until the transaction commits, and the updated row is read in the same transaction so the
+   * returned version is canonical.
+   *
+   * A caller who can no longer read the channel gets `not_found`, the same answer as for a missing
+   * message; a readable channel that refuses writes gets `forbidden`.
+   *
+   * If the conditional update touches no rows, the current row is inspected only to choose the
+   * right error: missing message, another author, or an outdated version. A message that exists but
+   * belongs to a different channel is treated as `not_found`, so the endpoint never reveals a
+   * foreign message by its UUID.
+   */
+  async update(
+    channelId: string,
+    messageId: string,
+    authorId: string,
+    body: string,
+    version: number,
+    access: UpdateMessageAccess,
+  ): Promise<UpdateMessageRepositoryResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const facts = await this.readSendFacts(tx, channelId, authorId);
+      if (facts === null || !access.canRead(facts)) {
+        return 'not_found';
+      }
+      if (!access.canSend(facts)) {
+        return 'forbidden';
+      }
+      const { count } = await tx.message.updateMany({
+        where: {
+          id: messageId,
+          channelId,
+          authorId: authorId.toLowerCase(),
+          version,
+        },
+        data: {
+          body,
+          bodyText: body,
+          editedAt: new Date(),
+          version: { increment: 1 },
+        },
+      });
+      if (count === 1) {
+        const row = await tx.message.findUnique({ where: { id: messageId } });
+        if (row === null) {
+          throw new Error(`Message ${messageId} vanished after a successful conditional update`);
+        }
+        return row;
+      }
+      const current = await tx.message.findUnique({ where: { id: messageId } });
+      if (current?.channelId !== channelId.toLowerCase()) return 'not_found';
+      if (current.authorId !== authorId.toLowerCase()) return 'forbidden';
+      return 'conflict';
+    });
   }
 
   /** The author's message stored under this idempotency key, in any channel, or null. */

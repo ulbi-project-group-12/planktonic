@@ -11,7 +11,7 @@ import { GetMessagesResponse, MessageResponse } from '@app/contracts';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { MessagesRepository } from '../../src/modules/messages/messages.repository.js';
-import { createChannel, getMessages, postMessage } from './support/http.js';
+import { createChannel, getMessages, patchMessage, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
 
 const PARALLEL_SENDS = 20;
@@ -326,5 +326,249 @@ describe('idempotent send (UL-126)', () => {
 
     expect(await lastSeq(secondChannel)).toBe(0n);
     expect(await rowsWithKey(key)).toHaveLength(1);
+  });
+});
+
+describe('message edits (UL-195)', () => {
+  async function createOtherAuthor(channelId: string): Promise<string> {
+    const userId = randomUUIDv7();
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    await stand.prisma.user.create({
+      data: {
+        id: userId,
+        name: 'it-other-author',
+        email: 'it-other-author@users.invalid',
+        passwordHash: '!',
+        emailVerifiedAt: new Date(),
+      },
+    });
+    await stand.prisma.workspaceMember.create({
+      data: { userId, workspaceId: channel.workspaceId, role: 'MEMBER' },
+    });
+    await stand.prisma.projectMember.create({
+      data: { userId, projectId: channel.projectId!, role: 'MEMBER' },
+    });
+    return userId;
+  }
+
+  it('edits an own message, increments version and keeps seq and lastSeq unchanged', async () => {
+    const channelId = await newChannel();
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+
+    const response = await patchMessage(
+      stand.apps[0]!,
+      channelId,
+      posted.id,
+      'edited',
+      posted.version,
+    );
+    expect(response.status).toBe(200);
+    const updated = MessageResponse.parse(await response.json());
+    expect(updated).toMatchObject({
+      id: posted.id,
+      seq: posted.seq,
+      body: 'edited',
+      version: 2,
+    });
+    expect(updated.editedAt).not.toBeNull();
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.body).toBe('edited');
+    expect(row.bodyText).toBe('edited');
+    expect(row.version).toBe(2);
+    expect(row.editedAt).not.toBeNull();
+    expect(row.seq).toBe(BigInt(posted.seq));
+    expect(await lastSeq(channelId)).toBe(1n);
+
+    const list = GetMessagesResponse.parse(
+      await (await getMessages(stand.apps[0]!, channelId)).json(),
+    );
+    expect(list.messages).toHaveLength(1);
+    expect(list.messages[0]).toEqual(updated);
+  });
+
+  it('forbids editing a message owned by another channel member', async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    const otherMessage = MessageResponse.parse(
+      await (await postMessage(stand.apps[0]!, channelId, 'theirs', undefined, otherAuthor)).json(),
+    );
+
+    const denied = await patchMessage(
+      stand.apps[0]!,
+      channelId,
+      otherMessage.id,
+      'hijacked',
+      otherMessage.version,
+    );
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'message.edit_forbidden' });
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: otherMessage.id } });
+    expect(row.body).toBe('theirs');
+    expect(row.version).toBe(1);
+  });
+
+  it('returns 409 when the version is stale after a successful edit', async () => {
+    const channelId = await newChannel();
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+    const first = await patchMessage(
+      stand.apps[0]!,
+      channelId,
+      posted.id,
+      'first edit',
+      posted.version,
+    );
+    expect(first.status).toBe(200);
+
+    const conflict = await patchMessage(
+      stand.apps[0]!,
+      channelId,
+      posted.id,
+      'second edit',
+      posted.version,
+    );
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ code: 'message.version_conflict' });
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.body).toBe('first edit');
+    expect(row.version).toBe(2);
+  });
+
+  it('lets exactly one of two parallel same-version edits succeed and the other conflict', async () => {
+    const channelId = await newChannel();
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+
+    const [a, b] = await Promise.all([
+      patchMessage(stand.apps[0]!, channelId, posted.id, 'edit A', posted.version),
+      patchMessage(stand.apps[0]!, channelId, posted.id, 'edit B', posted.version),
+    ]);
+    const statuses = [a.status, b.status].sort();
+    expect(statuses).toEqual([200, 409]);
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.version).toBe(2);
+    const winner = row.body;
+    expect(['edit A', 'edit B']).toContain(winner);
+  });
+
+  it('returns 403 after the channel is archived', async () => {
+    const channelId = await newChannel();
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+    await stand.prisma.channel.update({
+      where: { id: channelId },
+      data: { archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+    });
+
+    const denied = await patchMessage(
+      stand.apps[0]!,
+      channelId,
+      posted.id,
+      'edited',
+      posted.version,
+    );
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'message.edit_forbidden' });
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.body).toBe('hello');
+    expect(row.version).toBe(1);
+  });
+
+  it('returns 404 after losing workspace membership', async () => {
+    const channelId = await newChannel();
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    await stand.prisma.workspaceMember.deleteMany({
+      where: { workspaceId: channel.workspaceId, userId: DEFAULT_AUTHOR_ID },
+    });
+
+    const denied = await patchMessage(
+      stand.apps[0]!,
+      channelId,
+      posted.id,
+      'edited',
+      posted.version,
+    );
+    expect(denied.status).toBe(404);
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.body).toBe('hello');
+    expect(row.version).toBe(1);
+  });
+
+  it('returns 404 when an own message is patched through a different channel', async () => {
+    const [channelA, channelB] = await Promise.all([newChannel(), newChannel()]);
+    const posted = MessageResponse.parse(await (await post(channelA, 'hello')).json());
+
+    const denied = await patchMessage(
+      stand.apps[0]!,
+      channelB,
+      posted.id,
+      'edited',
+      posted.version,
+    );
+    expect(denied.status).toBe(404);
+    expect(await denied.json()).toMatchObject({ code: 'message.not_found' });
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.channelId).toBe(channelA);
+    expect(row.body).toBe('hello');
+    expect(row.version).toBe(1);
+  });
+
+  it('returns 404 when another authors message is patched through a different channel', async () => {
+    const [channelA, channelB] = await Promise.all([newChannel(), newChannel()]);
+    const otherAuthor = await createOtherAuthor(channelA);
+    const otherMessage = MessageResponse.parse(
+      await (await postMessage(stand.apps[0]!, channelA, 'theirs', undefined, otherAuthor)).json(),
+    );
+
+    const denied = await patchMessage(
+      stand.apps[0]!,
+      channelB,
+      otherMessage.id,
+      'hijacked',
+      otherMessage.version,
+    );
+    expect(denied.status).toBe(404);
+    expect(await denied.json()).toMatchObject({ code: 'message.not_found' });
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: otherMessage.id } });
+    expect(row.channelId).toBe(channelA);
+    expect(row.body).toBe('theirs');
+    expect(row.version).toBe(1);
+  });
+
+  it('the in-transaction re-check reads channel and membership facts from the rows', async () => {
+    const channelId = await newChannel();
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+    const access = stand.apps[0]!.get(AccessService);
+    const edit = (version: number) =>
+      repository().update(channelId, posted.id, DEFAULT_AUTHOR_ID, 'edited', version, {
+        canRead: (facts) => access.canReadChannelFacts(facts),
+        canSend: (facts) => access.canSendMessageFacts(facts),
+      });
+
+    expect(await edit(posted.version)).toMatchObject({ body: 'edited', version: 2 });
+
+    await stand.prisma.channel.update({
+      where: { id: channelId },
+      data: { archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+    });
+    expect(await edit(2)).toBe('forbidden');
+
+    await stand.prisma.channel.update({ where: { id: channelId }, data: { archivedAt: null } });
+    await stand.prisma.projectMember.delete({
+      where: { projectId_userId: { projectId: channel.projectId!, userId: DEFAULT_AUTHOR_ID } },
+    });
+    // Lost read access hides the message: not found, not a refused write.
+    expect(await edit(2)).toBe('not_found');
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.body).toBe('edited');
+    expect(row.version).toBe(2);
   });
 });

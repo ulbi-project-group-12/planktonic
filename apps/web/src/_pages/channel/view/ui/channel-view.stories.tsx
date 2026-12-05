@@ -104,6 +104,48 @@ export const Default: Story = {
   ),
 };
 
+const LONG_HISTORY_SIZE = 5_000;
+
+export const LongHistory: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    membersHandler,
+    http.get(channelUrl, () =>
+      HttpResponse.json({
+        id: CHANNEL_ID,
+        name: 'long-history',
+        type: 'PUBLIC',
+        archivedAt: null,
+        canManageChannel: true,
+      }),
+    ),
+    http.get(`*/api/channels/${CHANNEL_ID}/messages`, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const before = Number(params.get('beforeSeq') ?? LONG_HISTORY_SIZE + 1);
+      const limit = Number(params.get('limit') ?? 50);
+      const first = Math.max(1, before - limit);
+      const messages = Array.from({ length: before - first }, (_, index) => {
+        const seq = first + index;
+        const suffix = String(seq).padStart(12, '0');
+        const detail =
+          seq % 5 === 0
+            ? `\n\n${'A longer message about the channel and its history. '.repeat(8)}`
+            : '';
+        return {
+          id: `019a8f00-0000-7000-8000-${suffix}`,
+          seq: String(seq),
+          channelId: CHANNEL_ID,
+          authorId: seq % 2 === 0 ? ADA_ID : MARIA_ID,
+          clientMsgId: `019a8f01-0000-7000-8000-${suffix}`,
+          body: `Message ${String(seq)} · [reference](https://example.com)${detail}`,
+          createdAt: '2026-11-30T10:00:00.000Z',
+        };
+      });
+      return HttpResponse.json({ messages, hasMore: first > 1 });
+    }),
+  ),
+};
+
 function privateChannelStory(canManageChannel: boolean): Story {
   return {
     loaders: [

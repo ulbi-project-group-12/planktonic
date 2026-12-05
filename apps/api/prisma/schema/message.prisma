@@ -13,6 +13,8 @@ model Message {
   /// Plain text for search. UL-183 has no Markdown rendering yet, so it is the body verbatim.
   bodyText    String   @map("body_text")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  editedAt    DateTime? @map("edited_at") @db.Timestamptz(3)
+  version     Int      @default(1)
 
   // Also the index for reading a channel in `seq` order.
   @@unique([channelId, seq])
