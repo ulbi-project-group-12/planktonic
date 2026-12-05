@@ -19,6 +19,7 @@ const row: MessageRow = {
   createdAt: new Date('2026-11-18T10:00:00.000Z'),
   editedAt: null,
   version: 1,
+  deletedAt: null,
 };
 
 const uniqueViolation = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
@@ -159,6 +160,7 @@ describe('MessagesRepository.update', () => {
         channelId: CHANNEL,
         authorId: AUTHOR.toLowerCase(),
         version: 1,
+        deletedAt: null,
       },
       data: {
         body: 'edited',
@@ -256,5 +258,144 @@ describe('MessagesRepository.update', () => {
     await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
       'conflict',
     );
+  });
+
+  it('returns not_found when the message has already been soft-deleted', async () => {
+    const repository = setup(
+      vi.fn(),
+      mockTransaction(
+        { count: 0 },
+        { ...row, body: '', deletedAt: new Date('2026-11-18T13:00:00.000Z') },
+      ),
+    );
+
+    await expect(repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed)).resolves.toBe(
+      'not_found',
+    );
+  });
+});
+
+describe('MessagesRepository.delete', () => {
+  const allowed = { canRead: () => true, canSend };
+  const deletedRow: MessageRow = {
+    ...row,
+    body: '',
+    deletedAt: new Date('2026-11-18T13:00:00.000Z'),
+  };
+
+  function mockTransaction(
+    updateManyResult: { count: number },
+    currentRow: MessageRow | null,
+  ): ReturnType<typeof vi.fn> {
+    return vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      const updateMany = vi.fn().mockResolvedValue(updateManyResult);
+      const findUnique = vi.fn().mockResolvedValue(currentRow);
+      const tx = {
+        $queryRaw: mockQueryRaw(publicChannelFacts),
+        message: { updateMany, findUnique },
+      };
+      return callback(tx);
+    });
+  }
+
+  it('returns the soft-deleted row when the conditional update matches', async () => {
+    const repository = setup(vi.fn(), mockTransaction({ count: 1 }, deletedRow));
+
+    await expect(repository.delete(CHANNEL, row.id, AUTHOR, allowed)).resolves.toEqual(deletedRow);
+  });
+
+  it('clears body and bodyText and sets deletedAt atomically', async () => {
+    let capturedTx:
+      | {
+          $queryRaw: ReturnType<typeof vi.fn>;
+          message: { updateMany: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
+        }
+      | undefined;
+    const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+      const findUnique = vi.fn().mockResolvedValue(deletedRow);
+      capturedTx = {
+        $queryRaw: vi.fn().mockImplementation(mockQueryRaw(publicChannelFacts)),
+        message: { updateMany, findUnique },
+      };
+      return callback(capturedTx);
+    });
+    const repository = setup(vi.fn(), $transaction);
+
+    await repository.delete(CHANNEL, row.id, AUTHOR, allowed);
+    expect(capturedTx?.message.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: row.id,
+        channelId: CHANNEL,
+        authorId: AUTHOR.toLowerCase(),
+        deletedAt: null,
+      },
+      data: {
+        deletedAt: expect.any(Date) as Date,
+        body: '',
+        bodyText: '',
+      },
+    });
+  });
+
+  it('returns the existing tombstone idempotently when already deleted by the author', async () => {
+    const repository = setup(vi.fn(), mockTransaction({ count: 0 }, deletedRow));
+
+    await expect(repository.delete(CHANNEL, row.id, AUTHOR, allowed)).resolves.toEqual(deletedRow);
+  });
+
+  it('returns not_found when the channel does not exist', async () => {
+    const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      const tx = {
+        $queryRaw: mockQueryRaw([[]]),
+        message: { updateMany: vi.fn(), findUnique: vi.fn() },
+      };
+      return callback(tx);
+    });
+    const repository = setup(vi.fn(), $transaction);
+
+    await expect(repository.delete(CHANNEL, row.id, AUTHOR, allowed)).resolves.toBe('not_found');
+  });
+
+  it('returns forbidden when the channel is readable but refuses writes', async () => {
+    const updateMany = vi.fn();
+    const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      const tx = {
+        $queryRaw: mockQueryRaw(publicChannelFacts),
+        message: { updateMany, findUnique: vi.fn() },
+      };
+      return callback(tx);
+    });
+    const repository = setup(vi.fn(), $transaction);
+
+    await expect(
+      repository.delete(CHANNEL, row.id, AUTHOR, {
+        canRead: () => true,
+        canSend: () => false,
+      }),
+    ).resolves.toBe('forbidden');
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('returns not_found when the message does not exist or belongs to another channel', async () => {
+    const missingRepo = setup(vi.fn(), mockTransaction({ count: 0 }, null));
+    await expect(missingRepo.delete(CHANNEL, row.id, AUTHOR, allowed)).resolves.toBe('not_found');
+
+    const foreignChannelRepo = setup(
+      vi.fn(),
+      mockTransaction({ count: 0 }, { ...row, channelId: '00000000-0000-7000-8000-000000000099' }),
+    );
+    await expect(foreignChannelRepo.delete(CHANNEL, row.id, AUTHOR, allowed)).resolves.toBe(
+      'not_found',
+    );
+  });
+
+  it('returns forbidden when the message belongs to another author', async () => {
+    const repository = setup(
+      vi.fn(),
+      mockTransaction({ count: 0 }, { ...row, authorId: '00000000-0000-7000-8000-000000000009' }),
+    );
+
+    await expect(repository.delete(CHANNEL, row.id, AUTHOR, allowed)).resolves.toBe('forbidden');
   });
 });

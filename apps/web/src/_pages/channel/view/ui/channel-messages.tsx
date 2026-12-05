@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Pencil } from 'lucide-react';
+import { ArrowDown, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
+import type { MessageResponse } from '@app/contracts';
 import { MessageRow } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useAuthMe } from '@/shared/api';
@@ -13,6 +14,7 @@ import {
   useChannelMessages,
   useLiveChannelMessages,
 } from '../model/messages';
+import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
 
 interface ChannelMessagesProps {
@@ -70,6 +72,7 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   // outcome of a save. Switching channels leaves the draft behind.
   const editing = useMessageEditing(channelId);
   const editingId = editing.draft?.messageId;
+  const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const readingPositionRef = useRef<ReadingPosition | undefined>(undefined);
@@ -315,16 +318,26 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
                     id: 'edit',
                     label: t('editAction'),
                     icon: <Pencil className="size-3.5 text-fg-muted" />,
-                    visible: ({ isOwnMessage }) => isOwnMessage,
+                    visible: ({ isOwnMessage }) => isOwnMessage && message.deletedAt == null,
                     // One draft at a time: another message's unsaved text is never replaced.
                     disabled: editingId !== undefined,
                     onSelect: () => {
                       editing.start(message);
                     },
                   },
+                  {
+                    id: 'delete',
+                    label: t('deleteAction'),
+                    icon: <Trash2 className="size-3.5" />,
+                    danger: true,
+                    visible: ({ isOwnMessage }) => isOwnMessage && message.deletedAt == null,
+                    onSelect: () => {
+                      setDeletingMessage(message);
+                    },
+                  },
                 ]}
                 timeAccessories={
-                  message.editedAt !== null ? (
+                  message.deletedAt === null && message.editedAt !== null ? (
                     <Typography as="span" size="caption" color="text-muted">
                       {t('edited')}
                     </Typography>
@@ -379,6 +392,18 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
           {t(viewingHistory ? 'backToLatest' : 'newMessages')}
         </Button>
       ) : null}
+      <MessageDeleteDialog
+        channelId={channelId}
+        message={deletingMessage}
+        onClose={() => {
+          setDeletingMessage(null);
+        }}
+        onDeleted={(deleted) => {
+          if (editingId === deleted.id) {
+            editing.close();
+          }
+        }}
+      />
     </div>
   );
 }

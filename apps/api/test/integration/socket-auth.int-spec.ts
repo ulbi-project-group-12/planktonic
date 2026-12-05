@@ -157,6 +157,7 @@ function eventFor(room: string): MessageNewEvent {
       createdAt: new Date().toISOString(),
       version: 1,
       editedAt: null,
+      deletedAt: null,
     },
   };
 }

@@ -88,6 +88,7 @@ export const ErrorCode = {
   messagesend_forbidden: 'message.send_forbidden',
   messagenot_found: 'message.not_found',
   messageedit_forbidden: 'message.edit_forbidden',
+  messagedelete_forbidden: 'message.delete_forbidden',
   messageversion_conflict: 'message.version_conflict',
   invitenot_found: 'invite.not_found',
   inviteexpired: 'invite.expired',

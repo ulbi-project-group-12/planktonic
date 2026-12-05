@@ -30,9 +30,10 @@ describe('MessageResponse', () => {
     createdAt: '2026-11-16T10:00:00.000Z',
     version: 1,
     editedAt: null,
+    deletedAt: null,
   };
 
-  it('requires seq as a string and version/editedAt as the contract says', () => {
+  it('requires seq as a string and version/editedAt/deletedAt as the contract says', () => {
     expect(MessageResponse.safeParse(message).success).toBe(true);
     expect(MessageResponse.safeParse({ ...message, seq: 7 }).success).toBe(false);
     expect(MessageResponse.safeParse({ ...message, version: '1' }).success).toBe(false);
@@ -40,6 +41,10 @@ describe('MessageResponse', () => {
     expect(MessageResponse.safeParse({ ...message, editedAt: undefined }).success).toBe(false);
     expect(
       MessageResponse.safeParse({ ...message, editedAt: '2026-11-16T12:00:00.000Z' }).success,
+    ).toBe(true);
+    expect(MessageResponse.safeParse({ ...message, deletedAt: undefined }).success).toBe(false);
+    expect(
+      MessageResponse.safeParse({ ...message, deletedAt: '2026-11-16T12:30:00.000Z' }).success,
     ).toBe(true);
   });
 });

@@ -41,6 +41,7 @@ describe('pnpm openapi:export', () => {
     expect(operations.sort()).toEqual([
       'delete /api/auth/sessions Auth_revokeOtherSessions',
       'delete /api/auth/sessions/{sessionId} Auth_revokeSession',
+      'delete /api/channels/{channelId}/messages/{messageId} Messages_delete',
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
@@ -139,6 +140,7 @@ describe('pnpm openapi:export', () => {
                   'createdAt',
                   'version',
                   'editedAt',
+                  'deletedAt',
                 ],
                 properties: { createdAt: { type: 'string', format: 'date-time' } },
               },
@@ -220,6 +222,7 @@ describe('pnpm openapi:export', () => {
                   'createdAt',
                   'version',
                   'editedAt',
+                  'deletedAt',
                 ],
               },
             },

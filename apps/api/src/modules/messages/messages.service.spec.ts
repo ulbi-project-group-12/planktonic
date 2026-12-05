@@ -22,6 +22,7 @@ const row: MessageRow = {
   createdAt: new Date('2026-11-16T10:00:00.000Z'),
   editedAt: null,
   version: 1,
+  deletedAt: null,
 };
 
 const publish = vi.fn();
@@ -90,6 +91,7 @@ describe('MessagesService', () => {
         createdAt: '2026-11-16T10:00:00.000Z',
         version: 1,
         editedAt: null,
+        deletedAt: null,
       },
       created: true,
     });
@@ -401,6 +403,7 @@ describe('MessagesService', () => {
         createdAt: '2026-11-16T10:00:00.000Z',
         version: 2,
         editedAt: '2026-11-16T12:00:00.000Z',
+        deletedAt: null,
       });
       expect(update).toHaveBeenCalledWith(
         CHANNEL,
@@ -491,6 +494,113 @@ describe('MessagesService', () => {
       const service = await setup({}, access);
 
       await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('delete', () => {
+    const deletedRow: MessageRow = {
+      ...row,
+      body: '',
+      deletedAt: new Date('2026-11-16T13:00:00.000Z'),
+    };
+
+    it('returns the deleted message tombstone when the repository reports success', async () => {
+      const remove = vi.fn().mockResolvedValue(deletedRow);
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).resolves.toEqual({
+        id: row.id,
+        seq: '7',
+        channelId: CHANNEL,
+        authorId: AUTHOR,
+        clientMsgId: KEY,
+        body: '',
+        createdAt: '2026-11-16T10:00:00.000Z',
+        version: 1,
+        editedAt: null,
+        deletedAt: '2026-11-16T13:00:00.000Z',
+      });
+      expect(remove).toHaveBeenCalledWith(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        expect.objectContaining({
+          canRead: expect.any(Function) as unknown,
+          canSend: expect.any(Function) as unknown,
+        }),
+      );
+    });
+
+    it('forwards the in-transaction read and send checks to the access service', async () => {
+      const remove = vi.fn().mockResolvedValue(deletedRow);
+      const service = await setup({ delete: remove });
+
+      await service.delete(CHANNEL, row.id, AUTHOR);
+      const checks = remove.mock.calls[0]?.[3] as {
+        canRead: (facts: unknown) => boolean;
+        canSend: (facts: unknown) => boolean;
+      };
+      checks.canRead({});
+      checks.canSend({});
+      expect(canReadChannelFacts).toHaveBeenCalled();
+      expect(canSendMessageFacts).toHaveBeenCalled();
+    });
+
+    it('throws 403 delete_forbidden when the readable channel denies deleting', async () => {
+      const remove = vi.fn();
+      const service = await setup(
+        { delete: remove },
+        {
+          can: vi.fn((_user, permission: string) => Promise.resolve(permission === 'channel.read')),
+        },
+      );
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'message.delete_forbidden' },
+      });
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('throws 404 not_found when read access ends between assertCanRead and the send check', async () => {
+      const remove = vi.fn();
+      const service = await setup({ delete: remove }, { can: vi.fn().mockResolvedValue(false) });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toMatchObject({
+        status: 404,
+        response: { code: 'message.not_found' },
+      });
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('throws 404 when the repository cannot find the message', async () => {
+      const remove = vi.fn().mockResolvedValue('not_found');
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it('throws 403 when the message belongs to someone else', async () => {
+      const remove = vi.fn().mockResolvedValue('forbidden');
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'message.delete_forbidden' },
+      });
+    });
+
+    it('propagates 404 for a channel the caller cannot read', async () => {
+      const access = {
+        assertCanRead: vi.fn().mockRejectedValue(new NotFoundException('Channel not found')),
+      };
+      const service = await setup({}, access);
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toBeInstanceOf(
         NotFoundException,
       );
     });

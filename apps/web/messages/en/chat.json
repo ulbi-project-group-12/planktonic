@@ -13,7 +13,16 @@
     "newMessages": "New messages",
     "messageActions": "Message actions",
     "editAction": "Edit",
-    "edited": "edited"
+    "edited": "edited",
+    "deleteAction": "Delete",
+    "deleted": "Message deleted",
+    "deleteDialog": {
+      "title": "Delete message",
+      "description": "Are you sure you want to delete this message? This action cannot be undone.",
+      "confirm": "Delete",
+      "pending": "Deleting…",
+      "failed": "Couldn't delete the message. Try again."
+    }
   },
   "composer": {
     "form": "Send a message",

@@ -84,6 +84,7 @@ function msg(seq: number, body: string): MessageResponse {
     createdAt: '2026-11-18T12:00:00.000Z',
     version: 1,
     editedAt: null,
+    deletedAt: null,
   };
 }
 
@@ -97,12 +98,14 @@ let healthDown = false;
 let historyFaults: ('fail' | 'invalid')[] = [];
 /** Answers each POST; the test sets it. */
 let postResponder: (payload: CreateMessageBody) => Promise<Response>;
+
 /** A 201 carrying the server's copy of the posted message at `seq`. */
 function created(payload: CreateMessageBody, seq: number): Promise<Response> {
   return Promise.resolve(
     json({ ...msg(seq, payload.body), clientMsgId: payload.clientMsgId }, 201),
   );
 }
+
 const posted: CreateMessageBody[] = [];
 
 /** The api's GET messages over `history`: `afterSeq` ascending, or the newest page; `hasMore`. */

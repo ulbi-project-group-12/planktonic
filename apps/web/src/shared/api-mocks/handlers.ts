@@ -1274,10 +1274,11 @@ interface MockMessage {
   createdAt: string;
   version: number;
   editedAt: string | null;
+  deletedAt: string | null;
 }
 
 function toMessageResponse(message: MockMessage) {
-  return { ...message, seq: String(message.seq) };
+  return { ...message, seq: String(message.seq), deletedAt: message.deletedAt ?? null };
 }
 
 /**
@@ -1293,6 +1294,7 @@ function normalizeMessage(
     ...message,
     version: message.version ?? 1,
     editedAt: message.editedAt ?? null,
+    deletedAt: message.deletedAt ?? null,
   };
 }
 
@@ -1383,6 +1385,7 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
           createdAt: new Date().toISOString(),
           version: 1,
           editedAt: null,
+          deletedAt: null,
         };
         messagesByChannel.set(channelId, [...list, message]);
         saveMessages();
@@ -1418,7 +1421,7 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
         }
         const list = messagesByChannel.get(channelId) ?? [];
         const message = list.find((item) => item.id === messageId);
-        if (!message) {
+        if (message?.deletedAt !== null) {
           return HttpResponse.json(
             {
               statusCode: 404,
@@ -1462,6 +1465,68 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
         messagesByChannel.set(channelId, next);
         saveMessages();
         return HttpResponse.json(toMessageResponse(updated));
+      },
+    ),
+
+    http.delete<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/messages/:messageId',
+      ({ params }) => {
+        const parsedParams = ChannelMessageParams.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { channelId, messageId } = parsedParams.data;
+
+        const channel = channels.get(channelId);
+        if (!channel) return channelNotFound();
+        if (channel.archivedAt !== null) {
+          return HttpResponse.json(
+            {
+              statusCode: 403,
+              code: 'message.delete_forbidden',
+              message: 'Message deletion forbidden',
+              error: 'Forbidden',
+            },
+            { status: 403 },
+          );
+        }
+        const list = messagesByChannel.get(channelId) ?? [];
+        const message = list.find((item) => item.id === messageId);
+        if (!message) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'message.not_found',
+              message: 'Message not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        if (message.authorId !== currentUser.id) {
+          return HttpResponse.json(
+            {
+              statusCode: 403,
+              code: 'message.delete_forbidden',
+              message: 'Message deletion forbidden',
+              error: 'Forbidden',
+            },
+            { status: 403 },
+          );
+        }
+        if (message.deletedAt !== null) {
+          return HttpResponse.json(toMessageResponse(message));
+        }
+
+        const deleted: MockMessage = {
+          ...message,
+          body: '',
+          deletedAt: new Date().toISOString(),
+        };
+        const next = list.map((item) => (item.id === message.id ? deleted : item));
+        messagesByChannel.set(channelId, next);
+        saveMessages();
+        return HttpResponse.json(toMessageResponse(deleted));
       },
     ),
   ];

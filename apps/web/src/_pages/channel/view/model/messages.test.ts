@@ -14,6 +14,7 @@ import {
   useChannelMessages,
   useEditMessage,
   useSendMessage,
+  useDeleteMessage,
 } from './messages';
 import { createQueryClient, type MessagesList200, type AppSocket } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
@@ -35,6 +36,7 @@ function msg(seq: number, overrides: Partial<MessageResponse> = {}): MessageResp
     createdAt: '2026-11-18T10:00:00.000Z',
     version: 1,
     editedAt: null,
+    deletedAt: null,
     ...overrides,
   };
 }
@@ -732,5 +734,50 @@ describe('subscribeToChannelMessages', () => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
     });
     unsubscribe();
+  });
+});
+
+describe('useDeleteMessage', () => {
+  let remove: ReturnType<typeof useDeleteMessage> | undefined;
+  function DeleteProbe() {
+    remove = useDeleteMessage();
+    return null;
+  }
+
+  async function deleteAnswered(answer: MessageResponse, cached: MessageResponse[]) {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: cached, hasMore: true }));
+    const reads = vi.fn(() => HttpResponse.json({ messages: cached, hasMore: true }));
+    server.use(
+      http.delete(`*/api/channels/${CHANNEL}/messages/${answer.id}`, () =>
+        HttpResponse.json(answer),
+      ),
+      http.get(`*/api/channels/${CHANNEL}/messages`, reads),
+    );
+    renderWithApi(createElement(DeleteProbe), { queryClient });
+    await remove?.mutateAsync({
+      channelId: CHANNEL,
+      messageId: answer.id,
+    });
+    return { queryClient, reads };
+  }
+
+  it('replaces only the deleted message with its tombstone in the cached page without an extra GET', async () => {
+    const [a, b] = [msg(1), msg(2)];
+    const answer = { ...a, body: '', deletedAt: '2026-11-18T12:00:00.000Z' };
+    const { queryClient, reads } = await deleteAnswered(answer, [a, b]);
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toEqual([answer, b]);
+    expect(page?.hasMore).toBe(true);
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it('leaves the page unchanged when the deleted message is not in the cache', async () => {
+    const answer = { ...msg(99), body: '', deletedAt: '2026-11-18T12:00:00.000Z' };
+    const { queryClient } = await deleteAnswered(answer, [msg(1), msg(2)]);
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((m) => m.seq)).toEqual(['1', '2']);
   });
 });

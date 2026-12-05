@@ -100,6 +100,7 @@ export const ERROR_MESSAGES = {
   'message.send_forbidden': 'Message sending forbidden',
   'message.not_found': 'Message not found',
   'message.edit_forbidden': 'Message editing forbidden',
+  'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
 
   'invite.not_found': 'Invite not found',

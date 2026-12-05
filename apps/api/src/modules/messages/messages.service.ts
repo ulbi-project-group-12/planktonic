@@ -22,6 +22,7 @@ function toResponse(row: MessageRow): MessageResponse {
     createdAt: row.createdAt.toISOString(),
     version: row.version,
     editedAt: row.editedAt?.toISOString() ?? null,
+    deletedAt: row.deletedAt?.toISOString() ?? null,
   };
 }
 
@@ -173,6 +174,29 @@ export class MessagesService {
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');
     if (result === 'conflict') throw apiError(409, 'message.version_conflict');
+    return toResponse(result);
+  }
+
+  /**
+   * Soft-deletes one of the caller's own messages (UL-196).
+   * Missing/inaccessible channel or message is `404`; archived/read-only channel or foreign
+   * author is `403 message.delete_forbidden`.
+   */
+  async delete(channelId: string, messageId: string, userId: string): Promise<MessageResponse> {
+    const user = { id: userId };
+    const channel = await this.access.assertCanRead(user, channelId);
+    if (!(await this.access.can(user, 'channel.message.send', { channel }))) {
+      if (!(await this.access.can(user, 'channel.read', { channel }))) {
+        throw apiError(404, 'message.not_found');
+      }
+      throw apiError(403, 'message.delete_forbidden');
+    }
+    const result = await this.repository.delete(channelId, messageId, userId, {
+      canRead: (facts) => this.access.canReadChannelFacts(facts),
+      canSend: (facts) => this.access.canSendMessageFacts(facts),
+    });
+    if (result === 'not_found') throw apiError(404, 'message.not_found');
+    if (result === 'forbidden') throw apiError(403, 'message.delete_forbidden');
     return toResponse(result);
   }
 }

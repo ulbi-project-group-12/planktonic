@@ -27,6 +27,7 @@ function message(channelId: string, n: number, overrides: Partial<MessageRespons
     createdAt: '2026-11-18T10:00:00.000Z',
     version: 1,
     editedAt: null,
+    deletedAt: null,
     ...overrides,
   } satisfies MessageResponse;
 }

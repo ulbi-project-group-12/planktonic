@@ -26,6 +26,7 @@ function msg(seq: number | string, body = `m${String(seq)}`): MessageResponse {
     createdAt: '2026-11-18T10:00:00.000Z',
     version: 1,
     editedAt: null,
+    deletedAt: null,
   };
 }
 

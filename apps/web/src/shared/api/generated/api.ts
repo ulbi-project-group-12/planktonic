@@ -168,6 +168,10 @@ import type {
   MessagesCreate404,
   MessagesCreate409,
   MessagesCreateBody,
+  MessagesDelete200,
+  MessagesDelete400,
+  MessagesDelete403,
+  MessagesDelete404,
   MessagesList200,
   MessagesList400,
   MessagesList404,
@@ -3700,6 +3704,89 @@ export const useMessagesUpdate = <
   TContext
 > => {
   return useMutation(getMessagesUpdateMutationOptions(options), queryClient);
+};
+
+export const getMessagesDeleteUrl = (channelId: string, messageId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}`;
+};
+
+export const messagesDelete = async (
+  channelId: string,
+  messageId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<MessagesDelete200> => {
+  return apiFetch<MessagesDelete200>(getMessagesDeleteUrl(channelId, messageId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getMessagesDeleteMutationKey = () => ['messagesDelete'] as const;
+
+export const getMessagesDeleteMutationOptions = <
+  TError = ErrorType<MessagesDelete400 | MessagesDelete403 | MessagesDelete404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof messagesDelete>>,
+    TError,
+    MessagesDeleteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof messagesDelete>>,
+  TError,
+  MessagesDeleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getMessagesDeleteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof messagesDelete>>,
+    MessagesDeleteMutationVariables
+  > = (props) => {
+    const { channelId, messageId } = props ?? {};
+
+    return messagesDelete(channelId, messageId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MessagesDeleteMutationResult = NonNullable<Awaited<ReturnType<typeof messagesDelete>>>;
+
+export type MessagesDeleteMutationError = ErrorType<
+  MessagesDelete400 | MessagesDelete403 | MessagesDelete404
+>;
+export type MessagesDeleteMutationVariables = { channelId: string; messageId: string };
+
+export const useMessagesDelete = <
+  TError = ErrorType<MessagesDelete400 | MessagesDelete403 | MessagesDelete404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof messagesDelete>>,
+      TError,
+      MessagesDeleteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof messagesDelete>>,
+  TError,
+  MessagesDeleteMutationVariables,
+  TContext
+> => {
+  return useMutation(getMessagesDeleteMutationOptions(options), queryClient);
 };
 
 export const getTaskCreateUrl = (slug: string, key: string) => {

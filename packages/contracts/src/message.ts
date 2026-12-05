@@ -60,6 +60,8 @@ export const MessageResponse = z.object({
   version: z.number().int().min(1),
   /** ISO 8601 timestamp of the last successful edit, or `null` for a message that has never been edited. */
   editedAt: z.iso.datetime().nullable(),
+  /** ISO 8601 timestamp of soft deletion, or `null` while the message is active. */
+  deletedAt: z.iso.datetime().nullable(),
 });
 
 export type MessageResponse = z.infer<typeof MessageResponse>;

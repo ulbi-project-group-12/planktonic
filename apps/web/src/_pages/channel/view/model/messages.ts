@@ -25,6 +25,8 @@ import {
   type MessagesUpdateMutationVariables,
   useMessagesCreate,
   useMessagesUpdate,
+  type MessagesDeleteMutationVariables,
+  useMessagesDelete,
 } from '@/shared/api';
 import { clearSentChannelDraft } from './composer-drafts';
 
@@ -429,29 +431,37 @@ export interface EditMessageCallbacks {
  * was sent to. The callbacks are hook-level (they belong to the mutation, not to one `mutate`
  * call), so they still run when the component that started the save has unmounted meanwhile.
  */
+async function replaceMessageInCache(
+  queryClient: QueryClient,
+  channelId: string,
+  message: MessageResponse,
+): Promise<void> {
+  const queryKey = messagesQueryKey(channelId);
+  // A read still in flight started before the mutation and would bring stale data back, so it
+  // is cancelled. Its rollback keeps live messages added meanwhile: query-core moves the
+  // revert point along with every `setQueryData` made during the fetch.
+  await queryClient.cancelQueries({ queryKey });
+  queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
+    if (!current) return current;
+    return {
+      ...current,
+      pages: current.pages.map((page) => {
+        const index = page.messages.findIndex((item) => item.id === message.id);
+        if (index === -1) return page;
+        const messages = [...page.messages];
+        messages[index] = message;
+        return { ...page, messages };
+      }),
+    };
+  });
+}
+
 export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
   const queryClient = useQueryClient();
   return useMessagesUpdate({
     mutation: {
       onSuccess: async (message, variables) => {
-        const queryKey = messagesQueryKey(variables.channelId);
-        // A read still in flight started before the edit and would bring the old text back, so it
-        // is cancelled. Its rollback keeps live messages added meanwhile: query-core moves the
-        // revert point along with every `setQueryData` made during the fetch.
-        await queryClient.cancelQueries({ queryKey });
-        queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
-          if (!current) return current;
-          return {
-            ...current,
-            pages: current.pages.map((page) => {
-              const index = page.messages.findIndex((item) => item.id === message.id);
-              if (index === -1) return page;
-              const messages = [...page.messages];
-              messages[index] = message;
-              return { ...page, messages };
-            }),
-          };
-        });
+        await replaceMessageInCache(queryClient, variables.channelId, message);
         callbacks.onSaved?.(message, variables);
       },
       onError: (error, variables) => {
@@ -464,6 +474,25 @@ export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
   });
 }
 
+export interface DeleteMessageCallbacks {
+  onDeleted?: (message: MessageResponse, variables: MessagesDeleteMutationVariables) => void;
+  onError?: (error: unknown, variables: MessagesDeleteMutationVariables) => void;
+}
+
+export function useDeleteMessage(callbacks: DeleteMessageCallbacks = {}) {
+  const queryClient = useQueryClient();
+  return useMessagesDelete({
+    mutation: {
+      onSuccess: async (message, variables) => {
+        await replaceMessageInCache(queryClient, variables.channelId, message);
+        callbacks.onDeleted?.(message, variables);
+      },
+      onError: (error, variables) => {
+        callbacks.onError?.(error, variables);
+      },
+    },
+  });
+}
 /**
  * Reads the stored version of one message by its `seq` (the page right after `seq - 1`, one row),
  * without touching the feed cache. The editor uses it after a version conflict to show the text
@@ -479,5 +508,7 @@ export async function fetchLatestMessage(
     afterSeq: (BigInt(seq) - 1n).toString(),
     limit: '1',
   });
-  return page.messages.find((message) => message.id === messageId) ?? null;
+  const message = page.messages.find((item) => item.id === messageId) ?? null;
+  if (message?.deletedAt !== null) return null;
+  return message;
 }
