@@ -47,7 +47,7 @@ import {
 export const CHANNEL_MESSAGES_LIMIT = 50;
 
 /** How long the client waits for a message send before treating it as a timeout. */
-const SEND_TIMEOUT_MS = 10_000;
+const SEND_TIMEOUT_MS = 5_000;
 
 /** Abort controllers for sends currently in flight, keyed by `clientMsgId`. */
 const sendControllers = new Map<string, AbortController>();
@@ -236,16 +236,28 @@ export function useSendMessage(channelId: string) {
         }
         const controller = new AbortController();
         sendControllers.set(variables.data.clientMsgId, controller);
-        const timeout = setTimeout(() => {
-          controller.abort();
-        }, SEND_TIMEOUT_MS);
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        const sendPromise = messagesCreate(variables.channelId, variables.data, {
+          signal: controller.signal,
+        });
         try {
-          return await messagesCreate(variables.channelId, variables.data, {
-            signal: controller.signal,
-          });
+          return await Promise.race([
+            sendPromise,
+            new Promise<never>((_, reject) => {
+              timeoutId = setTimeout(() => {
+                controller.abort();
+                const timeoutError = new Error('Send timed out');
+                timeoutError.name = 'TimeoutError';
+                reject(timeoutError);
+              }, SEND_TIMEOUT_MS);
+            }),
+          ]);
         } finally {
-          clearTimeout(timeout);
+          clearTimeout(timeoutId);
           sendControllers.delete(variables.data.clientMsgId);
+          // The abandoned fetch may settle late (e.g. DevTools offline blocks abort);
+          // swallow it so it does not become an unhandled rejection.
+          sendPromise.catch(() => undefined);
         }
       },
       onMutate: async (variables) => {
