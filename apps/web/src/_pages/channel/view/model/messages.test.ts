@@ -550,7 +550,7 @@ describe('useSendMessage', () => {
 describe('useEditMessage', () => {
   let edit: ReturnType<typeof useEditMessage> | undefined;
   function EditProbe() {
-    edit = useEditMessage(CHANNEL);
+    edit = useEditMessage();
     return null;
   }
 

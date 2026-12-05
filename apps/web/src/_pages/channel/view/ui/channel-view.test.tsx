@@ -1880,6 +1880,70 @@ describe('ChannelView', () => {
       },
     );
 
+    it('applies a save that answers after a channel switch to the channel it was sent to', async () => {
+      const first = await postChannel({ name: 'switch-save-a' });
+      const second = await postChannel({ name: 'switch-save-b' });
+      const message = await createOwnMessage(first.id, 'before');
+      await createOwnMessage(second.id, 'in b');
+      const user = userEvent.setup();
+      // The second channel is visited first, so the switch back to it finds it cached and the feed
+      // (with its editing session) stays mounted across the switch.
+      const { queryClient, rerender } = renderWithApi(view(second.id));
+      expect(await screen.findByText('in b')).toBeInTheDocument();
+      rerender(view(first.id));
+
+      const item = (await screen.findByText('before')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      const editor = screen.getByLabelText('Edit message');
+      await user.clear(editor);
+      await user.type(editor, 'saved in a');
+
+      let releaseSave: () => void = () => undefined;
+      const saveHeld = new Promise<void>((release) => {
+        releaseSave = release;
+      });
+      server.use(
+        http.patch(
+          `*/api/channels/${first.id}/messages/${message.id}`,
+          async () => {
+            await saveHeld;
+            return undefined;
+          },
+          { once: true },
+        ),
+      );
+      await user.click(feedButton('Save'));
+
+      rerender(view(second.id));
+      expect(await screen.findByText('in b')).toBeInTheDocument();
+      const secondBefore = queryClient.getQueryData(messagesQueryKey(second.id));
+
+      await act(async () => {
+        releaseSave();
+        await waitFor(() => {
+          expect(queryClient.isMutating()).toBe(0);
+        });
+      });
+
+      const bodies = (channelId: string) =>
+        queryClient
+          .getQueryData<InfiniteData<{ messages: { id: string; body: string }[] }>>(
+            messagesQueryKey(channelId),
+          )
+          ?.pages.flatMap((page) => page.messages.map((item) => item.body));
+      expect(bodies(first.id)).toEqual(['saved in a']);
+      expect(queryClient.getQueryData(messagesQueryKey(second.id))).toBe(secondBefore);
+      expect(bodies(second.id)).toEqual(['in b']);
+      expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+      expect(queryFeedButton('Save')).toBeNull();
+
+      // Back in the first channel the saved message shows, with no editor left open.
+      rerender(view(first.id));
+      expect(await screen.findByText('saved in a')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+    });
+
     it('shows a failed read of the latest version with a retry that only reads again', async () => {
       const channel = await postChannel({ name: 'latest-fails' });
       const message = await createOwnMessage(channel.id, 'before');

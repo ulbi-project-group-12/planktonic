@@ -22,6 +22,7 @@ import {
   getSocket,
   type MessagesList200,
   messagesList,
+  type MessagesUpdateMutationVariables,
   useMessagesCreate,
   useMessagesUpdate,
 } from '@/shared/api';
@@ -413,25 +414,27 @@ export function useSendMessage(channelId: string) {
 
 /** What the editing session learns from a save, wherever the editor is mounted at the time. */
 export interface EditMessageCallbacks {
-  onSaved?: (message: MessageResponse) => void;
-  onError?: (error: unknown) => void;
+  onSaved?: (message: MessageResponse, variables: MessagesUpdateMutationVariables) => void;
+  onError?: (error: unknown, variables: MessagesUpdateMutationVariables) => void;
 }
 
 /**
- * Edits one of the caller's own messages. On success the cached feed is patched in place: only the
- * matching message is replaced by the canonical response, order, cursors and `hasMore` stay.
- * On a version conflict the feed is invalidated so a background refetch updates the rest of it,
- * but the draft is kept.
+ * Edits one of the caller's own messages. On success the cached feed of the message's channel is
+ * patched in place: only the matching message is replaced by the canonical response, order,
+ * cursors and `hasMore` stay. On a version conflict that feed is invalidated so a background
+ * refetch updates the rest of it, but the draft is kept.
  *
- * The callbacks are hook-level (they belong to the mutation, not to one `mutate` call), so they
- * still run when the component that started the save has unmounted meanwhile.
+ * The channel comes from each request's variables, never from the hook's current props: the user
+ * may have switched channels while a save was pending, and its answer belongs to the channel it
+ * was sent to. The callbacks are hook-level (they belong to the mutation, not to one `mutate`
+ * call), so they still run when the component that started the save has unmounted meanwhile.
  */
-export function useEditMessage(channelId: string, callbacks: EditMessageCallbacks = {}) {
+export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
   const queryClient = useQueryClient();
   return useMessagesUpdate({
     mutation: {
-      onSuccess: async (message) => {
-        const queryKey = messagesQueryKey(channelId);
+      onSuccess: async (message, variables) => {
+        const queryKey = messagesQueryKey(variables.channelId);
         // A read still in flight started before the edit and would bring the old text back, so it
         // is cancelled. Its rollback keeps live messages added meanwhile: query-core moves the
         // revert point along with every `setQueryData` made during the fetch.
@@ -449,13 +452,13 @@ export function useEditMessage(channelId: string, callbacks: EditMessageCallback
             }),
           };
         });
-        callbacks.onSaved?.(message);
+        callbacks.onSaved?.(message, variables);
       },
-      onError: (error) => {
+      onError: (error, variables) => {
         if (getApiErrorCode(error)?.code === 'message.version_conflict') {
-          void queryClient.invalidateQueries({ queryKey: messagesQueryKey(channelId) });
+          void queryClient.invalidateQueries({ queryKey: messagesQueryKey(variables.channelId) });
         }
-        callbacks.onError?.(error);
+        callbacks.onError?.(error, variables);
       },
     },
   });
