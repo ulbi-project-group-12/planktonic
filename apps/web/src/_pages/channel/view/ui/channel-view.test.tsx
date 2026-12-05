@@ -3,7 +3,7 @@ import { focusManager, type InfiniteData } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { CHANNEL_REMOVED_EVENT, DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
@@ -1312,6 +1312,73 @@ describe('ChannelView', () => {
       expect(feed.scrollTop).toBe(250);
     } finally {
       for (const spy of heldFrames) spy.mockRestore();
+      rect.mockRestore();
+      restore();
+    }
+  });
+
+  it('never applies the reading position of the previous channel to the next one', async () => {
+    const next = await postChannel({ name: 'switched-to' });
+    for (let i = 1; i <= 50; i += 1) await postMessage(next.id, `next ${String(i)}`);
+    const previous = await postChannel({ name: 'switched-from' });
+    for (let i = 1; i <= 52; i += 1) await postMessage(previous.id, `previous ${String(i)}`);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const historyRead = vi.fn();
+    server.use(
+      http.get(`*/api/channels/${previous.id}/messages`, async ({ request }) => {
+        if (new URL(request.url).searchParams.get('beforeSeq') === null) return undefined;
+        historyRead();
+        await gate;
+        return undefined;
+      }),
+    );
+    const restore = layOutFeed();
+    const originalRect = Element.prototype.getBoundingClientRect;
+    // Rows sit 500 px below the top of their feed, so the reader has a position to keep.
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const feed = this.closest<HTMLElement>('[role="log"]');
+      if (!(this instanceof HTMLElement) || !this.dataset.messageSeq || !feed) {
+        return originalRect.call(this);
+      }
+      const top = 500 - feed.scrollTop;
+      return DOMRect.fromRect({ x: 0, y: top, width: 100, height: 60 });
+    });
+    let lookups: MockInstance<Element['querySelector']> | undefined;
+    try {
+      const { rerender } = renderWithApi(view(next.id));
+      await within(await screen.findByRole('log', { name: 'Channel messages' })).findByText(
+        'next 50',
+      );
+
+      rerender(view(previous.id));
+      const before = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(before).findByText('previous 52');
+      // The older page of this channel is still loading when the reader switches back.
+      before.scrollTop = 0;
+      fireEvent.scroll(before);
+      await waitFor(() => {
+        expect(historyRead).toHaveBeenCalledOnce();
+      });
+
+      // Restoring a position looks its anchor row up by seq; seq 44 also exists in the next channel.
+      lookups = vi.spyOn(Element.prototype, 'querySelector');
+      rerender(view(next.id));
+      const after = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(after).findByText('next 50');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const anchorLookups = lookups.mock.calls.filter(([selector]) =>
+        selector.startsWith('[data-message-seq='),
+      );
+
+      expect(anchorLookups).toEqual([]);
+    } finally {
+      lookups?.mockRestore();
+      release();
       rect.mockRestore();
       restore();
     }

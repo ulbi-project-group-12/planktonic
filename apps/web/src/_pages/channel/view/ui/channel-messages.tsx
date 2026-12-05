@@ -37,17 +37,19 @@ function isAtBottom(list: HTMLElement): boolean {
   return list.scrollHeight - list.scrollTop - list.clientHeight <= AT_BOTTOM_SLACK_PX;
 }
 
+/** Where the reader was in one channel: a row's `seq` means nothing in another channel. */
 interface ReadingPosition {
+  channelId: string;
   seq: string;
   top: number;
 }
 
-function readPosition(scroller: HTMLElement): ReadingPosition | undefined {
+function readPosition(scroller: HTMLElement, channelId: string): ReadingPosition | undefined {
   const top = scroller.getBoundingClientRect().top;
   for (const row of scroller.querySelectorAll<HTMLElement>('[data-message-seq]')) {
     const rect = row.getBoundingClientRect();
     const seq = row.dataset.messageSeq;
-    if (seq && rect.bottom > top) return { seq, top: rect.top - top };
+    if (seq && rect.bottom > top) return { channelId, seq, top: rect.top - top };
   }
   return undefined;
 }
@@ -83,9 +85,9 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   const loadOlder = useCallback(() => {
     if (!hasNextPage || isFetching) return;
     const scroller = scrollerRef.current;
-    readingPositionRef.current = scroller ? readPosition(scroller) : undefined;
+    readingPositionRef.current = scroller ? readPosition(scroller, channelId) : undefined;
     void fetchNextPage({ cancelRefetch: false });
-  }, [fetchNextPage, hasNextPage, isFetching]);
+  }, [channelId, fetchNextPage, hasNextPage, isFetching]);
 
   useEffect(() => {
     if (isFetching || deferredOlderChannelRef.current === undefined) return;
@@ -104,11 +106,17 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   }, [channelId, isFetching, isFetchNextPageError, loadOlder]);
 
   const oldestSeq = messages.data?.messages[0]?.seq;
-  const previousOldestSeqRef = useRef<string | undefined>(undefined);
+  const previousOldestRef = useRef<{ channelId: string; seq: string | undefined } | undefined>(
+    undefined,
+  );
   const rows = messages.data?.messages;
   useLayoutEffect(() => {
-    const previous = previousOldestSeqRef.current;
-    previousOldestSeqRef.current = oldestSeq;
+    // Both refs outlive a channel switch (only the list is keyed by channel): a position or an
+    // oldest seq recorded in another channel is never compared with or applied to this one.
+    const recorded = previousOldestRef.current;
+    const previous = recorded?.channelId === channelId ? recorded.seq : undefined;
+    previousOldestRef.current = { channelId, seq: oldestSeq };
+    if (readingPositionRef.current?.channelId !== channelId) readingPositionRef.current = undefined;
     if (messages.isFetchingNextPage) return;
 
     const anchor = readingPositionRef.current;
@@ -264,7 +272,7 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
         }}
         onScroll={(event) => {
           if (messages.isFetchingNextPage) {
-            readingPositionRef.current = readPosition(event.currentTarget);
+            readingPositionRef.current = readPosition(event.currentTarget, channelId);
           }
           atBottomRef.current = isAtBottom(event.currentTarget);
           if (atBottomRef.current) setUnseenIn(null);
