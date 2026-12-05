@@ -44,11 +44,15 @@ export function useMessageEditing(channelId: string) {
   // saves can be pending at once (another channel, another message), and each answer is applied
   // to the session that sent it, never to whichever draft is open when it arrives.
   const savingRef = useRef(new WeakMap<MessagesUpdateMutationVariables, SessionTarget>());
-  const latestRequestRef = useRef(0);
+  // The newest read of the stored version per edit session: a read for one session (a late
+  // conflict in another channel) never makes another session's read look stale.
+  const latestRequestRef = useRef(new Map<number, number>());
 
   const loadLatest = useCallback((target: SessionTarget) => {
-    const request = ++latestRequestRef.current;
-    const isNewestRequest = () => request === latestRequestRef.current;
+    const requests = latestRequestRef.current;
+    const request = (requests.get(target.session) ?? 0) + 1;
+    requests.set(target.session, request);
+    const isNewestRequest = () => requests.get(target.session) === request;
     const update = (change: (current: EditingDraft) => EditingDraft) => {
       setStoredDraft((current) => (isSession(current, target) ? change(current) : current));
     };
