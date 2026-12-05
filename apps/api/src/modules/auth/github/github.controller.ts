@@ -47,6 +47,7 @@ interface HeaderRequest {
     'accept-language'?: string;
     cookie?: string;
     host?: string;
+    'x-forwarded-host'?: string;
   };
 }
 
@@ -58,6 +59,19 @@ interface FlowResponse {
 /** Express may turn repeated query parameters into arrays/objects; OAuth treats them as absent. */
 function singleQueryValue(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
+}
+
+const HOST_HEADER_PATTERN = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+function hostnameOf(host: string): string | undefined {
+  if (!HOST_HEADER_PATTERN.test(host)) return undefined;
+  try {
+    return new URL(`http://${host}`).hostname.toLowerCase();
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -105,13 +119,38 @@ export class GithubController {
    * Without a configured public URL (local development) every host is accepted; with one, a
    * missing Host header is left to the platform/proxy rather than rejected here.
    */
-  private isCanonicalHost(request: HeaderRequest): boolean {
+  private isCanonicalHost(request: HeaderRequest, ip: string): boolean {
     const APP_PUBLIC_URL = this.config.get('APP_PUBLIC_URL', { infer: true });
     if (APP_PUBLIC_URL === undefined) return true;
-    const requestHost = request.headers.host?.split(':')[0];
+    const requestHost = this.requestHost(request, ip);
     if (requestHost === undefined) return true;
-    const canonicalName = new URL(this.appUrl()).host.split(':')[0] ?? '';
-    return requestHost.toLowerCase() === canonicalName.toLowerCase();
+    const requestName = hostnameOf(requestHost);
+    if (requestName === undefined) return false;
+    const canonicalName = new URL(this.appUrl()).hostname.toLowerCase();
+    return requestName === canonicalName;
+  }
+
+  /**
+   * Next.js development rewrites use `changeOrigin`, so the API sees its own loopback Host while
+   * the browser's original host is in `X-Forwarded-Host`. That header is client-controlled on a
+   * direct request, so trust it only for the local rewrite shape: a loopback peer, a loopback API
+   * Host and no trusted-edge mode. Traefik preserves the public Host in production instead.
+   */
+  private requestHost(request: HeaderRequest, ip: string): string | undefined {
+    const host = request.headers.host;
+    if (host === undefined) return undefined;
+    const behindTraefik = this.config.get('API_BEHIND_TRAEFIK', { infer: true }) === 'true';
+    const hostName = hostnameOf(host);
+    const localRewrite =
+      !behindTraefik &&
+      hostName !== undefined &&
+      LOOPBACK_HOSTS.has(hostName) &&
+      LOOPBACK_IPS.has(ip);
+    const forwardedHost = request.headers['x-forwarded-host'];
+    if (localRewrite && forwardedHost !== undefined && !forwardedHost.includes(',')) {
+      return forwardedHost;
+    }
+    return host;
   }
 
   @Get()
@@ -134,7 +173,7 @@ export class GithubController {
     // the other. A start on any other host is first moved to the canonical one — no state is
     // spent, no cookie is set — and only that second, same-host pass begins the real flow.
     const nextValue = singleQueryValue(next);
-    if (!this.isCanonicalHost(request)) {
+    if (!this.isCanonicalHost(request, ip)) {
       const query = nextValue ? `?next=${encodeURIComponent(nextValue)}` : '';
       response.redirect(302, `${this.appUrl()}/api/auth/github${query}`);
       return;
@@ -257,7 +296,7 @@ export class GithubController {
     // A POST cannot be moved to another host by a browser navigation in the same way the GET
     // flow can. Refuse before any state is written or nonce cookie is set: a link started on
     // the wrong host would otherwise become impossible to complete on the canonical callback.
-    if (!this.isCanonicalHost(request)) {
+    if (!this.isCanonicalHost(request, ip)) {
       throw apiError(400, 'request.invalid', {
         message: 'GitHub linking must start on the canonical application host',
       });

@@ -8,17 +8,23 @@ import type { GithubOAuthService } from './github.service.js';
 
 const user = { id: 'user-id' } as AuthenticatedUser;
 
-function setup(publicUrl: string | undefined) {
+function setup(publicUrl: string | undefined, env: Record<string, string> = {}) {
   const startLink = vi.fn(() =>
     Promise.resolve({
       authorizeUrl: 'https://github.com/login/oauth/authorize?state=s',
       nonceCookie: 'oauth_github_nonce_s=n; Path=/api/auth; HttpOnly',
     }),
   );
+  const startLogin = vi.fn(() =>
+    Promise.resolve({
+      authorizeUrl: 'https://github.com/login/oauth/authorize?state=s',
+      nonceCookie: 'oauth_github_nonce_s=n; Path=/api/auth; HttpOnly',
+    }),
+  );
   const controller = new GithubController(
-    { startLink } as unknown as GithubOAuthService,
+    { startLink, startLogin } as unknown as GithubOAuthService,
     {
-      get: (key: string) => (key === 'APP_PUBLIC_URL' ? publicUrl : undefined),
+      get: (key: string) => (key === 'APP_PUBLIC_URL' ? publicUrl : env[key]),
     } as ConfigService<Env, true>,
   );
   const response = { setHeader: vi.fn(), redirect: vi.fn() };
@@ -55,6 +61,91 @@ describe('GithubController.startLink canonical host protection', () => {
       expect.stringContaining('oauth_github_nonce_'),
     );
   });
+
+  it('accepts the browser host forwarded by the local Next.js rewrite', async () => {
+    const { controller, startLink, response } = setup('http://localhost:3000');
+
+    await controller.startLink(
+      user,
+      '127.0.0.1',
+      {
+        headers: {
+          host: '127.0.0.1:3001',
+          'x-forwarded-host': 'localhost:3000',
+        },
+      },
+      response,
+    );
+
+    expect(startLink).toHaveBeenCalledOnce();
+  });
+
+  it('does not redirect a local rewritten sign-in start back to the canonical host', async () => {
+    const { controller, response } = setup('http://localhost:3000');
+
+    await controller.start(
+      undefined,
+      '127.0.0.1',
+      {
+        headers: {
+          host: '127.0.0.1:3001',
+          'x-forwarded-host': 'localhost:3000',
+        },
+      },
+      response,
+    );
+
+    expect(response.redirect).toHaveBeenCalledWith(
+      302,
+      expect.stringContaining('https://github.com/login/oauth/authorize'),
+    );
+  });
+
+  it.each([
+    ['a non-loopback client', '203.0.113.10', '127.0.0.1:3001'],
+    ['a non-loopback API host', '127.0.0.1', 'api.internal:3001'],
+  ])('ignores a spoofed forwarded host from %s', async (_label, ip, host) => {
+    const { controller, startLink, response } = setup('http://localhost:3000');
+
+    const failure = await controller
+      .startLink(
+        user,
+        ip,
+        {
+          headers: {
+            host,
+            'x-forwarded-host': 'localhost:3000',
+          },
+        },
+        response,
+      )
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(HttpException);
+    expect((failure as HttpException).getStatus()).toBe(400);
+    expect(startLink).not.toHaveBeenCalled();
+  });
+
+  it('uses the preserved public Host instead of X-Forwarded-Host behind Traefik', async () => {
+    const { controller, startLink, response } = setup('https://app.example.com', {
+      API_BEHIND_TRAEFIK: 'true',
+    });
+
+    await controller.startLink(
+      user,
+      '198.51.100.20',
+      {
+        headers: {
+          host: 'app.example.com',
+          'x-forwarded-host': 'evil.example.com',
+        },
+      },
+      response,
+    );
+
+    expect(startLink).toHaveBeenCalledOnce();
+  });
+
   it('treats DNS names in Host case-insensitively', async () => {
     const { controller, startLink } = setup('https://app.example.com');
 
