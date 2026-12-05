@@ -6,6 +6,7 @@ import {
   EmailLinkVerifyRequestSchema,
   CreateChannelInviteRequestSchema,
   CreateChannelRequestSchema,
+  CreateGroupConversationRequestSchema,
   CreateInviteRequestSchema,
   CreateMessageBody,
   GetMessagesQuery,
@@ -691,8 +692,12 @@ interface MockChannel {
   projectKey: string | null;
   name: string;
   description: string;
-  type: 'PUBLIC' | 'PRIVATE' | 'DM';
+  type: 'PUBLIC' | 'PRIVATE' | 'DM' | 'GROUP';
   directMessagePeer?: DirectMessagePeer;
+  /** A `GROUP`'s creator; with `groupMembers`, who may see it, like the api's `channel_members`. */
+  createdById?: string;
+  /** Every participant of a `GROUP`, the creator included. */
+  groupMembers?: DirectMessagePeer[];
   /** Legacy persisted rows may lack this field; normalize to `null` after loading. */
   archivedAt?: string | null;
 }
@@ -717,7 +722,8 @@ function createChannelHandlers(
    * `MEMBER_BEARER`), a PRIVATE one only by its channel admin.
    */
   const canManage = (channel: MockChannel, request: Request) => {
-    if (channel.type === 'DM' || channel.archivedAt !== null) return false;
+    if (channel.type === 'DM' || channel.type === 'GROUP' || channel.archivedAt !== null)
+      return false;
     if (isChannelAdmin(rosters.get(channel.id))) return true;
     return channel.type === 'PUBLIC' && !isMember(request);
   };
@@ -777,6 +783,11 @@ function createChannelHandlers(
       },
       { status: 409 },
     );
+  /** The participants of a group other than the mock user, or `undefined` when not in it. */
+  const othersInGroup = (channel: MockChannel) =>
+    channel.groupMembers?.some(({ userId }) => userId === currentUser.id)
+      ? channel.groupMembers.filter(({ userId }) => userId !== currentUser.id)
+      : undefined;
   const toChannelResponse = (channel: MockChannel) => ({
     id: channel.id,
     name: channel.name,
@@ -786,6 +797,63 @@ function createChannelHandlers(
   });
 
   return [
+    http.get<{ slug: string }>('*/api/workspaces/:slug/group-conversations', ({ params }) => {
+      if (!workspaces.has(params.slug)) return workspaceNotFound();
+      // Only the groups the mock user is in, like the api.
+      return HttpResponse.json(
+        [...channels.values()]
+          .flatMap((channel) => {
+            const participants = channel.workspaceSlug === params.slug && othersInGroup(channel);
+            return participants ? [{ channelId: channel.id, participants }] : [];
+          })
+          .reverse(),
+      );
+    }),
+    http.post<{ slug: string }>(
+      '*/api/workspaces/:slug/group-conversations',
+      async ({ params, request }) => {
+        const parsed = CreateGroupConversationRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        if (!workspaces.has(params.slug)) return workspaceNotFound();
+
+        const userIds = parsed.data.userIds.map((id) => id.toLowerCase());
+        if (userIds.includes(currentUser.id)) {
+          return HttpResponse.json({ statusCode: 400, code: 'request.invalid' }, { status: 400 });
+        }
+        const roster = loadMap<WorkspaceMember[]>(MEMBERS_KEY).get(params.slug) ?? [
+          SEED_MEMBER_MARIA,
+          SEED_MEMBER_DMITRY,
+        ];
+        const participants = roster
+          .filter(({ userId }) => userIds.includes(userId))
+          .map(({ userId, name }) => ({ userId, name, active: true }));
+        if (participants.length !== userIds.length) {
+          return HttpResponse.json(
+            { statusCode: 404, code: 'workspace.member_not_found' },
+            { status: 404 },
+          );
+        }
+        const channel: MockChannel = {
+          id: uuidv7(),
+          workspaceSlug: params.slug,
+          projectKey: null,
+          name: '',
+          description: '',
+          type: 'GROUP',
+          archivedAt: null,
+          createdById: currentUser.id,
+          groupMembers: [
+            { userId: currentUser.id, name: currentUser.name, active: true },
+            ...participants,
+          ],
+        };
+        channels.set(channel.id, channel);
+        saveMap(CHANNELS_KEY, channels);
+        return HttpResponse.json({ channelId: channel.id }, { status: 201 });
+      },
+    ),
     http.get<{ slug: string }>('*/api/workspaces/:slug/direct-messages', ({ params }) => {
       if (!workspaces.has(params.slug)) return workspaceNotFound();
       const conversations = [...channels.values()].flatMap((channel) =>
@@ -888,10 +956,14 @@ function createChannelHandlers(
         const channel = channels.get(params.channelId);
         // An id minted under another workspace answers 404 under this slug, like the api.
         if (channel?.workspaceSlug !== params.slug) return channelNotFound();
+        const groupParticipants = othersInGroup(channel);
+        // A group is readable only by its participants.
+        if (channel.type === 'GROUP' && !groupParticipants) return channelNotFound();
         return HttpResponse.json({
           ...toChannelResponse(channel),
           canManageChannel: canManage(channel, request),
           directMessagePeer: channel.directMessagePeer,
+          groupParticipants,
         });
       },
     ),

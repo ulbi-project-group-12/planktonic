@@ -1,4 +1,4 @@
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { type Query, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import {
   CHANNEL_CHANGED_EVENT,
@@ -13,12 +13,13 @@ import {
   type AppSocket,
   getChannelGetByIdQueryKey,
   getChannelListDirectMessagesQueryKey,
+  getChannelListGroupConversationsQueryKey,
   getChannelListMembersQueryKey,
   getSocket,
   sessionStore,
 } from '@/shared/api';
 
-const DIRECT_MESSAGE_LIST_KEY = /^\/api\/workspaces\/[^/]+\/direct-messages$/;
+const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
 
@@ -54,7 +55,7 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
       predicate: (query) => {
         const key = firstKey(query);
         return (
-          DIRECT_MESSAGE_LIST_KEY.test(key) ||
+          CONVERSATION_LIST_KEY.test(key) ||
           PROJECT_CHANNEL_LIST_KEY.test(key) ||
           isLostChannel(key)
         );
@@ -66,11 +67,12 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
 }
 
 /**
- * A channel detail query of a DM: its peer decides whether the page shows the composer. A loaded
- * detail says so by its `type`. A first load still in flight has no data yet, so it counts as a
- * DM when the workspace's cached DM list names that channel (the sidebar loads the list).
+ * A channel detail query of a conversation, a DM or a group (UL-182): its membership, and for a DM
+ * its peer, decide whether the page shows the composer. A loaded detail says so by its `type`. A
+ * first load still in flight has no data yet, so it counts as a conversation when the workspace's
+ * cached DM or group list names that channel (the sidebar loads both lists).
  */
-function isDirectMessageDetail(
+function isConversationDetail(
   queryClient: QueryClient,
   query: { queryKey: readonly unknown[]; state: { data: unknown } },
 ): boolean {
@@ -79,26 +81,33 @@ function isDirectMessageDetail(
   const [, slug = '', channelId = ''] = match;
   const { data } = query.state;
   if (data !== undefined) {
-    return typeof data === 'object' && data !== null && 'type' in data && data.type === 'DM';
+    return (
+      typeof data === 'object' &&
+      data !== null &&
+      'type' in data &&
+      (data.type === 'DM' || data.type === 'GROUP')
+    );
   }
-  const directMessages = queryClient.getQueryData(getChannelListDirectMessagesQueryKey(slug));
   const id = channelId.toLowerCase();
-  return (
-    Array.isArray(directMessages) &&
-    directMessages.some(
+  const names = (list: unknown) =>
+    Array.isArray(list) &&
+    list.some(
       (entry: unknown) =>
         typeof entry === 'object' &&
         entry !== null &&
         'channelId' in entry &&
         typeof entry.channelId === 'string' &&
         entry.channelId.toLowerCase() === id,
-    )
+    );
+  return (
+    names(queryClient.getQueryData(getChannelListDirectMessagesQueryKey(slug))) ||
+    names(queryClient.getQueryData(getChannelListGroupConversationsQueryKey(slug)))
   );
 }
 
 /**
  * A channel detail whose first load is still in flight: no data yet, so its type is unknown.
- * It may be a DM opened before the sidebar's DM list arrived, whose answer was read before a
+ * It may be a DM or a group opened before the sidebar's lists arrived, whose answer was read before a
  * disconnect and a missed `direct-messages:changed`.
  */
 function isFirstDetailLoadInFlight(query: {
@@ -134,6 +143,7 @@ export function applyDirectMessagesChanged(
   };
   return Promise.all([
     refetch(getChannelListDirectMessagesQueryKey(workspaceSlug)),
+    refetch(getChannelListGroupConversationsQueryKey(workspaceSlug)),
     refetch(getChannelGetByIdQueryKey(workspaceSlug, channelId)),
   ]).then(() => undefined);
 }
@@ -164,7 +174,7 @@ export function applyChannelChanged(queryClient: QueryClient, payload: unknown):
 /**
  * Listens to `channel:removed`, `direct-messages:changed` and `channel:changed`. An event sent while the socket was
  * down is lost (at most once), so the first `connect` after a `disconnect` refetches the channel
- * lists, the DM details and any channel detail whose first load is still in flight as well; an
+ * lists, the DM and group details and any channel detail whose first load is still in flight as well; an
  * open channel the user lost refetches on its own when its feed reconnects.
  */
 export function subscribeToChannelAccess(
@@ -188,29 +198,31 @@ export function subscribeToChannelAccess(
     const refetchProjects = missedEvents;
     missedEvents = false;
     const isListKey = (key: string) =>
-      DIRECT_MESSAGE_LIST_KEY.test(key) || (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key));
+      CONVERSATION_LIST_KEY.test(key) || (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key));
     if (!refetchProjects) {
       void queryClient.invalidateQueries({ predicate: (query) => isListKey(firstKey(query)) });
       return;
     }
-    // Decided now, while the cached DM lists still name the DMs whose first load is in flight.
-    // Such a load may have read the DM before the disconnect and a missed
-    // `direct-messages:changed`. A refetch would reuse an in-flight fetch that has no data yet
-    // (TanStack cancels only a fetch that has), so these are cancelled first, then fetched again.
-    // A first load that started before the DM list was cached cannot be told apart from a
-    // channel's, so every channel detail still in its first load is re-run too, whatever its type.
-    // That is the trade-off: usually none or one such query is pending, and repeating a request
-    // that has not answered yet costs one GET. Loaded non-DM details are left alone.
-    const directMessages = queryClient.getQueryCache().findAll({
+    // Decided now, while the cached DM and group lists still name the conversations whose first
+    // load is in flight. Such a load may have read the conversation before the disconnect and a
+    // missed `direct-messages:changed` or `channel:removed`. A refetch would reuse an in-flight
+    // fetch that has no data yet (TanStack cancels only a fetch that has), so these are cancelled
+    // first, then fetched again. A first load that started before the lists were cached cannot be
+    // told apart from a channel's, so every channel detail still in its first load is re-run too,
+    // whatever its type. That is the trade-off: usually none or one such query is pending, and
+    // repeating a request that has not answered yet costs one GET. Loaded details of project
+    // channels (PUBLIC, PRIVATE) are left alone.
+    const conversations = queryClient.getQueryCache().findAll({
       predicate: (query) =>
-        isDirectMessageDetail(queryClient, query) || isFirstDetailLoadInFlight(query),
+        isConversationDetail(queryClient, query) || isFirstDetailLoadInFlight(query),
     });
-    const isDirectMessage = (query: object) => directMessages.some((dm) => dm === query);
-    void queryClient.cancelQueries({ predicate: isDirectMessage }).then(() =>
-      queryClient.invalidateQueries({
-        predicate: (query) => isListKey(firstKey(query)) || isDirectMessage(query),
-      }),
-    );
+    const isConversation = (query: object) => conversations.some((detail) => detail === query);
+    // The lists are cancelled too: a first list load that read before a missed event would
+    // otherwise absorb the refetch and land its stale answer (TanStack cancels only on data).
+    const isStale = (query: Query) => isListKey(firstKey(query)) || isConversation(query);
+    void queryClient
+      .cancelQueries({ predicate: isStale })
+      .then(() => queryClient.invalidateQueries({ predicate: isStale }));
   };
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);

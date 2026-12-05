@@ -85,6 +85,28 @@ export const OpenDirectMessageResponseSchema = z.object({ channelId: z.uuidv7() 
 
 export type OpenDirectMessageResponse = z.infer<typeof OpenDirectMessageResponseSchema>;
 
+/**
+ * Most people a creator can add to a group besides themselves, so a group has at most 50 members.
+ * Bounds the participant lock query and the `channel_members` rows one request can create.
+ */
+export const GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS = 49;
+
+export const CreateGroupConversationRequestSchema = z.object({
+  userIds: z
+    .array(z.uuid())
+    .min(2)
+    .max(GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS)
+    .refine((ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length, {
+      message: 'Select distinct participants',
+    }),
+});
+
+export type CreateGroupConversationRequest = z.infer<typeof CreateGroupConversationRequestSchema>;
+
+export const CreateGroupConversationResponseSchema = OpenDirectMessageResponseSchema;
+
+export type CreateGroupConversationResponse = z.infer<typeof CreateGroupConversationResponseSchema>;
+
 /** `GET /api/workspaces/:slug/direct-messages`: the caller's DMs in the workspace, newest first. */
 export const ListDirectMessagesResponseSchema = z.array(
   OpenDirectMessageResponseSchema.extend({ peer: DirectMessagePeerSchema }),
@@ -92,9 +114,18 @@ export const ListDirectMessagesResponseSchema = z.array(
 
 export type ListDirectMessagesResponse = z.infer<typeof ListDirectMessagesResponseSchema>;
 
+/** The caller's groups, newest first, with the other participants in each group. */
+export const ListGroupConversationsResponseSchema = z.array(
+  CreateGroupConversationResponseSchema.extend({ participants: z.array(DirectMessagePeerSchema) }),
+);
+
+export type ListGroupConversationsResponse = z.infer<typeof ListGroupConversationsResponseSchema>;
+
 export const ChannelDetailsResponseSchema = ChannelResponseSchema.extend({
   canManageChannel: z.boolean(),
   directMessagePeer: DirectMessagePeerSchema.optional(),
+  /** For a `GROUP` (UL-182): the participants other than the caller, as the group list names them. */
+  groupParticipants: z.array(DirectMessagePeerSchema).optional(),
 });
 
 export type ChannelDetailsResponse = z.infer<typeof ChannelDetailsResponseSchema>;

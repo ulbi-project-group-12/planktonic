@@ -9,6 +9,7 @@ import {
   createQueryClient,
   getChannelGetByIdQueryKey,
   getChannelListDirectMessagesQueryKey,
+  getChannelListGroupConversationsQueryKey,
   getChannelListMembersQueryKey,
   getChannelListQueryKey,
   getMessagesListQueryKey,
@@ -24,6 +25,7 @@ import {
 const LOST = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
 const KEPT = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e60';
 const DM = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e61';
+const GROUP = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e62';
 
 function seeded() {
   const queryClient = createQueryClient({ retry: false });
@@ -164,22 +166,26 @@ describe('subscribeToChannelAccess', () => {
     warn.mockRestore();
   });
 
-  it('refetches a cached DM, but not other channels, on a reconnect', async () => {
+  it('refetches a cached DM and group, but not other channels, on a reconnect', async () => {
     const { socket, emit } = fakeSocket();
     const { queryClient, keys } = seeded();
     const dm = getChannelGetByIdQueryKey('team', DM);
+    const group = getChannelGetByIdQueryKey('team', GROUP);
     queryClient.setQueryData(dm, { id: DM, type: 'DM' });
+    queryClient.setQueryData(group, { id: GROUP, type: 'GROUP' });
     queryClient.setQueryData(keys.keptDetail, { id: KEPT, type: 'PUBLIC' });
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
 
     emit('connect');
     await Promise.resolve();
     expect(queryClient.getQueryState(dm)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(group)?.isInvalidated).toBe(false);
 
     emit('disconnect');
     emit('connect');
     await vi.waitFor(() => {
       expect(queryClient.getQueryState(dm)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(group)?.isInvalidated).toBe(true);
     });
     expect(queryClient.getQueryState(keys.keptDetail)?.isInvalidated).toBe(false);
     unsubscribe();
@@ -276,6 +282,32 @@ describe('subscribeToChannelAccess', () => {
     unsubscribe();
     pending.stop();
     loaded.stop();
+  });
+
+  it('cancels a group list whose first load is in flight on a reconnect', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const groups = getChannelListGroupConversationsQueryKey('team');
+    // The first list load read `[]` before the disconnect; a group was created meanwhile.
+    const pending = observeDetail(queryClient, groups);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit('disconnect');
+    emit('connect');
+    await vi.waitFor(() => {
+      expect(pending.answers).toHaveLength(2);
+    });
+    const fresh = [{ channelId: GROUP, participants: [] }];
+    pending.answers[1]!(fresh);
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(groups)).toEqual(fresh);
+    });
+    pending.answers[0]!([]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queryClient.getQueryData(groups)).toEqual(fresh);
+
+    unsubscribe();
+    pending.stop();
   });
 
   it('refetches the channel lists on a reconnect, when a channel:removed may have been missed', async () => {

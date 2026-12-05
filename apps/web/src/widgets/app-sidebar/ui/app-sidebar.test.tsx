@@ -63,6 +63,31 @@ describe('AppSidebar', () => {
     expect(link).toHaveAttribute('aria-current', 'page');
   });
 
+  it('links to a group by the other participants’ names in the direct messages section', async () => {
+    const channelId = '019a8f00-0000-7000-8000-000000000004';
+    params = { workspaceSlug: 'nav-team' };
+    pathname = `/workspaces/nav-team/channels/${channelId}`;
+    server.use(
+      http.get('*/api/workspaces/nav-team/group-conversations', () =>
+        HttpResponse.json([
+          {
+            channelId,
+            participants: [
+              { userId: '019a8f00-0000-7000-8000-000000000005', name: 'Maria', active: true },
+              { userId: '019a8f00-0000-7000-8000-000000000006', name: 'Boris', active: true },
+            ],
+          },
+        ]),
+      ),
+    );
+    renderRu(<AppSidebar />);
+
+    const section = screen.getByRole('region', { name: 'Личные сообщения' });
+    const link = await within(section).findByRole('link', { name: 'Maria, Boris' });
+    expect(link).toHaveAttribute('href', pathname);
+    expect(link).toHaveAttribute('aria-current', 'page');
+  });
+
   it('renders the workspace switcher and navigation', () => {
     pathname = '/workspaces';
     renderRu(<AppSidebar />);

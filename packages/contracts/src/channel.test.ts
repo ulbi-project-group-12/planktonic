@@ -10,6 +10,8 @@ import {
   ChannelResponseSchema,
   ChannelDetailsResponseSchema,
   CreateChannelRequestSchema,
+  CreateGroupConversationRequestSchema,
+  GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS,
   ListChannelInvitesResponseSchema,
   ListDirectMessagesResponseSchema,
   OpenDirectMessageRequestSchema,
@@ -177,6 +179,42 @@ it('requires a name field issue for a channel name conflict', () => {
       issues: [{ path: 'key', code: 'channel.name_taken', message: 'Taken' }],
     }).success,
   ).toBe(false);
+});
+
+describe('group conversation creation (UL-182)', () => {
+  const borisId = '019a8f00-0000-7000-8000-000000000004';
+  const veraId = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
+
+  it('accepts at least two distinct participant UUIDs', () => {
+    const body = { userIds: [borisId, veraId] };
+    expect(CreateGroupConversationRequestSchema.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    { userIds: [borisId] },
+    { userIds: [borisId, borisId.toUpperCase()] },
+    { userIds: [borisId, 'vera'] },
+  ])('rejects invalid participant selection $userIds', (body) => {
+    expect(CreateGroupConversationRequestSchema.safeParse(body).success).toBe(false);
+  });
+
+  it('caps the participants at GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS', () => {
+    const ids = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) => `019a8f00-0000-7000-8000-${index.toString(16).padStart(12, '0')}`,
+      );
+    expect(
+      CreateGroupConversationRequestSchema.safeParse({
+        userIds: ids(GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS),
+      }).success,
+    ).toBe(true);
+    expect(
+      CreateGroupConversationRequestSchema.safeParse({
+        userIds: ids(GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS + 1),
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe('direct messages (UL-181)', () => {

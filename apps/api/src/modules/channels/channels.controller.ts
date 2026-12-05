@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { z } from 'zod';
 import {
   type ChannelDetailsResponse,
   ChannelDetailsResponseSchema,
@@ -20,6 +21,10 @@ import {
   CreateChannelInviteRequestSchema,
   type CreateChannelRequest,
   CreateChannelRequestSchema,
+  type CreateGroupConversationRequest,
+  CreateGroupConversationRequestSchema,
+  type CreateGroupConversationResponse,
+  CreateGroupConversationResponseSchema,
   HttpErrorResponse,
   type ListChannelInvitesResponse,
   ListChannelInvitesResponseSchema,
@@ -27,6 +32,8 @@ import {
   ListChannelsResponseSchema,
   type ListDirectMessagesResponse,
   ListDirectMessagesResponseSchema,
+  type ListGroupConversationsResponse,
+  ListGroupConversationsResponseSchema,
   type OpenDirectMessageRequest,
   OpenDirectMessageRequestSchema,
   type OpenDirectMessageResponse,
@@ -83,6 +90,45 @@ export class ChannelsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpenDirectMessageResponse> {
     return this.channelsService.openDirectMessage(slug, user.id, userId);
+  }
+
+  @Get('group-conversations')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List group conversations',
+    operationId: 'Channel_listGroupConversations',
+  })
+  @ApiZodResponse(200, 'Group conversations', ListGroupConversationsResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
+  listGroupConversations(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListGroupConversationsResponse> {
+    return this.channelsService.listGroupConversations(slug, user.id);
+  }
+
+  @Post('group-conversations')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Create a group conversation',
+    operationId: 'Channel_createGroupConversation',
+  })
+  @ApiZodResponse(201, 'Group conversation created', CreateGroupConversationResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid workspace slug or participant selection',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
+  )
+  @ApiZodResponse(401, 'Authentication required', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace or member not found', HttpErrorResponse)
+  createGroupConversation(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @Body({ schema: CreateGroupConversationRequestSchema }) input: CreateGroupConversationRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<CreateGroupConversationResponse> {
+    return this.channelsService.createGroupConversation(slug, user.id, input);
   }
 
   @Post('projects/:key/channels')

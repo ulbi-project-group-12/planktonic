@@ -43,12 +43,16 @@ export class WorkspaceRepository {
   }
 
   /**
-   * The DMs of this workspace the user takes part in (UL-181). Leaving the workspace keeps the
-   * DM membership, so this lists them both before a removal and after a rejoin.
+   * The DMs and groups the user takes part in. Their channel membership survives removal
+   * from the workspace, so this also lists conversations when the user rejoins.
    */
-  async listDirectMessageIds(workspaceId: string, userId: string): Promise<string[]> {
+  async listConversationIds(workspaceId: string, userId: string): Promise<string[]> {
     const rows = await this.prisma.channel.findMany({
-      where: { workspaceId, type: ChannelType.DM, members: { some: { userId } } },
+      where: {
+        workspaceId,
+        type: { in: [ChannelType.DM, ChannelType.GROUP] },
+        members: { some: { userId } },
+      },
       select: { id: true },
     });
     return rows.map(({ id }) => id);
