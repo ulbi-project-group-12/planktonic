@@ -146,6 +146,19 @@ describe('GithubController.startLink canonical host protection', () => {
     expect(startLink).toHaveBeenCalledOnce();
   });
 
+  it('accepts a fully qualified canonical host with a trailing dot', async () => {
+    const { controller, startLink, response } = setup('https://app.example.com.');
+
+    await controller.startLink(
+      user,
+      '127.0.0.1',
+      { headers: { host: 'app.example.com.' } },
+      response,
+    );
+
+    expect(startLink).toHaveBeenCalledOnce();
+  });
+
   it('treats DNS names in Host case-insensitively', async () => {
     const { controller, startLink } = setup('https://app.example.com');
 
