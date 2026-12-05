@@ -14,6 +14,20 @@ const CHANNEL_ID = '00000000-0000-7000-8000-000000000001';
 const CHANNEL_PATH = `/workspaces/${seedWorkspace.slug}/channels/${CHANNEL_ID}`;
 const MESSAGES_URL = `/api/channels/${CHANNEL_ID}/messages`;
 
+/** A UUIDv7 for `clientMsgId`: the API contract accepts only v7 keys (UL-126). */
+function newClientMsgId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  let rest = Date.now();
+  for (let index = 5; index >= 0; index -= 1) {
+    bytes[index] = rest % 256;
+    rest = Math.floor(rest / 256);
+  }
+  bytes[6] = 0x70 | ((bytes[6] ?? 0) & 0x0f);
+  bytes[8] = 0x80 | ((bytes[8] ?? 0) & 0x3f);
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 /** Installs a one-shot browser `online` listener; evaluate and await before restoring the
  * network, so the event cannot fire before the listener exists. */
 const ARM_ONLINE_LISTENER =
@@ -22,6 +36,24 @@ const ARM_ONLINE_LISTENER =
 const NEXT_ONLINE_EVENT = 'window.__ul193Online';
 /** One animation frame in the page; two give React its commit / React Query its cycle. */
 const NEXT_FRAME = 'new Promise(requestAnimationFrame)';
+/** Records the timestamp of the next click (capture phase, one-shot); await before clicking. */
+const ARM_CLICK_TIMESTAMP =
+  "void (window.__ul193ClickAt = -1, document.addEventListener('click', () => { window.__ul193ClickAt = performance.now(); }, { capture: true, once: true }))";
+/** Milliseconds from the recorded click until the composer button loses `data-loading`, polled
+ * per animation frame; -1 when it is still loading after 5 s. No auto-waiting assertions. */
+const CLEARED_SINCE_CLICK = `new Promise((resolve) => {
+  const started = window.__ul193ClickAt;
+  const check = () => {
+    const submit = document.querySelector(
+      'form[aria-label="${t('chat.composer.form')}"] button[type="submit"]',
+    );
+    if (started < 0 || !submit) resolve(-1);
+    else if (!submit.hasAttribute('data-loading')) resolve(Math.round(performance.now() - started));
+    else if (performance.now() - started > 5000) resolve(-1);
+    else requestAnimationFrame(check);
+  };
+  check();
+})`;
 
 async function openChannel(page: import('@playwright/test').Page) {
   await page.goto(CHANNEL_PATH);
@@ -170,6 +202,66 @@ test('cancel while sending clears within a frame and the abandoned answer does n
     await expect(list.getByText(followUp)).toHaveCount(1);
     await expect(list.getByText(marker)).toHaveCount(0);
   } finally {
+    releasePosts();
+    await page.unroute(routePattern);
+  }
+});
+
+test('cancel clears the composer promptly with a full feed and a throttled CPU', async ({
+  page,
+  context,
+}) => {
+  const marker = `ul193-${randomUUID()}`;
+
+  // A feed at the page-size cap of confirmed messages: without the memoized message rows,
+  // the cancel's React commit re-parsed every row's Markdown and held the composer's visual
+  // clear hostage (~0.7 s at 6× CPU throttle vs ~0.09 s memoized; UL-193). The API wants the
+  // in-memory Bearer token, so trade the stored refresh cookie for one first.
+  const refresh = await page.request.post('/api/auth/refresh');
+  expect(refresh.ok()).toBe(true);
+  const { accessToken } = (await refresh.json()) as { accessToken: string };
+  for (let index = 0; index < 50; index += 1) {
+    const response = await page.request.post(MESSAGES_URL, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      data: {
+        clientMsgId: newClientMsgId(),
+        body: `filler ${String(index)} with **bold**, _emphasis_ and \`code\` to parse`,
+      },
+    });
+    expect(response.status(), await response.text()).toBe(201);
+  }
+
+  let releasePosts: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    releasePosts = resolve;
+  });
+  const routePattern = `**${MESSAGES_URL}*`;
+  await page.route(routePattern, async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.continue().catch(() => undefined);
+  });
+  const cdp = await context.newCDPSession(page);
+
+  try {
+    await openChannel(page);
+    const list = page.getByRole('list', { name: t('chat.feed.label') });
+    await expect(list.getByRole('article')).toHaveCount(50);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+
+    await page.getByLabel(t('chat.composer.label'), { exact: true }).fill(marker);
+    await page.getByRole('button', { name: t('chat.composer.send') }).click();
+    const row = list.getByRole('article').filter({ hasText: marker });
+    await expect(row).toContainText(t('chat.feed.sending'));
+
+    await page.evaluate(ARM_CLICK_TIMESTAMP);
+    await row.getByRole('button', { name: t('common.actions.cancel') }).click();
+    const clearedMs = await page.evaluate<number>(CLEARED_SINCE_CLICK);
+    // Wall-clock budget with a wide margin on both sides of the measured values.
+    expect(clearedMs).toBeGreaterThanOrEqual(0);
+    expect(clearedMs).toBeLessThan(250);
+    expect(await list.getByText(marker).count()).toBe(0);
+  } finally {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => undefined);
     releasePosts();
     await page.unroute(routePattern);
   }

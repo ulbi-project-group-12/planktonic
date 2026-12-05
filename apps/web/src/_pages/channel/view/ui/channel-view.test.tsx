@@ -21,6 +21,20 @@ import { ChannelView } from './channel-view';
 const replace = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
 
+// Counts every Markdown parse (one per rendered message row) so a test can prove that a
+// composer-state change does not re-render confirmed feed rows (UL-193). The real renderer
+// still runs, so assertions on rendered Markdown elsewhere in this file keep working.
+const { markdownRenderLog } = vi.hoisted(() => ({ markdownRenderLog: [] as string[] }));
+vi.mock('react-markdown', async (importOriginal) => {
+  const original = await importOriginal<typeof import('react-markdown')>();
+  const Original = original.default;
+  function CountingMarkdown(props: Parameters<typeof Original>[0]) {
+    markdownRenderLog.push(typeof props.children === 'string' ? props.children : '');
+    return <Original {...props} />;
+  }
+  return { ...original, default: CountingMarkdown };
+});
+
 const SLUG = 'chan-view';
 const KEY = 'WEB';
 const CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
@@ -1039,6 +1053,106 @@ describe('ChannelView', () => {
     expect(sendButton).toBeInTheDocument();
     expect(sendButton).not.toHaveAttribute('data-loading');
     releasePost();
+  });
+
+  it('cancelling a pending send does not re-render confirmed messages', async () => {
+    const channel = await postChannel({ name: 'cancel-rerender' });
+    await postMessage(channel.id, 'first confirmed');
+    await postMessage(channel.id, 'second confirmed');
+    await postMessage(channel.id, 'third confirmed');
+    let releasePost = () => {};
+    const postHeld = new Promise<void>((resolve) => {
+      releasePost = resolve;
+    });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, async () => {
+        await postHeld;
+        return HttpResponse.json({ statusCode: 201 });
+      }),
+    );
+    try {
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const list = await screen.findByRole('list', { name: 'Channel messages' });
+      await within(list).findByText('third confirmed');
+      const input = screen.getByLabelText('Message');
+      await user.type(input, 'Cancel me');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      const row = await within(list).findByText('Cancel me');
+      await waitFor(() => {
+        expect(row.closest('article')).toHaveTextContent(/Sending/);
+      });
+
+      markdownRenderLog.length = 0;
+      await user.click(within(row.closest('article')!).getByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => {
+        expect(within(list).queryByText('Cancel me')).not.toBeInTheDocument();
+      });
+      // React commits the cancel together with the feed update, so every confirmed row that
+      // re-rendered here would delay the composer's visual clear by its Markdown parse (UL-193:
+      // ~1 s of "sending" on a slow machine with a full feed). Memoized rows must skip the pass.
+      expect(markdownRenderLog).toEqual([]);
+    } finally {
+      releasePost();
+    }
+  });
+
+  it('keeps the composer sending while another pending send remains after a cancel', async () => {
+    const channel = await postChannel({ name: 'cancel-one-of-two' });
+    let releasePost = () => {};
+    const postHeld = new Promise<void>((resolve) => {
+      releasePost = resolve;
+    });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, async () => {
+        await postHeld;
+        return HttpResponse.json({ statusCode: 201 });
+      }),
+    );
+    try {
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const input = await screen.findByLabelText('Message');
+      await user.type(input, 'first pending');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      const list = await screen.findByRole('list', { name: 'Channel messages' });
+      await within(list).findByText('first pending');
+
+      // The submit button is disabled while sending; Enter in the textarea still submits.
+      await user.type(input, 'second pending');
+      await user.keyboard('{Enter}');
+      const secondRow = await within(list).findByText('second pending');
+      await waitFor(() => {
+        expect(secondRow.closest('article')).toHaveTextContent(/Sending/);
+      });
+
+      const firstRow = within(list).getByText('first pending');
+      await user.click(
+        within(firstRow.closest('article')!).getByRole('button', { name: 'Cancel' }),
+      );
+
+      // The cancelled row is gone, but the composer keeps sending: one pending send remains.
+      await waitFor(() => {
+        expect(within(list).queryByText('first pending')).not.toBeInTheDocument();
+      });
+      expect(screen.getByRole('button', { name: 'Sending…' })).toHaveAttribute('data-loading');
+      expect(within(list).getByText('second pending').closest('article')).toHaveTextContent(
+        /Sending/,
+      );
+
+      await user.click(
+        within(secondRow.closest('article')!).getByRole('button', { name: 'Cancel' }),
+      );
+      await waitFor(() => {
+        expect(within(list).queryByText('second pending')).not.toBeInTheDocument();
+      });
+      expect(screen.getByRole('button', { name: 'Send' })).not.toHaveAttribute('data-loading');
+    } finally {
+      releasePost();
+    }
   });
 
   it('fails immediately when the browser reports it is offline', async () => {
