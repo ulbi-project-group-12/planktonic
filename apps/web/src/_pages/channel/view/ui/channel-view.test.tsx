@@ -1022,6 +1022,7 @@ describe('ChannelView', () => {
     await waitFor(() => {
       row = within(list).getByText('Once');
       expect(row.closest('article')).not.toHaveTextContent(/Not sent/);
+      expect(row.closest('article')).toHaveAttribute('data-message-seq', '1');
     });
 
     await user.type(input, 'Twice');
@@ -1171,7 +1172,8 @@ describe('ChannelView', () => {
       const list = await screen.findByRole('log', { name: 'Channel messages' });
       await within(list).findByText('first pending');
 
-      // The submit button is disabled while sending; Enter in the textarea still submits.
+      // The submit button is no longer blocked by the sending indicator, so Enter and a click
+      // both submit a new draft while another send is in flight.
       await user.type(input, 'second pending');
       await user.keyboard('{Enter}');
       const secondRow = await within(list).findByText('second pending');
@@ -1618,6 +1620,60 @@ describe('ChannelView', () => {
     }
   });
 
+  it('resets the send-status announcement when switching channels', async () => {
+    const first = await postChannel({ name: 'announce-first' });
+    const second = await postChannel({ name: 'announce-second' });
+    await postMessage(second.id, 'existing');
+    server.use(
+      http.post(`*/api/channels/${first.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    const { rerender } = renderWithApi(view(first.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const status = screen.getByRole('status', { name: 'Send status' });
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Message not sent');
+    });
+
+    rerender(view(second.id));
+    await screen.findByRole('log', { name: 'Channel messages' });
+    const emptyStatus = screen.getByRole('status', { name: 'Send status' });
+    expect(emptyStatus).toHaveTextContent('');
+  });
+
+  it('does not replay the old announcement when switching back to the original channel', async () => {
+    const first = await postChannel({ name: 'announce-back-a' });
+    const second = await postChannel({ name: 'announce-back-b' });
+    await postMessage(second.id, 'existing');
+    server.use(
+      http.post(`*/api/channels/${first.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    const { rerender } = renderWithApi(view(first.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const status = screen.getByRole('status', { name: 'Send status' });
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Message not sent');
+    });
+
+    rerender(view(second.id));
+    await screen.findByRole('log', { name: 'Channel messages' });
+
+    rerender(view(first.id));
+    await screen.findByRole('log', { name: 'Channel messages' });
+    expect(screen.getByRole('status', { name: 'Send status' })).toHaveTextContent('');
+  });
+
   it('shows a message sent while the first history load is still pending', async () => {
     const channel = await postChannel({ name: 'early-send' });
     let releaseFirstLoad = () => {};
@@ -1645,6 +1701,84 @@ describe('ChannelView', () => {
     releaseFirstLoad();
 
     expect(await screen.findByText('early')).toBeInTheDocument();
+  });
+
+  it('keeps the composer outgoing row when the POST falls below the boundary and the reset fails', async () => {
+    const channel = await postChannel({ name: 'composer-below' });
+    let failGets = false;
+    server.use(
+      http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+        const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+        if (beforeSeq !== null) return HttpResponse.json({ messages: [], hasMore: false });
+        if (failGets) return HttpResponse.error();
+        const messages = Array.from({ length: 55 }, (_, index) => ({
+          id: uuidv7(),
+          seq: String(index + 1),
+          channelId: channel.id,
+          authorId: CURRENT_USER_ID,
+          clientMsgId: uuidv7(),
+          body: `seed ${String(index + 1)}`,
+          createdAt: new Date().toISOString(),
+          version: 1,
+          editedAt: null,
+        }));
+        return HttpResponse.json({ messages, hasMore: true });
+      }),
+      http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+        const body = (await request.json()) as { clientMsgId: string; body: string };
+        return HttpResponse.json(
+          {
+            id: uuidv7(),
+            seq: '5',
+            channelId: channel.id,
+            authorId: CURRENT_USER_ID,
+            clientMsgId: body.clientMsgId,
+            body: body.body,
+            createdAt: new Date().toISOString(),
+            version: 1,
+            editedAt: null,
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(view(channel.id));
+    const restoreLayout = layOutFeed();
+
+    await screen.findByRole('log', { name: 'Channel messages' });
+    await screen.findByText('seed 55');
+
+    // Turn the single loaded page into a newest page that starts above the send (seq 51..55)
+    // backed by an older page (seq 1..50), so the own seq 5 is below the loaded boundary.
+    const cached = queryClient.getQueryData<
+      InfiniteData<{ messages: { seq: string }[]; hasMore: boolean; offset?: number }>
+    >(messagesQueryKey(channel.id));
+    const all = cached?.pages[0]?.messages ?? [];
+    queryClient.setQueryData(messagesQueryKey(channel.id), {
+      pages: [
+        { messages: all.slice(-5), hasMore: true },
+        { messages: all.slice(0, -5), hasMore: true, offset: -(all.length - 5) },
+      ],
+      pageParams: [
+        null,
+        { beforeSeq: all[all.length - 5]?.seq ?? '51', endOffset: -(all.length - 5) },
+      ],
+    });
+
+    failGets = true;
+    const textarea = screen.getByLabelText('Message');
+    await user.type(textarea, 'below boundary');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => {
+      expect(queryClient.getQueryState(messagesQueryKey(channel.id))?.status).toBe('error');
+    });
+    const row = screen.getByText('below boundary');
+    const article = row.closest('article');
+    expect(article).not.toBeNull();
+    expect(within(article!).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    restoreLayout();
   });
 
   it('loads older messages on scroll and keeps the feed visible when the request fails', async () => {

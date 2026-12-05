@@ -2,14 +2,13 @@
 
 import { useTranslations } from 'next-intl';
 import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
-import { Lock, Send } from 'lucide-react';
+import { LoaderCircle, Lock, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { cn, uuidv7 } from '@/shared/lib';
 import { Button } from '@/shared/ui';
 import {
   addPendingChannelSend,
   clearChannelClientMsgId,
-  confirmPendingChannelSend,
   setChannelClientMsgId,
   setChannelDraft,
   useChannelClientMsgId,
@@ -103,14 +102,7 @@ export function MessageComposer({
     }
     const body = draft;
     const createdAt = Date.now();
-    send.mutate(
-      { channelId, data: { clientMsgId, body } },
-      {
-        onSuccess: () => {
-          confirmPendingChannelSend(channelId, clientMsgId);
-        },
-      },
-    );
+    send.mutate({ channelId, data: { clientMsgId, body } });
     addPendingChannelSend(channelId, { clientMsgId, body, createdAt, status: 'pending' });
     setChannelDraft(channelId, '');
     clearChannelClientMsgId(channelId);
@@ -229,10 +221,11 @@ export function MessageComposer({
               size="l"
               className="w-10 px-0 desktop-s:w-auto desktop-s:px-4"
               disabled={sendDisabled}
-              loading={isSending}
+              data-loading={isSending || undefined}
+              aria-busy={isSending || undefined}
               aria-label={isSending ? t('sending') : t('send')}
             >
-              {!isSending && <Send className="inline" />}
+              {isSending ? <LoaderCircle className="animate-spin" /> : <Send className="inline" />}
               <span className="hidden desktop-s:inline">
                 {isSending ? t('sending') : t('send')}
               </span>

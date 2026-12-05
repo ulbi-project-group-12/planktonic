@@ -124,9 +124,10 @@ function isConfirmed(confirmed: readonly MessageResponse[], clientMsgId: string)
 }
 
 /**
- * Confirmed messages merged with local outgoing rows in chronological order by `createdAt`.
- * Outgoing rows never participate in `seq` computations, but they keep their place among confirmed
- * messages so that an earlier pending send stays before a later confirmed message.
+ * Confirmed messages merged with local outgoing rows. Outgoing rows are appended after the loaded
+ * confirmed messages so a new optimistic send always lands at the newest end of the feed,
+ * independent of client/server clock skew. Retries keep the original position; confirmation removes
+ * the outgoing row and lets the canonical message take its natural `seq` position.
  */
 export type FeedRow =
   | { readonly status: 'confirmed'; readonly key: string; readonly message: MessageResponse }
@@ -145,30 +146,7 @@ export function buildFeedRows(
     ...row,
     key: `unsent:${row.clientMsgId}`,
   }));
-
-  const createdAtOf = (row: FeedRow): number => {
-    if (row.status === 'confirmed') {
-      return new Date(row.message.createdAt).getTime();
-    }
-    return row.createdAt;
-  };
-
-  const rows: FeedRow[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < confirmedRows.length && j < outgoingRows.length) {
-    const confirmedRow = confirmedRows[i];
-    const outgoingRow = outgoingRows[j];
-    if (!confirmedRow || !outgoingRow) break;
-    if (createdAtOf(confirmedRow) <= createdAtOf(outgoingRow)) {
-      rows.push(confirmedRow);
-      i += 1;
-    } else {
-      rows.push(outgoingRow);
-      j += 1;
-    }
-  }
-  return [...rows, ...confirmedRows.slice(i), ...outgoingRows.slice(j)];
+  return [...confirmedRows, ...outgoingRows];
 }
 
 /** What the "Send status" live region should announce. */
@@ -206,6 +184,55 @@ export function sendAnnouncement(
   }
 
   return said;
+}
+
+/** Tracked outgoing rows used to derive screen-reader announcements. */
+export interface OutgoingHistory {
+  readonly prev: readonly OutgoingMessage[];
+  /** Keys that disappeared from `pendingSends` and are kept in `prev` until canonical or deletion. */
+  readonly missing: ReadonlySet<string>;
+}
+
+/**
+ * Builds the next outgoing history from the current one, the current pending rows and the confirmed
+ * messages. A row that disappears from `pendingSends` is kept in the history across arbitrary
+ * intermediate renders until its canonical copy appears or it is explicitly dropped.
+ */
+export function nextOutgoingHistory(
+  history: OutgoingHistory,
+  pendingSends: readonly OutgoingMessage[],
+  confirmed: readonly MessageResponse[],
+): { readonly next: OutgoingHistory; readonly announcement: SendAnnouncement | null } {
+  const confirmedKeys = new Set(confirmed.map((message) => keyOf(message.clientMsgId)));
+  const pendingKeys = new Set(pendingSends.map((row) => keyOf(row.clientMsgId)));
+  const nextRows: OutgoingMessage[] = [...pendingSends];
+  const nextMissing = new Set<string>();
+
+  for (const row of history.prev) {
+    const key = keyOf(row.clientMsgId);
+    if (confirmedKeys.has(key)) continue;
+    if (pendingKeys.has(key)) continue;
+    nextRows.push(row);
+    nextMissing.add(key);
+  }
+
+  const announcement = sendAnnouncement(history.prev, nextRows, confirmed);
+  return { next: { prev: nextRows, missing: nextMissing }, announcement };
+}
+
+/** Removes one clientMsgId from the outgoing history, for example after the user cancels/deletes it. */
+export function dropOutgoingHistory(
+  history: OutgoingHistory,
+  clientMsgId: string,
+): OutgoingHistory {
+  const key = keyOf(clientMsgId);
+  if (!history.missing.has(key) && !history.prev.some((row) => keyOf(row.clientMsgId) === key)) {
+    return history;
+  }
+  return {
+    prev: history.prev.filter((row) => keyOf(row.clientMsgId) !== key),
+    missing: new Set([...history.missing].filter((k) => k !== key)),
+  };
 }
 
 function rejectedReason(status: number | undefined): OutgoingFailureReason {

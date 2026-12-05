@@ -24,6 +24,7 @@ import {
   messagesCreate,
   messagesList,
   type MessagesUpdateMutationVariables,
+  useAuthMe,
   useMessagesCreate,
   useMessagesUpdate,
 } from '@/shared/api';
@@ -258,11 +259,18 @@ function refetchMessages(queryClient: QueryClient, channelId: string): void {
  * nothing to patch, so the page is read. A confirmation under a key this client is still sending
  * also settles that outgoing row, so a lost POST answer never leaves a ghost "sending" row.
  */
-function applyMessage(queryClient: QueryClient, channelId: string, message: MessageResponse): void {
+function applyMessage(
+  queryClient: QueryClient,
+  channelId: string,
+  message: MessageResponse,
+  currentUserId: string | undefined,
+): void {
   // An own send confirmed by the broadcast (its POST answer was lost) must not vanish: the row
   // leaves the backup store only together with the canonical copy becoming reachable.
-  const ownSend = hasPendingChannelSend(channelId, message.clientMsgId);
-  confirmPendingChannelSend(channelId, message.clientMsgId);
+  // The key alone is not enough: another author could reuse the same clientMsgId, so an own send
+  // is determined by the author id (UL-193).
+  const ownSend =
+    message.authorId === currentUserId && hasPendingChannelSend(channelId, message.clientMsgId);
   const queryKey = messagesQueryKey(channelId);
   const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
   // Once the live page has been evicted, the latest messages belong outside this window. Someone
@@ -282,17 +290,26 @@ function applyMessage(queryClient: QueryClient, channelId: string, message: Mess
   const loadingHistory =
     state?.fetchStatus !== 'idle' && state?.fetchMeta?.fetchMore?.direction === 'forward';
   const gap = isSeqGap(page.messages, message, page.messages.length === 0 ? '0' : null);
-  queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
-    const newestPage = current?.pages[0];
-    if (!current || !newestPage) return current;
-    const keepBoundary = loadingHistory || current.pages.length > 1;
-    if (keepBoundary && oldest && BigInt(message.seq) < BigInt(oldest.seq)) return current;
+  const keepBoundary = loadingHistory || data.pages.length > 1;
+  const belowBoundary = keepBoundary && oldest && BigInt(message.seq) < BigInt(oldest.seq);
 
-    return {
-      ...current,
-      pages: [insertMessage(newestPage, message, keepBoundary), ...current.pages.slice(1)],
-    };
-  });
+  if (!belowBoundary) {
+    queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
+      const newestPage = current?.pages[0];
+      if (!current || !newestPage) return current;
+      return {
+        ...current,
+        pages: [insertMessage(newestPage, message, keepBoundary), ...current.pages.slice(1)],
+      };
+    });
+    if (message.authorId === currentUserId) {
+      confirmPendingChannelSend(channelId, message.clientMsgId);
+    }
+  } else if (ownSend) {
+    // The own confirmed message fell outside the loaded window: bring the reader back to the
+    // newest page so the canonical copy becomes visible before the outgoing reserve is removed.
+    returnToLatestMessages(queryClient, channelId);
+  }
   if (gap) refetchMessages(queryClient, channelId);
 }
 
@@ -304,6 +321,7 @@ export function applyMessageNewEvent(
   queryClient: QueryClient,
   channelId: string,
   payload: unknown,
+  currentUserId: string | undefined,
 ): void {
   const parsed = MessageNewEvent.safeParse(payload);
   if (!parsed.success) {
@@ -312,7 +330,7 @@ export function applyMessageNewEvent(
   }
   const { message } = parsed.data;
   if (message.channelId !== channelId) return;
-  applyMessage(queryClient, channelId, message);
+  applyMessage(queryClient, channelId, message, currentUserId);
 }
 
 /**
@@ -332,9 +350,10 @@ export function subscribeToChannelMessages(
   channelId: string,
   queryClient: QueryClient,
   socket: Pick<AppSocket, 'on' | 'off'>,
+  currentUserId: string | undefined,
 ): () => void {
   const onMessage = (payload: unknown) => {
-    applyMessageNewEvent(queryClient, channelId, payload);
+    applyMessageNewEvent(queryClient, channelId, payload, currentUserId);
   };
   const onConnect = () => {
     refetchMessages(queryClient, channelId);
@@ -353,11 +372,11 @@ export function subscribeToChannelMessages(
   };
 }
 
-export function useLiveChannelMessages(channelId: string): void {
+export function useLiveChannelMessages(channelId: string, currentUserId: string | undefined): void {
   const queryClient = useQueryClient();
   useEffect(
-    () => subscribeToChannelMessages(channelId, queryClient, getSocket()),
-    [channelId, queryClient],
+    () => subscribeToChannelMessages(channelId, queryClient, getSocket(), currentUserId),
+    [channelId, queryClient, currentUserId],
   );
 }
 
@@ -370,10 +389,10 @@ export function useLiveChannelMessages(channelId: string): void {
  */
 export const FEED_RECOVERY_INTERVAL_MS = 60_000;
 
-export function useChannelMessages(channelId: string) {
+export function useChannelMessages(channelId: string, currentUserId: string | undefined) {
   const queryClient = useQueryClient();
   const queryKey = messagesQueryKey(channelId);
-  return useInfiniteQuery({
+  const feed = useInfiniteQuery({
     queryKey,
     initialPageParam: null as HistoryCursor | null,
     getNextPageParam: olderCursor,
@@ -421,25 +440,32 @@ export function useChannelMessages(channelId: string) {
           { ...historyParams, beforeSeq: pageParam.beforeSeq },
           { signal },
         );
-        // Any fetched page can carry one of this client's sends (a lost POST answer, or a
-        // timeout after the server committed): history confirms it and the outgoing row goes,
-        // so canonical and "unsent" copies never show together.
-        for (const message of page.messages) {
-          confirmPendingChannelSend(channelId, message.clientMsgId);
-        }
         return { ...page, offset: pageParam.endOffset - page.messages.length };
       }
 
       const page = await messagesList(channelId, historyParams, { signal });
-      // History that already holds one of this client's sends confirms it: a lost POST answer
-      // (or a timeout after the server committed) never leaves the outgoing row behind.
-      for (const message of page.messages) {
-        confirmPendingChannelSend(channelId, message.clientMsgId);
-      }
       const current = queryClient.getQueryData<ChannelMessagesData>(queryKey);
       return mergeRefetchedPage(current?.pages[0], page, (current?.pages.length ?? 0) > 1);
     },
   });
+
+  // Confirm own pending sends only after TanStack Query has committed the canonical message to
+  // the cache. Structural sharing runs before the success dispatch, so the confirmation happens
+  // here in a post-commit effect instead (UL-193). Live events and history pages must match the
+  // current user by authorId; a direct POST ACK is handled separately by useSendMessage so it does
+  // not depend on author-check, but also does not treat a foreign message with the same clientMsgId
+  // as the user's own.
+  useEffect(() => {
+    const messages = feed.data?.messages;
+    if (!messages || !currentUserId) return;
+    for (const message of messages) {
+      if (message.authorId === currentUserId) {
+        confirmPendingChannelSend(channelId, message.clientMsgId);
+      }
+    }
+  }, [channelId, currentUserId, feed.data]);
+
+  return feed;
 }
 
 /**
@@ -450,8 +476,10 @@ export function useChannelMessages(channelId: string) {
  * The confirmed message goes into the live page; if the sender has scrolled past the cache
  * window, the latest page is reloaded so the confirmed message is visible again.
  */
-export function useSendMessage(channelId: string) {
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- signature kept for callers; the mutation uses variables.channelId so a send is attributed to the channel it was submitted to even if the hook is reused after a channel switch.
+export function useSendMessage(_channelId: string) {
   const queryClient = useQueryClient();
+  const me = useAuthMe();
   return useMessagesCreate({
     mutation: {
       retry: false,
@@ -499,7 +527,7 @@ export function useSendMessage(channelId: string) {
         }
       },
       onMutate: (variables) => {
-        addPendingChannelSend(channelId, {
+        addPendingChannelSend(variables.channelId, {
           clientMsgId: variables.data.clientMsgId,
           body: variables.data.body,
           createdAt: Date.now(),
@@ -510,24 +538,42 @@ export function useSendMessage(channelId: string) {
         // the send never lands — is visible instead of hanging outside the old window.
         if (
           isViewingHistory(
-            queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(channelId)),
+            queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(variables.channelId)),
           )
         ) {
-          returnToLatestMessages(queryClient, channelId);
+          returnToLatestMessages(queryClient, variables.channelId);
         }
       },
       onSuccess: (message, variables) => {
-        const data = queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(channelId));
+        const queryKey = messagesQueryKey(variables.channelId);
+        const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+        // A POST ACK is always the current user's own message, so authorId is a reliable fallback
+        // when the auth query has not resolved yet (tests render SendProbe without waiting for me).
+        const currentUserId = me.data?.id ?? message.authorId;
         if (isViewingHistory(data)) {
-          returnToLatestMessages(queryClient, channelId);
+          returnToLatestMessages(queryClient, variables.channelId);
         } else {
-          applyMessage(queryClient, channelId, message);
+          applyMessage(queryClient, variables.channelId, message, currentUserId);
         }
-        confirmPendingChannelSend(channelId, message.clientMsgId);
-        clearSubmittedChannelDraft(channelId, variables.data.clientMsgId);
+        // The outgoing row is removed only once the canonical copy is visible in the committed
+        // query cache: either applyMessage inserted it, or the reset/refetch above will bring it
+        // and the post-commit effect in useChannelMessages will confirm it (UL-193).
+        const hasCanonical = queryClient
+          .getQueryData<ChannelMessagesData>(queryKey)
+          ?.pages.some((page) =>
+            page.messages.some((item) => item.clientMsgId === message.clientMsgId),
+          );
+        if (hasCanonical) {
+          confirmPendingChannelSend(variables.channelId, message.clientMsgId);
+        }
+        clearSubmittedChannelDraft(variables.channelId, variables.data.clientMsgId);
       },
       onError: (error, variables) => {
-        failPendingChannelSend(channelId, variables.data.clientMsgId, classifySendError(error));
+        failPendingChannelSend(
+          variables.channelId,
+          variables.data.clientMsgId,
+          classifySendError(error),
+        );
       },
     },
   });

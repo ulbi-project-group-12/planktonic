@@ -132,15 +132,17 @@ test('fails fast when the browser is offline and never delivers the message behi
   }
 });
 
-test('cancel while sending clears within a frame and the abandoned answer does not resurrect the message', async ({
+test('cancel before the server processes the POST clears within a frame and the abandoned answer does not resurrect the message', async ({
   page,
 }) => {
   const marker = `ul193-${randomUUID()}`;
   const followUp = `ul193-${randomUUID()}`;
 
-  // Hold POST answers so the send stays pending until the test releases them. The gate is
+  // Hold POST requests so the send stays pending until the test releases them. The gate is
   // released and the route removed in `finally`, so a failed assertion cannot leave a hanging
-  // handler behind.
+  // handler behind. This scenario covers cancellation before the server has processed the POST:
+  // the client aborts the request and removes the optimistic row, so the message must not
+  // reappear even if a late response arrives.
   let releasePosts: () => void = () => undefined;
   const held = new Promise<void>((resolve) => {
     releasePosts = resolve;

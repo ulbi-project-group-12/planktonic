@@ -6,9 +6,12 @@ import {
   buildFeedRows,
   classifySendError,
   confirmOutgoing,
+  dropOutgoingHistory,
   failOutgoing,
+  nextOutgoingHistory,
   removeOutgoing,
   sendAnnouncement,
+  type OutgoingHistory,
   type OutgoingMessage,
 } from './outgoing-messages';
 
@@ -152,11 +155,11 @@ describe('buildFeedRows', () => {
     expect(rows.map((row) => row.key)).toEqual(['msg-1', `unsent:${CLIENT_MSG_ID}`]);
   });
 
-  it('places earlier outgoing rows before later confirmed rows', () => {
+  it('keeps outgoing rows at the newest end even when their local time is earlier than confirmed rows', () => {
     const outgoing = [pending(CLIENT_MSG_ID, 'hi', 1)];
     const conf = [confirmedAt('msg-1', OTHER_ID, 2)];
     const rows = buildFeedRows(conf, outgoing);
-    expect(rows.map((row) => row.key)).toEqual([`unsent:${CLIENT_MSG_ID}`, 'msg-1']);
+    expect(rows.map((row) => row.key)).toEqual(['msg-1', `unsent:${CLIENT_MSG_ID}`]);
   });
 
   it('keeps outgoing rows in send order', () => {
@@ -195,6 +198,38 @@ describe('sendAnnouncement', () => {
     // The failure is applied to the already-confirmed state.
     expect(failOutgoing(next, CLIENT_MSG_ID, classifySendError(new ApiError(500, {})))).toBe(next);
     expect(sendAnnouncement(prev, next, confirmedMessages)).toEqual({ kind: 'sent' });
+  });
+});
+
+describe('nextOutgoingHistory', () => {
+  function history(prev: OutgoingMessage[] = [], missing: string[] = []): OutgoingHistory {
+    return { prev, missing: new Set(missing) };
+  }
+
+  it('keeps a missing row across intermediate renders and announces sent when canonical appears', () => {
+    const row = pending();
+    const first = nextOutgoingHistory(history([row]), [], []);
+    expect(first.next.prev).toHaveLength(1);
+    expect(first.next.missing.has(CLIENT_MSG_ID_LOWER)).toBe(true);
+    expect(first.announcement).toBeNull();
+
+    const second = nextOutgoingHistory(first.next, [], []);
+    expect(second.next.prev).toHaveLength(1);
+    expect(second.announcement).toBeNull();
+
+    const third = nextOutgoingHistory(second.next, [], [confirmed('msg-1', CLIENT_MSG_ID)]);
+    expect(third.next.prev).toHaveLength(0);
+    expect(third.next.missing.has(CLIENT_MSG_ID_LOWER)).toBe(false);
+    expect(third.announcement).toEqual({ kind: 'sent' });
+  });
+
+  it('does not announce sent for a row explicitly dropped before canonical appears', () => {
+    const row = pending();
+    const first = nextOutgoingHistory(history([row]), [], []);
+    const dropped = dropOutgoingHistory(first.next, CLIENT_MSG_ID);
+    const canonicalArrives = nextOutgoingHistory(dropped, [], [confirmed('msg-1', CLIENT_MSG_ID)]);
+    expect(canonicalArrives.next.prev).toHaveLength(0);
+    expect(canonicalArrives.announcement).toBeNull();
   });
 });
 

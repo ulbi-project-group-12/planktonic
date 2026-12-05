@@ -11,15 +11,18 @@ import { useMessageEditing } from '../model/message-editing';
 import {
   buildFeedRows,
   type FeedRow,
-  type OutgoingMessage,
   removeOutgoingMessage,
   returnToLatestMessages,
   type SendAnnouncement,
-  sendAnnouncement,
   useChannelMessages,
   useLiveChannelMessages,
   useSendMessage,
 } from '../model/messages';
+import {
+  dropOutgoingHistory,
+  nextOutgoingHistory,
+  type OutgoingHistory,
+} from '../model/outgoing-messages';
 import { usePendingChannelSends } from '../model/composer-drafts';
 import { MessageEditor } from './message-editor';
 
@@ -97,12 +100,13 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
   const tCommon = useTranslations('common.actions');
   const errorText = useApiErrorText();
   const queryClient = useQueryClient();
-  const messages = useChannelMessages(channelId);
-  useLiveChannelMessages(channelId);
+  const me = useAuthMe();
+  const currentUserId = me.data?.id;
+  const messages = useChannelMessages(channelId, currentUserId);
+  useLiveChannelMessages(channelId, currentUserId);
   const send = useSendMessage(channelId);
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
-  const me = useAuthMe();
   // The inline edit lives here, not in the editor: the virtual list unmounts rows scrolled out of
   // view and the feed may pass through its error state, and neither may lose the draft or the
   // outcome of a save. Switching channels leaves the draft behind.
@@ -165,19 +169,35 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
   );
 
   // Screen-reader announcements derived from outgoing changes, so a late failure after delivery
-  // is never announced and a confirmed failed row is announced as sent.
-  const prevOutgoingRef = useRef<readonly OutgoingMessage[]>([]);
-  const [announcement, setAnnouncement] = useState<{ value: SendAnnouncement | null; id: number }>({
-    value: null,
-    id: 0,
-  });
+  // is never announced and a confirmed failed row is announced as sent. The tracked history is
+  // scoped to the current channel and survives a transient disappearance from the backup store
+  // until the canonical message is confirmed or the row is explicitly dropped by the user.
+  const outgoingHistoryRef = useRef<OutgoingHistory>({ prev: [], missing: new Set() });
+  const announcementChannelRef = useRef(channelId);
+  const [announcement, setAnnouncement] = useState<{
+    value: SendAnnouncement | null;
+    id: number;
+    channelId: string;
+  }>({ value: null, id: 0, channelId });
   useEffect(() => {
-    const next = sendAnnouncement(prevOutgoingRef.current, pendingSends, confirmed);
-    if (next) {
-      setAnnouncement((current) => ({ value: next, id: current.id + 1 }));
+    // Switching channels starts a fresh outgoing history and clears stale announcements:
+    // A → B → A must not replay the old channel's status. Seed the history with the current
+    // pending rows so existing failed/pending rows do not look like new events.
+    if (announcementChannelRef.current !== channelId) {
+      announcementChannelRef.current = channelId;
+      outgoingHistoryRef.current = { prev: pendingSends, missing: new Set() };
+      setAnnouncement({ value: null, id: 0, channelId });
     }
-    prevOutgoingRef.current = pendingSends;
-  }, [pendingSends, confirmed]);
+    const { next, announcement: nextAnnouncement } = nextOutgoingHistory(
+      outgoingHistoryRef.current,
+      pendingSends,
+      confirmed,
+    );
+    if (nextAnnouncement) {
+      setAnnouncement((current) => ({ value: nextAnnouncement, id: current.id + 1, channelId }));
+    }
+    outgoingHistoryRef.current = next;
+  }, [pendingSends, confirmed, channelId]);
 
   const loadOlder = useCallback(() => {
     if (!hasNextPage || isFetching) return;
@@ -351,6 +371,10 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
             size="s"
             onClick={() => {
               removeOutgoingMessage(channelId, row.clientMsgId);
+              outgoingHistoryRef.current = dropOutgoingHistory(
+                outgoingHistoryRef.current,
+                row.clientMsgId,
+              );
             }}
           >
             {tCommon('cancel')}
@@ -394,6 +418,10 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
             size="s"
             onClick={() => {
               removeOutgoingMessage(channelId, row.clientMsgId);
+              outgoingHistoryRef.current = dropOutgoingHistory(
+                outgoingHistoryRef.current,
+                row.clientMsgId,
+              );
             }}
           >
             {t('dismiss')}
@@ -445,7 +473,7 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <p role="status" aria-label={t('sendStatus')} className="sr-only">
-        {announcement.value ? (
+        {announcement.value && announcement.channelId === channelId ? (
           <span key={announcement.id}>{announcementText(t, errorText, announcement.value)}</span>
         ) : null}
       </p>

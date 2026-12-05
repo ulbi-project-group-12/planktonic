@@ -6,6 +6,8 @@ import { useState } from 'react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { createQueryClient } from '@/shared/api';
+import { messagesQueryKey } from '../model/messages';
 import { resetComposerDrafts } from '../model/composer-drafts';
 import { MessageComposer } from './message-composer';
 
@@ -246,6 +248,55 @@ describe('MessageComposer', () => {
     expect(posts).toHaveLength(0);
   });
 
+  it('shows a sending indicator without blocking the button, so a new message can be sent while one is pending', async () => {
+    const posts: string[] = [];
+    let releasePost = () => {};
+    const postHeld = new Promise<void>((resolve) => {
+      releasePost = resolve;
+    });
+    server.use(
+      http.post(`*/api/channels/${CHANNEL_A}/messages`, async ({ request }) => {
+        const body = (await request.json()) as { body: string };
+        posts.push(body.body);
+        await postHeld;
+        return HttpResponse.json(
+          {
+            id: 'msg-1',
+            seq: '1',
+            channelId: CHANNEL_A,
+            authorId: 'user',
+            clientMsgId: 'id-1',
+            body: body.body,
+            createdAt: new Date().toISOString(),
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(CHANNEL_A));
+
+    const textarea = screen.getByLabelText('Message');
+    await user.type(textarea, 'First');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    // The button shows the sending state.
+    const sendButton = screen.getByRole('button', { name: 'Sending…' });
+    expect(sendButton).toHaveAttribute('data-loading', 'true');
+
+    // It becomes clickable again as soon as a new draft is typed, because loading no longer
+    // blocks the submit: the button is disabled only by sendDisabled.
+    await user.type(textarea, 'Second');
+    expect(sendButton).not.toBeDisabled();
+    await user.click(sendButton);
+
+    await waitFor(() => {
+      expect(posts).toEqual(['First', 'Second']);
+    });
+
+    releasePost();
+  });
+
   it('shows the character counter from 3200 and turns red past 4000', () => {
     renderWithApi(view(CHANNEL_A));
 
@@ -394,7 +445,15 @@ describe('MessageComposer', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(view(CHANNEL_A));
+    // The composer is tested in isolation, but useSendMessage only confirms a pending row once
+    // the canonical copy is visible in the feed cache (UL-193). Seed an empty page so the POST
+    // ACK is found and the row settles before the second send.
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(messagesQueryKey(CHANNEL_A), {
+      pages: [{ messages: [], hasMore: false }],
+      pageParams: [null],
+    });
+    renderWithApi(view(CHANNEL_A), { queryClient });
 
     const textarea = screen.getByLabelText('Message');
     fireEvent.change(textarea, { target: { value: 'Once' } });
