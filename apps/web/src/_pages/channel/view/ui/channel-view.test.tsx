@@ -122,6 +122,8 @@ describe('ChannelView', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Мария' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /members|settings/i })).not.toBeInTheDocument();
+    // A DM is fixed at creation (ADR-0002 §6): no leave, unlike a group.
+    expect(screen.queryByRole('button', { name: /leave/i })).not.toBeInTheDocument();
     const composer = screen.queryByRole('textbox');
     const notice = screen.queryByText(/no longer active in this workspace/);
     if (active) {

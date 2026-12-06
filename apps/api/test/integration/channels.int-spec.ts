@@ -28,6 +28,7 @@ import { ChannelsRepository } from '../../src/modules/channels/channels.reposito
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { PrismaService } from '../../src/core/prisma/prisma.service.js';
+import { AccessService } from '../../src/core/access/access.service.js';
 import { RealtimeService } from '../../src/modules/realtime/realtime.service.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
@@ -284,6 +285,23 @@ describe('leaving a group conversation (UL-475)', () => {
       publishToChannel.mockRestore();
     }
 
+    // The readers `publishToChannel` reads after the commit: every live session of the others,
+    // none of the leaver's (each request above signed in with a session of its own).
+    const sessionsOf = async (userId: string) =>
+      (await stand.prisma.session.findMany({ where: { userId }, select: { id: true } })).map(
+        ({ id }) => id,
+      );
+    const readers = await stand.apps[0]!.get(AccessService).listReaderSessionIds(channelId);
+    const leaverSessions = await sessionsOf(member.id);
+    expect(leaverSessions.length).toBeGreaterThan(0);
+    expect(readers.filter((id) => leaverSessions.includes(id))).toEqual([]);
+    const otherSessions = [
+      ...(await sessionsOf(DEFAULT_AUTHOR_ID)),
+      ...(await sessionsOf(wsMember.id)),
+    ];
+    expect(otherSessions.length).toBeGreaterThan(0);
+    expect([...readers].sort()).toEqual(otherSessions.sort());
+
     // The leaver no longer sees, reads or writes the group, and cannot leave it twice.
     const leaverList = await api(member.id, groups);
     expect(leaverList.status).toBe(200);
@@ -307,6 +325,14 @@ describe('leaving a group conversation (UL-475)', () => {
   it('answers 404 to non-participants, other workspaces and removed workspace members', async () => {
     const { member, wsMember, wsAdmin, outsider } = await setupProject();
     const channelId = await createGroup([member.id, wsMember.id]);
+    // A real second workspace the participant belongs to: its slug must not reach this group.
+    await stand.prisma.workspace.create({
+      data: {
+        slug: 'other-team',
+        name: 'Other team',
+        members: { create: [{ userId: member.id, role: WsRole.OWNER }] },
+      },
+    });
 
     expect((await leave(null, channelId)).status).toBe(401);
     for (const response of [

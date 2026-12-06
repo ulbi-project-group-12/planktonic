@@ -149,11 +149,12 @@ export function useUpdateChannelMemberRole(slug: string, channelId: string) {
 }
 
 /**
- * Leaves a PRIVATE channel (UL-463) or a group conversation (UL-475). A 404 means the caller is no longer in it (removed, or left
- * in another tab), which is the outcome they asked for: it counts as left. `onLeft` runs from the
- * mutation's own callbacks, not the per-call ones of `mutate`, so it still runs when the page
- * unmounted first: `channel:removed` can arrive before the POST answer and turn the open channel
- * into its "not found" state. The cache tidy-up is not awaited.
+ * Leaves a PRIVATE channel (UL-463) or a group conversation (UL-475). A 404 means the caller is
+ * no longer in it (removed, or left in another tab), which is the outcome they asked for: it
+ * counts as left. `onLeft` runs from the mutation's own callbacks, not the per-call ones of
+ * `mutate`, so it still runs when the page unmounted first: `channel:removed` can arrive before
+ * the POST answer and turn the open channel into its "not found" state. The cache tidy-up is not
+ * awaited.
  */
 export function useLeaveChannel({ onLeft }: { onLeft?: () => void } = {}) {
   const queryClient = useQueryClient();

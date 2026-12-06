@@ -967,20 +967,46 @@ function createChannelHandlers(
         });
       },
     ),
-    // Leaving a group (UL-475): the mock user's participation ends, like the api's
-    // `channel_members` row. A PRIVATE channel's leave falls through to the next handler.
+    // Leaving a PRIVATE channel (UL-463) or a group (UL-475), like the api: anything else, or a
+    // channel the mock user is not in, answers 404. A PRIVATE roster without a row yet means the
+    // mock user created the channel and is its admin. When the last admin leaves, the role goes
+    // to the earliest remaining member (ADR-0002 §6); the channel is archived when nobody stays.
     http.post<{ slug: string; channelId: string }>(
       '*/api/workspaces/:slug/channels/:channelId/leave',
       ({ params }) => {
-        if (!workspaces.get(params.slug)) return channelNotFound();
         const channel = channels.get(params.channelId);
-        if (channel?.workspaceSlug !== params.slug || channel.type !== 'GROUP') return undefined;
-        if (!othersInGroup(channel)) return channelNotFound();
-        channels.set(channel.id, {
-          ...channel,
-          groupMembers: channel.groupMembers?.filter(({ userId }) => userId !== currentUser.id),
-        });
-        saveMap(CHANNELS_KEY, channels);
+        if (!workspaces.get(params.slug) || channel?.workspaceSlug !== params.slug) {
+          return channelNotFound();
+        }
+        if (channel.type === 'GROUP') {
+          if (!othersInGroup(channel)) return channelNotFound();
+          channels.set(channel.id, {
+            ...channel,
+            groupMembers: channel.groupMembers?.filter(({ userId }) => userId !== currentUser.id),
+          });
+          saveMap(CHANNELS_KEY, channels);
+          return new HttpResponse(null, { status: 204 });
+        }
+        if (channel.type !== 'PRIVATE') return channelNotFound();
+        const roster = rosters.get(channel.id) ?? [
+          { userId: currentUser.id, name: currentUser.name, role: 'ADMIN' as const },
+        ];
+        const leaver = roster.find(({ userId }) => userId === currentUser.id);
+        if (!leaver) return channelNotFound();
+        const rest = roster.filter((member) => member !== leaver);
+        const [successor] = rest;
+        const handOver = leaver.role === 'ADMIN' && !rest.some(({ role }) => role === 'ADMIN');
+        rosters.set(
+          channel.id,
+          rest.map((member) =>
+            handOver && member === successor ? { ...member, role: 'ADMIN' as const } : member,
+          ),
+        );
+        saveMap(CHANNEL_ROSTERS_KEY, rosters);
+        if (handOver && !successor && channel.archivedAt === null) {
+          channels.set(channel.id, { ...channel, archivedAt: new Date().toISOString() });
+          saveMap(CHANNELS_KEY, channels);
+        }
         return new HttpResponse(null, { status: 204 });
       },
     ),
