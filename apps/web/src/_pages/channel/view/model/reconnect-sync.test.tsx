@@ -135,7 +135,7 @@ describe('reconnect catch-up integration (UL-186)', () => {
     await waitFor(() => {
       expect(getConnectionState()).toBe('connected');
     });
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(queryClient.getQueryState(channelListKey)?.isInvalidated).toBe(false);
 
     act(() => {
@@ -161,7 +161,7 @@ describe('reconnect catch-up integration (UL-186)', () => {
     await waitFor(() => {
       expect(getConnectionState()).toBe('connected');
     });
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
 
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(messagesQueryKey(CHANNEL))
       ?.pages[0];
@@ -170,7 +170,17 @@ describe('reconnect catch-up integration (UL-186)', () => {
     expect(new Set(seqs).size).toBe(seqs.length);
     expect(queryClient.getQueryState(channelListKey)?.isInvalidated).toBe(true);
 
+    // Opening a channel again on the live connection is not a reconnect: no syncing banner.
     unsubscribe();
+    const reopened = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+    expect(getConnectionState()).toBe('connected');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    await waitFor(() => {
+      expect(queryClient.getQueryState(messagesQueryKey(CHANNEL))?.isInvalidated).toBe(true);
+    });
+    expect(getConnectionState()).toBe('connected');
+
+    reopened();
     unsubscribeAccess();
   });
 });

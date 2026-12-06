@@ -24,6 +24,14 @@ describe('Alert', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('has no live-region role when the caller owns the live region', () => {
+    renderRu(<Alert role={null} title="Синхронизация…" />);
+
+    expect(document.querySelector('[data-slot="alert"]')).not.toHaveAttribute('role');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('renders description and action', async () => {
     const onClick = vi.fn();
     renderRu(

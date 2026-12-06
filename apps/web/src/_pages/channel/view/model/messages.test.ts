@@ -48,6 +48,7 @@ const connectionMocks = vi.hoisted(() => {
       };
     }),
     syncWith: vi.fn<(task: () => Promise<void>) => Promise<void>>(() => Promise.resolve()),
+    runCatchUp: vi.fn<(task: () => Promise<void>) => Promise<void>>(() => Promise.resolve()),
   };
 });
 
@@ -61,6 +62,7 @@ vi.mock('@/shared/api', async (importOriginal) => {
     ),
     registerCatchUp: connectionMocks.registerCatchUp,
     syncWith: connectionMocks.syncWith,
+    runCatchUp: connectionMocks.runCatchUp,
   };
 });
 
@@ -70,6 +72,7 @@ beforeEach(() => {
   connectionMocks.tasks.clear();
   connectionMocks.registerCatchUp.mockClear();
   connectionMocks.syncWith.mockClear();
+  connectionMocks.runCatchUp.mockClear();
 });
 
 /** Reads the backed-up outgoing rows of one channel through the same hook the feed uses. */
@@ -1945,6 +1948,166 @@ describe('catchUpChannelMessages', () => {
   });
 });
 
+describe('catchUpChannelMessages: first load, history mode, pages (UL-186 review)', () => {
+  type Feed = InfiniteData<
+    MessagesList200 & { offset?: number },
+    { beforeSeq: string; endOffset: number } | null
+  >;
+
+  /** A first load whose first answer is held (and stale), every later one answered at once. */
+  function heldFirstLoad() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reads = 0;
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, async () => {
+        reads += 1;
+        if (reads === 1) {
+          await gate;
+          return HttpResponse.json({ messages: [msg(1)], hasMore: false });
+        }
+        return HttpResponse.json({ messages: [msg(1), msg(2)], hasMore: false });
+      }),
+    );
+    return { release, reads: () => reads };
+  }
+
+  it('a reconnect cancels a first load in flight and reads again', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const first = heldFirstLoad();
+    let feed: ReturnType<typeof useChannelMessages> | undefined;
+    renderWithApi(
+      createElement(MessagesProbe, {
+        observe: (result: ReturnType<typeof useChannelMessages>) => {
+          feed = { ...result };
+        },
+      }),
+      { queryClient },
+    );
+    await waitFor(() => {
+      expect(first.reads()).toBe(1);
+    });
+
+    const done = catchUpChannelMessages(queryClient, CHANNEL);
+    first.release();
+    await done;
+
+    await waitFor(() => {
+      expect(feed?.data?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+    });
+    expect(first.reads()).toBe(2);
+  });
+
+  it('opening a channel on a live connection joins a first load in flight', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const first = heldFirstLoad();
+    renderWithApi(createElement(MessagesProbe), { queryClient });
+    await waitFor(() => {
+      expect(first.reads()).toBe(1);
+    });
+
+    const done = catchUpChannelMessages(queryClient, CHANNEL, 'join');
+    first.release();
+    await done;
+
+    expect(first.reads()).toBe(1);
+    expect(
+      queryClient.getQueryData<Feed>(queryKey())?.pages[0]?.messages.map((message) => message.seq),
+    ).toEqual(['1']);
+  });
+
+  it('leaves a reader in history mode alone', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const history: Feed = {
+      pages: [{ messages: [msg(1), msg(2)], hasMore: true }],
+      pageParams: [{ beforeSeq: '3', endOffset: 0 }],
+    };
+    queryClient.setQueryData(queryKey(), history);
+    const reads = vi.fn(() => HttpResponse.json({ messages: [msg(3)], hasMore: false }));
+    server.use(http.get(`*/api/channels/${CHANNEL}/messages`, reads));
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    expect(reads).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(queryKey())).toEqual(history);
+    expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(false);
+  });
+
+  it.each([
+    ['an append', false],
+    ['a reset', true],
+  ])('does not touch the window when history mode starts during %s', async (_kind, behind) => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1), msg(2)], hasMore: false }));
+    const history: Feed = {
+      pages: [{ messages: [msg(1)], hasMore: true }],
+      pageParams: [{ beforeSeq: '2', endOffset: 0 }],
+    };
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const afterSeq = new URL(request.url).searchParams.get('afterSeq');
+        if (afterSeq !== null) {
+          // The reader scrolls into history while the request runs.
+          queryClient.setQueryData(queryKey(), history);
+        }
+        return HttpResponse.json({ messages: [msg(3), msg(4)], hasMore: behind });
+      }),
+    );
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    expect(queryClient.getQueryData(queryKey())).toEqual(history);
+    expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(false);
+  });
+
+  it('dedups against every page after live events split the live page meanwhile', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const before: Feed = {
+      pages: [
+        { messages: [msg(4), msg(5, { version: 3, body: 'edited' })], hasMore: true, offset: 2 },
+        { messages: [msg(1), msg(2)], hasMore: false, offset: 0 },
+      ],
+      pageParams: [null, { beforeSeq: '4', endOffset: 2 }],
+    };
+    queryClient.setQueryData(queryKey(), before);
+    const split: Feed = {
+      pages: [
+        { messages: [msg(6)], hasMore: true, offset: 4 },
+        { messages: [msg(4), msg(5, { version: 3, body: 'edited' })], hasMore: true, offset: 2 },
+        { messages: [msg(1), msg(2)], hasMore: false, offset: 0 },
+      ],
+      pageParams: [null, { beforeSeq: '6', endOffset: 4 }, { beforeSeq: '4', endOffset: 2 }],
+    };
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const afterSeq = new URL(request.url).searchParams.get('afterSeq');
+        if (afterSeq === '2') {
+          queryClient.setQueryData(queryKey(), split);
+          return HttpResponse.json({
+            messages: [msg(3), msg(4, { version: 2, body: 'v2' }), msg(5), msg(6)],
+            hasMore: false,
+          });
+        }
+        // The refetch after the merge: keep the server out of the picture.
+        return new Promise<never>(() => undefined);
+      }),
+    );
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    const data = queryClient.getQueryData<Feed>(queryKey());
+    const pageSeqs = data?.pages.map((page) => page.messages.map((message) => message.seq));
+    expect(pageSeqs).toEqual([['6'], ['4', '5'], ['1', '2', '3']]);
+    expect(data?.pageParams).toEqual(split.pageParams);
+    const all = data?.pages.flatMap((page) => page.messages) ?? [];
+    expect(all.find((message) => message.seq === '4')?.version).toBe(2);
+    // The cached copy of 5 is newer than the one the catch-up read.
+    expect(all.find((message) => message.seq === '5')?.body).toBe('edited');
+  });
+});
+
 describe('subscribeToChannelMessages', () => {
   it('subscribes once, handles the event, and removes only its own listeners', () => {
     const queryClient = createQueryClient({ retry: false });
@@ -2015,7 +2178,7 @@ describe('subscribeToChannelMessages', () => {
     unsubscribe();
   });
 
-  it('registers one catch-up while subscribed and starts it on a connected socket', () => {
+  it('registers one catch-up while subscribed and starts it quietly on a connected socket', () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
     const { socket } = fakeSocket(true);
@@ -2024,7 +2187,9 @@ describe('subscribeToChannelMessages', () => {
 
     expect(connectionMocks.registerCatchUp).toHaveBeenCalledTimes(1);
     expect(connectionMocks.tasks.size).toBe(1);
-    expect(connectionMocks.syncWith).toHaveBeenCalledTimes(1);
+    // Opening a channel is not a reconnect: no `syncWith`, so no syncing banner.
+    expect(connectionMocks.runCatchUp).toHaveBeenCalledTimes(1);
+    expect(connectionMocks.syncWith).not.toHaveBeenCalled();
     expect(socket.on).not.toHaveBeenCalledWith('connect', expect.any(Function));
 
     unsubscribe();

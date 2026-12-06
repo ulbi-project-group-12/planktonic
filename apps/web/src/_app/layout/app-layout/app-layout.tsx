@@ -1,7 +1,8 @@
 'use client';
-import { ConnectionBanner } from '@/features/connection-status';
+
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
+import { ConnectionBanner } from '@/features/connection-status';
 import { routes } from '@/shared/config';
 import { AppHeader } from '@/widgets/app-header';
 import { AppSidebar, MobileNavDrawer } from '@/widgets/app-sidebar';
@@ -56,10 +57,14 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
             <MobileNavDrawer open={isMobileNavOpen} onOpenChange={setIsMobileNavOpen} />
           </>
         ) : null}
-        {/* Every page renders its own <main>, so the wrapper must not be a second one. */}
-        <div className="min-w-0 flex-1">
-          <ConnectionBanner className="sticky top-0 z-10" />
-          {children}
+        {/* The banner and the page share the column's height: the page scrolls below the banner,
+            and a full-height page (the chat) fills what the banner leaves (`h-full`). Every page
+            renders its own <main>, so the wrappers must not be a second one. */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <ConnectionBanner className="shrink-0" />
+          <div data-slot="app-content" className="min-h-0 flex-1 overflow-auto">
+            {children}
+          </div>
         </div>
       </div>
     </div>

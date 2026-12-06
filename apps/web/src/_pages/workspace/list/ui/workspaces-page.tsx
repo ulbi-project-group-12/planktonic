@@ -51,7 +51,7 @@ export function WorkspacesPage() {
 
   if (workspaces.length === 0) {
     return (
-      <main className="mx-auto flex min-h-[calc(100svh-4rem)] max-w-2xl flex-col items-center justify-center gap-4 p-8 text-center">
+      <main className="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center gap-4 p-8 text-center">
         <Typography as="h1" size="h3">
           {t('emptyTitle')}
         </Typography>

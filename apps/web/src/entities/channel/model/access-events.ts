@@ -17,8 +17,8 @@ import {
   getChannelListMembersQueryKey,
   getSocket,
   registerCatchUp,
+  runCatchUp,
   sessionStore,
-  syncWith,
 } from '@/shared/api';
 
 const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
@@ -219,36 +219,55 @@ function invalidateChannelAccessQueries(
  * catches up the channel lists, the DM and group details and any channel detail whose first load
  * is still in flight as well. The connection transport runs that catch-up and owns the `syncing`
  * state; an open channel the user lost refetches on its own when its feed reconnects.
+ *
+ * An event that arrives while a catch-up runs cancels the catch-up's in-flight refetch of the
+ * same query (it may have read before the change) and starts its own. The catch-up's promise then
+ * settles before the replacement has: so the replacement joins the catch-up bookkeeping
+ * (`runCatchUp`), and `syncing` lasts until the refreshed data is in.
+ *
+ * Subscribing on a live connection (a remount) runs the catch-up at once but quietly
+ * (`runCatchUp`): it is not a reconnect, so it does not show the syncing banner.
  */
 export function subscribeToChannelAccess(
   queryClient: QueryClient,
   socket: Pick<AppSocket, 'on' | 'off'> & Partial<Pick<AppSocket, 'connected'>>,
 ): () => void {
   let missedEvents = false;
-  const onRemoved = (payload: unknown) => {
-    void applyChannelRemoved(queryClient, payload);
+  // Catch-ups of this subscription (and the event refetches that joined them) not yet settled.
+  let catchingUp = 0;
+  const counted = async (task: () => Promise<void>) => {
+    catchingUp += 1;
+    try {
+      await task();
+    } finally {
+      catchingUp -= 1;
+    }
   };
-  const onDirectMessagesChanged = (payload: unknown) => {
-    void applyDirectMessagesChanged(queryClient, payload);
-  };
-  const onChannelChanged = (payload: unknown) => {
-    void applyChannelChanged(queryClient, payload);
-  };
+  const handle =
+    (apply: (queryClient: QueryClient, payload: unknown) => Promise<void>) =>
+    (payload: unknown) => {
+      const refetch = () => apply(queryClient, payload);
+      void (catchingUp > 0 ? runCatchUp(() => counted(refetch)) : refetch());
+    };
+  const onRemoved = handle(applyChannelRemoved);
+  const onDirectMessagesChanged = handle(applyDirectMessagesChanged);
+  const onChannelChanged = handle(applyChannelChanged);
   const onDisconnect = () => {
     missedEvents = true;
   };
-  const catchUpTask = () => {
-    const refetchProjects = missedEvents;
-    missedEvents = false;
-    return invalidateChannelAccessQueries(queryClient, refetchProjects);
-  };
+  const catchUpTask = () =>
+    counted(() => {
+      const refetchProjects = missedEvents;
+      missedEvents = false;
+      return invalidateChannelAccessQueries(queryClient, refetchProjects);
+    });
   const unregisterCatchUp = registerCatchUp(catchUpTask);
 
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
   socket.on(CHANNEL_CHANGED_EVENT, onChannelChanged);
   socket.on('disconnect', onDisconnect);
-  if (socket.connected) void syncWith(catchUpTask);
+  if (socket.connected) void runCatchUp(catchUpTask);
 
   return () => {
     unregisterCatchUp();

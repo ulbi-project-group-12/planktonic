@@ -187,6 +187,16 @@ export function syncWith(task: CatchUpTask): Promise<void> {
   return track(task);
 }
 
+/**
+ * Runs a catch-up without moving the state: a channel opened on a live connection reads what it
+ * missed while it was closed, which is not a reconnect, so the tab stays `connected` (no banner).
+ * The task still counts as a running catch-up: a `syncing` shown meanwhile (a reconnect, a seq
+ * gap) lasts until it settles too. Resolves when it settles; never rejects.
+ */
+export function runCatchUp(task: CatchUpTask): Promise<void> {
+  return track(task);
+}
+
 /** Test-only: back to the initial state, no catch-ups. Not exported from `@/shared/api`. */
 export function resetConnectionStore(): void {
   catchUps.clear();

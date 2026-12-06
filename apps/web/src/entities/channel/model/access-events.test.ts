@@ -33,6 +33,8 @@ const connectionMocks = vi.hoisted(() => {
       };
     }),
     syncWith: vi.fn<(task: () => Promise<void>) => Promise<void>>(() => Promise.resolve()),
+    // Runs the task like the transport does; only the state bookkeeping is left out.
+    runCatchUp: vi.fn<(task: () => Promise<void>) => Promise<void>>((task) => task()),
   };
 });
 
@@ -42,6 +44,7 @@ vi.mock('@/shared/api', async (importOriginal) => {
     ...original,
     registerCatchUp: connectionMocks.registerCatchUp,
     syncWith: connectionMocks.syncWith,
+    runCatchUp: connectionMocks.runCatchUp,
   };
 });
 
@@ -49,6 +52,7 @@ beforeEach(() => {
   connectionMocks.tasks.clear();
   connectionMocks.registerCatchUp.mockClear();
   connectionMocks.syncWith.mockClear();
+  connectionMocks.runCatchUp.mockClear();
 });
 
 const LOST = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
@@ -366,5 +370,66 @@ describe('subscribeToChannelAccess', () => {
     // Only the lists: the feeds refetch on their own connect.
     expect(queryClient.getQueryState(keys.keptFeed)?.isInvalidated).toBe(false);
     unsubscribe();
+  });
+  it('runs the catch-up quietly when it subscribes on a live connection', async () => {
+    const { socket } = fakeSocket();
+    (socket as { connected: boolean }).connected = true;
+    const { queryClient, keys } = seeded();
+
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    // Not a reconnect: no `syncWith`, so no syncing banner.
+    expect(connectionMocks.runCatchUp).toHaveBeenCalledTimes(1);
+    expect(connectionMocks.syncWith).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(keys.directMessages)?.isInvalidated).toBe(true);
+    });
+    unsubscribe();
+  });
+
+  it('keeps a direct-messages:changed refetch during a catch-up in the sync bookkeeping', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const directMessages = getChannelListDirectMessagesQueryKey('team');
+    const list = observeDetail(queryClient, directMessages, []);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit('disconnect');
+    let caughtUp = false;
+    const catchUp = runRegisteredCatchUp().then(() => {
+      caughtUp = true;
+    });
+    await vi.waitFor(() => {
+      expect(list.answers).toHaveLength(1);
+    });
+
+    // The change lands while the catch-up's read is in flight: that read is cancelled.
+    emit(DIRECT_MESSAGES_CHANGED_EVENT, { workspaceSlug: 'team', channelId: DM });
+    expect(connectionMocks.runCatchUp).toHaveBeenCalledTimes(1);
+    const replacement = connectionMocks.runCatchUp.mock.results[0]?.value as Promise<void>;
+    let replaced = false;
+    void replacement.then(() => {
+      replaced = true;
+    });
+    await vi.waitFor(() => {
+      expect(list.answers).toHaveLength(2);
+    });
+    await catchUp;
+    expect(caughtUp).toBe(true);
+    // The catch-up settled with the cancelled read; the replacement is still counted.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(replaced).toBe(false);
+
+    const fresh = [{ channelId: DM, peer: { userId: KEPT, name: 'Мария', active: true } }];
+    list.answers[1]!(fresh);
+    await replacement;
+    expect(queryClient.getQueryData(directMessages)).toEqual(fresh);
+
+    // Outside a catch-up an event refetches on its own.
+    emit(DIRECT_MESSAGES_CHANGED_EVENT, { workspaceSlug: 'team', channelId: DM });
+    expect(connectionMocks.runCatchUp).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    list.stop();
   });
 });

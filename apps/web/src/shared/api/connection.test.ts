@@ -9,6 +9,7 @@ import {
   refusalOf,
   registerCatchUp,
   resetConnectionStore,
+  runCatchUp,
   syncWith,
   useConnectionStore,
   type ConnectionEvent,
@@ -459,5 +460,38 @@ describe('catch-up and syncing (UL-130)', () => {
       await done;
       expect(getConnectionState()).toBe(state);
     }
+  });
+  it('runCatchUp on a live connection keeps it connected while the task runs', async () => {
+    const { socket, asSocket } = fakeSocket();
+    unbind = bindConnectionListeners(asSocket);
+    socket.fire('connect');
+    const held = deferred();
+
+    const done = runCatchUp(() => held.promise);
+    expect(getConnectionState()).toBe('connected');
+    held.resolve();
+    await done;
+    expect(getConnectionState()).toBe('connected');
+  });
+
+  it('a running runCatchUp keeps a reconnect in syncing until it settles too', async () => {
+    const { socket, asSocket } = fakeSocket();
+    unbind = bindConnectionListeners(asSocket);
+    socket.fire('connect');
+    const quiet = deferred();
+    const quietDone = runCatchUp(() => quiet.promise);
+
+    socket.fire('disconnect', 'transport close');
+    const off = registerCatchUp(() => Promise.resolve());
+    socket.fire('connect');
+    expect(getConnectionState()).toBe('syncing');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getConnectionState()).toBe('syncing');
+
+    quiet.resolve();
+    await quietDone;
+    expect(getConnectionState()).toBe('connected');
+    off();
   });
 });

@@ -10,6 +10,7 @@ import {
   catchUp,
   isSeqGap,
   isStaleCopy,
+  maxSeq,
   MESSAGE_NEW_EVENT,
   mergeMessages,
   MessageNewEvent,
@@ -19,6 +20,7 @@ import {
 } from '@app/contracts';
 import {
   registerCatchUp,
+  runCatchUp,
   syncWith,
   type AppSocket,
   getApiErrorCode,
@@ -302,23 +304,101 @@ function preserveLiveTail(
 }
 
 /**
+ * Puts catch-up messages into the pages they belong to. A message the cache already holds, on
+ * any page, is merged into that page: live events may have split the live page into history
+ * pages while the request ran, so checking the live page alone would add a second copy. The
+ * newer copy wins (`mergeMessages`, `isStaleCopy`). A message the cache does not hold goes to
+ * the newest page whose oldest message is not newer than it, so page boundaries and cursors stay.
+ */
+function mergeIntoPages(
+  data: ChannelMessagesData,
+  incoming: readonly MessageResponse[],
+): ChannelMessagesData {
+  const [live, ...history] = data.pages;
+  if (!live || incoming.length === 0) return data;
+  const pageById = new Map<string, number>();
+  const pageByClientKey = new Map<string, number>();
+  const clientKey = (message: MessageResponse) => `${message.authorId}\0${message.clientMsgId}`;
+  data.pages.forEach((page, index) => {
+    for (const message of page.messages) {
+      pageById.set(message.id, index);
+      pageByClientKey.set(clientKey(message), index);
+    }
+  });
+  const newestCached = maxSeq(data.pages.flatMap((page) => page.messages));
+  const homeOf = (message: MessageResponse) => {
+    const known = pageById.get(message.id) ?? pageByClientKey.get(clientKey(message));
+    if (known !== undefined) return known;
+    const seq = BigInt(message.seq);
+    const index = data.pages.findIndex((page, pageIndex) => {
+      const oldest = page.messages[0];
+      // An empty live page takes what is newer than every cached message.
+      if (oldest === undefined) {
+        return pageIndex === 0 && (newestCached === null || seq > BigInt(newestCached));
+      }
+      return BigInt(oldest.seq) <= seq;
+    });
+    return index === -1 ? 0 : index;
+  };
+  const buckets = data.pages.map((): MessageResponse[] => []);
+  for (const message of incoming) buckets[homeOf(message)]?.push(message);
+
+  const keepBoundary = history.length > 0;
+  const pages = data.pages.map((page, index) => {
+    const added = buckets[index] ?? [];
+    if (added.length === 0) return page;
+    const merged = mergeMessages(page.messages, added);
+    if (index > 0) return { ...page, messages: [...merged] };
+    return {
+      ...page,
+      messages: keepBoundary ? [...merged] : merged.slice(-CHANNEL_MESSAGES_LIMIT),
+      hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
+    };
+  });
+  return boundLivePage({ ...data, pages });
+}
+
+/**
+ * How a catch-up treats a first load that is still in flight (no cached page yet):
+ * - `restart` (a reconnect, a seq gap): the load may have read the channel before the missed
+ *   messages, so it is cancelled and sent again;
+ * - `join` (a channel opened on a live connection): nothing was missed since the load started,
+ *   so the in-flight load is joined, not repeated.
+ */
+export type FirstLoadPolicy = 'restart' | 'join';
+
+/**
  * Brings one channel's cached feed up to date after a reconnect or a seq gap (STACK §4.4).
- * The request is seq-based so a hole older than the newest page can still be filled. Appended
- * messages go through `mergeMessages`: a live copy that arrived meanwhile is the same row, not
- * a duplicate. A reset drops the loaded window and lets the active query load the latest page.
+ * The request is seq-based so a hole older than the newest page can still be filled. Messages go
+ * into the cached pages through `mergeIntoPages`: a copy that arrived meanwhile, on any page, is
+ * the same row, not a duplicate. A reset drops the loaded window and lets the active query load
+ * the latest page. While the reader is in history mode (the live page was evicted) nothing is
+ * touched, before or after the request: the window stays theirs, and returning to the latest
+ * messages reads the newest page anyway.
  */
 export async function catchUpChannelMessages(
   queryClient: QueryClient,
   channelId: string,
+  firstLoad: FirstLoadPolicy = 'restart',
 ): Promise<void> {
   const queryKey = messagesQueryKey(channelId);
   const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
   if (!data) {
-    await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+    if (firstLoad === 'join') {
+      await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+      return;
+    }
+    // An invalidation would join the in-flight first load, which may have read the channel
+    // before the missed messages: cancel it so the read starts now.
+    await queryClient.cancelQueries({ queryKey });
+    await queryClient.invalidateQueries({ queryKey });
     return;
   }
+  if (isViewingHistory(data)) return;
   const confirmed = data.pages.toReversed().flatMap((page) => page.messages);
   const result = await catchUp(confirmed, (query) => messagesList(channelId, query));
+  // The reader may have scrolled into history while the request ran.
+  if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
 
   if (result.kind === 'reset') {
     await queryClient.resetQueries({ queryKey, exact: true });
@@ -326,24 +406,9 @@ export async function catchUpChannelMessages(
   }
 
   if (result.messages.length > 0) {
-    queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
-      if (!current) return current;
-      const [live, ...history] = current.pages;
-      if (!live) return current;
-      const keepBoundary = history.length > 0;
-      const merged = mergeMessages(live.messages, result.messages);
-      return boundLivePage({
-        ...current,
-        pages: [
-          {
-            ...live,
-            messages: keepBoundary ? [...merged] : merged.slice(-CHANNEL_MESSAGES_LIMIT),
-            hasMore: live.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
-          },
-          ...history,
-        ],
-      });
-    });
+    queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
+      current && !isViewingHistory(current) ? mergeIntoPages(current, result.messages) : current,
+    );
   }
 
   await queryClient.invalidateQueries({ queryKey });
@@ -364,9 +429,9 @@ function refetchMessages(queryClient: QueryClient, channelId: string): void {
     .then(() => queryClient.invalidateQueries({ queryKey }));
 }
 
-/** Runs this channel's catch-up through the transport's `syncing` bookkeeping. */
+/** Runs this channel's catch-up through the transport's `syncing` bookkeeping (a seq gap). */
 function syncChannelCatchUp(queryClient: QueryClient, channelId: string): void {
-  void syncWith(() => catchUpChannelMessages(queryClient, channelId));
+  void syncWith(() => catchUpChannelMessages(queryClient, channelId, 'restart'));
 }
 
 /** Whether the cache contains the exact canonical message (id, authorId and clientMsgId). */
@@ -492,10 +557,13 @@ export function applyMessageNewEvent(
 /**
  * One subscription for the open channel. It adds the message listener and registers this
  * channel's catch-up: the connection transport runs it on every `connect` and keeps the tab in
- * `syncing` until it settles. When the socket is already connected (a remount), the catch-up
- * starts at once through `syncWith`. While the socket is down, opening the channel still reads
- * the newest page again because events of a closed channel are not delivered. Unmounting removes
- * only this channel's listener and catch-up registration; the session socket stays open.
+ * `syncing` until it settles. A first load in flight at that moment is read again (`restart`).
+ * When the socket is already connected (a remount, a channel switch), events of the channel
+ * were not delivered while it was closed, so the catch-up runs at once, but quietly
+ * (`runCatchUp`): opening a channel is not a reconnect and must not show the syncing banner. It
+ * joins a first load in flight. While the socket is down, opening the channel still reads the
+ * newest page again. Unmounting removes only this channel's listener and catch-up registration;
+ * the session socket stays open.
  */
 export function subscribeToChannelMessages(
   channelId: string,
@@ -506,8 +574,9 @@ export function subscribeToChannelMessages(
   const onMessage = (payload: unknown) => {
     applyMessageNewEvent(queryClient, channelId, payload, currentUserId);
   };
-  const catchUpTask = () => catchUpChannelMessages(queryClient, channelId);
-  const unregisterCatchUp = registerCatchUp(catchUpTask);
+  const unregisterCatchUp = registerCatchUp(() =>
+    catchUpChannelMessages(queryClient, channelId, 'restart'),
+  );
 
   socket.on(MESSAGE_NEW_EVENT, onMessage);
 
@@ -515,7 +584,7 @@ export function subscribeToChannelMessages(
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
     returnToLatestMessages(queryClient, channelId);
   } else if (socket.connected) {
-    void syncWith(catchUpTask);
+    void runCatchUp(() => catchUpChannelMessages(queryClient, channelId, 'join'));
   } else {
     void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
   }

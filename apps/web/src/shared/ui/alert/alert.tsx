@@ -62,8 +62,11 @@ interface AlertProps {
   closable?: boolean;
   onClose?: () => void;
   className?: string;
-  /** Live-region semantics: assertive alert by default, polite status for ongoing state. */
-  role?: 'alert' | 'status';
+  /**
+   * Live-region semantics: assertive alert by default, polite status for ongoing state, `null`
+   * for none (the caller owns a live region that stays mounted around the alert).
+   */
+  role?: 'alert' | 'status' | null;
 }
 
 /** Alert per the "Atoms — alerts" mockup: icon + title (+ text, action, cross). */
@@ -85,7 +88,7 @@ function Alert({
     <div
       data-slot="alert"
       data-palette={palette}
-      role={role}
+      role={role ?? undefined}
       className={cn('flex items-start gap-3 rounded-xl border p-4', box, className)}
     >
       <Icon className={cn('mt-0.5 size-5 shrink-0', titleColor)} />

@@ -14,8 +14,7 @@ interface ProjectOverviewProps {
   projectKey: string;
 }
 
-const columnClass =
-  'mx-auto flex min-h-[calc(100svh-4rem)] w-full max-w-2xl flex-col justify-center gap-4 p-8';
+const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
 
 /**
  * Project page (UL-219): name, key and description inside the workspace shell — the
