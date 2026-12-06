@@ -24,12 +24,17 @@ async function fetchJson<T>(url: string): Promise<T> {
 }
 
 /**
- * The newest link for `path` the letter to `email` carries, polled until it arrives: the api
- * sends after committing the registration, so the letter is not in the box synchronously. The
- * token is in the fragment of the link, exactly as the browser would receive it.
+ * The first value `extract` finds in the letters to `email`, newest letter first, polled until one
+ * arrives: the api sends after answering (sign-in) or after committing (registration), so the
+ * letter is not in the box synchronously. The poll has an explicit timeout instead of a fixed
+ * sleep, so a fast letter is read at once and a lost one fails in 15 s.
  */
-async function latestLinkOf(email: string, path: string): Promise<string> {
-  let href: string | undefined;
+async function latestOf(
+  email: string,
+  what: string,
+  extract: (letter: MailpitMessage) => string | undefined,
+): Promise<string> {
+  let found: string | undefined;
   await expect
     .poll(
       async () => {
@@ -42,20 +47,33 @@ async function latestLinkOf(email: string, path: string): Promise<string> {
         // Mailpit lists the newest letter first, and a resend supersedes the older links.
         for (const summary of summaries) {
           const letter = await fetchJson<MailpitMessage>(`${apiUrl}/api/v1/message/${summary.ID}`);
-          const pattern = new RegExp(`https?:\\/\\/[^\\s"'<>]+${path}#[A-Za-z0-9_-]{43}`);
-          const match = pattern.exec(letter.HTML);
-          if (match) {
-            href = match[0];
-            return true;
-          }
+          found = extract(letter);
+          if (found !== undefined) return true;
         }
         return false;
       },
-      { timeout: 15_000, intervals: [500, 1_000, 2_000] },
+      {
+        message: `${what} for ${email} in Mailpit`,
+        timeout: 15_000,
+        intervals: [500, 1_000, 2_000],
+      },
     )
     .toBe(true);
-  if (!href) throw new Error(`No ${path} letter for ${email} in Mailpit`);
-  return href;
+  if (found === undefined) throw new Error(`No ${what} for ${email} in Mailpit`);
+  return found;
+}
+
+function linkPattern(path: string): RegExp {
+  return new RegExp(`https?:\\/\\/[^\\s"'<>]+${path}#[A-Za-z0-9_-]{43}`);
+}
+
+/**
+ * The newest link for `path` the letter to `email` carries. The token is in the fragment of the
+ * link, exactly as the browser would receive it.
+ */
+async function latestLinkOf(email: string, path: string): Promise<string> {
+  const pattern = linkPattern(path);
+  return latestOf(email, `a ${path} letter`, (letter) => pattern.exec(letter.HTML)?.[0]);
 }
 
 /** The newest verification link sent to `email`, as a path with its secret hash fragment. */
@@ -66,4 +84,16 @@ export async function verificationLinkOf(email: string): Promise<string> {
 /** The newest passwordless sign-in link sent to `email`, as a path with its secret hash fragment. */
 export async function signInLinkOf(email: string): Promise<string> {
   return latestLinkOf(email, '/login/link');
+}
+
+/**
+ * The 6-digit code of the newest passwordless sign-in letter to `email`. The plain-text part has
+ * the code on a line of its own; only a letter that also carries a sign-in link counts, so the
+ * registration letter to the same address is never mistaken for it.
+ */
+export async function signInCodeOf(email: string): Promise<string> {
+  const link = linkPattern('/login/link');
+  return latestOf(email, 'a sign-in code letter', (letter) =>
+    link.test(letter.Text) ? /^\s*(\d{6})\s*$/m.exec(letter.Text)?.[1] : undefined,
+  );
 }
