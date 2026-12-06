@@ -6,21 +6,23 @@ with `--stills` gives a still per step and before every click, and `guide.mjs` t
 click-through HTML page. UL-135 made it for the phase 2 realtime prototype; later walks add their
 own scenario and script and reuse the recorder, the assembly and the guide builder.
 
-| Walk (`--walk`)       | What it shows                                                                                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prototype` (default) | UL-135: `/prototype` in two windows on two api replicas, offline, catch-up, Retry                                                                          |
-| `onboarding`          | Landing → registration → login → create a workspace → invite by link → the guest joins → the used link → projects → a reload → profile. Real api, no mocks |
+| Walk (`--walk`)       | What it shows                                                                                                                                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prototype` (default) | UL-135: `/prototype` in two windows on two api replicas, offline, catch-up, Retry                                                                                                                                    |
+| `onboarding`          | Landing → registration → login → create a workspace → invite by link → the guest joins → the used link → projects → a reload → profile. Real api, no mocks                                                           |
+| `week-2026-12-06`     | Weekly status video: an opening card with the week's numbers, a new channel, Markdown toolbar, send status, edit, delete, failed send + Retry, direct and group conversations, the GitHub button, cards for the rest |
 
-| File                      | What it does                                                                                                           |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `stand.sh`                | Starts the stack (web, two api replicas, Traefik) under its own compose project and ports, seeds, resets, tears down   |
-| `compose.demo.yaml`       | Compose override: Traefik only routes to this project; the api makes no outside calls                                  |
-| `walk.mjs`                | The recorder: the browser windows, layouts, recording, cutting the waits, assembly with ffmpeg; the prototype scenario |
-| `beats.mjs`               | The prototype's script: beats in order, the on-screen captions (Russian), the click-through steps                      |
-| `beats-onboarding.mjs`    | The onboarding script: beats, captions, the people on screen, the closing card, the click-through steps                |
-| `scenario-onboarding.mjs` | The onboarding scenario: what is clicked and typed, and the checks behind every caption                                |
-| `guide.mjs`               | The click-through page from the stills                                                                                 |
-| `cdp.mjs`                 | A minimal Chrome DevTools Protocol client on Node's built-in WebSocket                                                 |
+| File                                                        | What it does                                                                                                           |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `stand.sh`                                                  | Starts the stack (web, two api replicas, Traefik) under its own compose project and ports, seeds, resets, tears down   |
+| `compose.demo.yaml`                                         | Compose override: Traefik only routes to this project; the api makes no outside calls                                  |
+| `walk.mjs`                                                  | The recorder: the browser windows, layouts, recording, cutting the waits, assembly with ffmpeg; the prototype scenario |
+| `beats.mjs`                                                 | The prototype's script: beats in order, the on-screen captions (Russian), the click-through steps                      |
+| `beats-onboarding.mjs`                                      | The onboarding script: beats, captions, the people on screen, the closing card, the click-through steps                |
+| `scenario-onboarding.mjs`                                   | The onboarding scenario: what is clicked and typed, and the checks behind every caption                                |
+| `beats-week-2026-12-06.mjs`, `scenario-week-2026-12-06.mjs` | The weekly video of 30.11–06.12.2026: script with its cards, and the scenario (stand set up through the api)           |
+| `guide.mjs`                                                 | The click-through page from the stills                                                                                 |
+| `cdp.mjs`                                                   | A minimal Chrome DevTools Protocol client on Node's built-in WebSocket                                                 |
 
 There is no npm dependency: Chrome is driven over the DevTools protocol directly, so the walk adds
 nothing to the lockfile. It needs Google Chrome (`CHROME_PATH` to point at another Chrome or
@@ -140,7 +142,9 @@ folder.
 ## Another walk
 
 Write its script in a `beats-<name>.mjs` (`BEATS`, `CAPTIONS`, `GUIDE`, and optionally `LABELS` for
-the window labels, `POSTER` for the poster's beat, `CARD` for a closing text card) and its scenario
+the window labels, `POSTER` for the poster's beat, `CARD` for a closing text card, `CARDS` for text
+cards a scenario shows mid-walk with `w.showCard(key)` until its next `setLayout`; a card shown
+before the first beat opens the video, and a card may carry `stats`, a row of big numbers) and its scenario
 in a `scenario-<name>.mjs` that exports `scenario(w)` and optionally `layout` (the first layout),
 `chromeEnv` and `prepare({ cdp, a, b, base, log })`, which runs before the recording starts. Then
 `--walk <name>` plays it. Keep to the rules above: only test data on screen, offline by page

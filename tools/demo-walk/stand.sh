@@ -10,7 +10,7 @@
 #   tools/demo-walk/stand.sh down       stop, remove the volumes and the stand's images
 #
 # Override the project or ports with DEMO_PROJECT / DEMO_PG_PORT / DEMO_REDIS_PORT / DEMO_S3_PORT /
-# DEMO_TRAEFIK_PORT. The walk's --base must match: http://127.0.0.1:$DEMO_TRAEFIK_PORT.
+# DEMO_TRAEFIK_PORT / DEMO_MAILPIT_SMTP_PORT / DEMO_MAILPIT_UI_PORT. The walk's --base must match: http://127.0.0.1:$DEMO_TRAEFIK_PORT.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -21,6 +21,9 @@ export POSTGRES_PORT="${DEMO_PG_PORT:-55190}"
 export REDIS_PORT="${DEMO_REDIS_PORT:-56190}"
 export S3_PORT="${DEMO_S3_PORT:-58190}"
 export TRAEFIK_PORT="${DEMO_TRAEFIK_PORT:-58290}"
+# Mailpit (the api's letters since UL-458) on its own ports too: the defaults clash with a dev stack.
+export MAILPIT_SMTP_PORT="${DEMO_MAILPIT_SMTP_PORT:-51190}"
+export MAILPIT_UI_PORT="${DEMO_MAILPIT_UI_PORT:-58390}"
 COMPOSE=(docker compose -f compose.yaml -f tools/demo-walk/compose.demo.yaml --profile realtime)
 # Compose reads the same variables, so the stand and every command here use one database.
 export POSTGRES_USER="${POSTGRES_USER:-app}"

@@ -2,13 +2,14 @@
 // The click-through walks: browser windows on the local stand, driven through a scenario and
 // recorded. `--walk` picks the scenario: `prototype` (the default) is the phase 2 realtime prototype
 // of UL-135, two windows side by side, each bound to its own api replica; `onboarding` goes from
-// the landing page to a workspace with two members and its projects (scenario-onboarding.mjs).
+// the landing page to a workspace with two members and its projects (scenario-onboarding.mjs);
+// `week-2026-12-06` is the weekly status video: cards around a walk of the week's chat features.
 //
 //   node tools/demo-walk/walk.mjs --out <dir>                 records <dir>/recording.mp4, .srt, poster
 //   node tools/demo-walk/walk.mjs --out <dir> --stills        the same walk, saving a still per beat and
 //                                                             before every click into <dir>/stills/
 //   node tools/demo-walk/walk.mjs --out <dir> --assemble      rebuilds the video from the last walk's frames
-//   --walk <name>                   the scenario: prototype (default) or onboarding
+//   --walk <name>                   the scenario: prototype (default), onboarding, week-2026-12-06
 //   --base http://127.0.0.1:58080   the stand's Traefik origin (DEMO_BASE; default TRAEFIK_PORT 58080)
 //   --test-log <file>               a captured integration run, shown as the closing card (optional)
 //
@@ -230,6 +231,9 @@ function backgroundHtml(caption, layout) {
 ${LAYOUTS[layout].map((p) => label(p) + pane(p)).join('')}${chip}`;
 }
 const bgKey = (layout, caption) => `${layout}:${caption ?? 'none'}`;
+/** A scene that shows one of the script's `CARDS` instead of the windows: `card:<key>`. */
+const isCard = (layout) => layout.startsWith('card:');
+const cardKey = (layout) => layout.slice('card:'.length);
 
 /**
  * A closing card of plain text (the script's `CARD`: a title, groups of lines, a footnote), for
@@ -242,8 +246,14 @@ function listCardHtml(caption, card) {
         `<section><h2>${escapeHtml(g.title)}</h2><ul>${g.items.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul></section>`,
     )
     .join('');
+  // Optional big numbers under the title (a weekly video's opening card).
+  const stats = card.stats
+    ? `<div class="stats">${card.stats.map((st) => `<div><b>${escapeHtml(st.value)}</b><span>${escapeHtml(st.label)}</span></div>`).join('')}</div>`
+    : '';
   return `<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;width:1280px;height:720px;background:#0f172a;overflow:hidden;font-family:${FONT};color:#e2e8f0}
+.stats{display:flex;gap:18px}.stats div{flex:1;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:12px 16px}
+.stats b{display:block;font:800 40px/1.1 ${FONT};color:#93c5fd}.stats span{font:400 17px/1.3 ${FONT};color:#cbd5e1}
 .band{position:absolute;left:0;right:0;top:${(PANE.y + PANE.height) / SCALE}px;bottom:0;display:flex;align-items:center;justify-content:center}
 .chip{padding:9px 22px;border-radius:999px;background:#2563eb;color:#fff;white-space:nowrap;font:600 22px/1.2 ${FONT}}
 .card{position:absolute;top:${PANE.y / SCALE}px;left:9px;right:9px;bottom:${720 - (PANE.y + PANE.height) / SCALE}px;background:#020617;border:1px solid #334155;border-radius:6px;padding:26px 56px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:24px}
@@ -251,7 +261,7 @@ h1{margin:0 0 4px;font:700 36px/1.2 ${FONT};letter-spacing:-.3px}
 h2{margin:0 0 8px;font:700 22px/1.3 ${FONT};color:#93c5fd}
 ul{margin:0;padding-left:22px;font:400 21px/1.6 ${FONT}}
 .note{color:#94a3b8;font:400 18px/1.4 ${FONT}}
-</style><div class="band"><div class="chip">${escapeHtml(caption)}</div></div><div class="card"><h1>${escapeHtml(card.title)}</h1>${groups}${card.note ? `<div class="note">${escapeHtml(card.note)}</div>` : ''}</div>`;
+</style><div class="band"><div class="chip">${escapeHtml(caption)}</div></div><div class="card"><h1>${escapeHtml(card.title)}</h1>${stats}${groups}${card.note ? `<div class="note">${escapeHtml(card.note)}</div>` : ''}</div>`;
 }
 
 /** The closing card: a captured integration run, as a terminal. */
@@ -471,6 +481,21 @@ class Walk {
     log(`layout ${layout}`);
   }
 
+  /**
+   * Shows one of the script's `CARDS` (a text card, not a recording) over the whole frame until
+   * the next `setLayout`. A card shown before the first beat replaces the opening scene, so the
+   * video starts on it.
+   */
+  async showCard(key) {
+    if (!this.cards?.[key]) throw new Error(`no card "${key}" in the script's CARDS`);
+    for (const w of [this.a, this.b]) await w.eval('window.__walkHide?.(true)').catch(ignore);
+    const layout = `card:${key}`;
+    if (!this.marks.length && this.scenes.length === 1) this.scenes[0] = { layout, t: this.start };
+    else this.scenes.push({ layout, t: now() });
+    this.layout = layout;
+    log(`card ${key}`);
+  }
+
   /** Every beat of the script is marked once, in order, or the walk stops. */
   async beat(id, { still = true } = {}) {
     const b = BEAT_LIST[this.marks.length];
@@ -503,6 +528,11 @@ class Walk {
     const id = this.marks.at(-1)?.id ?? 'pre';
     await sleep(settle);
     const name = `${String(this.stills + 1).padStart(3, '0')}-${id}-${tag}`;
+    if (isCard(this.layout)) {
+      this.stills += 1;
+      copyFileSync(this.cards[cardKey(this.layout)], join(STILL_DIR, `${name}.png`));
+      return true;
+    }
     const panes = LAYOUTS[this.layout];
     const shots = [];
     // B first, as before: it is the window whose state a `holds` check is about.
@@ -627,6 +657,7 @@ class Walk {
       b: this.b.frames,
       bgFiles: this.bgFiles,
       card: this.card,
+      cards: this.cards,
       scenes: this.scenes,
       meta: this.meta,
     };
@@ -949,8 +980,29 @@ function assemble(raw) {
 
 /** One scene: the windows of its layout over the background, with the captions of its time span. */
 function assembleScene(raw, scene, n, kept, segs) {
-  const panes = LAYOUTS[scene.layout];
   const length = scene.to - scene.from;
+  if (isCard(scene.layout)) {
+    const file = join(FRAMES, `scene${n}.mp4`);
+    ffmpeg(
+      [
+        '-loop',
+        '1',
+        '-i',
+        raw.cards[cardKey(scene.layout)],
+        '-t',
+        length.toFixed(3),
+        '-r',
+        String(FPS),
+        '-vf',
+        `scale=out_range=tv,format=yuv420p,${TAGS}`,
+        ...X264,
+        file,
+      ],
+      `render card ${cardKey(scene.layout)}`,
+    );
+    return file;
+  }
+  const panes = LAYOUTS[scene.layout];
   const inputs = [];
   panes.forEach((pane) => {
     // Only frames taken at this layout's window size: around a switch A has frames of both.
@@ -1153,6 +1205,12 @@ async function main() {
       card = { beat: SCRIPT.CARD.beat, key: SCRIPT.CARD.caption, file: join(FRAMES, 'card.png') };
       await renderStage(stage, listCardHtml(CAPTIONS[card.key], SCRIPT.CARD), card.file);
     }
+    /** Cards a scenario shows mid-walk with `w.showCard(key)`: the script's `CARDS`. */
+    const cards = {};
+    for (const [key, c] of Object.entries(SCRIPT.CARDS ?? {})) {
+      cards[key] = join(FRAMES, `card-${key}.png`);
+      await renderStage(stage, listCardHtml(CAPTIONS[c.caption], c), cards[key]);
+    }
 
     const a = await openWindow(cdp, 'A', viewOf(LAYOUTS[firstLayout][0]));
     const b = await openWindow(cdp, 'B', VIEW);
@@ -1163,6 +1221,7 @@ async function main() {
     const w = new Walk(cdp, a, b, stage, bgFiles, firstLayout);
     w.meta = meta;
     w.card = card;
+    w.cards = cards;
     await w.record();
     await sleep(500);
     await def.scenario(w);
