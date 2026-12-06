@@ -37,6 +37,20 @@ import {
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 
+const connectionMocks = vi.hoisted(() => {
+  const tasks = new Set<() => Promise<void>>();
+  return {
+    tasks,
+    registerCatchUp: vi.fn((task: () => Promise<void>) => {
+      tasks.add(task);
+      return () => {
+        tasks.delete(task);
+      };
+    }),
+    syncWith: vi.fn<(task: () => Promise<void>) => Promise<void>>(() => Promise.resolve()),
+  };
+});
+
 vi.mock('@/shared/api', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/shared/api')>();
   return {
@@ -45,12 +59,17 @@ vi.mock('@/shared/api', async (importOriginal) => {
     useAuthMe: vi.fn(
       () => ({ data: undefined }) as unknown as ReturnType<typeof original.useAuthMe>,
     ),
+    registerCatchUp: connectionMocks.registerCatchUp,
+    syncWith: connectionMocks.syncWith,
   };
 });
 
 // Outgoing rows live in the module-level composer store: every test starts from a clean one.
 beforeEach(() => {
   resetComposerDrafts();
+  connectionMocks.tasks.clear();
+  connectionMocks.registerCatchUp.mockClear();
+  connectionMocks.syncWith.mockClear();
 });
 
 /** Reads the backed-up outgoing rows of one channel through the same hook the feed uses. */
@@ -89,9 +108,10 @@ function feedData(page: MessagesList200): InfiniteData<MessagesList200, null> {
   return { pages: [page], pageParams: [null] };
 }
 
-function fakeSocket() {
+function fakeSocket(connected = false) {
   const listeners = new Map<string, Set<(payload?: unknown) => void>>();
   const socket = {
+    connected,
     on: vi.fn((event: string, listener: (payload?: unknown) => void) => {
       const set = listeners.get(event) ?? new Set();
       set.add(listener);
@@ -102,7 +122,7 @@ function fakeSocket() {
       listeners.get(event)?.delete(listener);
       return socket;
     }),
-  } as unknown as Pick<AppSocket, 'on' | 'off'>;
+  } as unknown as Pick<AppSocket, 'on' | 'off' | 'connected'>;
   const emit = (event: string, payload?: unknown) => {
     for (const listener of [...(listeners.get(event) ?? [])]) listener(payload);
   };
@@ -342,15 +362,27 @@ describe('applyMessageNewEvent', () => {
     warn.mockRestore();
   });
 
-  it('refetches when a live seq shows that an event was lost', async () => {
+  it('catches up when a live seq shows that an event was lost', async () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const afterSeq = new URL(request.url).searchParams.get('afterSeq');
+        if (afterSeq === '1') {
+          return HttpResponse.json({ messages: [msg(2), msg(3)], hasMore: false });
+        }
+        return HttpResponse.json({ messages: [msg(1), msg(2), msg(3)], hasMore: false });
+      }),
+    );
 
     applyMessageNewEvent(queryClient, CHANNEL, { message: msg(3) }, AUTHOR);
 
-    await waitFor(() => {
-      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
-    });
+    expect(connectionMocks.syncWith).toHaveBeenCalledTimes(1);
+    const task = connectionMocks.syncWith.mock.calls[0]?.[0];
+    await task?.();
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3']);
   });
 });
 
@@ -512,7 +544,7 @@ describe('useChannelMessages', () => {
     expect(feed?.data?.offset).toBe(-2);
   });
 
-  it('rebuilds history when the latest page starts beyond the contiguous live range', async () => {
+  it('fills a live seq gap without dropping the loaded history', async () => {
     const queryClient = createQueryClient({ retry: false });
     const range = (start: number, end: number) =>
       Array.from({ length: end - start + 1 }, (_, index) => msg(start + index));
@@ -524,10 +556,20 @@ describe('useChannelMessages', () => {
       pageParams: [null, { beforeSeq: '101', endOffset: 0 }],
     });
     const reads = vi.fn();
+    const requested: string[] = [];
     server.use(
       http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
-        const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+        const url = new URL(request.url);
+        requested.push(url.search);
+        const beforeSeq = url.searchParams.get('beforeSeq');
+        const afterSeq = url.searchParams.get('afterSeq');
         reads(beforeSeq);
+        if (afterSeq !== null) {
+          return HttpResponse.json({
+            messages: range(Number(afterSeq) + 1, 202),
+            hasMore: false,
+          });
+        }
         const end = beforeSeq === null ? 202 : Number(beforeSeq) - 1;
         return HttpResponse.json({ messages: range(end - 49, end), hasMore: true });
       }),
@@ -538,11 +580,37 @@ describe('useChannelMessages', () => {
       applyMessageNewEvent(queryClient, CHANNEL, { message: msg(202) }, AUTHOR);
     });
 
+    expect(connectionMocks.syncWith).toHaveBeenCalledTimes(1);
+    const task = connectionMocks.syncWith.mock.calls[0]?.[0];
+    expect(task).toBeDefined();
+    await task?.();
+
     await waitFor(() => {
       const feed = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
-      expect(feed?.pages.toReversed().flatMap((page) => page.messages)).toEqual(range(103, 202));
+      const seqs =
+        feed?.pages
+          .toReversed()
+          .flatMap((page) => page.messages)
+          .map((message) => Number(message.seq)) ?? [];
+      expect(seqs).toContain(151);
+      expect(seqs).toContain(202);
     });
-    expect(reads).toHaveBeenLastCalledWith('153');
+
+    const feed = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+    const seqs =
+      feed?.pages
+        .toReversed()
+        .flatMap((page) => page.messages)
+        .map((message) => Number(message.seq)) ?? [];
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(seqs).toEqual(expect.arrayContaining([51, 100, 151, 152, 202]));
+    expect(
+      requested.some((query) => {
+        const params = new URLSearchParams(query);
+        return params.get('afterSeq') === '150' && params.get('limit') === '100';
+      }),
+    ).toBe(true);
 
     const readCount = reads.mock.calls.length;
     act(() => {
@@ -550,6 +618,7 @@ describe('useChannelMessages', () => {
     });
     expect(queryClient.getQueryState(queryKey())?.fetchStatus).toBe('idle');
     expect(reads).toHaveBeenCalledTimes(readCount);
+    expect(connectionMocks.syncWith).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a tombstone in an older page when a multi-page refetch reads the stale row', async () => {
@@ -1000,14 +1069,12 @@ describe('useSendMessage', () => {
     expect(reads).not.toHaveBeenCalled();
   });
 
-  it('reads the page again when its own seq shows a message it never got', async () => {
+  it('starts a catch-up when its own seq shows a message it never got', async () => {
     const { queryClient } = await sendAnswered(msg(3), [msg(1)]);
 
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages.map((message) => message.seq)).toEqual(['1', '3']);
-    await waitFor(() => {
-      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
-    });
+    expect(connectionMocks.syncWith).toHaveBeenCalledTimes(1);
   });
 
   it('creates an optimistic pending row before the POST resolves', async () => {
@@ -1909,28 +1976,60 @@ describe('subscribeToChannelMessages', () => {
     unsubscribe();
   });
 
-  it('refetches the page on every connect while subscribed, the first one included', async () => {
+  it('the registered catch-up fills missed messages after a reconnect', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [msg(1), msg(2), msg(4)], hasMore: false }),
+    );
+    const requested: string[] = [];
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const url = new URL(request.url);
+        requested.push(url.search);
+        if (url.searchParams.get('afterSeq') === '2') {
+          return HttpResponse.json({ messages: [msg(3), msg(4)], hasMore: false });
+        }
+        return HttpResponse.json({
+          messages: [msg(1), msg(2), msg(3), msg(4)],
+          hasMore: false,
+        });
+      }),
+    );
+    const { socket } = fakeSocket();
+
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+    const task = [...connectionMocks.tasks][0];
+
+    expect(task).toBeDefined();
+    await task?.();
+
+    expect(
+      requested.some((query) => {
+        const params = new URLSearchParams(query);
+        return params.get('afterSeq') === '2' && params.get('limit') === '100';
+      }),
+    ).toBe(true);
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3', '4']);
+    unsubscribe();
+  });
+
+  it('registers one catch-up while subscribed and starts it on a connected socket', () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
-    const { socket, emit } = fakeSocket();
+    const { socket } = fakeSocket(true);
+
     const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
-    // Subscribing reads the page again (see the next test); start from a valid page.
-    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
 
-    // The first connect after the page loaded: a message saved before the socket joined the
-    // channel room never comes as an event.
-    emit('connect');
-    await waitFor(() => {
-      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
-    });
+    expect(connectionMocks.registerCatchUp).toHaveBeenCalledTimes(1);
+    expect(connectionMocks.tasks.size).toBe(1);
+    expect(connectionMocks.syncWith).toHaveBeenCalledTimes(1);
+    expect(socket.on).not.toHaveBeenCalledWith('connect', expect.any(Function));
 
-    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
-    emit('disconnect');
-    emit('connect');
-    await waitFor(() => {
-      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
-    });
     unsubscribe();
+
+    expect(connectionMocks.tasks.size).toBe(0);
   });
 });
 

@@ -18,6 +18,8 @@ import {
   syncedSeq,
 } from '@app/contracts';
 import {
+  registerCatchUp,
+  syncWith,
   type AppSocket,
   getApiErrorCode,
   getMessagesListQueryKey,
@@ -311,7 +313,11 @@ export async function catchUpChannelMessages(
 ): Promise<void> {
   const queryKey = messagesQueryKey(channelId);
   const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
-  const confirmed = data?.pages.toReversed().flatMap((page) => page.messages) ?? [];
+  if (!data) {
+    await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+    return;
+  }
+  const confirmed = data.pages.toReversed().flatMap((page) => page.messages);
   const result = await catchUp(confirmed, (query) => messagesList(channelId, query));
 
   if (result.kind === 'reset') {
@@ -356,6 +362,11 @@ function refetchMessages(queryClient: QueryClient, channelId: string): void {
   void queryClient
     .cancelQueries({ queryKey })
     .then(() => queryClient.invalidateQueries({ queryKey }));
+}
+
+/** Runs this channel's catch-up through the transport's `syncing` bookkeeping. */
+function syncChannelCatchUp(queryClient: QueryClient, channelId: string): void {
+  void syncWith(() => catchUpChannelMessages(queryClient, channelId));
 }
 
 /** Whether the cache contains the exact canonical message (id, authorId and clientMsgId). */
@@ -445,7 +456,7 @@ function applyMessage(
       // newest page so the canonical copy becomes visible before the outgoing reserve is removed.
       returnToLatestMessages(queryClient, channelId);
     }
-    if (gap) refetchMessages(queryClient, channelId);
+    if (gap) syncChannelCatchUp(queryClient, channelId);
     return committed;
   }
 
@@ -454,7 +465,7 @@ function applyMessage(
     // newest page so the canonical copy becomes visible before the outgoing reserve is removed.
     returnToLatestMessages(queryClient, channelId);
   }
-  if (gap) refetchMessages(queryClient, channelId);
+  if (gap) syncChannelCatchUp(queryClient, channelId);
   return false;
 }
 
@@ -479,41 +490,39 @@ export function applyMessageNewEvent(
 }
 
 /**
- * One subscription for the open channel. It only adds and removes listeners: the socket itself
- * belongs to the session, and `off` on unmount leaves the cache untouched. The feed reads the
- * newest page again whenever it may have missed something:
- * - when the subscription starts: events of this channel are ignored while it is not open, so a
- *   cached page (even one still fresh by `staleTime`) misses what arrived meanwhile. A first load
- *   already in flight is joined, not repeated;
- * - on every `connect` while subscribed: the first one closes the window between the page's `GET`
- *   and the socket joining its rooms, a later one the events lost while it was down (at most once,
- *   STACK §4.3).
- * A refetched page is merged with what is cached (`resetFeed`), so a live message that arrived
- * during the request stays. The seq-based catch-up is UL-186.
+ * One subscription for the open channel. It adds the message listener and registers this
+ * channel's catch-up: the connection transport runs it on every `connect` and keeps the tab in
+ * `syncing` until it settles. When the socket is already connected (a remount), the catch-up
+ * starts at once through `syncWith`. While the socket is down, opening the channel still reads
+ * the newest page again because events of a closed channel are not delivered. Unmounting removes
+ * only this channel's listener and catch-up registration; the session socket stays open.
  */
 export function subscribeToChannelMessages(
   channelId: string,
   queryClient: QueryClient,
-  socket: Pick<AppSocket, 'on' | 'off'>,
+  socket: Pick<AppSocket, 'on' | 'off' | 'connected'>,
   currentUserId: string | undefined,
 ): () => void {
   const onMessage = (payload: unknown) => {
     applyMessageNewEvent(queryClient, channelId, payload, currentUserId);
   };
-  const onConnect = () => {
-    refetchMessages(queryClient, channelId);
-  };
+  const catchUpTask = () => catchUpChannelMessages(queryClient, channelId);
+  const unregisterCatchUp = registerCatchUp(catchUpTask);
+
   socket.on(MESSAGE_NEW_EVENT, onMessage);
-  socket.on('connect', onConnect);
+
   const queryKey = messagesQueryKey(channelId);
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
     returnToLatestMessages(queryClient, channelId);
+  } else if (socket.connected) {
+    void syncWith(catchUpTask);
   } else {
     void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
   }
+
   return () => {
+    unregisterCatchUp();
     socket.off(MESSAGE_NEW_EVENT, onMessage);
-    socket.off('connect', onConnect);
   };
 }
 
