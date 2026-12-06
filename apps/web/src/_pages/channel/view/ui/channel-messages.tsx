@@ -15,7 +15,7 @@ import type { MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
-import { Button, Skeleton, Spinner, Typography } from '@/shared/ui';
+import { Button, Spinner, Typography } from '@/shared/ui';
 import { useMessageEditing } from '../model/message-editing';
 import {
   buildFeedRows,
@@ -532,16 +532,17 @@ export function ChannelMessages({
     </>
   );
 
-  if (messages.isPending && rows.length === 0) {
+  // A first load that TanStack Query paused (the browser is offline) is not "loading": it falls
+  // through to the error state below and resumes by itself when the network is back.
+  if (messages.isPending && !messages.isPaused && rows.length === 0) {
     return withStatus(
       <div
         role="status"
         aria-label={t('loading')}
-        className="flex min-h-0 flex-1 flex-col justify-end gap-3 py-2"
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2"
       >
-        <Skeleton className="h-14 w-2/3" />
-        <Skeleton className="h-14 w-4/5" />
-        <Skeleton className="h-14 w-1/2" />
+        <Spinner size="l" aria-hidden />
+        <Typography color="text-secondary">{t('loading')}</Typography>
       </div>,
     );
   }
@@ -550,6 +551,9 @@ export function ChannelMessages({
     return withStatus(
       <div className="flex min-h-0 flex-1 flex-col items-start justify-center gap-3">
         <Typography color="text-secondary">{t('loadFailed')}</Typography>
+        {messages.isPaused ? (
+          <Typography color="text-secondary">{t('offlineHint')}</Typography>
+        ) : null}
         <Button
           type="button"
           variant="secondary"
@@ -624,11 +628,26 @@ export function ChannelMessages({
           <MessageEditor editing={editing} />
         </div>
       ) : null}
-      {messages.isFetchingNextPage ||
+      {!messages.data ||
+      messages.isFetchingNextPage ||
       messages.isFetchNextPageError ||
       (fitsViewport && hasNextPage) ? (
         <div className="absolute top-2 left-1/2 -translate-x-1/2">
-          {messages.isFetchingNextPage ? (
+          {!messages.data ? (
+            // Only outgoing rows are shown: the history has not loaded yet (or failed to).
+            isFetching ? (
+              <Spinner size="s" role="status" aria-label={t('loading')} />
+            ) : (
+              <Button
+                type="button"
+                size="s"
+                variant="secondary"
+                onClick={() => void messages.refetch()}
+              >
+                {t('retryLoad')}
+              </Button>
+            )
+          ) : messages.isFetchingNextPage ? (
             <Spinner size="s" role="status" aria-label={t('loadingOlder')} />
           ) : (
             <Button
