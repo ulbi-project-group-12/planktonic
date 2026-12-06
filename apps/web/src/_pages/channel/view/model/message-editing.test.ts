@@ -204,4 +204,61 @@ describe('useMessageEditing', () => {
     expect(fetchLatestMessage).toHaveBeenCalledWith(CHANNEL, MESSAGE.id, MESSAGE.seq);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: messagesQueryKey(CHANNEL) });
   });
+
+  it("keeps another channel's latest-version read current when a late conflict arrives", async () => {
+    const a = MESSAGE;
+    const b = message(OTHER_CHANNEL, 2);
+    const readOfB = deferred<MessageResponse | null>();
+    vi.mocked(fetchLatestMessage)
+      .mockReset()
+      .mockImplementation((_channelId, messageId) =>
+        messageId === b.id ? readOfB.promise : Promise.resolve({ ...a, version: 2 }),
+      );
+    const gateA = deferred<undefined>();
+    server.use(
+      http.patch<{ messageId: string }>(
+        '*/api/channels/:channelId/messages/:messageId',
+        async ({ params }) => {
+          if (params.messageId === a.id) await gateA.promise;
+          return conflict();
+        },
+      ),
+    );
+    const view = renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+
+    // The save in the first channel is still pending when the user edits in the second one.
+    act(() => {
+      editing?.start(a);
+    });
+    act(() => {
+      editing?.save();
+    });
+    view.rerender(createElement(Probe, { channelId: OTHER_CHANNEL }));
+    act(() => {
+      editing?.start(b);
+    });
+    act(() => {
+      editing?.save();
+    });
+    await waitFor(() => {
+      expect(fetchLatestMessage).toHaveBeenCalledWith(OTHER_CHANNEL, b.id, b.seq);
+    });
+    expect(editing?.draft?.latestStatus).toBe('loading');
+
+    // The first channel's conflict arrives late and starts a read for its own session.
+    await act(async () => {
+      gateA.resolve(undefined);
+      await waitFor(() => {
+        expect(fetchLatestMessage).toHaveBeenCalledWith(CHANNEL, a.id, a.seq);
+      });
+    });
+
+    await act(async () => {
+      readOfB.resolve({ ...b, body: 'newer', version: 2 });
+      await readOfB.promise;
+    });
+    expect(editing?.draft?.messageId).toBe(b.id);
+    expect(editing?.draft?.latest).toEqual({ body: 'newer', version: 2 });
+    expect(editing?.draft?.latestStatus).toBe('idle');
+  });
 });
