@@ -6,6 +6,8 @@
     "loadOlder": "Load earlier messages",
     "retryOlder": "Retry loading older messages",
     "loadFailed": "Couldn't load messages.",
+    "offlineHint": "You're offline. Messages will load when the connection is back.",
+    "feedStatus": "Message feed status",
     "emptyTitle": "No messages in this channel yet",
     "emptyHint": "Write the first message below.",
     "unknownAuthor": "Member",

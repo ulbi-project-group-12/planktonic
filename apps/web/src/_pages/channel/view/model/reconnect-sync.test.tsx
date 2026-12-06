@@ -5,7 +5,7 @@ import { io } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
 import { MESSAGE_NEW_EVENT, type MessageResponse } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
-import { ConnectionBanner } from '@/features/connection-status';
+import { ConnectionBanner, SYNCING_MIN_VISIBLE_MS } from '@/features/connection-status';
 import {
   createQueryClient,
   getChannelListQueryKey,
@@ -135,7 +135,14 @@ describe('reconnect catch-up integration (UL-186)', () => {
     await waitFor(() => {
       expect(getConnectionState()).toBe('connected');
     });
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    // No `open` event here, so this first connect counts as a reconnect's syncing: its banner is
+    // held for its minimum display time (UL-479) before the region empties.
+    await waitFor(
+      () => {
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      },
+      { timeout: SYNCING_MIN_VISIBLE_MS + 1000 },
+    );
     expect(queryClient.getQueryState(channelListKey)?.isInvalidated).toBe(false);
 
     act(() => {
@@ -161,7 +168,14 @@ describe('reconnect catch-up integration (UL-186)', () => {
     await waitFor(() => {
       expect(getConnectionState()).toBe('connected');
     });
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    // The catch-up settled, but the banner holds its minimum display time (UL-479).
+    expect(screen.getByRole('status')).toHaveTextContent('Syncing…');
+    await waitFor(
+      () => {
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      },
+      { timeout: SYNCING_MIN_VISIBLE_MS + 1000 },
+    );
 
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(messagesQueryKey(CHANNEL))
       ?.pages[0];

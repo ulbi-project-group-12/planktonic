@@ -12,7 +12,12 @@ import {
   DIRECT_MESSAGES_CHANGED_EVENT,
 } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
-import { type AppSocket, ensureSessionHandlers, sessionStore } from '@/shared/api';
+import {
+  type AppSocket,
+  createQueryClient,
+  ensureSessionHandlers,
+  sessionStore,
+} from '@/shared/api';
 import {
   CHANNEL_MESSAGES_LIMIT,
   FEED_RECOVERY_INTERVAL_MS,
@@ -2497,6 +2502,194 @@ describe('ChannelView', () => {
     expect(await screen.findByRole('heading', { name: 'retries' })).toBeInTheDocument();
   });
 
+  describe('feed without loaded messages (UL-479)', () => {
+    it('shows a visible spinner and the loading text while the first load is in flight', async () => {
+      const channel = await postChannel({ name: 'first-load' });
+      await postMessage(channel.id, 'stored');
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, async () => {
+          await gate;
+          return undefined;
+        }),
+      );
+      renderWithApi(view(channel.id));
+
+      const feedStatus = await screen.findByRole('status', { name: 'Message feed status' });
+      expect(feedStatus).toHaveTextContent('Loading messages');
+      const loading = screen
+        .getAllByText('Loading messages')
+        .find((element) => element !== feedStatus);
+      expect(loading?.parentElement?.querySelector('[data-slot="spinner"]')).not.toBeNull();
+
+      release();
+      expect(await screen.findByText('stored')).toBeInTheDocument();
+    });
+
+    it('shows the error with Retry after a network failure, in Russian', async () => {
+      const channel = await postChannel({ name: 'net-fail' });
+      await postMessage(channel.id, 'stored');
+      // A catch-up invalidation right after mount refetches once, so the failure must hold.
+      let failing = true;
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, () =>
+          failing ? HttpResponse.error() : undefined,
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id), { locale: 'ru' });
+
+      // The error state may swap with a loading state while the catch-up refetch runs: wait until
+      // it is the settled screen before clicking.
+      await waitFor(() => {
+        expect(screen.getByRole('status', { name: 'Статус ленты сообщений' })).toHaveTextContent(
+          'Не удалось загрузить сообщения.',
+        );
+        expect(screen.getByRole('button', { name: 'Повторить' })).toBeEnabled();
+      });
+      failing = false;
+      await user.click(screen.getByRole('button', { name: 'Повторить' }));
+      expect(await screen.findByText('stored')).toBeInTheDocument();
+    });
+
+    it('treats a first load paused by going offline as a failure, and resumes by itself online', async () => {
+      const channel = await postChannel({ name: 'offline-first' });
+      await postMessage(channel.id, 'stored');
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let gets = 0;
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, async () => {
+          gets += 1;
+          if (gets > 1) return undefined;
+          await gate;
+          return HttpResponse.error();
+        }),
+      );
+      try {
+        renderWithApi(view(channel.id), { queryClient: createQueryClient() });
+        // The feed status region is mounted (and filled) before the state changes, so screen
+        // readers announce the switch to the failure.
+        const feedStatus = await screen.findByRole('status', { name: 'Message feed status' });
+        await waitFor(() => {
+          expect(feedStatus).toHaveTextContent('Loading messages');
+        });
+
+        onlineManager.setOnline(false);
+        release();
+
+        await waitFor(
+          () => {
+            expect(feedStatus).toHaveTextContent(
+              "Couldn't load messages. You're offline. Messages will load when the connection is back.",
+            );
+          },
+          { timeout: 3000 },
+        );
+        expect(screen.getByRole('status', { name: 'Message feed status' })).toBe(feedStatus);
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+        expect(screen.queryByText('Loading messages')).not.toBeInTheDocument();
+
+        act(() => {
+          onlineManager.setOnline(true);
+        });
+        expect(await screen.findByText('stored')).toBeInTheDocument();
+      } finally {
+        onlineManager.setOnline(true);
+      }
+    });
+
+    it('shows the first-load indicator above outgoing rows while history is pending', async () => {
+      const channel = await postChannel({ name: 'outgoing-pending' });
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, async () => {
+          // Every read waits: the send's own refetch must not fill the feed before the assertion.
+          await gate;
+          return undefined;
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      await user.type(await screen.findByLabelText('Message'), 'early');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+
+      const list = await screen.findByRole('log', { name: 'Channel messages' });
+      expect(await within(list).findByText('early')).toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Message feed status' })).toHaveTextContent(
+        'Loading messages',
+      );
+      release();
+    });
+
+    it('offers Retry above outgoing rows when the first load failed', async () => {
+      const channel = await postChannel({ name: 'outgoing-failed' });
+      await postMessage(channel.id, 'stored');
+      let failing = true;
+      let releasePost = () => {};
+      const postGate = new Promise<void>((resolve) => {
+        releasePost = resolve;
+      });
+      let releaseRetry = () => {};
+      const retryGate = new Promise<void>((resolve) => {
+        releaseRetry = resolve;
+      });
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, async () => {
+          if (failing) return HttpResponse.error();
+          await retryGate;
+          return undefined;
+        }),
+        http.post(`*/api/channels/${channel.id}/messages`, async () => {
+          await postGate;
+          return undefined;
+        }),
+      );
+      const user = userEvent.setup();
+      try {
+        renderWithApi(view(channel.id));
+
+        await user.type(await screen.findByLabelText('Message'), 'mine');
+        await user.click(screen.getByRole('button', { name: 'Send' }));
+
+        const list = await screen.findByRole('log', { name: 'Channel messages' });
+        expect(await within(list).findByText('mine')).toBeInTheDocument();
+        await waitFor(() => {
+          expect(screen.getByRole('button', { name: 'Retry loading messages' })).toBeEnabled();
+        });
+        failing = false;
+        const retry = screen.getByRole('button', { name: 'Retry loading messages' });
+        await user.click(retry);
+        // While the retry is in flight the button stays mounted (busy), so it keeps the focus.
+        await waitFor(() => {
+          expect(retry).toHaveAttribute('aria-busy', 'true');
+        });
+        expect(retry).toBeInTheDocument();
+        expect(retry).toHaveFocus();
+        releaseRetry();
+        // The list remounts when the history arrives (its key follows the pending state): look
+        // the log up again rather than searching the node captured before the retry.
+        await waitFor(() => {
+          expect(
+            within(screen.getByRole('log', { name: 'Channel messages' })).getByText('stored'),
+          ).toBeInTheDocument();
+        });
+      } finally {
+        releaseRetry();
+        releasePost();
+      }
+    });
+  });
+
   describe('editing messages', () => {
     // The feed scrolls a focused row (the editor's autofocused textarea) into view; jsdom has no
     // `scrollIntoView`.
@@ -2567,7 +2760,9 @@ describe('ChannelView', () => {
           .refetchQueries({ queryKey: messagesQueryKey(channelId) })
           .catch(() => undefined),
       );
-      expect(await screen.findByText("Couldn't load messages.")).toBeInTheDocument();
+      expect(
+        await screen.findByText("Couldn't load messages.", { ignore: '[role="status"]' }),
+      ).toBeInTheDocument();
     }
 
     it('offers Edit on an own message and hides it on a message from someone else to a member', async () => {
