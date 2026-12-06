@@ -31,6 +31,7 @@ import {
   type MessagesDeleteMutationVariables,
   useMessagesDelete,
 } from '@/shared/api';
+import { invalidateChannelDetail } from '@/entities/channel';
 import {
   addPendingChannelSend,
   confirmPendingChannelSend,
@@ -668,11 +669,14 @@ export function useSendMessage() {
         }
       },
       onError: (error, variables) => {
-        failPendingChannelSend(
-          variables.channelId,
-          variables.data.clientMsgId,
-          classifySendError(error),
-        );
+        const failure = classifySendError(error);
+        failPendingChannelSend(variables.channelId, variables.data.clientMsgId, failure);
+        // A 403 says the channel changed under the page — it was archived or the write right
+        // went away (UL-465). Reread its detail so the composer and controls follow the fresh
+        // state, even when the `channel:updated` event never arrived.
+        if (failure.code === 'message.send_forbidden') {
+          void invalidateChannelDetail(queryClient, variables.channelId);
+        }
       },
     },
   });

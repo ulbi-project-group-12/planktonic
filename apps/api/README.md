@@ -209,6 +209,11 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   `channel:changed { workspaceSlug, channelId }` to that user's room, so their open tabs refetch
   the channel and its roster and the admin controls follow the new role. Nothing is sent when the
   role was already the requested one;
+- a committed `PATCH` of a channel (`ChannelsService.updateChannel`, UL-465) sends
+  `channel:updated { workspaceSlug, channelId }` through `publishToChannel`, so every reader's open
+  tabs refetch the channel and the workspace's channel lists: a rename, a new description and the
+  archive (which disables the composer) show without a reload. Nothing is sent for a refused or
+  failed patch;
 - a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
   `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
   and that DM. Removing a member from the workspace and their joining back (an accepted invite)
@@ -548,7 +553,8 @@ The specs:
 - `message-new.int-spec.ts` (UL-185, ADR-0006), on two instances: a removed member never gets a
   later private message, whether the removal raced the handshake, a stale channel-named room was
   joined afterwards, or Redis publishes were failing during it; removal from the workspace too;
-  `channel:removed` and `channel:changed` reach the user; logout disconnects the session's sockets on both instances.
+  `channel:removed`, `channel:changed` and `channel:updated` reach the user; logout disconnects
+  the session's sockets on both instances.
 - `realtime.int-spec.ts` (UL-124): without the Redis Streams adapter a broadcast stays on its app;
   with it, a broadcast from either app reaches both, `POST /api/debug/realtime/ping` crosses
   instances, a socket outside the room gets nothing, and `app.close()` leaves no Redis connection.

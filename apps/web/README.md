@@ -453,6 +453,15 @@ mounted in `ApiProviders` while somebody is signed in): channel lists and the lo
 so an open channel shows its "not found or no access" state, and the lost channel's cached feed and
 roster are dropped. The server has already stopped sending its messages; this only tidies the UI.
 
+`channel:updated` (UL-465) is handled there too: the renamed, described or archived channel
+refetches, and so do the workspace's project channel lists — the header, the archive badge, the
+composer (disabled once archived) and the sidebar follow without a reload. A 403
+`message.send_forbidden` also refetches the channel's detail, so a client that missed the event —
+or talked to a channel archived without one — still turns the composer off. An event lost while
+the socket was down is healed on the next `connect`, which refetches the lists and invalidates
+every channel detail: only mounted queries actually fetch, so the open channel rereads itself
+without a mass refetch of every cached channel.
+
 ## Prototype page (UL-128)
 
 > Since messages need a signed-in user (UL-183) and the socket needs a token (UL-184), this

@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CHANNEL_REMOVED_EVENT } from '@app/contracts';
+import { CHANNEL_REMOVED_EVENT, CHANNEL_UPDATED_EVENT } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import { server } from '@/shared/api-mocks-node';
 import { type AppSocket, ensureSessionHandlers, sessionStore } from '@/shared/api';
@@ -435,6 +435,50 @@ describe('channel section', () => {
         expect(nav.queryByRole('link', { name: /releases/ })).not.toBeInTheDocument();
       });
       expect(nav.getByRole('link', { name: /general/ })).toBeInTheDocument();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('renames a channel and marks it archived in the sidebar after channel:updated', async () => {
+    const slug = 'update-team';
+    await postWorkspace({ name: 'Update Team', slug });
+    await postProject(slug, { name: 'Web App', key: 'WEB' });
+    const general = await postChannel(slug, 'WEB', { name: 'general' });
+    let patched = false;
+    server.use(
+      http.get(`*/api/workspaces/${slug}/projects/WEB/channels`, () =>
+        HttpResponse.json([
+          {
+            id: general.id,
+            name: patched ? 'general-renamed' : 'general',
+            description: '',
+            type: 'PUBLIC',
+            archivedAt: patched ? '2026-12-05T12:00:00.000Z' : null,
+          },
+        ]),
+      ),
+    );
+    params = { workspaceSlug: slug };
+    const { queryClient } = renderWithApi(<AppSidebar />);
+    const listeners = new Map<string, (payload: unknown) => void>();
+    const socket = {
+      on: (event: string, listener: (payload: unknown) => void) => listeners.set(event, listener),
+      off: (event: string) => listeners.delete(event),
+    } as unknown as Pick<AppSocket, 'on' | 'off'>;
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    try {
+      const nav = within(await screen.findByRole('navigation', { name: 'Project channels' }));
+      expect(await nav.findByRole('link', { name: /general/ })).toBeInTheDocument();
+
+      // The channel was renamed and archived elsewhere: the api announces it after the commit.
+      patched = true;
+      listeners.get(CHANNEL_UPDATED_EVENT)?.({ workspaceSlug: slug, channelId: general.id });
+
+      const link = await nav.findByRole('link', { name: /general-renamed/ });
+      expect(await within(link).findByText('Archived')).toBeInTheDocument();
+      expect(nav.queryByRole('link', { name: 'general' })).not.toBeInTheDocument();
     } finally {
       unsubscribe();
     }
