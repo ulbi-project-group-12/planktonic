@@ -10,6 +10,7 @@ import {
   GithubOAuthErrorCodeSchema,
   GithubRateLimitResponseSchema,
   GithubTicketInvalidResponseSchema,
+  GithubUnlinkLockedOutResponseSchema,
   LinkedAccountSchema,
   LinkedAccountsResponseSchema,
 } from './github.js';
@@ -101,6 +102,9 @@ describe('GithubOAuthErrorCodeSchema', () => {
       'auth.github_no_deliverable_email',
     );
     expect(GithubOAuthErrorCodeSchema.parse('auth.github_cancelled')).toBe('auth.github_cancelled');
+    expect(GithubOAuthErrorCodeSchema.parse('auth.github_email_ambiguous')).toBe(
+      'auth.github_email_ambiguous',
+    );
   });
 
   it('rejects a code the done page must not try to translate as a flow error', () => {
@@ -130,6 +134,15 @@ describe('error response schemas', () => {
   it('pins the missing link to 404 auth.account_not_linked', () => {
     const body = { ...base, statusCode: 404, code: 'auth.account_not_linked' };
     expect(GithubAccountNotLinkedResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it('pins the lock-out refusal of unlinking to 409 auth.github_unlink_locked_out', () => {
+    const body = { ...base, statusCode: 409, code: 'auth.github_unlink_locked_out' };
+    expect(GithubUnlinkLockedOutResponseSchema.parse(body)).toEqual(body);
+    expect(
+      GithubUnlinkLockedOutResponseSchema.safeParse({ ...body, code: 'auth.github_account_taken' })
+        .success,
+    ).toBe(false);
   });
 
   it('pins the rate limit to 429 with the wait in seconds', () => {

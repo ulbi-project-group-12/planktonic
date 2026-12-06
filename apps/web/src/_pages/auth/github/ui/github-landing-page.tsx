@@ -157,6 +157,7 @@ function fragmentErrorText(t: ReturnType<typeof useTranslations<'auth'>>, code: 
     'auth.github_unlinked': 'github.landing.errors.unlinked',
     'auth.github_email_unverified': 'github.landing.errors.emailUnverified',
     'auth.github_account_taken': 'github.landing.errors.accountTaken',
+    'auth.github_email_ambiguous': 'github.landing.errors.emailAmbiguous',
     'auth.too_many_github_requests': 'github.landing.errors.tooMany',
     // In this flow a 401-shaped code is the deactivated account of the identity matrix.
     'auth.unauthorized': 'github.landing.errors.deactivated',

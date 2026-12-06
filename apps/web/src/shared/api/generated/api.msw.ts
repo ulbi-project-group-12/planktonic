@@ -69,6 +69,7 @@ import type {
   AuthStartGithubLink503,
   AuthUnlinkGithub200,
   AuthUnlinkGithub404,
+  AuthUnlinkGithub409,
   AuthVerifyEmailLink200,
   AuthVerifyEmailLink400,
   AuthVerifyEmailLink429,
@@ -1205,6 +1206,27 @@ export const getAuthUnlinkGithubResponseMock404 = (
 ): AuthUnlinkGithub404 => ({
   statusCode: faker.helpers.arrayElement([404] as const),
   code: faker.helpers.arrayElement(['auth.account_not_linked'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthUnlinkGithubResponseMock409 = (
+  overrideResponse: Partial<Extract<AuthUnlinkGithub409, object>> = {},
+): AuthUnlinkGithub409 => ({
+  statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['auth.github_unlink_locked_out'] as const),
   params: faker.helpers.arrayElement([
     {
       ...{
@@ -6867,6 +6889,30 @@ export const getAuthUnlinkGithubMockHandler404 = (
             : overrideResponse
           : getAuthUnlinkGithubResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthUnlinkGithubMockHandler409 = (
+  overrideResponse?:
+    | AuthUnlinkGithub409
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthUnlinkGithub409> | AuthUnlinkGithub409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/auth/linked-accounts/github',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthUnlinkGithubResponseMock409(),
+        { status: 409 },
       );
     },
     options,

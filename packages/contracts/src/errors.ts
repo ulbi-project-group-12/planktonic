@@ -71,6 +71,10 @@ export const ERROR_MESSAGES = {
   'auth.github_unlinked':
     'This GitHub account was unlinked; sign in another way and link it again in the settings',
   'auth.github_account_taken': 'This GitHub account is already linked to another user',
+  'auth.github_email_ambiguous':
+    'The GitHub email addresses match more than one account here; sign in another way and link GitHub in the settings',
+  'auth.github_unlink_locked_out':
+    'Unlinking GitHub would lock you out: set a password first, email sign-in is unavailable',
   'auth.account_not_linked': 'No such linked account',
   'auth.too_many_github_requests': 'Too many GitHub sign-in attempts',
 

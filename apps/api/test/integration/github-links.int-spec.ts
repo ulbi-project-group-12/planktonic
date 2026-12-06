@@ -55,7 +55,7 @@ it('unlinking tombstones the account, a deliberate re-link lifts the tombstone',
   const repo = repository();
   await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
 
-  expect(await repo.deleteLink(ada.id)).toBe(true);
+  expect(await repo.deleteLink(ada.id, { mailSignInAvailable: true })).toBe('deleted');
   expect(await repo.findTombstone(ada.id, 'github-1')).toBe(true);
   // The unlink revokes only this account: a different GitHub account links freely.
   expect(await repo.findTombstone(ada.id, 'github-2')).toBe(false);
@@ -104,7 +104,7 @@ it('automatic linking respects a tombstone and never lifts it', async () => {
   const ada = await createUser('ada');
   const repo = repository();
   await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
-  await repo.deleteLink(ada.id);
+  await repo.deleteLink(ada.id, { mailSignInAvailable: true });
 
   const result = await repo.autoLinkIfAbsent(ada.id, 'github-1', 'ada-gh', null);
 
@@ -120,10 +120,10 @@ it('automatic linking and unlinking stay ordered as one revocation', async () =>
 
   const [auto, unlinked] = await Promise.all([
     repo.autoLinkIfAbsent(ada.id, 'github-1', 'ada-gh', null),
-    repo.deleteLink(ada.id),
+    repo.deleteLink(ada.id, { mailSignInAvailable: true }),
   ]);
 
-  expect(unlinked).toBe(true);
+  expect(unlinked).toBe('deleted');
   expect(['exists', 'tombstoned']).toContain(auto.outcome);
   expect(await linkOf(ada.id)).toBeNull();
   expect(await repo.findTombstone(ada.id, 'github-1')).toBe(true);
@@ -146,7 +146,7 @@ it('a session is written only while the ticket’s external account link is stil
   await expect(
     sessions.createIfExternalAccountCurrent(sessionRow, 'github', 'github-1'),
   ).resolves.toBe(true);
-  await oauth.deleteLink(ada.id);
+  await oauth.deleteLink(ada.id, { mailSignInAvailable: true });
   await expect(
     sessions.createIfExternalAccountCurrent(
       { ...sessionRow, id: crypto.randomUUID() },
@@ -168,4 +168,46 @@ it('repeated linking of the same account is a no-op, another user gets taken', a
   expect((await repo.upsertLink(ben.id, 'github-1', 'ada-gh', null)).outcome).toBe('taken');
   // Ben's failed attempt changes nothing.
   expect((await linkOf(ada.id))?.providerAccountId).toBe('github-1');
+});
+
+it('unlinking without email sign-in refuses to remove a passwordless account’s last way in', async () => {
+  const ada = await createUser('ada'); // passwordless: the unusable `!` hash
+  const repo = repository();
+  await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+
+  expect(await repo.deleteLink(ada.id, { mailSignInAvailable: false })).toBe('locked-out');
+  expect((await linkOf(ada.id))?.providerAccountId).toBe('github-1');
+  expect(await repo.findTombstone(ada.id, 'github-1')).toBe(false);
+
+  // With a usable password, or with mail sign-in available, the unlink goes through.
+  await stand.prisma.user.update({
+    where: { id: ada.id },
+    data: { passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA' },
+  });
+  expect(await repo.deleteLink(ada.id, { mailSignInAvailable: false })).toBe('deleted');
+  expect(await repo.deleteLink(ada.id, { mailSignInAvailable: false })).toBe('not-linked');
+
+  const ben = await createUser('ben');
+  await repo.upsertLink(ben.id, 'github-2', 'ben-gh', null);
+  expect(await repo.deleteLink(ben.id, { mailSignInAvailable: true })).toBe('deleted');
+});
+
+it('finds every active account holding one of the GitHub addresses, case-insensitively', async () => {
+  const ada = await createUser('ada');
+  const ben = await createUser('ben');
+  await createUser('cyd');
+  const gone = await createUser('dee');
+  await stand.prisma.user.update({ where: { id: gone.id }, data: { deactivatedAt: new Date() } });
+  const repo = repository();
+
+  const found = await repo.findActiveUsersByEmails([
+    'ADA@users.invalid',
+    'ben@USERS.invalid',
+    'dee@users.invalid',
+    'nobody@users.invalid',
+  ]);
+
+  expect(found.map((user) => user.id).sort()).toEqual([ada.id, ben.id].sort());
+  expect(found.find((user) => user.id === ada.id)?.email).toBe('ada@users.invalid');
+  expect(await repo.findActiveUsersByEmails([])).toEqual([]);
 });

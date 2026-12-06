@@ -26,5 +26,8 @@ describe('the GitHub sign-up button', () => {
       'href',
       '/api/auth/github?next=%2Finvite%2Fabc',
     );
+    expect(
+      screen.getByText('By continuing with GitHub, you accept the terms of use'),
+    ).toBeInTheDocument();
   });
 });

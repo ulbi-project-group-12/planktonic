@@ -61,6 +61,11 @@ export function LoginPage({ next }: { next?: string } = {}) {
         >
           {t('login.github')}
         </a>
+        {/* A GitHub sign-in creates the account when none matches, so this button is a sign-up
+            as much as the register page's one: the same consent line as there. */}
+        <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
+          {t('github.terms')}
+        </Typography>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
           {t('login.noAccount')}{' '}
           <Link href={routes.register(next)} className="font-bold leading-6">

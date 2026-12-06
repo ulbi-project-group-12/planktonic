@@ -32,6 +32,15 @@ describe('stripSensitiveQueryParams', () => {
     );
   });
 
+  it('removes the OAuth authorization code of the GitHub callback, keeping the state', () => {
+    expect(
+      stripSensitiveQueryParams('/api/auth/github/callback?code=gh-auth-code-secret&state=abc'),
+    ).toBe('/api/auth/github/callback?state=abc');
+    expect(stripSensitiveQueryParams('/api/auth/github/callback?state=abc&CODE=x')).toBe(
+      '/api/auth/github/callback?state=abc',
+    );
+  });
+
   it('keeps a param merely containing the word token', () => {
     expect(stripSensitiveQueryParams('/x?csrf_token_marker=1')).toBe('/x?csrf_token_marker=1');
   });

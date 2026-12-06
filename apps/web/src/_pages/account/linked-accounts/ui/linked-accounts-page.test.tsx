@@ -85,6 +85,30 @@ describe('LinkedAccountsPage', () => {
     });
   });
 
+  it('explains why GitHub cannot be unlinked when it is the last way to sign in', async () => {
+    listAccounts([LINKED]);
+    server.use(
+      http.delete('*/api/auth/linked-accounts/github', () =>
+        HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'auth.github_unlink_locked_out',
+            message: 'GitHub is the only way to sign in to this account',
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<LinkedAccountsPage />, { locale: 'en' });
+
+    await user.click(await screen.findByRole('button', { name: 'Unlink GitHub account @octocat' }));
+    await user.click(await screen.findByRole('button', { name: 'Unlink' }));
+
+    expect(await screen.findByText('The action failed')).toBeInTheDocument();
+    expect(screen.getByText(/Set a password first/)).toBeInTheDocument();
+  });
+
   it('confirms a fragment ticket with the account name, then spends it', async () => {
     listAccounts([]);
     const complete = vi.fn(async ({ request }: { request: Request }) => {

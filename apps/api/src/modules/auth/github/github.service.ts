@@ -10,6 +10,7 @@ import {
 } from '@app/contracts';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
+import { MailService } from '../../../core/mail/mail.service.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import { SessionIssuer } from '../session/session-issuer.js';
@@ -122,6 +123,7 @@ export class GithubOAuthService {
     private readonly sessionIssuer: SessionIssuer,
     private readonly config: ConfigService<Env, true>,
     private readonly limiter: RateLimiter,
+    private readonly mail: MailService,
   ) {}
 
   /** Throws the contract-shaped 429 when the client is over the given limit. */
@@ -266,41 +268,51 @@ export class GithubOAuthService {
       throw error;
     }
 
-    // The primary address is the account's identity when it is a real mailbox. GitHub's
-    // privacy setting replaces it with an undeliverable `users.noreply.github.com` alias,
-    // though: such an address proves the GitHub account but cannot receive the email-link
-    // sign-in this product relies on. Then another GitHub-verified real address is used; if
-    // there is none, the flow refuses instead of creating an account nobody can recover.
+    // The primary address must be verified: it is what GitHub itself vouches for first.
     const primary = emails.find((row) => row.primary);
     if (!primary?.verified) return failure(donePath, 'auth.github_no_verified_email', true);
-    const identityEmail = isGithubNoreplyEmail(primary.email)
-      ? emails.find((row) => row.verified && !isGithubNoreplyEmail(row.email))
-      : primary;
-    if (!identityEmail) return failure(donePath, 'auth.github_no_deliverable_email', true);
 
-    return finishOrUnavailable(async () => {
-      if (record.mode === 'link') {
+    if (record.mode === 'link') {
+      // An explicit link attaches GitHub to the signed-in account: the address only labels the
+      // link in the settings and never becomes an identity, so an undeliverable noreply primary
+      // (GitHub's privacy setting) is no reason to refuse. A deliverable one is still preferred.
+      const linkEmail = emails.find((row) => row.verified && !isGithubNoreplyEmail(row.email));
+      return finishOrUnavailable(async () => {
         // A link flow always names its user at the start; a record without one is not a real one.
         if (!record.userId) return failure(donePath, 'auth.github_state_invalid', true);
         return this.finishLink(
           record.userId,
           providerAccountId,
           ghUser.login,
-          identityEmail.email,
+          (linkEmail ?? primary).email,
           state,
           record.nonce,
         );
-      }
-      return this.finishLogin(
+      });
+    }
+
+    // A sign-in may create an account or match one, so it needs real mailboxes. GitHub's privacy
+    // setting replaces the primary with an undeliverable `users.noreply.github.com` alias: such an
+    // address proves the GitHub account but cannot receive the email-link sign-in this product
+    // relies on. Every verified deliverable address is a candidate for matching a local account;
+    // the primary one (else the first other) is the identity of a new account. With none, the
+    // flow refuses instead of creating an account nobody can recover.
+    const deliverable = emails.filter((row) => row.verified && !isGithubNoreplyEmail(row.email));
+    const identityEmail = deliverable.find((row) => row.primary) ?? deliverable[0];
+    if (!identityEmail) return failure(donePath, 'auth.github_no_deliverable_email', true);
+
+    return finishOrUnavailable(() =>
+      this.finishLogin(
         providerAccountId,
         ghUser,
         identityEmail.email,
+        deliverable.map((row) => row.email),
         record.next,
         record.locale,
         state,
         record.nonce,
-      );
-    });
+      ),
+    );
   }
 
   /**
@@ -396,11 +408,23 @@ export class GithubOAuthService {
    * `DELETE /api/auth/linked-accounts/github`. With configured mail, unlinking does not lock
    * the user out: GitHub-created accounts use only verified deliverable addresses (noreply-only
    * identities are refused), and such an address has the email-link sign-in (UL-458) even when
-   * the account has no password. A deployment with disabled mail is the accepted residual risk.
+   * the account has no password. With mail disabled, an account without a password would have no
+   * way back in, so the unlink is refused (409) until a password is set.
+   *
+   * Sessions created through GitHub stay alive after the unlink: sessions do not record how they
+   * were created, so they cannot be told apart from others. The settings' session list revokes them.
    */
   async unlinkGithub(userId: string): Promise<void> {
-    if (!(await this.repository.deleteLink(userId))) {
+    const outcome = await this.repository.deleteLink(userId, {
+      mailSignInAvailable: this.mail.enabled,
+    });
+    if (outcome === 'not-linked') {
       throw apiError(404, 'auth.account_not_linked', { message: 'No GitHub account is linked' });
+    }
+    if (outcome === 'locked-out') {
+      throw apiError(409, 'auth.github_unlink_locked_out', {
+        message: 'GitHub is the only way to sign in to this account',
+      });
     }
   }
 
@@ -422,11 +446,16 @@ export class GithubOAuthService {
     };
   }
 
-  /** The identity matrix of the ticket, in order: known link → verified match → new account. */
+  /**
+   * The identity matrix of the ticket, in order: known link → verified match → new account.
+   * `email` is the identity of a new account; `candidateEmails` are every verified deliverable
+   * GitHub address, each of which may match a local account.
+   */
   private async finishLogin(
     providerAccountId: string,
     ghUser: { login: string; name: string | null },
     email: string,
+    candidateEmails: readonly string[],
     next: string | null,
     locale: Locale,
     state: string,
@@ -436,14 +465,20 @@ export class GithubOAuthService {
       redirectUrl: `${this.appUrl()}${LOGIN_DONE_PATH}#error=${code}`,
       cookies: [clearOauthNonceCookie(state, this.secure())],
     });
-    const signinVerifiedMatch = async (existing: {
-      id: string;
-      emailVerifiedAt: Date | null;
-    }): Promise<CallbackResult> => {
-      // The address matches, but its owner never proved it locally: linking now would hand the
-      // account to whoever controls the GitHub — the pre-hijacking the ticket asks about. The
-      // owner can prove the address first (email-link sign-in) and link afterwards.
-      if (!existing.emailVerifiedAt) return failure('auth.github_email_unverified');
+    /**
+     * The local accounts holding any of the GitHub addresses. One verified account is the match;
+     * an unverified one never is — linking it would hand the account to whoever controls the
+     * GitHub, the pre-hijacking the ticket asks about (the owner proves the address first with
+     * an email-link sign-in and links afterwards). Several verified accounts cannot be told
+     * apart, so the flow refuses rather than guessing whose they are.
+     */
+    const signinMatching = async (
+      matches: { id: string; email: string; emailVerifiedAt: Date | null }[],
+    ): Promise<CallbackResult> => {
+      const verified = matches.filter((user) => user.emailVerifiedAt !== null);
+      const [existing] = verified;
+      if (!existing) return failure('auth.github_email_unverified');
+      if (verified.length > 1) return failure('auth.github_email_ambiguous');
       // Automatic linking is insert-only. It must neither resurrect a tombstoned account nor
       // replace a different GitHub account the owner deliberately linked in the settings. The
       // repository checks both under the unlink lock; `already-linked` still signs the person in
@@ -452,7 +487,7 @@ export class GithubOAuthService {
         existing.id,
         providerAccountId,
         ghUser.login,
-        email,
+        existing.email,
       );
       if (linked.outcome === 'tombstoned') return failure('auth.github_unlinked');
       if (linked.outcome === 'taken') return failure('auth.github_account_taken');
@@ -471,8 +506,8 @@ export class GithubOAuthService {
       return this.signinRedirect(link.userId, next, state, nonce, providerAccountId);
     }
 
-    const existing = await this.repository.findActiveUserByEmail(email);
-    if (existing) return signinVerifiedMatch(existing);
+    const matches = await this.repository.findActiveUsersByEmails(candidateEmails);
+    if (matches.length > 0) return signinMatching(matches);
 
     let created: { id: string } | null;
     try {
@@ -498,8 +533,8 @@ export class GithubOAuthService {
         if (racedLink.user.deactivatedAt) return failure('auth.unauthorized');
         return this.signinRedirect(racedLink.userId, next, state, nonce, providerAccountId);
       }
-      const racedUser = await this.repository.findActiveUserByEmail(email);
-      if (racedUser) return signinVerifiedMatch(racedUser);
+      const racedUsers = await this.repository.findActiveUsersByEmails(candidateEmails);
+      if (racedUsers.length > 0) return signinMatching(racedUsers);
       return failure('auth.unauthorized');
     }
     return this.signinRedirect(created.id, next, state, nonce, providerAccountId);

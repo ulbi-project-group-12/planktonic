@@ -79,6 +79,7 @@ import type {
   AuthStartGithubLink503,
   AuthUnlinkGithub200,
   AuthUnlinkGithub404,
+  AuthUnlinkGithub409,
   AuthVerifyEmailLink200,
   AuthVerifyEmailLink400,
   AuthVerifyEmailLink429,
@@ -2163,7 +2164,7 @@ export const getAuthUnlinkGithubUrl = () => {
 };
 
 /**
- * With configured mail this cannot lock the user out: linking requires a verified address, and a verified address signs in with an email link even without a password.
+ * With configured mail this cannot lock the user out: a passwordless account still signs in with an email link. With mail disabled, an account without a password cannot unlink its last way in (409).
  * @summary Unlink the GitHub account
  */
 export const authUnlinkGithub = async (
@@ -2178,7 +2179,7 @@ export const authUnlinkGithub = async (
 export const getAuthUnlinkGithubMutationKey = () => ['authUnlinkGithub'] as const;
 
 export const getAuthUnlinkGithubMutationOptions = <
-  TError = ErrorType<AuthUnlinkGithub404>,
+  TError = ErrorType<AuthUnlinkGithub404 | AuthUnlinkGithub409>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2207,13 +2208,16 @@ export type AuthUnlinkGithubMutationResult = NonNullable<
   Awaited<ReturnType<typeof authUnlinkGithub>>
 >;
 
-export type AuthUnlinkGithubMutationError = ErrorType<AuthUnlinkGithub404>;
+export type AuthUnlinkGithubMutationError = ErrorType<AuthUnlinkGithub404 | AuthUnlinkGithub409>;
 
 /**
- * With configured mail this cannot lock the user out: linking requires a verified address, and a verified address signs in with an email link even without a password.
+ * With configured mail this cannot lock the user out: a passwordless account still signs in with an email link. With mail disabled, an account without a password cannot unlink its last way in (409).
  * @summary Unlink the GitHub account
  */
-export const useAuthUnlinkGithub = <TError = ErrorType<AuthUnlinkGithub404>, TContext = unknown>(
+export const useAuthUnlinkGithub = <
+  TError = ErrorType<AuthUnlinkGithub404 | AuthUnlinkGithub409>,
+  TContext = unknown,
+>(
   options?: {
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof authUnlinkGithub>>,

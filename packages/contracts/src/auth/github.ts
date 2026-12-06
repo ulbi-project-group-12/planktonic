@@ -28,6 +28,7 @@ export const GITHUB_OAUTH_ERROR_CODES = [
   'auth.github_email_unverified',
   'auth.github_unlinked',
   'auth.github_account_taken',
+  'auth.github_email_ambiguous',
   'auth.too_many_github_requests',
   'auth.unauthorized',
 ] as const;
@@ -131,6 +132,17 @@ export const GithubAccountNotLinkedResponseSchema = HttpErrorResponse.extend({
 });
 
 export type GithubAccountNotLinkedResponse = z.infer<typeof GithubAccountNotLinkedResponseSchema>;
+
+/**
+ * `409` of `DELETE /api/auth/linked-accounts/github` when GitHub is the account's last way in:
+ * there is no password, and this deployment has mail disabled, so no email-link sign-in either.
+ */
+export const GithubUnlinkLockedOutResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(409),
+  code: z.literal('auth.github_unlink_locked_out'),
+});
+
+export type GithubUnlinkLockedOutResponse = z.infer<typeof GithubUnlinkLockedOutResponseSchema>;
 
 /** `429` of the flow's routes: too many starts or completions from one client. */
 export const GithubRateLimitResponseSchema = z.object({

@@ -66,14 +66,21 @@ export class GithubOAuthRepository {
     });
   }
 
-  /** The active account with this address, with its confirmation flag — the linking rule's input. */
-  async findActiveUserByEmail(
-    email: string,
-  ): Promise<{ id: string; emailVerifiedAt: Date | null } | null> {
-    const [user] = await this.prisma.$queryRaw<{ id: string; emailVerifiedAt: Date | null }[]>`
-      SELECT id, email_verified_at AS "emailVerifiedAt" FROM users
-      WHERE lower(email) = lower(${email}) AND deactivated_at IS NULL`;
-    return user ?? null;
+  /**
+   * The active accounts holding any of these addresses (case-insensitively), with their
+   * confirmation flags — the linking rule's input. Every verified deliverable GitHub address is
+   * looked up, not only the primary one: the local account may use a secondary GitHub address,
+   * and missing it would create a duplicate account. Several rows mean several local accounts.
+   */
+  async findActiveUsersByEmails(
+    emails: readonly string[],
+  ): Promise<{ id: string; email: string; emailVerifiedAt: Date | null }[]> {
+    if (emails.length === 0) return [];
+    const lowered = emails.map((email) => email.toLowerCase());
+    return this.prisma.$queryRaw<{ id: string; email: string; emailVerifiedAt: Date | null }[]>`
+      SELECT id, email, email_verified_at AS "emailVerifiedAt" FROM users
+      WHERE lower(email) = ANY(${lowered}::text[]) AND deactivated_at IS NULL
+      ORDER BY id`;
   }
 
   /** The account only while it is active — the completion-time revalidation after a ticket. */
@@ -259,21 +266,45 @@ export class GithubOAuthRepository {
   }
 
   /**
-   * Removes the user's link for the provider; false when there was none. The unlink is a
-   * revocation, so the exact removed account is tombstoned in the same transaction: the
-   * verified-email auto-link must not silently restore it at the next GitHub sign-in.
+   * Removes the user's link for the provider. The unlink is a revocation, so the exact removed
+   * account is tombstoned in the same transaction: the verified-email auto-link must not silently
+   * restore it at the next GitHub sign-in.
+   *
+   * Without email-link sign-in (mail disabled on this deployment) an account with no usable
+   * password would have no way back in, so the unlink is refused instead (`locked-out`). The
+   * password is read under the user row's lock, after the same advisory lock the session insert
+   * of an OAuth sign-in takes (same order, no deadlock), so a concurrent first email-link proof —
+   * which resets the password under that row lock — cannot slip between the check and the delete.
    */
-  async deleteLink(userId: string): Promise<boolean> {
+  async deleteLink(
+    userId: string,
+    options: { mailSignInAvailable: boolean },
+  ): Promise<'deleted' | 'not-linked' | 'locked-out'> {
     return this.prisma.$transaction(async (tx) => {
       await lockExternalAccountUserProvider(tx, userId, GITHUB_PROVIDER);
+      const current = await tx.externalAccount.findFirst({
+        where: { userId, provider: GITHUB_PROVIDER },
+        select: { id: true },
+      });
+      if (!current) return 'not-linked';
+      if (!options.mailSignInAvailable) {
+        const [user] = await tx.$queryRaw<{ passwordHash: string }[]>`
+          SELECT password_hash AS "passwordHash" FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+        if (!user || !hasUsablePassword(user.passwordHash)) return 'locked-out';
+      }
       const removed = await deleteUserLinksReturning(tx, userId);
-      if (removed.length === 0) return false;
+      if (removed.length === 0) return 'not-linked';
       for (const row of removed) {
         await upsertTombstone(tx, userId, row.providerAccountId);
       }
-      return true;
+      return 'deleted';
     });
   }
+}
+
+/** Login accepts only Argon2id hashes; anything else (`!` of a passwordless account) never matches. */
+function hasUsablePassword(passwordHash: string): boolean {
+  return passwordHash.startsWith('$argon2id$');
 }
 
 function isUniqueViolation(error: unknown): boolean {

@@ -69,6 +69,10 @@ function isSensitiveParam(rawParam: string): boolean {
   // `token` carries invite and file-download credentials; `X-Amz-*` is the S3 presigned
   // query (X-Amz-Signature included), which authorizes whoever holds it.
   if (key === 'token' || key.startsWith('x-amz-')) return true;
+  // `code` is the OAuth authorization code of `/api/auth/github/callback`. PKCE makes a stolen
+  // code useless without the server-side verifier, but a credential is still a credential: it
+  // never reaches the log. No route uses a harmless query param of that name, so it is global.
+  if (key === 'code') return true;
   // `next` is usually an innocent in-app path, but the OAuth start carries it in the query,
   // and for an invited guest that path *is* the invite credential (`/invite/<token>` or
   // `/channel-invite/…/<inviteId>`). A logged `next` of that shape redeems the invitation,

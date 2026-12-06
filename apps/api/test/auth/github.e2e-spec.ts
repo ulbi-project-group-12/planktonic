@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { GithubCompleteResponseSchema } from '@app/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApp } from '../../src/app.setup.js';
+import { MailService } from '../../src/core/mail/mail.service.js';
 import { RateLimiter } from '../../src/core/rate-limit/rate-limiter.js';
 import { AuthModule } from '../../src/modules/auth/auth.module.js';
 import { AuthRepository } from '../../src/modules/auth/auth.repository.js';
@@ -58,7 +59,7 @@ const client = {
 const repository = {
   findLink: vi.fn(),
   findLinkWithUser: vi.fn(),
-  findActiveUserByEmail: vi.fn(),
+  findActiveUsersByEmails: vi.fn(),
   findActiveUserById: vi.fn(),
   createUserWithLink: vi.fn(),
   upsertLink: vi.fn(),
@@ -69,6 +70,8 @@ const repository = {
 };
 
 const findActiveSession = vi.fn();
+/** Whether this deployment can send email-link sign-ins: the unlink lock-out rule reads it. */
+const mail = { enabled: true };
 
 function signAccess(sub: string = userId): string {
   return jwt.sign({ sub, sid: sessionId }, { algorithm: 'HS256', expiresIn: '15m' });
@@ -98,6 +101,8 @@ beforeAll(async () => {
     })
     .overrideProvider(GithubOAuthRepository)
     .useValue(repository)
+    .overrideProvider(MailService)
+    .useValue(mail)
     .overrideProvider(RateLimiter)
     .useValue({ consume: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }) })
     .overrideProvider(LoginAttemptsConnection)
@@ -126,12 +131,13 @@ beforeAll(async () => {
 
 beforeEach(() => {
   redis.data.clear();
+  mail.enabled = true;
   client.exchangeCode.mockReset().mockResolvedValue('gho_token');
   client.fetchUser.mockReset().mockResolvedValue(GH_USER);
   client.fetchEmails.mockReset().mockResolvedValue(VERIFIED_EMAILS);
   Object.values(repository).forEach((mock) => (mock as ReturnType<typeof vi.fn>).mockReset());
   repository.findLinkWithUser.mockResolvedValue(null);
-  repository.findActiveUserByEmail.mockResolvedValue(null);
+  repository.findActiveUsersByEmails.mockResolvedValue([]);
   repository.findActiveUserById.mockResolvedValue({ id: 'new-user-id' });
   repository.createUserWithLink.mockResolvedValue({ id: 'new-user-id' });
   repository.findTombstone.mockResolvedValue(false);
@@ -156,7 +162,7 @@ beforeEach(() => {
     },
   });
   repository.listLinks.mockResolvedValue([]);
-  repository.deleteLink.mockResolvedValue(true);
+  repository.deleteLink.mockResolvedValue('deleted');
   findActiveSession.mockReset().mockResolvedValue({
     id: sessionId,
     userId,
@@ -228,13 +234,53 @@ describe('GET /api/auth/github/callback — the ticket tests', () => {
   });
 
   it('refuses a verified GitHub email matching a locally unverified account', async () => {
-    repository.findActiveUserByEmail.mockResolvedValue({ id: 'user-id', emailVerifiedAt: null });
+    repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'user-id', email: 'octocat@example.com', emailVerifiedAt: null },
+    ]);
     const { state, cookie } = await beginFlow();
 
     const response = await get(`/api/auth/github/callback?code=c&state=${state}`, cookie);
 
     expectErrorRedirect(response, 'auth.github_email_unverified');
     expect(repository.upsertLink).not.toHaveBeenCalled();
+  });
+
+  it('signs in the local account of a verified non-primary GitHub address', async () => {
+    client.fetchEmails.mockResolvedValue([
+      { email: 'octocat@example.com', primary: true, verified: true },
+      { email: 'work@example.com', primary: false, verified: true },
+    ]);
+    repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: userId, email: 'work@example.com', emailVerifiedAt: new Date() },
+    ]);
+    const { state, cookie } = await beginFlow();
+
+    const response = await get(`/api/auth/github/callback?code=c&state=${state}`, cookie);
+
+    expect(response.headers.get('location') ?? '').toMatch(/\/login\/github#ticket=.{43}$/);
+    expect(repository.findActiveUsersByEmails).toHaveBeenCalledWith([
+      'octocat@example.com',
+      'work@example.com',
+    ]);
+    expect(repository.createUserWithLink).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the GitHub addresses match more than one verified local account', async () => {
+    client.fetchEmails.mockResolvedValue([
+      { email: 'octocat@example.com', primary: true, verified: true },
+      { email: 'work@example.com', primary: false, verified: true },
+    ]);
+    repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'user-a', email: 'octocat@example.com', emailVerifiedAt: new Date() },
+      { id: 'user-b', email: 'work@example.com', emailVerifiedAt: new Date() },
+    ]);
+    const { state, cookie } = await beginFlow();
+
+    const response = await get(`/api/auth/github/callback?code=c&state=${state}`, cookie);
+
+    expectErrorRedirect(response, 'auth.github_email_ambiguous');
+    expect(repository.createUserWithLink).not.toHaveBeenCalled();
+    expect(repository.autoLinkIfAbsent).not.toHaveBeenCalled();
   });
 
   it('refuses a GitHub account whose primary email is unverified', async () => {
@@ -428,6 +474,34 @@ describe('the linking endpoints', () => {
       headers: { authorization: `Bearer ${signAccess()}` },
     });
     expect(unlink.status).toBe(200);
-    expect(repository.deleteLink).toHaveBeenCalledWith(userId);
+    expect(repository.deleteLink).toHaveBeenCalledWith(userId, { mailSignInAvailable: true });
+  });
+
+  it('refuses with 409 an unlink that would leave a passwordless account no way in', async () => {
+    mail.enabled = false;
+    repository.deleteLink.mockResolvedValue('locked-out');
+
+    const unlink = await fetch(`${baseUrl}/api/auth/linked-accounts/github`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${signAccess()}` },
+    });
+
+    expect(unlink.status).toBe(409);
+    expect(((await unlink.json()) as { code: string }).code).toBe('auth.github_unlink_locked_out');
+    expect(repository.deleteLink).toHaveBeenCalledWith(userId, { mailSignInAvailable: false });
+  });
+
+  it('links a GitHub account that has only a noreply address: linking needs no mailbox', async () => {
+    client.fetchEmails.mockResolvedValue([
+      { email: '42+octocat@users.noreply.github.com', primary: true, verified: true },
+    ]);
+    const { state, cookie } = await beginLinkFlow();
+
+    const callback = await get(`/api/auth/github/callback?code=c&state=${state}`, cookie);
+
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get('location') ?? '').toMatch(
+      /^http:\/\/localhost:3000\/settings\/linked-accounts#ticket=.{43}&login=octocat$/,
+    );
   });
 });

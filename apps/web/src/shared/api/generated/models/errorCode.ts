@@ -64,6 +64,8 @@ export const ErrorCode = {
   authgithub_ticket_invalid: 'auth.github_ticket_invalid',
   authgithub_unlinked: 'auth.github_unlinked',
   authgithub_account_taken: 'auth.github_account_taken',
+  authgithub_email_ambiguous: 'auth.github_email_ambiguous',
+  authgithub_unlink_locked_out: 'auth.github_unlink_locked_out',
   authaccount_not_linked: 'auth.account_not_linked',
   authtoo_many_github_requests: 'auth.too_many_github_requests',
   usertime_zone_invalid: 'user.time_zone_invalid',

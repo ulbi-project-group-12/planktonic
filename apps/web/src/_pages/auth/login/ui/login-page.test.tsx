@@ -17,6 +17,15 @@ describe('the GitHub sign-in button', () => {
     expect(link).toHaveAttribute('href', '/api/auth/github?next=%2Finvite%2Fabc');
   });
 
+  it('names the terms a new account accepts, as the register page does', () => {
+    renderWithApi(<LoginPage />, { locale: 'en' });
+
+    // GitHub on /login creates the account when nothing matches: the same consent line applies.
+    expect(
+      screen.getByText('By continuing with GitHub, you accept the terms of use'),
+    ).toBeInTheDocument();
+  });
+
   it('omits the return address when there is none', () => {
     renderWithApi(<LoginPage />, { locale: 'en' });
 

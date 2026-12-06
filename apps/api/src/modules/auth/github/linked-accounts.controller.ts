@@ -2,6 +2,7 @@ import { Controller, Delete, Get, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import {
   GithubAccountNotLinkedResponseSchema,
+  GithubUnlinkLockedOutResponseSchema,
   type GithubUnlinkResponse,
   GithubUnlinkResponseSchema,
   type LinkedAccountsResponse,
@@ -36,11 +37,16 @@ export class LinkedAccountsController {
   @ApiOperation({
     summary: 'Unlink the GitHub account',
     description:
-      'With configured mail this cannot lock the user out: linking requires a verified address, and a verified address signs in with an email link even without a password.',
+      'With configured mail this cannot lock the user out: a passwordless account still signs in with an email link. With mail disabled, an account without a password cannot unlink its last way in (409).',
     operationId: 'Auth_unlinkGithub',
   })
   @ApiZodResponse(200, 'The link is removed', GithubUnlinkResponseSchema)
   @ApiZodResponse(404, 'No GitHub account is linked', GithubAccountNotLinkedResponseSchema)
+  @ApiZodResponse(
+    409,
+    'GitHub is the only way in: no password and email sign-in is unavailable',
+    GithubUnlinkLockedOutResponseSchema,
+  )
   async unlink(@CurrentUser() user: AuthenticatedUser): Promise<GithubUnlinkResponse> {
     await this.service.unlinkGithub(user.id);
     return {};

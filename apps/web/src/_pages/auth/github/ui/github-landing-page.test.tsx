@@ -67,6 +67,7 @@ describe('GithubLandingPage', () => {
     ['auth.github_no_deliverable_email', 'can receive mail'],
     ['auth.github_unlinked', 'unlinked'],
     ['auth.github_email_unverified', 'isn’t confirmed'],
+    ['auth.github_email_ambiguous', 'more than one account'],
     ['auth.github_unavailable', 'isn’t available'],
     ['auth.github_upstream', 'didn’t answer'],
     ['auth.unauthorized', 'deactivated'],

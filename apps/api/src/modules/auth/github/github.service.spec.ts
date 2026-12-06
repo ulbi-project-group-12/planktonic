@@ -51,7 +51,7 @@ interface Harness {
   repository: {
     findLink: ReturnType<typeof vi.fn>;
     findLinkWithUser: ReturnType<typeof vi.fn>;
-    findActiveUserByEmail: ReturnType<typeof vi.fn>;
+    findActiveUsersByEmails: ReturnType<typeof vi.fn>;
     findActiveUserById: ReturnType<typeof vi.fn>;
     createUserWithLink: ReturnType<typeof vi.fn>;
     upsertLink: ReturnType<typeof vi.fn>;
@@ -64,6 +64,7 @@ interface Harness {
     issue: ReturnType<typeof vi.fn>;
     issueForExternalAccount: ReturnType<typeof vi.fn>;
   };
+  mail: { enabled: boolean };
 }
 
 function harness(): Harness {
@@ -83,7 +84,7 @@ function harness(): Harness {
   const repository = {
     findLink: vi.fn(() => Promise.resolve(null)),
     findLinkWithUser: vi.fn(() => Promise.resolve(null)),
-    findActiveUserByEmail: vi.fn(() => Promise.resolve(null)),
+    findActiveUsersByEmails: vi.fn(() => Promise.resolve([])),
     findActiveUserById: vi.fn(() => Promise.resolve({ id: 'new-user-id' })),
     createUserWithLink: vi.fn(() => Promise.resolve({ id: 'new-user-id' })),
     upsertLink: vi.fn(() =>
@@ -111,7 +112,7 @@ function harness(): Harness {
       } satisfies AutoLinkOutcome),
     ),
     listLinks: vi.fn(() => Promise.resolve([])),
-    deleteLink: vi.fn(() => Promise.resolve(true)),
+    deleteLink: vi.fn(() => Promise.resolve('deleted')),
     findTombstone: vi.fn(() => Promise.resolve(false)),
   };
   const issued = {
@@ -124,6 +125,7 @@ function harness(): Harness {
     issueForExternalAccount: vi.fn(() => Promise.resolve(issued)),
   };
   const config = { get: (key: string) => (key === 'APP_PUBLIC_URL' ? undefined : undefined) };
+  const mail = { enabled: true };
   const limiter = { consume: vi.fn(() => Promise.resolve({ allowed: true, retryAfterMs: 0 })) };
   const service = new GithubOAuthService(
     client as unknown as GithubClient,
@@ -132,8 +134,9 @@ function harness(): Harness {
     sessionIssuer as unknown as SessionIssuer,
     config as never,
     limiter as never,
+    mail as never,
   );
-  return { service, redis, connection, client, repository, sessionIssuer };
+  return { service, redis, connection, client, repository, sessionIssuer, mail };
 }
 
 const LOCALE: Locale = 'en';
@@ -384,10 +387,9 @@ describe('handleCallback — finish failures and revocation', () => {
 
   it('refuses the sign-in of a GitHub account the user once unlinked', async () => {
     const h = harness();
-    h.repository.findActiveUserByEmail.mockResolvedValue({
-      id: 'user-id',
-      emailVerifiedAt: new Date(),
-    });
+    h.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'user-id', email: 'octocat@example.com', emailVerifiedAt: new Date() },
+    ]);
     h.repository.autoLinkIfAbsent.mockResolvedValue({ outcome: 'tombstoned' });
     const flow = await beginLogin(h);
 
@@ -399,10 +401,9 @@ describe('handleCallback — finish failures and revocation', () => {
 
   it('auto-links again once the tombstone is lifted (manual re-link)', async () => {
     const h = harness();
-    h.repository.findActiveUserByEmail.mockResolvedValue({
-      id: 'user-id',
-      emailVerifiedAt: new Date(),
-    });
+    h.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'user-id', email: 'octocat@example.com', emailVerifiedAt: new Date() },
+    ]);
     const flow = await beginLogin(h);
 
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
@@ -465,12 +466,14 @@ describe('handleCallback — upstream and email proof', () => {
       `${APP_URL}/login/github#error=auth.github_no_deliverable_email`,
     );
     expect(h.repository.createUserWithLink).not.toHaveBeenCalled();
-    expect(h.repository.findActiveUserByEmail).not.toHaveBeenCalled();
+    expect(h.repository.findActiveUsersByEmails).not.toHaveBeenCalled();
   });
 
   it('refuses a verified match against a locally unverified account (the ticket test)', async () => {
     const h = harness();
-    h.repository.findActiveUserByEmail.mockResolvedValue({ id: 'user-id', emailVerifiedAt: null });
+    h.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'user-id', email: 'octocat@example.com', emailVerifiedAt: null },
+    ]);
     const flow = await beginLogin(h);
 
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
@@ -558,10 +561,9 @@ describe('handleCallback — the identity matrix', () => {
 
   it('links and signs in when the verified email matches a verified local account', async () => {
     const h = harness();
-    h.repository.findActiveUserByEmail.mockResolvedValue({
-      id: 'user-id',
-      emailVerifiedAt: new Date(),
-    });
+    h.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'user-id', email: 'octocat@example.com', emailVerifiedAt: new Date() },
+    ]);
     const flow = await beginLogin(h);
 
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
@@ -575,12 +577,84 @@ describe('handleCallback — the identity matrix', () => {
     );
   });
 
+  it('matches a local account through a verified non-primary GitHub address', async () => {
+    const h = harness();
+    h.client.fetchEmails.mockResolvedValue([
+      { email: 'octocat@example.com', primary: true, verified: true },
+      { email: 'work@example.com', primary: false, verified: true },
+      { email: 'unverified@example.com', primary: false, verified: false },
+      { email: '42+octocat@users.noreply.github.com', primary: false, verified: true },
+    ]);
+    h.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'work-user', email: 'Work@example.com', emailVerifiedAt: new Date() },
+    ]);
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toMatch(/#ticket=.{43}$/);
+    // Only verified deliverable addresses are candidates: no unverified one, no noreply alias.
+    expect(h.repository.findActiveUsersByEmails).toHaveBeenCalledWith([
+      'octocat@example.com',
+      'work@example.com',
+    ]);
+    expect(h.repository.autoLinkIfAbsent).toHaveBeenCalledWith(
+      'work-user',
+      '42',
+      'octocat',
+      'Work@example.com',
+    );
+    expect(h.repository.createUserWithLink).not.toHaveBeenCalled();
+  });
+
+  it('prefers the verified local match over an unverified one', async () => {
+    const h = harness();
+    h.client.fetchEmails.mockResolvedValue([
+      { email: 'octocat@example.com', primary: true, verified: true },
+      { email: 'work@example.com', primary: false, verified: true },
+    ]);
+    h.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'squatter', email: 'octocat@example.com', emailVerifiedAt: null },
+      { id: 'owner', email: 'work@example.com', emailVerifiedAt: new Date() },
+    ]);
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toMatch(/#ticket=.{43}$/);
+    expect(h.repository.autoLinkIfAbsent).toHaveBeenCalledWith(
+      'owner',
+      '42',
+      'octocat',
+      'work@example.com',
+    );
+  });
+
+  it('refuses instead of guessing when the GitHub addresses match several verified accounts', async () => {
+    const h = harness();
+    h.client.fetchEmails.mockResolvedValue([
+      { email: 'octocat@example.com', primary: true, verified: true },
+      { email: 'work@example.com', primary: false, verified: true },
+    ]);
+    h.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'personal', email: 'octocat@example.com', emailVerifiedAt: new Date() },
+      { id: 'work', email: 'work@example.com', emailVerifiedAt: new Date() },
+    ]);
+    const flow = await beginLogin(h);
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_email_ambiguous`);
+    expect(result.cookies).toHaveLength(1);
+    expect(h.repository.autoLinkIfAbsent).not.toHaveBeenCalled();
+    expect(h.repository.createUserWithLink).not.toHaveBeenCalled();
+  });
+
   it('signs in without replacing an existing different GitHub link', async () => {
     const h = harness();
-    h.repository.findActiveUserByEmail.mockResolvedValue({
-      id: 'user-id',
-      emailVerifiedAt: new Date(),
-    });
+    h.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'user-id', email: 'octocat@example.com', emailVerifiedAt: new Date() },
+    ]);
     h.repository.autoLinkIfAbsent.mockResolvedValue({ outcome: 'already-linked' });
     const flow = await beginLogin(h);
 
@@ -622,9 +696,11 @@ describe('handleCallback — the identity matrix', () => {
 
   it('signs in when a concurrent callback won the same account creation race', async () => {
     const h = harness();
-    h.repository.findActiveUserByEmail
-      .mockResolvedValueOnce(null)
-      .mockResolvedValue({ id: 'user-id', emailVerifiedAt: new Date() });
+    h.repository.findActiveUsersByEmails
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([
+        { id: 'user-id', email: 'octocat@example.com', emailVerifiedAt: new Date() },
+      ]);
     h.repository.createUserWithLink.mockResolvedValue(null);
     const flow = await beginLogin(h);
 
@@ -694,6 +770,53 @@ describe('handleCallback — link mode', () => {
       state: flow.state,
       nonce: flow.nonce,
     });
+  });
+
+  it('links a GitHub account whose only verified address is an undeliverable noreply', async () => {
+    const h = harness();
+    h.client.fetchEmails.mockResolvedValue([
+      { email: '12345+octocat@users.noreply.github.com', primary: true, verified: true },
+    ]);
+    const flow = await beginLink(h, 'user-id');
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toMatch(
+      /^http:\/\/localhost:3000\/settings\/linked-accounts#ticket=.{43}&login=octocat$/,
+    );
+    const ticketKey = [...h.redis.data.keys()].find((k) => k.includes('link-ticket'));
+    const data = JSON.parse(h.redis.data.get(ticketKey!)!) as Record<string, string>;
+    expect(data.email).toBe('12345+octocat@users.noreply.github.com');
+    expect(h.repository.findActiveUsersByEmails).not.toHaveBeenCalled();
+  });
+
+  it('labels the link with a verified deliverable address when GitHub has one', async () => {
+    const h = harness();
+    h.client.fetchEmails.mockResolvedValue([
+      { email: '12345+octocat@users.noreply.github.com', primary: true, verified: true },
+      { email: 'octocat@example.com', primary: false, verified: true },
+    ]);
+    const flow = await beginLink(h, 'user-id');
+
+    await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    const ticketKey = [...h.redis.data.keys()].find((k) => k.includes('link-ticket'));
+    const data = JSON.parse(h.redis.data.get(ticketKey!)!) as Record<string, string>;
+    expect(data.email).toBe('octocat@example.com');
+  });
+
+  it('still refuses a link whose GitHub primary address is unverified', async () => {
+    const h = harness();
+    h.client.fetchEmails.mockResolvedValue([
+      { email: 'octocat@example.com', primary: true, verified: false },
+    ]);
+    const flow = await beginLink(h, 'user-id');
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toBe(
+      `${APP_URL}/settings/linked-accounts#error=auth.github_no_verified_email`,
+    );
   });
 
   it('refuses a GitHub account already linked to another user', async () => {
@@ -769,10 +892,9 @@ describe('completeLogin', () => {
 
   it('uses the verified-email basis when another deliberate GitHub link already exists', async () => {
     const h = harness();
-    h.repository.findActiveUserByEmail.mockResolvedValue({
-      id: 'user-id',
-      emailVerifiedAt: new Date(),
-    });
+    h.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'user-id', email: 'octocat@example.com', emailVerifiedAt: new Date() },
+    ]);
     h.repository.autoLinkIfAbsent.mockResolvedValue({ outcome: 'already-linked' });
     const { ticket, flow } = await signinTicket(h);
 
@@ -921,9 +1043,21 @@ describe('completeLink and unlinking', () => {
   it('unlinks, and 404s when nothing is linked', async () => {
     const h = harness();
     await expect(h.service.unlinkGithub('user-id')).resolves.toBeUndefined();
+    expect(h.repository.deleteLink).toHaveBeenCalledWith('user-id', { mailSignInAvailable: true });
 
-    h.repository.deleteLink.mockResolvedValue(false);
+    h.repository.deleteLink.mockResolvedValue('not-linked');
     await expectApiError(h.service.unlinkGithub('user-id'), 404, 'auth.account_not_linked');
+  });
+
+  it('refuses with 409 an unlink that would lock out a passwordless account without mail', async () => {
+    const h = harness();
+    h.mail.enabled = false;
+    h.repository.deleteLink.mockResolvedValue('locked-out');
+
+    await expectApiError(h.service.unlinkGithub('user-id'), 409, 'auth.github_unlink_locked_out');
+    expect(h.repository.deleteLink).toHaveBeenCalledWith('user-id', {
+      mailSignInAvailable: false,
+    });
   });
 });
 

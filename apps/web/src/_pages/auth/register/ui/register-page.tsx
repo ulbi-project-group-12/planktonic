@@ -55,10 +55,10 @@ export function RegisterPage({ next }: { next?: string } = {}) {
         </a>
         {/* The password form gates its submit on the same consent; the OAuth path cannot
             carry the checkbox through the redirect chain, so its affirmative action is the
-            click itself, named by this copy. The consent interstitial of the new-account
-            branch is a product decision of its own — see the PR discussion. */}
+            click itself, named by this copy. A GitHub sign-in can create an account from
+            /login too, so the login page shows the same line under its GitHub button. */}
         <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
-          {t('register.githubTerms')}
+          {t('github.terms')}
         </Typography>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
           {t('register.hasAccount')}{' '}

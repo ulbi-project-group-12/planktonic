@@ -286,6 +286,8 @@ export {
   GithubRateLimitResponseSchema,
   type GithubTicketInvalidResponse,
   GithubTicketInvalidResponseSchema,
+  type GithubUnlinkLockedOutResponse,
+  GithubUnlinkLockedOutResponseSchema,
   type GithubUnlinkResponse,
   GithubUnlinkResponseSchema,
   type LinkedAccount,
