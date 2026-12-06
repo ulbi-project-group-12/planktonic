@@ -33,6 +33,38 @@ describe('AppShell', () => {
     expect(screen.getByRole('main')).toHaveTextContent('content');
   });
 
+  it('shows the connection banner in the content column, outside the header', () => {
+    pathname = '/workspaces/my-team';
+    renderRu(
+      <AppShell>
+        <main>content</main>
+      </AppShell>,
+    );
+
+    const title = screen.getByText('Нет связи');
+    expect(title.closest('[role="status"]')).not.toBeNull();
+    expect(screen.getByRole('banner')).not.toHaveTextContent('Нет связи');
+  });
+
+  it('gives the banner and the page one height budget: the page fills what the banner leaves', () => {
+    pathname = '/workspaces/my-team';
+    renderRu(
+      <AppShell>
+        <main>content</main>
+      </AppShell>,
+    );
+
+    const status = screen.getByRole('status');
+    const content = screen.getByRole('main').parentElement;
+    const column = status.parentElement;
+    expect(content?.parentElement).toBe(column);
+    expect(column).toHaveClass('flex', 'flex-col', 'min-h-0');
+    expect(status).toHaveClass('shrink-0');
+    // The page scrolls inside the remaining space, so a full-height page (`h-full`) ends above
+    // the fold whether the banner shows or not.
+    expect(content).toHaveClass('min-h-0', 'flex-1', 'overflow-auto');
+  });
+
   it('renders the workspaces list without a workspace sidebar', () => {
     pathname = '/workspaces';
     renderRu(

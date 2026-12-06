@@ -89,13 +89,23 @@
     }
   },
   "connection": {
-    "status": "Соединение: {state}",
-    "states": {
-      "connecting": "подключаемся…",
-      "connected": "подключено",
-      "syncing": "догоняем…",
-      "reconnecting": "переподключаемся…",
-      "offline": "нет связи"
+    "banner": {
+      "connecting": {
+        "title": "Подключаемся…",
+        "description": "Устанавливаем realtime-соединение."
+      },
+      "syncing": {
+        "title": "Синхронизация…",
+        "description": "Догружаем пропущенные сообщения."
+      },
+      "reconnecting": {
+        "title": "Переподключение…",
+        "description": "Сообщения могут задерживаться, пока нет соединения."
+      },
+      "offline": {
+        "title": "Нет связи",
+        "description": "Проверьте подключение к сети. Мы продолжим попытки."
+      }
     }
   },
   "prototype": {

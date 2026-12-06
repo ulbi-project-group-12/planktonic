@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { useStore } from 'zustand';
 import { MESSAGE_BODY_MAX_LENGTH, MESSAGE_NEW_EVENT, MessageNewEvent } from '@app/contracts';
-import { ConnectionIndicator } from '@/features/connection-status';
+import { ConnectionBanner } from '@/features/connection-status';
 import { getSocket, registerCatchUp, syncWith } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
 import { Button, Input } from '@/shared/ui';
@@ -194,7 +194,7 @@ export function PrototypePage() {
       <h1 className="text-body-xl font-bold tracking-tight">{t('title')}</h1>
       <div className="flex flex-col gap-1 text-body-s text-fg-secondary">
         <p>{instanceText(t, instance)}</p>
-        <ConnectionIndicator />
+        <ConnectionBanner />
       </div>
       {historyFailed ? (
         <div role="alert" className="flex items-center gap-2 text-body-s text-danger">

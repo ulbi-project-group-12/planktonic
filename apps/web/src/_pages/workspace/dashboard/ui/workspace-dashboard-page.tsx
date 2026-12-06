@@ -12,7 +12,7 @@ export async function WorkspaceDashboardPage({ params }: WorkspaceDashboardPageP
   const t = await getTranslations('workspace.dashboard');
 
   return (
-    <main className="mx-auto flex min-h-[calc(100svh-4rem)] max-w-2xl flex-col justify-center gap-4 p-8">
+    <main className="mx-auto flex min-h-full max-w-2xl flex-col justify-center gap-4 p-8">
       <Typography as="h1" size="h3">
         {t('title', { product: PRODUCT_DISPLAY_NAME })}
       </Typography>

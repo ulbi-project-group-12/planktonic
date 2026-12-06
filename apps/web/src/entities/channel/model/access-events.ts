@@ -18,6 +18,8 @@ import {
   getChannelListGroupConversationsQueryKey,
   getChannelListMembersQueryKey,
   getSocket,
+  registerCatchUp,
+  runCatchUp,
   sessionStore,
 } from '@/shared/api';
 
@@ -171,69 +173,104 @@ export function invalidateChannelDetail(
 }
 
 /**
+ * Refetches the channel lists after a connect. After a disconnect project channel lists and every
+ * channel detail join them, because their change events may have been missed. The promise settles
+ * when TanStack Query has finished the refetches the invalidation started, so the connection's
+ * `syncing` state covers the whole catch-up.
+ */
+function invalidateChannelAccessQueries(
+  queryClient: QueryClient,
+  refetchProjects: boolean,
+): Promise<void> {
+  const isListKey = (key: string) =>
+    CONVERSATION_LIST_KEY.test(key) || (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key));
+  if (!refetchProjects) {
+    return queryClient
+      .invalidateQueries({ predicate: (query) => isListKey(firstKey(query)) })
+      .then(() => undefined);
+  }
+  // A missed event may have touched any channel: `channel:removed` took access away,
+  // `channel:updated` renamed or archived one (UL-465), `direct-messages:changed` swapped a peer.
+  // Every channel list and every channel detail is therefore cancelled (an in-flight load may
+  // have read before the change committed, and TanStack cancels only a fetch that has no data yet)
+  // and invalidated. Only mounted queries — the open channel and the sidebar's lists — actually
+  // fetch now; cached details of closed channels are just marked stale and refetch when they
+  // open, so there is no mass refetch of every channel the user ever visited.
+  const isStale = (query: Query) => {
+    const key = firstKey(query);
+    return isListKey(key) || CHANNEL_DETAIL_KEY.test(key);
+  };
+  return queryClient
+    .cancelQueries({ predicate: isStale })
+    .then(() => queryClient.invalidateQueries({ predicate: isStale }))
+    .then(() => undefined);
+}
+
+/**
  * Listens to `channel:removed`, `direct-messages:changed`, `channel:changed` and
  * `channel:updated`. An event sent while the socket was down is lost (at most once), so the first
- * `connect` after a `disconnect` refetches the channel lists and every channel detail whose data
- * may predate a missed event; an open channel the user lost refetches on its own when its feed
- * reconnects.
+ * `connect` after a `disconnect` catches up the channel lists and every channel detail whose data
+ * may predate a missed event. The connection transport runs that catch-up and owns the `syncing`
+ * state; an open channel the user lost refetches on its own when its feed reconnects.
+ *
+ * An event that arrives while a catch-up runs cancels the catch-up's in-flight refetch of the
+ * same query (it may have read before the change) and starts its own. The catch-up's promise then
+ * settles before the replacement has: so the replacement joins the catch-up bookkeeping
+ * (`runCatchUp`), and `syncing` lasts until the refreshed data is in.
+ *
+ * Subscribing on a live connection (a remount) runs the catch-up at once but quietly
+ * (`runCatchUp`): it is not a reconnect, so it does not show the syncing banner.
  */
 export function subscribeToChannelAccess(
   queryClient: QueryClient,
-  socket: Pick<AppSocket, 'on' | 'off'>,
+  socket: Pick<AppSocket, 'on' | 'off'> & Partial<Pick<AppSocket, 'connected'>>,
 ): () => void {
   let missedEvents = false;
-  const onRemoved = (payload: unknown) => {
-    void applyChannelRemoved(queryClient, payload);
+  // Catch-ups of this subscription (and the event refetches that joined them) not yet settled.
+  let catchingUp = 0;
+  const counted = async (task: () => Promise<void>) => {
+    catchingUp += 1;
+    try {
+      await task();
+    } finally {
+      catchingUp -= 1;
+    }
   };
-  const onDirectMessagesChanged = (payload: unknown) => {
-    void applyDirectMessagesChanged(queryClient, payload);
-  };
-  const onChannelChanged = (payload: unknown) => {
-    void applyChannelChanged(queryClient, payload);
-  };
-  const onChannelUpdated = (payload: unknown) => {
-    void applyChannelUpdated(queryClient, payload);
-  };
+  const handle =
+    (apply: (queryClient: QueryClient, payload: unknown) => Promise<void>) =>
+    (payload: unknown) => {
+      const refetch = () => apply(queryClient, payload);
+      void (catchingUp > 0 ? runCatchUp(() => counted(refetch)) : refetch());
+    };
+  const onRemoved = handle(applyChannelRemoved);
+  const onDirectMessagesChanged = handle(applyDirectMessagesChanged);
+  const onChannelChanged = handle(applyChannelChanged);
+  const onChannelUpdated = handle(applyChannelUpdated);
   const onDisconnect = () => {
     missedEvents = true;
   };
-  const onConnect = () => {
-    const refetchProjects = missedEvents;
-    missedEvents = false;
-    const isListKey = (key: string) =>
-      CONVERSATION_LIST_KEY.test(key) || (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key));
-    if (!refetchProjects) {
-      void queryClient.invalidateQueries({ predicate: (query) => isListKey(firstKey(query)) });
-      return;
-    }
-    // A missed event may have touched any channel: `channel:removed` took access away,
-    // `channel:updated` renamed or archived one, `direct-messages:changed` swapped a peer. Every
-    // channel list and every channel detail is therefore cancelled (an in-flight load may have
-    // read before the change committed, and TanStack cancels only a fetch that has no data yet)
-    // and invalidated. Only mounted queries — the open channel and the sidebar's lists — actually
-    // fetch now; cached details of closed channels are just marked stale and refetch when they
-    // open, so there is no mass refetch of every channel the user ever visited.
-    const isStale = (query: Query) => {
-      const key = firstKey(query);
-      return isListKey(key) || CHANNEL_DETAIL_KEY.test(key);
-    };
-    void queryClient
-      .cancelQueries({ predicate: isStale })
-      .then(() => queryClient.invalidateQueries({ predicate: isStale }));
-  };
+  const catchUpTask = () =>
+    counted(() => {
+      const refetchProjects = missedEvents;
+      missedEvents = false;
+      return invalidateChannelAccessQueries(queryClient, refetchProjects);
+    });
+  const unregisterCatchUp = registerCatchUp(catchUpTask);
+
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
   socket.on(CHANNEL_CHANGED_EVENT, onChannelChanged);
   socket.on(CHANNEL_UPDATED_EVENT, onChannelUpdated);
   socket.on('disconnect', onDisconnect);
-  socket.on('connect', onConnect);
+  if (socket.connected) void runCatchUp(catchUpTask);
+
   return () => {
+    unregisterCatchUp();
     socket.off(CHANNEL_REMOVED_EVENT, onRemoved);
     socket.off(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
     socket.off(CHANNEL_CHANGED_EVENT, onChannelChanged);
     socket.off(CHANNEL_UPDATED_EVENT, onChannelUpdated);
     socket.off('disconnect', onDisconnect);
-    socket.off('connect', onConnect);
   };
 }
 

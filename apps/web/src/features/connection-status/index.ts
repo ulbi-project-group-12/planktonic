@@ -1,1 +1,1 @@
-export { ConnectionIndicator } from './ui/connection-indicator';
+export { ConnectionBanner } from './ui/connection-banner';
