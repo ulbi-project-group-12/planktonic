@@ -13,10 +13,8 @@ import {
 import { useStore } from 'zustand';
 import {
   type AppSocket,
-  getChannelGetByIdQueryKey,
   getChannelListDirectMessagesQueryKey,
   getChannelListGroupConversationsQueryKey,
-  getChannelListMembersQueryKey,
   getSocket,
   registerCatchUp,
   runCatchUp,
@@ -26,10 +24,32 @@ import {
 const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
+const CHANNEL_MEMBERS_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/members$/;
 
 function firstKey(query: { queryKey: readonly unknown[] }): string {
   const [first] = query.queryKey;
   return typeof first === 'string' ? first : '';
+}
+
+/**
+ * Cancels, then invalidates, the queries of one channel whose key `pattern` matches: the workspace
+ * as sent, the channel uuid case-insensitively. A page opened with an upper-case uuid in its url
+ * caches its detail under that spelling, while the server sends ids in lower case. The explicit
+ * cancel keeps a request that read before the change from overwriting the fresh data.
+ */
+async function refetchChannelQueries(
+  queryClient: QueryClient,
+  pattern: RegExp,
+  workspaceSlug: string,
+  channelId: string,
+): Promise<void> {
+  const id = channelId.toLowerCase();
+  const predicate = (query: Query) => {
+    const match = pattern.exec(firstKey(query));
+    return match?.[1] === workspaceSlug && match[2]?.toLowerCase() === id;
+  };
+  await queryClient.cancelQueries({ predicate });
+  await queryClient.invalidateQueries({ predicate });
 }
 
 /**
@@ -93,7 +113,7 @@ export function applyDirectMessagesChanged(
   return Promise.all([
     refetch(getChannelListDirectMessagesQueryKey(workspaceSlug)),
     refetch(getChannelListGroupConversationsQueryKey(workspaceSlug)),
-    refetch(getChannelGetByIdQueryKey(workspaceSlug, channelId)),
+    refetchChannelQueries(queryClient, CHANNEL_DETAIL_KEY, workspaceSlug, channelId),
   ]).then(() => undefined);
 }
 
@@ -110,13 +130,9 @@ export function applyChannelChanged(queryClient: QueryClient, payload: unknown):
     return Promise.resolve();
   }
   const { workspaceSlug, channelId } = parsed.data;
-  const refetch = async (queryKey: readonly unknown[]) => {
-    await queryClient.cancelQueries({ queryKey });
-    await queryClient.invalidateQueries({ queryKey });
-  };
   return Promise.all([
-    refetch(getChannelGetByIdQueryKey(workspaceSlug, channelId)),
-    refetch(getChannelListMembersQueryKey(workspaceSlug, channelId)),
+    refetchChannelQueries(queryClient, CHANNEL_DETAIL_KEY, workspaceSlug, channelId),
+    refetchChannelQueries(queryClient, CHANNEL_MEMBERS_KEY, workspaceSlug, channelId),
   ]).then(() => undefined);
 }
 
@@ -136,12 +152,8 @@ export function applyChannelUpdated(queryClient: QueryClient, payload: unknown):
   const { workspaceSlug, channelId } = parsed.data;
   // WorkspaceSlug is lowercase alphanumeric and dashes: safe in a regexp.
   const channelListKey = new RegExp(`^/api/workspaces/${workspaceSlug}/projects/[^/]+/channels$`);
-  const refetch = async (queryKey: readonly unknown[]) => {
-    await queryClient.cancelQueries({ queryKey });
-    await queryClient.invalidateQueries({ queryKey });
-  };
   return Promise.all([
-    refetch(getChannelGetByIdQueryKey(workspaceSlug, channelId)),
+    refetchChannelQueries(queryClient, CHANNEL_DETAIL_KEY, workspaceSlug, channelId),
     queryClient
       .cancelQueries({ predicate: (query) => channelListKey.test(firstKey(query)) })
       .then(() =>

@@ -216,6 +216,26 @@ describe('subscribeToChannelAccess', () => {
     expect(socket.off).toHaveBeenCalledWith(CHANNEL_UPDATED_EVENT, expect.any(Function));
   });
 
+  it('refreshes a channel cached under an upper-case uuid from a lower-case event (UL-465)', async () => {
+    const { queryClient } = seeded();
+    // A page opened with an upper-case uuid in its url caches its detail and roster under it.
+    const upperDetail = getChannelGetByIdQueryKey('team', KEPT.toUpperCase());
+    const upperMembers = getChannelListMembersQueryKey('team', KEPT.toUpperCase());
+    const otherWorkspace = getChannelGetByIdQueryKey('other-team', KEPT.toUpperCase());
+    for (const key of [upperDetail, upperMembers, otherWorkspace]) {
+      queryClient.setQueryData(key, { cached: true });
+    }
+
+    await applyChannelUpdated(queryClient, { workspaceSlug: 'team', channelId: KEPT });
+    expect(queryClient.getQueryState(upperDetail)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(upperMembers)?.isInvalidated).toBe(false);
+
+    await applyChannelChanged(queryClient, { workspaceSlug: 'team', channelId: KEPT });
+    expect(queryClient.getQueryState(upperMembers)?.isInvalidated).toBe(true);
+    // The workspace still has to match.
+    expect(queryClient.getQueryState(otherWorkspace)?.isInvalidated).toBe(false);
+  });
+
   it('ignores an invalid channel:updated payload', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { queryClient, keys } = seeded();
