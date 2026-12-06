@@ -33,6 +33,19 @@ describe('AppShell', () => {
     expect(screen.getByRole('main')).toHaveTextContent('content');
   });
 
+  it('shows the connection banner in the content column, outside the header', () => {
+    pathname = '/workspaces/my-team';
+    renderRu(
+      <AppShell>
+        <main>content</main>
+      </AppShell>,
+    );
+
+    const title = screen.getByText('Нет связи');
+    expect(title.closest('[role="status"]')).not.toBeNull();
+    expect(screen.getByRole('banner')).not.toHaveTextContent('Нет связи');
+  });
+
   it('renders the workspaces list without a workspace sidebar', () => {
     pathname = '/workspaces';
     renderRu(

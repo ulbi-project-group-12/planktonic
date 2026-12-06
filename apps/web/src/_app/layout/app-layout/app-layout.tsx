@@ -1,5 +1,5 @@
 'use client';
-
+import { ConnectionBanner } from '@/features/connection-status';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { routes } from '@/shared/config';
@@ -57,7 +57,10 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
           </>
         ) : null}
         {/* Every page renders its own <main>, so the wrapper must not be a second one. */}
-        <div className="min-w-0 flex-1">{children}</div>
+        <div className="min-w-0 flex-1">
+          <ConnectionBanner className="sticky top-0 z-10" />
+          {children}
+        </div>
       </div>
     </div>
   );

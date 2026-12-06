@@ -236,7 +236,7 @@ describe('PrototypePage', () => {
     const lastHealth = calls.lastIndexOf('GET /api/health');
     expect(lastHealth).toBeGreaterThanOrEqual(0);
     expect(lastHealth).toBeLessThan(calls.indexOf('connect'));
-    expect(screen.getByText('Connection: catching up…')).toBeInTheDocument();
+    expect(screen.getByText('Syncing…')).toBeInTheDocument();
   });
 
   it('loads the history on connect and renders it in seq order', async () => {
@@ -505,7 +505,7 @@ describe('PrototypePage', () => {
     postResponder = () => Promise.resolve(json({ message: 'Bad Request' }, 400));
     await renderConnected('ru');
     expect(screen.getByRole('heading', { name: 'Прототип realtime' })).toBeInTheDocument();
-    expect(screen.getByText('Соединение: догоняем…')).toBeInTheDocument();
+    expect(screen.getByText('Синхронизация…')).toBeInTheDocument();
     const region = screen.getByRole('status', { name: 'Статус отправки' });
 
     const user = userEvent.setup();
