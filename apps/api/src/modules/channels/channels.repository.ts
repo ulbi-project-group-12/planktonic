@@ -101,19 +101,27 @@ export class ChannelsRepository {
     });
   }
 
+  private lockActiveWorkspaceMembers(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    userIds: readonly string[],
+  ) {
+    return tx.$queryRaw<{ user_id: string }[]>`
+      SELECT wm.user_id FROM workspace_members wm
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      WHERE wm.workspace_id = ${workspaceId}::uuid
+        AND wm.user_id IN (${Prisma.join(userIds.map((id) => Prisma.sql`${id}::uuid`))})
+      ORDER BY wm.user_id
+      FOR SHARE OF wm, u`;
+  }
+
   async openDirectMessage(workspaceId: string, actorId: string, peerId: string) {
     const participants = [actorId, peerId].sort();
     const dmKey = [workspaceId, ...participants].join(':');
 
     const open = (afterConflict: boolean) =>
       this.prisma.$transaction(async (tx) => {
-        const members = await tx.$queryRaw<{ user_id: string }[]>`
-          SELECT wm.user_id FROM workspace_members wm
-          JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
-          WHERE wm.workspace_id = ${workspaceId}::uuid
-            AND wm.user_id IN (${actorId}::uuid, ${peerId}::uuid)
-          ORDER BY wm.user_id
-          FOR SHARE OF wm, u`;
+        const members = await this.lockActiveWorkspaceMembers(tx, workspaceId, participants);
         if (!members.some(({ user_id }) => user_id === actorId))
           return 'workspace_not_found' as const;
         if (actorId === peerId) return 'self' as const;
@@ -158,6 +166,39 @@ export class ChannelsRepository {
     }
   }
 
+  createGroupConversation(
+    workspaceId: string,
+    actorId: string,
+    selectedUserIds: readonly string[],
+  ) {
+    const creatorId = actorId.toLowerCase();
+    const participants = [
+      ...new Set([creatorId, ...selectedUserIds.map((id) => id.toLowerCase())]),
+    ];
+
+    return this.prisma.$transaction(async (tx) => {
+      const members = await this.lockActiveWorkspaceMembers(tx, workspaceId, participants);
+      if (!members.some(({ user_id }) => user_id === creatorId))
+        return 'workspace_not_found' as const;
+      if (participants.length < 3 || participants.length !== selectedUserIds.length + 1)
+        return 'invalid_participants' as const;
+      if (members.length !== participants.length) return 'member_not_found' as const;
+
+      const channel = await tx.channel.create({
+        data: {
+          workspaceId,
+          createdById: creatorId,
+          type: ChannelType.GROUP,
+          members: {
+            create: participants.map((userId) => ({ userId, role: ChannelRole.MEMBER })),
+          },
+        },
+        select: { id: true },
+      });
+      return { channelId: channel.id };
+    });
+  }
+
   async listDirectMessages(workspaceId: string, userId: string) {
     const conversations = await this.prisma.channel.findMany({
       where: {
@@ -181,12 +222,46 @@ export class ChannelsRepository {
     );
   }
 
+  async listGroupConversations(workspaceId: string, userId: string) {
+    const groups = await this.prisma.channel.findMany({
+      where: {
+        workspaceId,
+        type: ChannelType.GROUP,
+        members: { some: { userId } },
+        workspace: { members: { some: { userId, user: { deactivatedAt: null } } } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        members: {
+          where: { userId: { not: userId } },
+          orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }],
+          select: { user: { select: directMessagePeerSelect(workspaceId) } },
+        },
+      },
+    });
+    return groups.map(({ id, members }) => ({
+      channelId: id,
+      participants: members.map(({ user }) => toDirectMessagePeer(user)),
+    }));
+  }
+
   async findDirectMessagePeer(workspaceId: string, channelId: string, userId: string) {
     const member = await this.prisma.channelMember.findFirst({
       where: { channelId, userId: { not: userId } },
       select: { user: { select: directMessagePeerSelect(workspaceId) } },
     });
     return member ? toDirectMessagePeer(member.user) : undefined;
+  }
+
+  /** The participants of a group other than `userId`, in the order the group list shows them. */
+  async findGroupParticipants(workspaceId: string, channelId: string, userId: string) {
+    const members = await this.prisma.channelMember.findMany({
+      where: { channelId, userId: { not: userId } },
+      orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }],
+      select: { user: { select: directMessagePeerSelect(workspaceId) } },
+    });
+    return members.map(({ user }) => toDirectMessagePeer(user));
   }
 
   /**

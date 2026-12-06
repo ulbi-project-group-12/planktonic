@@ -12,12 +12,16 @@ import {
   ChannelResponseSchema,
   type ChannelType,
   type CreateChannelRequest,
+  type CreateGroupConversationRequest,
+  type CreateGroupConversationResponse,
   type ListChannelInvitesResponse,
   ListChannelInvitesResponseSchema,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
   type ListDirectMessagesResponse,
   ListDirectMessagesResponseSchema,
+  type ListGroupConversationsResponse,
+  ListGroupConversationsResponseSchema,
   type OpenDirectMessageResponse,
   type UpdateChannelMemberRoleRequest,
   type UpdateChannelRequest,
@@ -120,6 +124,40 @@ export class ChannelsService {
       });
     }
     return { channelId: result.channelId };
+  }
+
+  async listGroupConversations(
+    slug: WorkspaceSlugParams['slug'],
+    userId: string,
+  ): Promise<ListGroupConversationsResponse> {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    if (!workspace || !(await this.access.getWorkspaceRole({ id: userId }, workspace.id))) {
+      throw apiError(404, 'workspace.not_found');
+    }
+    return ListGroupConversationsResponseSchema.parse(
+      await this.repository.listGroupConversations(workspace.id, userId),
+    );
+  }
+
+  async createGroupConversation(
+    slug: WorkspaceSlugParams['slug'],
+    actorId: string,
+    { userIds }: CreateGroupConversationRequest,
+  ): Promise<CreateGroupConversationResponse> {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    if (!workspace) throw apiError(404, 'workspace.not_found');
+
+    const result = await this.repository.createGroupConversation(workspace.id, actorId, userIds);
+    if (result === 'workspace_not_found') throw apiError(404, 'workspace.not_found');
+    if (result === 'member_not_found') throw apiError(404, 'workspace.member_not_found');
+    if (result === 'invalid_participants') {
+      throw apiError(400, 'request.invalid', { message: 'Select at least two other participants' });
+    }
+    await this.realtime.publishToChannel(result.channelId, DIRECT_MESSAGES_CHANGED_EVENT, {
+      workspaceSlug: slug,
+      channelId: result.channelId,
+    });
+    return result;
   }
 
   async createChannel(
@@ -317,10 +355,15 @@ export class ChannelsService {
       channel.type === 'DM'
         ? await this.repository.findDirectMessagePeer(workspace.id, channel.id, userId)
         : undefined;
+    const groupParticipants =
+      channel.type === 'GROUP'
+        ? await this.repository.findGroupParticipants(workspace.id, channel.id, userId)
+        : undefined;
     return ChannelDetailsResponseSchema.parse({
       ...toResponse(channel),
       canManageChannel,
       ...(directMessagePeer ? { directMessagePeer } : {}),
+      ...(groupParticipants ? { groupParticipants } : {}),
     });
   }
 

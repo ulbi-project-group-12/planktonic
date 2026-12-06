@@ -39,12 +39,16 @@ describe('pnpm openapi:export', () => {
       ),
     );
     expect(operations.sort()).toEqual([
+      'delete /api/auth/linked-accounts/github Auth_unlinkGithub',
       'delete /api/auth/sessions Auth_revokeOtherSessions',
       'delete /api/auth/sessions/{sessionId} Auth_revokeSession',
       'delete /api/channels/{channelId}/messages/{messageId} Messages_delete',
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
+      'get /api/auth/github Auth_startGithub',
+      'get /api/auth/github/callback Auth_githubCallback',
+      'get /api/auth/linked-accounts Auth_listLinkedAccounts',
       'get /api/auth/me Auth_me',
       'get /api/auth/sessions Auth_listSessions',
       'get /api/channels/{channelId}/messages Messages_list',
@@ -57,6 +61,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/channels/{channelId}/invites Channel_listInvites',
       'get /api/workspaces/{slug}/channels/{channelId}/members Channel_listMembers',
       'get /api/workspaces/{slug}/direct-messages Channel_listDirectMessages',
+      'get /api/workspaces/{slug}/group-conversations Channel_listGroupConversations',
       'get /api/workspaces/{slug}/invites Invite_list',
       'get /api/workspaces/{slug}/members Workspace_listMembers',
       'get /api/workspaces/{slug}/projects Project_list',
@@ -72,6 +77,9 @@ describe('pnpm openapi:export', () => {
       'patch /api/workspaces/{slug}/projects/{key} Project_update',
       'post /api/auth/email-link Auth_requestEmailLink',
       'post /api/auth/email-link/verify Auth_verifyEmailLink',
+      'post /api/auth/github/complete Auth_githubComplete',
+      'post /api/auth/github/link Auth_startGithubLink',
+      'post /api/auth/github/link/complete Auth_completeGithubLink',
       'post /api/auth/login Auth_login',
       'post /api/auth/logout Auth_logout',
       'post /api/auth/refresh Auth_refresh',
@@ -86,6 +94,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId}/accept Channel_acceptInvite',
       'post /api/workspaces/{slug}/channels/{channelId}/leave Channel_leave',
       'post /api/workspaces/{slug}/direct-messages Channel_openDirectMessage',
+      'post /api/workspaces/{slug}/group-conversations Channel_createGroupConversation',
       'post /api/workspaces/{slug}/invites Invite_create',
       'post /api/workspaces/{slug}/projects Project_create',
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
@@ -256,6 +265,21 @@ describe('pnpm openapi:export', () => {
     expect(document.paths['/api/auth/me']?.get).toMatchObject({
       security: [{ bearer: [] }],
     });
+  });
+
+  it('documents the GitHub OAuth flow failure statuses', () => {
+    const responsesOf = (path: string) =>
+      Object.keys(document.paths[path]?.post?.responses ?? {}).sort();
+
+    expect(responsesOf('/api/auth/github/complete')).toEqual(['200', '400', '401', '429', '503']);
+    expect(responsesOf('/api/auth/github/link')).toEqual(['200', '400', '429', '503']);
+    expect(responsesOf('/api/auth/github/link/complete')).toEqual([
+      '200',
+      '400',
+      '409',
+      '429',
+      '503',
+    ]);
   });
 
   it('holds only OpenAPI 3.0 schemas with resolvable references', () => {

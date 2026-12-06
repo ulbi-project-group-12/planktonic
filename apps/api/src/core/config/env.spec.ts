@@ -374,5 +374,61 @@ describe('mail settings (UL-458)', () => {
       'https://app.example.com',
     );
     expect(appPublicUrl({})).toBe('http://localhost:3000');
+    // ConfigService falls back to the raw '' compose passes for an unset variable.
+    expect(appPublicUrl({ APP_PUBLIC_URL: '' })).toBe('http://localhost:3000');
+    expect(appPublicUrl({ APP_PUBLIC_URL: '  ' })).toBe('http://localhost:3000');
+  });
+});
+
+describe('validateEnv GitHub OAuth pairing', () => {
+  it('accepts both variables unset and both set', () => {
+    expect(validateEnv({ DATABASE_URL, REDIS_URL }).GITHUB_OAUTH_CLIENT_ID).toBeUndefined();
+    const paired = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      GITHUB_OAUTH_CLIENT_ID: 'Iv1.example',
+      GITHUB_OAUTH_CLIENT_SECRET: 'secret',
+    });
+    expect(paired.GITHUB_OAUTH_CLIENT_ID).toBe('Iv1.example');
+    expect(paired.GITHUB_OAUTH_CLIENT_SECRET).toBe('secret');
+  });
+
+  it('requires APP_PUBLIC_URL in production when the flow is enabled, not otherwise', () => {
+    const oauth = { GITHUB_OAUTH_CLIENT_ID: 'Iv1.example', GITHUB_OAUTH_CLIENT_SECRET: 'secret' };
+    const prod = { NODE_ENV: 'production', MAIL_TRANSPORT: 'disabled' };
+    // Production + OAuth + no public origin: the callback would be built on localhost.
+    expect(errorOf({ DATABASE_URL, REDIS_URL, ...prod, ...oauth })).toContain(
+      'APP_PUBLIC_URL: is required for GitHub sign-in in production',
+    );
+    // Production with the origin set, production without OAuth, and development with OAuth all pass.
+    expect(
+      validateEnv({
+        DATABASE_URL,
+        REDIS_URL,
+        ...prod,
+        APP_PUBLIC_URL: 'https://app.example.com',
+        ...oauth,
+      }).APP_PUBLIC_URL,
+    ).toBe('https://app.example.com');
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...prod })).toBeTruthy();
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...oauth })).toBeTruthy();
+  });
+
+  it('treats empty values as unset', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      GITHUB_OAUTH_CLIENT_ID: '',
+      GITHUB_OAUTH_CLIENT_SECRET: '',
+    });
+    expect(env.GITHUB_OAUTH_CLIENT_ID).toBeUndefined();
+    expect(env.GITHUB_OAUTH_CLIENT_SECRET).toBeUndefined();
+  });
+
+  it.each([
+    ['id without secret', { GITHUB_OAUTH_CLIENT_ID: 'Iv1.example' }],
+    ['secret without id', { GITHUB_OAUTH_CLIENT_SECRET: 'secret' }],
+  ])('rejects %s, naming the variable', (_name, patch) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, ...patch })).toContain('GITHUB_OAUTH_CLIENT');
   });
 });

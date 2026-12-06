@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { focusManager, type InfiniteData } from '@tanstack/react-query';
+import { focusManager, type InfiniteData, onlineManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
@@ -9,7 +9,11 @@ import { createApiHandlers } from '@/shared/api-mocks';
 import { CHANNEL_REMOVED_EVENT, DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import { type AppSocket, ensureSessionHandlers, sessionStore } from '@/shared/api';
-import { FEED_RECOVERY_INTERVAL_MS, messagesQueryKey } from '../model/messages';
+import {
+  CHANNEL_MESSAGES_LIMIT,
+  FEED_RECOVERY_INTERVAL_MS,
+  messagesQueryKey,
+} from '../model/messages';
 import { resetComposerDrafts } from '../model/composer-drafts';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -17,6 +21,24 @@ import { ChannelView } from './channel-view';
 
 const replace = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
+
+// jsdom does not implement scrollIntoView (the DOM types claim it exists); the virtual feed's
+// focus handler calls it when a row control (Retry/Cancel/Delete) receives focus.
+(Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => undefined;
+
+// Counts every Markdown parse (one per rendered message row) so a test can prove that a
+// composer-state change does not re-render confirmed feed rows (UL-193). The real renderer
+// still runs, so assertions on rendered Markdown elsewhere in this file keep working.
+const { markdownRenderLog } = vi.hoisted(() => ({ markdownRenderLog: [] as string[] }));
+vi.mock('react-markdown', async (importOriginal) => {
+  const original = await importOriginal<typeof import('react-markdown')>();
+  const Original = original.default;
+  function CountingMarkdown(props: Parameters<typeof Original>[0]) {
+    markdownRenderLog.push(typeof props.children === 'string' ? props.children : '');
+    return <Original {...props} />;
+  }
+  return { ...original, default: CountingMarkdown };
+});
 
 const SLUG = 'chan-view';
 const KEY = 'WEB';
@@ -131,6 +153,35 @@ describe('ChannelView', () => {
       expect(composer).not.toBeInTheDocument();
       expect(notice).toHaveAttribute('role', 'status');
     }
+  });
+
+  it('titles a group by its other participants from the channel details alone', async () => {
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`, () =>
+        HttpResponse.json({
+          id: CHANNEL_ID,
+          name: '',
+          description: '',
+          type: 'GROUP',
+          archivedAt: null,
+          canManageChannel: false,
+          groupParticipants: [
+            { userId: uuidv7(), name: 'Мария', active: true },
+            { userId: uuidv7(), name: 'Борис', active: true },
+          ],
+        }),
+      ),
+      // The sidebar's group list failing must not cost the header its names.
+      http.get(`*/api/workspaces/${SLUG}/group-conversations`, () =>
+        HttpResponse.json({ message: 'boom' }, { status: 500 }),
+      ),
+    );
+    renderWithApi(view());
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Мария, Борис' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
   });
 
   it('swaps the composer and the read-only notice live when the DM peer leaves and comes back', async () => {
@@ -799,8 +850,10 @@ describe('ChannelView', () => {
     renderWithApi(view(channel.id));
 
     expect(await screen.findByRole('heading', { name: 'general' })).toBeInTheDocument();
-    expect(screen.getByText('In workspace Alpha Team')).toBeInTheDocument();
-    expect(screen.getByText('Team discussions')).toBeInTheDocument();
+    // The caption and the description come from separate queries than the heading: wait for each
+    // instead of reading synchronously right after it (flaked under a fully parallel check:all).
+    expect(await screen.findByText('In workspace Alpha Team')).toBeInTheDocument();
+    expect(await screen.findByText('Team discussions')).toBeInTheDocument();
     expect(await screen.findByText('No messages in this channel yet')).toBeInTheDocument();
   });
 
@@ -898,7 +951,7 @@ describe('ChannelView', () => {
     expect(screen.getByText('Before leaving')).toBeInTheDocument();
   });
 
-  it('keeps the draft and explains a failed send', async () => {
+  it('shows a failed row with retry after a 5xx error', async () => {
     const channel = await postChannel({ name: 'send-failure' });
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, () =>
@@ -912,19 +965,54 @@ describe('ChannelView', () => {
     await user.type(input, 'Did not send');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
-    expect(await screen.findByText("Couldn't send the message. Try again.")).toBeInTheDocument();
-    expect(input).toHaveValue('Did not send');
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    await waitFor(async () => {
+      const row = await within(list).findByText('Did not send');
+      const article = row.closest('article');
+      expect(article).not.toBeNull();
+      expect(article).toHaveTextContent(/Not sent/);
+      expect(within(article!).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    });
+    const article = within(list).getByText('Did not send').closest('article')!;
+    // The live region is the only announcer: the row caption is no second alert, it describes
+    // the row's buttons instead.
+    expect(within(article).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(article).getByRole('button', { name: 'Retry' })).toHaveAccessibleDescription(
+      /Not sent/,
+    );
+    // A 5xx may come from a proxy after the API stored the message: the row is only hidden.
+    expect(within(article).getByRole('button', { name: 'Hide' })).toHaveAccessibleDescription(
+      /Not sent/,
+    );
+    expect(within(article).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    // The composer clears at once for the optimistic row.
+    expect(input).toHaveValue('');
   });
 
-  it('retries a failed send with the same clientMsgId, then starts a new key', async () => {
+  it('retries a failed row with the same clientMsgId, then starts a new key for a new message', async () => {
     const channel = await postChannel({ name: 'retry' });
     const keys: string[] = [];
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
-        const body = (await request.clone().json()) as { clientMsgId: string };
+        const body = (await request.json()) as { clientMsgId: string; body: string };
         keys.push(body.clientMsgId);
-        // The first attempt is lost on the network; later ones fall through to the stateful mock.
-        return keys.length === 1 ? HttpResponse.error() : undefined;
+        // The first attempt fails; the retry answers with the canonical message.
+        if (keys.length === 1)
+          return HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 });
+        return HttpResponse.json(
+          {
+            id: uuidv7(),
+            seq: '1',
+            channelId: channel.id,
+            authorId: uuidv7(),
+            clientMsgId: body.clientMsgId,
+            body: body.body,
+            createdAt: new Date().toISOString(),
+            version: 1,
+            editedAt: null,
+          },
+          { status: 201 },
+        );
       }),
     );
     const user = userEvent.setup();
@@ -933,17 +1021,676 @@ describe('ChannelView', () => {
     const input = await screen.findByLabelText('Message');
     await user.type(input, 'Once');
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText("Couldn't send the message. Try again.")).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText('Once')).toBeInTheDocument();
+
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    let row = await within(list).findByText('Once');
+    await waitFor(() => {
+      expect(row.closest('article')).toHaveTextContent(/Not sent/);
+    });
+    // Query the button fresh from the mounted list: the virtual feed remounts and re-measures
+    // row subtrees on data changes, so a held reference can be detached or briefly hidden.
+    const retry = await within(list).findByRole('button', { name: 'Retry' });
+    // A double click in one frame starts one request: the row turns pending synchronously.
+    act(() => {
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+    });
+    // The Retry button leaves with the failed row: focus goes to the composer, not the body.
+    expect(input).toHaveFocus();
+    await waitFor(() => {
+      row = within(list).getByText('Once');
+      expect(row.closest('article')).not.toHaveTextContent(/Not sent/);
+      expect(row.closest('article')).toHaveAttribute('data-message-seq', '1');
+    });
 
     await user.type(input, 'Twice');
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByText('Twice')).toBeInTheDocument();
+    expect(await within(list).findByText('Twice')).toBeInTheDocument();
 
     expect(keys).toHaveLength(3);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('hides a failed row with an unknown outcome, reads the feed again and focuses the composer', async () => {
+    const channel = await postChannel({ name: 'hide' });
+    const reads = vi.fn();
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+      http.get(`*/api/channels/${channel.id}/messages`, () => {
+        reads();
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'Gone');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    await waitFor(async () => {
+      const row = await within(list).findByText('Gone');
+      expect(row.closest('article')).toHaveTextContent(/Not sent/);
+    });
+    const readsBefore = reads.mock.calls.length;
+
+    // Query the button fresh from the mounted list: the virtual feed remounts and re-measures
+    // row subtrees on data changes, so a held reference can be detached or briefly hidden.
+    await user.click(await within(list).findByRole('button', { name: 'Hide' }));
+
+    await waitFor(() => {
+      expect(within(list).queryByText('Gone')).not.toBeInTheDocument();
+    });
+    // The server may have stored it after all: the newest page is read again to show it.
+    await waitFor(() => {
+      expect(reads.mock.calls.length).toBeGreaterThan(readsBefore);
+    });
+    expect(input).toHaveFocus();
+  });
+
+  it('deletes a rejected send without re-rendering confirmed messages', async () => {
+    const channel = await postChannel({ name: 'delete-rerender' });
+    await postMessage(channel.id, 'first confirmed');
+    await postMessage(channel.id, 'second confirmed');
+    await postMessage(channel.id, 'third confirmed');
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json(
+          { statusCode: 403, code: 'message.send_forbidden', message: 'Forbidden' },
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    await within(list).findByText('third confirmed');
+    const input = screen.getByLabelText('Message');
+    await user.type(input, 'Rejected');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(async () => {
+      const row = await within(list).findByText('Rejected');
+      expect(row.closest('article')).toHaveTextContent(/Not sent/);
+    });
+
+    // A rejected send certainly was not stored: it can be deleted.
+    const deleteButton = await within(list).findByRole('button', { name: 'Delete' });
+    markdownRenderLog.length = 0;
+    act(() => {
+      fireEvent.click(deleteButton);
+    });
+
+    await waitFor(() => {
+      expect(within(list).queryByText('Rejected')).not.toBeInTheDocument();
+    });
+    // Memoized rows skip the outgoing update: a full feed would otherwise re-parse every row's
+    // Markdown in the same commit (UL-193). Only the outgoing row may render.
+    const confirmedBodies = ['first confirmed', 'second confirmed', 'third confirmed'];
+    expect(markdownRenderLog.filter((body) => confirmedBodies.includes(body))).toEqual([]);
+    expect(input).toHaveFocus();
+  });
+
+  it('moves focus to the feed when the composer cannot take it after a Delete', async () => {
+    const channel = await postChannel({ name: 'delete-focus-fallback' });
+    // A confirmed message keeps the feed (and its focusable list) mounted after the Delete.
+    await postMessage(channel.id, 'already here');
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json(
+          { statusCode: 403, code: 'message.send_forbidden', message: 'Forbidden' },
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'Rejected');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    const deleteButton = await within(list).findByRole('button', { name: 'Delete' });
+
+    // The channel got archived meanwhile: the composer is disabled and cannot take focus.
+    (input as HTMLTextAreaElement).disabled = true;
+    await user.click(deleteButton);
+
+    await waitFor(() => {
+      expect(within(list).queryByText('Rejected')).not.toBeInTheDocument();
+    });
+    expect(list).toHaveFocus();
+  });
+
+  it('offers no Cancel on an in-flight send: the server may already have stored it', async () => {
+    const channel = await postChannel({ name: 'no-cancel' });
+    let releasePost = () => {};
+    const postHeld = new Promise<void>((resolve) => {
+      releasePost = resolve;
+    });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, async () => {
+        await postHeld;
+        return HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 });
+      }),
+    );
+    try {
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const input = await screen.findByLabelText('Message');
+      await user.type(input, 'first pending');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      const list = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(list).findByText('first pending');
+
+      // The submit button is not blocked by the sending indicator, so Enter submits a new
+      // draft while another send is in flight.
+      await user.type(input, 'second pending');
+      await user.keyboard('{Enter}');
+      const secondRow = await within(list).findByText('second pending');
+      await waitFor(() => {
+        expect(secondRow.closest('article')).toHaveTextContent(/Sending/);
+      });
+      expect(within(list).getByText('first pending').closest('article')).toHaveTextContent(
+        /Sending/,
+      );
+      expect(within(list).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Sending…' })).toHaveAttribute('data-loading');
+    } finally {
+      releasePost();
+    }
+  });
+
+  it('fails immediately when the browser reports it is offline', async () => {
+    const channel = await postChannel({ name: 'offline' });
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    // A real browser also fires the `offline` event, so React Query's onlineManager goes
+    // offline too; the send must fail fast rather than pause (UL-193).
+    onlineManager.setOnline(false);
+    Object.defineProperty(window.navigator, 'onLine', {
+      value: false,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const input = await screen.findByLabelText('Message');
+      await user.type(input, 'No network');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+
+      const list = await screen.findByRole('log', { name: 'Channel messages' });
+      await waitFor(async () => {
+        const row = await within(list).findByText('No network');
+        expect(row.closest('article')).toHaveTextContent(/Not sent/);
+        expect(
+          within(row.closest('article')!).getByRole('button', { name: 'Retry' }),
+        ).toBeInTheDocument();
+        expect(
+          within(row.closest('article')!).getByRole('button', { name: 'Delete' }),
+        ).toBeInTheDocument();
+      });
+    } finally {
+      onlineManager.setOnline(true);
+      Object.defineProperty(window.navigator, 'onLine', {
+        value: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  /**
+   * The history-view tests render ~600 messages through ten page reads and two virtual-list
+   * remounts. Under a fully parallel `check:all` run a single positive-event wait can starve
+   * past the 1 s testing-library default (observed: the remounted list's window stayed empty
+   * for over 1 s while the suite took 4.6 s of CPU); this is CPU headroom, not a timing crutch.
+   */
+  const HISTORY_WAIT_MS = 5_000;
+
+  /** A full canonical message of the generated history feed. */
+  function historyMessage(channelId: string, seq: number) {
+    const n = String(seq).padStart(12, '0');
+    return {
+      id: `10000000-0000-7000-8000-${n}`,
+      seq: String(seq),
+      channelId,
+      authorId: '019a8f00-0000-7000-8000-000000000004',
+      clientMsgId: `20000000-0000-7000-8000-${n}`,
+      body: `history ${String(seq)}`,
+      createdAt: new Date(1_700_000_000_000 + seq * 60_000).toISOString(),
+      version: 1,
+      editedAt: null,
+    };
+  }
+
+  /**
+   * Serves 600 generated messages for the channel and scrolls up until the live page is evicted
+   * (`CHANNEL_MESSAGES_MAX_PAGES` + 1 reads): the feed is then in history view.
+   */
+  async function enterHistoryView(
+    channelId: string,
+    feed: HTMLElement,
+    queryClient: ReturnType<typeof renderWithApi>['queryClient'],
+  ) {
+    for (let expected = 2; expected <= 10; expected += 1) {
+      feed.scrollTop = 0;
+      fireEvent.scroll(feed);
+      await waitFor(
+        () => {
+          expect(
+            queryClient.getQueryData<InfiniteData<unknown>>(messagesQueryKey(channelId))?.pages,
+          ).toHaveLength(expected);
+        },
+        { timeout: HISTORY_WAIT_MS },
+      );
+    }
+    feed.scrollTop = 0;
+    fireEvent.scroll(feed);
+    // The last read evicted the live page: the feed offers the way back to the latest messages.
+    await screen.findByRole(
+      'button',
+      { name: 'Back to latest messages' },
+      { timeout: HISTORY_WAIT_MS },
+    );
+  }
+
+  function serveGeneratedHistory(channelId: string, newest: number) {
+    server.use(
+      http.get(`*/api/channels/${channelId}/messages`, ({ request }) => {
+        const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+        const end = beforeSeq === null ? newest : Number(beforeSeq) - 1;
+        const start = Math.max(1, end - CHANNEL_MESSAGES_LIMIT + 1);
+        return HttpResponse.json({
+          messages: Array.from({ length: end - start + 1 }, (_, index) =>
+            historyMessage(channelId, start + index),
+          ),
+          hasMore: start > 1,
+        });
+      }),
+    );
+  }
+
+  it(
+    'shows a failed 5xx send from the history view at the newest end',
+    { timeout: 4 * HISTORY_WAIT_MS },
+    async () => {
+      const channel = await postChannel({ name: 'history-5xx' });
+      serveGeneratedHistory(channel.id, 600);
+      server.use(
+        http.post(`*/api/channels/${channel.id}/messages`, () =>
+          HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+        ),
+      );
+      const restore = layOutFeed();
+      try {
+        const user = userEvent.setup();
+        const { queryClient } = renderWithApi(view(channel.id));
+        const feed = await screen.findByRole('log', { name: 'Channel messages' });
+        await within(feed).findByText('history 600', undefined, { timeout: HISTORY_WAIT_MS });
+        await enterHistoryView(channel.id, feed, queryClient);
+
+        await user.type(screen.getByLabelText('Message'), 'lost from history');
+        await user.click(screen.getByRole('button', { name: 'Send' }));
+
+        // The submit returned the feed to the latest page instead of leaving the failure outside
+        // the old history window (UL-193): no history mode, and the reset remounted the list.
+        await waitFor(
+          () => {
+            expect(
+              screen.queryByRole('button', { name: 'Back to latest messages' }),
+            ).not.toBeInTheDocument();
+          },
+          { timeout: HISTORY_WAIT_MS },
+        );
+        await waitFor(
+          () => {
+            const data = queryClient.getQueryData<InfiniteData<{ messages: { seq: string }[] }>>(
+              messagesQueryKey(channel.id),
+            );
+            expect(data?.pageParams[0]).toBeNull();
+            expect(data?.pages).toHaveLength(1);
+            expect(data?.pages[0]?.messages.at(-1)?.seq).toBe('600');
+          },
+          { timeout: HISTORY_WAIT_MS },
+        );
+
+        // The remounted list opens at its newest end: the newest confirmed message and the
+        // failed row with Retry are mounted together, the failed row after it.
+        const latestFeed = await screen.findByRole('log', { name: 'Channel messages' });
+        const newestConfirmed = await within(latestFeed).findByText('history 600', undefined, {
+          timeout: HISTORY_WAIT_MS,
+        });
+        const failedRow = await within(latestFeed).findByText('lost from history', undefined, {
+          timeout: HISTORY_WAIT_MS,
+        });
+        const failedArticle = failedRow.closest('article');
+        expect(failedArticle).toHaveTextContent(/Not sent/);
+        expect(
+          await within(latestFeed).findByRole(
+            'button',
+            { name: 'Retry' },
+            { timeout: HISTORY_WAIT_MS },
+          ),
+        ).toBeInTheDocument();
+        expect(
+          newestConfirmed.compareDocumentPosition(failedArticle!) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+      } finally {
+        restore();
+      }
+    },
+  );
+
+  it(
+    'shows a failed offline send from the history view at the newest end',
+    { timeout: 4 * HISTORY_WAIT_MS },
+    async () => {
+      const channel = await postChannel({ name: 'history-offline' });
+      serveGeneratedHistory(channel.id, 600);
+      const restore = layOutFeed();
+      try {
+        const user = userEvent.setup();
+        const { queryClient } = renderWithApi(view(channel.id));
+        const feed = await screen.findByRole('log', { name: 'Channel messages' });
+        await within(feed).findByText('history 600', undefined, { timeout: HISTORY_WAIT_MS });
+        await enterHistoryView(channel.id, feed, queryClient);
+
+        onlineManager.setOnline(false);
+        Object.defineProperty(window.navigator, 'onLine', {
+          value: false,
+          configurable: true,
+          writable: true,
+        });
+        try {
+          await user.type(screen.getByLabelText('Message'), 'lost offline');
+          await user.click(screen.getByRole('button', { name: 'Send' }));
+
+          // The submit left the history view at once: the fail-fast row is on screen even while
+          // the latest page cannot load offline (the refetch is paused until the network is back).
+          await waitFor(
+            () => {
+              expect(
+                screen.queryByRole('button', { name: 'Back to latest messages' }),
+              ).not.toBeInTheDocument();
+            },
+            { timeout: HISTORY_WAIT_MS },
+          );
+          const offlineFeed = await screen.findByRole('log', { name: 'Channel messages' });
+          const offlineRow = await within(offlineFeed).findByText('lost offline', undefined, {
+            timeout: HISTORY_WAIT_MS,
+          });
+          expect(offlineRow.closest('article')).toHaveTextContent(/Not sent/);
+          expect(
+            await within(offlineFeed).findByRole(
+              'button',
+              { name: 'Retry' },
+              { timeout: HISTORY_WAIT_MS },
+            ),
+          ).toBeInTheDocument();
+        } finally {
+          onlineManager.setOnline(true);
+          Object.defineProperty(window.navigator, 'onLine', {
+            value: true,
+            configurable: true,
+            writable: true,
+          });
+        }
+
+        // Back online the latest page arrives under the failed row, which keeps the newest end:
+        // the remounted list opens on both, the failed row after the newest confirmed message.
+        await waitFor(
+          () => {
+            const data = queryClient.getQueryData<InfiniteData<{ messages: { seq: string }[] }>>(
+              messagesQueryKey(channel.id),
+            );
+            expect(data?.pageParams[0]).toBeNull();
+            expect(data?.pages).toHaveLength(1);
+            expect(data?.pages[0]?.messages.at(-1)?.seq).toBe('600');
+          },
+          { timeout: HISTORY_WAIT_MS },
+        );
+        const latestFeed = await screen.findByRole('log', { name: 'Channel messages' });
+        const newestConfirmed = await within(latestFeed).findByText('history 600', undefined, {
+          timeout: HISTORY_WAIT_MS,
+        });
+        const failedRow = await within(latestFeed).findByText('lost offline', undefined, {
+          timeout: HISTORY_WAIT_MS,
+        });
+        const failedArticle = failedRow.closest('article');
+        expect(failedArticle).toHaveTextContent(/Not sent/);
+        expect(
+          newestConfirmed.compareDocumentPosition(failedArticle!) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+      } finally {
+        restore();
+      }
+    },
+  );
+
+  it('shows a pending row while the POST is deferred', async () => {
+    const channel = await postChannel({ name: 'pending' });
+    let releasePost = () => {};
+    const postHeld = new Promise<void>((resolve) => {
+      releasePost = resolve;
+    });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+        await postHeld;
+        const body = (await request.json()) as { clientMsgId: string; body: string };
+        return HttpResponse.json(
+          {
+            id: uuidv7(),
+            seq: '1',
+            channelId: channel.id,
+            authorId: uuidv7(),
+            clientMsgId: body.clientMsgId,
+            body: body.body,
+            createdAt: new Date().toISOString(),
+            version: 1,
+            editedAt: null,
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    try {
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const input = await screen.findByLabelText('Message');
+      await user.type(input, 'wait');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+
+      const list = await screen.findByRole('log', { name: 'Channel messages' });
+      const row = await within(list).findByText('wait');
+      expect(row.closest('article')).toHaveTextContent(/Sending/);
+      releasePost();
+      await waitFor(() => {
+        expect(within(list).getByText('wait').closest('article')).not.toHaveTextContent(/Sending/);
+      });
+    } finally {
+      releasePost();
+    }
+  });
+
+  it('shows a 409 conflict without retry', async () => {
+    const channel = await postChannel({ name: 'key-reused' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'message.client_msg_id_reused',
+            message: 'Reused',
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'dup');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    await waitFor(async () => {
+      const row = await within(list).findByText('dup');
+      const article = row.closest('article');
+      expect(article).not.toBeNull();
+      expect(article).toHaveTextContent(
+        'This message key was already used in another channel. Send the message again.',
+      );
+      // The HTTP status is not shown to the reader.
+      expect(article).not.toHaveTextContent('409');
+      expect(within(article!).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('announces the first send into an empty channel from the same live region', async () => {
+    const channel = await postChannel({ name: 'announce-empty' });
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    expect(await screen.findByText('No messages in this channel yet')).toBeInTheDocument();
+    // The live region exists before the first row does, so its first change is announced.
+    const status = screen.getByRole('status', { name: 'Send status' });
+
+    await user.type(screen.getByLabelText('Message'), 'first ever');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    await screen.findByRole('log', { name: 'Channel messages' });
+    expect(screen.getByRole('status', { name: 'Send status' })).toBe(status);
+    await waitFor(() => {
+      expect(status).toHaveTextContent(/Sending message|Message sent/);
+    });
+  });
+
+  it('announces send status to screen readers', async () => {
+    const channel = await postChannel({ name: 'announce' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const status = screen.getByRole('status', { name: 'Send status' });
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Message not sent');
+    });
+  });
+
+  it('announces sending and then sent in the live region for a deferred POST', async () => {
+    const channel = await postChannel({ name: 'announce-sent' });
+    let releasePost = () => {};
+    const postHeld = new Promise<void>((resolve) => {
+      releasePost = resolve;
+    });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+        await postHeld;
+        const body = (await request.json()) as { clientMsgId: string; body: string };
+        return HttpResponse.json(
+          {
+            id: uuidv7(),
+            seq: '1',
+            channelId: channel.id,
+            authorId: uuidv7(),
+            clientMsgId: body.clientMsgId,
+            body: body.body,
+            createdAt: new Date().toISOString(),
+            version: 1,
+            editedAt: null,
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    try {
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      await user.type(await screen.findByLabelText('Message'), 'hi');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+
+      const status = screen.getByRole('status', { name: 'Send status' });
+      await waitFor(() => {
+        expect(status).toHaveTextContent('Sending message');
+      });
+
+      releasePost();
+      await waitFor(() => {
+        expect(status).toHaveTextContent('Message sent.');
+      });
+    } finally {
+      releasePost();
+    }
+  });
+
+  it('resets the send-status announcement when switching channels', async () => {
+    const first = await postChannel({ name: 'announce-first' });
+    const second = await postChannel({ name: 'announce-second' });
+    await postMessage(second.id, 'existing');
+    server.use(
+      http.post(`*/api/channels/${first.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    const { rerender } = renderWithApi(view(first.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const status = screen.getByRole('status', { name: 'Send status' });
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Message not sent');
+    });
+
+    rerender(view(second.id));
+    await screen.findByRole('log', { name: 'Channel messages' });
+    const emptyStatus = screen.getByRole('status', { name: 'Send status' });
+    expect(emptyStatus).toHaveTextContent('');
+  });
+
+  it('does not replay the old announcement when switching back to the original channel', async () => {
+    const first = await postChannel({ name: 'announce-back-a' });
+    const second = await postChannel({ name: 'announce-back-b' });
+    await postMessage(second.id, 'existing');
+    server.use(
+      http.post(`*/api/channels/${first.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    const { rerender } = renderWithApi(view(first.id));
+
+    await user.type(await screen.findByLabelText('Message'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const status = screen.getByRole('status', { name: 'Send status' });
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Message not sent');
+    });
+
+    rerender(view(second.id));
+    await screen.findByRole('log', { name: 'Channel messages' });
+
+    rerender(view(first.id));
+    await screen.findByRole('log', { name: 'Channel messages' });
+    expect(screen.getByRole('status', { name: 'Send status' })).toHaveTextContent('');
   });
 
   it('shows a message sent while the first history load is still pending', async () => {
@@ -973,6 +1720,86 @@ describe('ChannelView', () => {
     releaseFirstLoad();
 
     expect(await screen.findByText('early')).toBeInTheDocument();
+  });
+
+  it('keeps the composer outgoing row when the POST falls below the boundary and the reset fails', async () => {
+    const channel = await postChannel({ name: 'composer-below' });
+    let failGets = false;
+    server.use(
+      http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+        const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+        if (beforeSeq !== null) return HttpResponse.json({ messages: [], hasMore: false });
+        if (failGets) return HttpResponse.error();
+        const messages = Array.from({ length: 55 }, (_, index) => ({
+          id: uuidv7(),
+          seq: String(index + 1),
+          channelId: channel.id,
+          authorId: CURRENT_USER_ID,
+          clientMsgId: uuidv7(),
+          body: `seed ${String(index + 1)}`,
+          createdAt: new Date().toISOString(),
+          version: 1,
+          editedAt: null,
+        }));
+        return HttpResponse.json({ messages, hasMore: true });
+      }),
+      http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+        const body = (await request.json()) as { clientMsgId: string; body: string };
+        return HttpResponse.json(
+          {
+            id: uuidv7(),
+            seq: '5',
+            channelId: channel.id,
+            authorId: CURRENT_USER_ID,
+            clientMsgId: body.clientMsgId,
+            body: body.body,
+            createdAt: new Date().toISOString(),
+            version: 1,
+            editedAt: null,
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(view(channel.id));
+    const restoreLayout = layOutFeed();
+
+    await screen.findByRole('log', { name: 'Channel messages' });
+    await screen.findByText('seed 55');
+
+    // Turn the single loaded page into a newest page that starts above the send (seq 51..55)
+    // backed by an older page (seq 1..50), so the own seq 5 is below the loaded boundary.
+    const cached = queryClient.getQueryData<
+      InfiniteData<{ messages: { seq: string }[]; hasMore: boolean; offset?: number }>
+    >(messagesQueryKey(channel.id));
+    const all = cached?.pages[0]?.messages ?? [];
+    queryClient.setQueryData(messagesQueryKey(channel.id), {
+      pages: [
+        { messages: all.slice(-5), hasMore: true },
+        { messages: all.slice(0, -5), hasMore: true, offset: -(all.length - 5) },
+      ],
+      pageParams: [
+        null,
+        { beforeSeq: all[all.length - 5]?.seq ?? '51', endOffset: -(all.length - 5) },
+      ],
+    });
+
+    failGets = true;
+    const textarea = screen.getByLabelText('Message');
+    await user.type(textarea, 'below boundary');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => {
+      expect(queryClient.getQueryState(messagesQueryKey(channel.id))?.status).toBe('error');
+    });
+    const row = await screen.findByText('below boundary');
+    const article = row.closest('article');
+    expect(article).not.toBeNull();
+    await waitFor(() => {
+      expect(article).toHaveTextContent(/Sending/);
+    });
+    restoreLayout();
   });
 
   it('loads older messages on scroll and keeps the feed visible when the request fails', async () => {
@@ -1386,7 +2213,7 @@ describe('ChannelView', () => {
     }
   });
 
-  it('shows the api reason when sending is forbidden', async () => {
+  it('shows the api reason when sending is forbidden and offers no retry', async () => {
     const channel = await postChannel({ name: 'archive' });
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, () =>
@@ -1407,9 +2234,14 @@ describe('ChannelView', () => {
     await user.type(await screen.findByLabelText('Message'), 'hi');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
-    expect(
-      await screen.findByText('You cannot send messages to this channel.'),
-    ).toBeInTheDocument();
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    await waitFor(async () => {
+      const row = await within(list).findByText('hi');
+      const article = row.closest('article');
+      expect(article).not.toBeNull();
+      expect(article).toHaveTextContent('You cannot send messages to this channel.');
+      expect(within(article!).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    });
   });
 
   it('disables the composer for an archived channel', async () => {

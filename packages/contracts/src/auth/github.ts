@@ -1,0 +1,167 @@
+import { z } from 'zod';
+import { HttpErrorResponse, ValidationErrorResponse } from '../errors.js';
+
+/**
+ * Sign-in with GitHub (UL-160). The browser flow is a chain of redirects, so it carries no
+ * request bodies: `GET /api/auth/github` starts it (a `next` query names the in-app return
+ * address), GitHub calls back on `GET /api/auth/github/callback`, and the api redirects to the
+ * web app with the outcome in the URL fragment — `#ticket=…` on success, `#error=…` on failure.
+ * The fragment never reaches a server or an access log. The one-time ticket is then spent here,
+ * in `POST /api/auth/github/complete`, which starts the ordinary device session of UL-141.
+ */
+
+/** The sign-in or link ticket: 32 random bytes as unpadded base64url. */
+export const GITHUB_OAUTH_TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * The error codes a `#error=…` fragment of the login or linking landing page can carry. The flow's GET routes
+ * answer redirects only, so their failures reach the web app this way instead of a JSON body.
+ * `auth.unauthorized` stands for a sign-in into a deactivated account.
+ */
+export const GITHUB_OAUTH_ERROR_CODES = [
+  'auth.github_unavailable',
+  'auth.github_state_invalid',
+  'auth.github_upstream',
+  'auth.github_no_verified_email',
+  'auth.github_no_deliverable_email',
+  'auth.github_cancelled',
+  'auth.github_email_unverified',
+  'auth.github_unlinked',
+  'auth.github_account_taken',
+  'auth.github_email_ambiguous',
+  'auth.too_many_github_requests',
+  'auth.unauthorized',
+] as const;
+
+export const GithubOAuthErrorCodeSchema = z.enum(GITHUB_OAUTH_ERROR_CODES);
+
+export type GithubOAuthErrorCode = z.infer<typeof GithubOAuthErrorCodeSchema>;
+
+/** `POST /api/auth/github/complete`: spends the one-time ticket of the redirect fragment. */
+export const GithubCompleteRequestSchema = z.strictObject({
+  ticket: z.string().regex(GITHUB_OAUTH_TICKET_PATTERN).meta({
+    description: 'The one-time ticket from the `#ticket=…` fragment after the GitHub redirect.',
+    writeOnly: true,
+  }),
+});
+
+export type GithubCompleteRequest = z.infer<typeof GithubCompleteRequestSchema>;
+
+/** The session of a password login, plus the return address stored with the flow's state. */
+export const GithubCompleteResponseSchema = z.object({
+  accessToken: z.string().min(1),
+  next: z.string().optional().meta({
+    description: 'The in-app path the sign-in was requested from, if any (`/invite/abc`).',
+  }),
+});
+
+export type GithubCompleteResponse = z.infer<typeof GithubCompleteResponseSchema>;
+
+/**
+ * `POST /api/auth/github/link` (a signed-in user starts linking): the GitHub authorization
+ * address the browser is sent to. The flow then confirms in the settings UI — the callback
+ * alone never links, so a flow one person starts cannot attach a GitHub account to another
+ * person's account.
+ */
+export const GithubLinkStartResponseSchema = z.object({
+  authorizeUrl: z.url().meta({
+    description: 'The `github.com/login/oauth/authorize` address to navigate the browser to.',
+  }),
+});
+
+export type GithubLinkStartResponse = z.infer<typeof GithubLinkStartResponseSchema>;
+
+/** `POST /api/auth/github/link/complete`: the settings UI confirms the linking. */
+export const GithubLinkCompleteRequestSchema = z.strictObject({
+  ticket: z.string().regex(GITHUB_OAUTH_TICKET_PATTERN).meta({
+    description: 'The one-time link ticket from the `#ticket=…` fragment of the settings redirect.',
+    writeOnly: true,
+  }),
+});
+
+export type GithubLinkCompleteRequest = z.infer<typeof GithubLinkCompleteRequestSchema>;
+
+/** One external account linked to the user, as the settings screen shows it. */
+export const LinkedAccountSchema = z.object({
+  provider: z.literal('github'),
+  login: z.string().min(1).meta({
+    description: 'The GitHub username, for display.',
+    example: 'octocat',
+  }),
+  email: z.string().nullable().meta({
+    description: 'The primary verified address the account was linked with; null when unknown.',
+  }),
+  linkedAt: z.iso.datetime().meta({ description: 'When the link was created, UTC.' }),
+});
+
+export type LinkedAccount = z.infer<typeof LinkedAccountSchema>;
+
+/** `GET /api/auth/linked-accounts`: every external account of the caller. */
+export const LinkedAccountsResponseSchema = z.array(LinkedAccountSchema);
+
+export type LinkedAccountsResponse = z.infer<typeof LinkedAccountsResponseSchema>;
+
+/** `DELETE /api/auth/linked-accounts/github` when the link is removed. */
+export const GithubUnlinkResponseSchema = z.looseObject({});
+
+export type GithubUnlinkResponse = z.infer<typeof GithubUnlinkResponseSchema>;
+
+/**
+ * `400` of either ticket-spending route when the ticket is unknown, spent or expired — one
+ * answer for all three, plus a ticket of a link flow presented to another account.
+ */
+export const GithubTicketInvalidResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(400),
+  code: z.literal('auth.github_ticket_invalid'),
+});
+
+export type GithubTicketInvalidResponse = z.infer<typeof GithubTicketInvalidResponseSchema>;
+
+/**
+ * Every `400` of the ticket-spending routes: a well-formed ticket that is unknown, spent or
+ * expired is `auth.github_ticket_invalid`; a body that fails the request contract (a ticket of
+ * the wrong shape included) is rejected earlier by the global validation as `validation.failed`.
+ */
+export const GithubTicketBadRequestResponseSchema = z.union([
+  GithubTicketInvalidResponseSchema,
+  ValidationErrorResponse,
+]);
+
+export type GithubTicketBadRequestResponse = z.infer<typeof GithubTicketBadRequestResponseSchema>;
+
+/** `409` of link completion: this GitHub account already belongs to another user. */
+export const GithubAccountTakenResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(409),
+  code: z.literal('auth.github_account_taken'),
+});
+
+export type GithubAccountTakenResponse = z.infer<typeof GithubAccountTakenResponseSchema>;
+
+/** `404` of `DELETE /api/auth/linked-accounts/github` when no GitHub account is linked. */
+export const GithubAccountNotLinkedResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(404),
+  code: z.literal('auth.account_not_linked'),
+});
+
+export type GithubAccountNotLinkedResponse = z.infer<typeof GithubAccountNotLinkedResponseSchema>;
+
+/**
+ * `409` of `DELETE /api/auth/linked-accounts/github` when GitHub is the account's last way in:
+ * there is no password, and this deployment has mail disabled, so no email-link sign-in either.
+ */
+export const GithubUnlinkLockedOutResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(409),
+  code: z.literal('auth.github_unlink_locked_out'),
+});
+
+export type GithubUnlinkLockedOutResponse = z.infer<typeof GithubUnlinkLockedOutResponseSchema>;
+
+/** `429` of the flow's routes: too many starts or completions from one client. */
+export const GithubRateLimitResponseSchema = z.object({
+  statusCode: z.literal(429),
+  code: z.literal('auth.too_many_github_requests'),
+  message: z.string(),
+  retryAfterSeconds: z.int().positive(),
+});
+
+export type GithubRateLimitResponse = z.infer<typeof GithubRateLimitResponseSchema>;

@@ -1,0 +1,40 @@
+// External identity provider accounts linked to users (UL-160): one row per connected account,
+// such as GitHub. `providerAccountId` is the provider's own stable id of the account (GitHub's
+// numeric user id as text): logins and emails change, the id does not, so the link keys on it.
+// The two unique pairs are the linking rules in SQL form: a provider account belongs to at most
+// one user, and a user links at most one account per provider.
+model ExternalAccount {
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  provider          String
+  providerAccountId String   @map("provider_account_id")
+  /// The provider's username at link time (GitHub `login`), for display only: it can change on
+  /// the provider's side without touching the link.
+  providerLogin     String   @map("provider_login")
+  /// The verified address the account was linked with, for display only. Sign-in never trusts
+  /// it: every OAuth callback re-checks verification on the provider.
+  email             String?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@unique([userId, provider])
+  @@map("external_accounts")
+}
+
+// The revocation marker of an unlinked provider account (UL-160 review): while a row exists,
+// the sign-in's verified-email auto-link refuses this provider account for this user. Rows are
+// written together with the unlink (or the replacement of one account by another) and deleted
+// when the user deliberately re-links the account in the settings.
+model ExternalAccountTombstone {
+  userId            String   @map("user_id") @db.Uuid
+  provider          String
+  providerAccountId String   @map("provider_account_id")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, provider, providerAccountId])
+  @@map("external_account_tombstones")
+}

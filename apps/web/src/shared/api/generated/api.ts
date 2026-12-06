@@ -21,11 +21,24 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AuthCompleteGithubLink200,
+  AuthCompleteGithubLink400,
+  AuthCompleteGithubLink409,
+  AuthCompleteGithubLink429,
+  AuthCompleteGithubLink503,
+  AuthCompleteGithubLinkBody,
   AuthConfirmEmailVerification200,
   AuthConfirmEmailVerification400,
   AuthConfirmEmailVerification409,
   AuthConfirmEmailVerification410,
   AuthConfirmEmailVerificationBody,
+  AuthGithubComplete200,
+  AuthGithubComplete400,
+  AuthGithubComplete401,
+  AuthGithubComplete429,
+  AuthGithubComplete503,
+  AuthGithubCompleteBody,
+  AuthListLinkedAccounts200Item,
   AuthListSessions200Item,
   AuthListSessions401,
   AuthLogin200,
@@ -60,6 +73,13 @@ import type {
   AuthRevokeSession400,
   AuthRevokeSession401,
   AuthRevokeSession404,
+  AuthStartGithubLink200,
+  AuthStartGithubLink400,
+  AuthStartGithubLink429,
+  AuthStartGithubLink503,
+  AuthUnlinkGithub200,
+  AuthUnlinkGithub404,
+  AuthUnlinkGithub409,
   AuthVerifyEmailLink200,
   AuthVerifyEmailLink400,
   AuthVerifyEmailLink429,
@@ -77,6 +97,11 @@ import type {
   ChannelCreate404,
   ChannelCreate409,
   ChannelCreateBody,
+  ChannelCreateGroupConversation201,
+  ChannelCreateGroupConversation400,
+  ChannelCreateGroupConversation401,
+  ChannelCreateGroupConversation404,
+  ChannelCreateGroupConversationBody,
   ChannelCreateInvite201,
   ChannelCreateInvite400,
   ChannelCreateInvite401,
@@ -99,6 +124,10 @@ import type {
   ChannelListDirectMessages400,
   ChannelListDirectMessages401,
   ChannelListDirectMessages404,
+  ChannelListGroupConversations200Item,
+  ChannelListGroupConversations400,
+  ChannelListGroupConversations401,
+  ChannelListGroupConversations404,
   ChannelListInvites200Item,
   ChannelListInvites400,
   ChannelListInvites401,
@@ -1434,6 +1463,779 @@ export const useAuthRevokeSession = <
   return useMutation(getAuthRevokeSessionMutationOptions(options), queryClient);
 };
 
+export const getAuthStartGithubUrl = () => {
+  return `/api/auth/github`;
+};
+
+/**
+ * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
+ * @summary Start sign-in with GitHub
+ */
+export const authStartGithub = async (options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+  return apiFetch<void>(getAuthStartGithubUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthStartGithubQueryKey = () => {
+  return [`/api/auth/github`] as const;
+};
+
+export const getAuthStartGithubQueryOptions = <
+  TData = Awaited<ReturnType<typeof authStartGithub>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthStartGithubQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authStartGithub>>> = ({ signal }) =>
+    authStartGithub({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authStartGithub>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthStartGithubQueryResult = NonNullable<Awaited<ReturnType<typeof authStartGithub>>>;
+export type AuthStartGithubQueryError = ErrorType<unknown>;
+
+/**
+ * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
+ * @summary Start sign-in with GitHub
+ */
+export function useAuthStartGithub<
+  TData = Awaited<ReturnType<typeof authStartGithub>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authStartGithub>>,
+          TError,
+          Awaited<ReturnType<typeof authStartGithub>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
+ * @summary Start sign-in with GitHub
+ */
+export function useAuthStartGithub<
+  TData = Awaited<ReturnType<typeof authStartGithub>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authStartGithub>>,
+          TError,
+          Awaited<ReturnType<typeof authStartGithub>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
+ * @summary Start sign-in with GitHub
+ */
+export function useAuthStartGithub<
+  TData = Awaited<ReturnType<typeof authStartGithub>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.
+ * @summary Start sign-in with GitHub
+ */
+export function useAuthStartGithub<
+  TData = Awaited<ReturnType<typeof authStartGithub>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authStartGithub>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthStartGithubQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAuthGithubCallbackUrl = () => {
+  return `/api/auth/github/callback`;
+};
+
+/**
+ * Verifies state and nonce, resolves the identity and redirects to the web app with a one-time ticket (or an error) in the fragment.
+ * @summary GitHub OAuth callback
+ */
+export const authGithubCallback = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getAuthGithubCallbackUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthGithubCallbackQueryKey = () => {
+  return [`/api/auth/github/callback`] as const;
+};
+
+export const getAuthGithubCallbackQueryOptions = <
+  TData = Awaited<ReturnType<typeof authGithubCallback>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authGithubCallback>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthGithubCallbackQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authGithubCallback>>> = ({ signal }) =>
+    authGithubCallback({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authGithubCallback>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthGithubCallbackQueryResult = NonNullable<
+  Awaited<ReturnType<typeof authGithubCallback>>
+>;
+export type AuthGithubCallbackQueryError = ErrorType<unknown>;
+
+/**
+ * Verifies state and nonce, resolves the identity and redirects to the web app with a one-time ticket (or an error) in the fragment.
+ * @summary GitHub OAuth callback
+ */
+export function useAuthGithubCallback<
+  TData = Awaited<ReturnType<typeof authGithubCallback>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authGithubCallback>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authGithubCallback>>,
+          TError,
+          Awaited<ReturnType<typeof authGithubCallback>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Verifies state and nonce, resolves the identity and redirects to the web app with a one-time ticket (or an error) in the fragment.
+ * @summary GitHub OAuth callback
+ */
+export function useAuthGithubCallback<
+  TData = Awaited<ReturnType<typeof authGithubCallback>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof authGithubCallback>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authGithubCallback>>,
+          TError,
+          Awaited<ReturnType<typeof authGithubCallback>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Verifies state and nonce, resolves the identity and redirects to the web app with a one-time ticket (or an error) in the fragment.
+ * @summary GitHub OAuth callback
+ */
+export function useAuthGithubCallback<
+  TData = Awaited<ReturnType<typeof authGithubCallback>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authGithubCallback>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Verifies state and nonce, resolves the identity and redirects to the web app with a one-time ticket (or an error) in the fragment.
+ * @summary GitHub OAuth callback
+ */
+export function useAuthGithubCallback<
+  TData = Awaited<ReturnType<typeof authGithubCallback>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authGithubCallback>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthGithubCallbackQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAuthGithubCompleteUrl = () => {
+  return `/api/auth/github/complete`;
+};
+
+/**
+ * The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.
+ * @summary Spend the sign-in ticket
+ */
+export const authGithubComplete = async (
+  authGithubCompleteBody: AuthGithubCompleteBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthGithubComplete200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthGithubComplete200>(getAuthGithubCompleteUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authGithubCompleteBody),
+  });
+};
+
+export const getAuthGithubCompleteMutationKey = () => ['authGithubComplete'] as const;
+
+export const getAuthGithubCompleteMutationOptions = <
+  TError = ErrorType<
+    AuthGithubComplete400 | AuthGithubComplete401 | AuthGithubComplete429 | AuthGithubComplete503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authGithubComplete>>,
+    TError,
+    AuthGithubCompleteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authGithubComplete>>,
+  TError,
+  AuthGithubCompleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthGithubCompleteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authGithubComplete>>,
+    AuthGithubCompleteMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authGithubComplete(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthGithubCompleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authGithubComplete>>
+>;
+export type AuthGithubCompleteMutationBody = AuthGithubCompleteBody;
+export type AuthGithubCompleteMutationError = ErrorType<
+  AuthGithubComplete400 | AuthGithubComplete401 | AuthGithubComplete429 | AuthGithubComplete503
+>;
+export type AuthGithubCompleteMutationVariables = { data: AuthGithubCompleteBody };
+
+/**
+ * The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.
+ * @summary Spend the sign-in ticket
+ */
+export const useAuthGithubComplete = <
+  TError = ErrorType<
+    AuthGithubComplete400 | AuthGithubComplete401 | AuthGithubComplete429 | AuthGithubComplete503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authGithubComplete>>,
+      TError,
+      AuthGithubCompleteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authGithubComplete>>,
+  TError,
+  AuthGithubCompleteMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthGithubCompleteMutationOptions(options), queryClient);
+};
+
+export const getAuthStartGithubLinkUrl = () => {
+  return `/api/auth/github/link`;
+};
+
+/**
+ * The signed-in user is sent to GitHub authorization; the settings screen confirms the link afterwards, so a flow one person starts cannot attach a GitHub account to another account.
+ * @summary Start linking a GitHub account
+ */
+export const authStartGithubLink = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthStartGithubLink200> => {
+  return apiFetch<AuthStartGithubLink200>(getAuthStartGithubLinkUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthStartGithubLinkMutationKey = () => ['authStartGithubLink'] as const;
+
+export const getAuthStartGithubLinkMutationOptions = <
+  TError = ErrorType<AuthStartGithubLink400 | AuthStartGithubLink429 | AuthStartGithubLink503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authStartGithubLink>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof authStartGithubLink>>, TError, void, TContext> => {
+  const mutationKey = getAuthStartGithubLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authStartGithubLink>>,
+    void
+  > = () => {
+    return authStartGithubLink(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthStartGithubLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authStartGithubLink>>
+>;
+
+export type AuthStartGithubLinkMutationError = ErrorType<
+  AuthStartGithubLink400 | AuthStartGithubLink429 | AuthStartGithubLink503
+>;
+
+/**
+ * The signed-in user is sent to GitHub authorization; the settings screen confirms the link afterwards, so a flow one person starts cannot attach a GitHub account to another account.
+ * @summary Start linking a GitHub account
+ */
+export const useAuthStartGithubLink = <
+  TError = ErrorType<AuthStartGithubLink400 | AuthStartGithubLink429 | AuthStartGithubLink503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authStartGithubLink>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authStartGithubLink>>, TError, void, TContext> => {
+  return useMutation(getAuthStartGithubLinkMutationOptions(options), queryClient);
+};
+
+export const getAuthCompleteGithubLinkUrl = () => {
+  return `/api/auth/github/link/complete`;
+};
+
+/**
+ * Spends the link ticket of the settings redirect fragment.
+ * @summary Confirm linking a GitHub account
+ */
+export const authCompleteGithubLink = async (
+  authCompleteGithubLinkBody: AuthCompleteGithubLinkBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthCompleteGithubLink200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthCompleteGithubLink200>(getAuthCompleteGithubLinkUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authCompleteGithubLinkBody),
+  });
+};
+
+export const getAuthCompleteGithubLinkMutationKey = () => ['authCompleteGithubLink'] as const;
+
+export const getAuthCompleteGithubLinkMutationOptions = <
+  TError = ErrorType<
+    | AuthCompleteGithubLink400
+    | AuthCompleteGithubLink409
+    | AuthCompleteGithubLink429
+    | AuthCompleteGithubLink503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authCompleteGithubLink>>,
+    TError,
+    AuthCompleteGithubLinkMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authCompleteGithubLink>>,
+  TError,
+  AuthCompleteGithubLinkMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthCompleteGithubLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authCompleteGithubLink>>,
+    AuthCompleteGithubLinkMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authCompleteGithubLink(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthCompleteGithubLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authCompleteGithubLink>>
+>;
+export type AuthCompleteGithubLinkMutationBody = AuthCompleteGithubLinkBody;
+export type AuthCompleteGithubLinkMutationError = ErrorType<
+  | AuthCompleteGithubLink400
+  | AuthCompleteGithubLink409
+  | AuthCompleteGithubLink429
+  | AuthCompleteGithubLink503
+>;
+export type AuthCompleteGithubLinkMutationVariables = { data: AuthCompleteGithubLinkBody };
+
+/**
+ * Spends the link ticket of the settings redirect fragment.
+ * @summary Confirm linking a GitHub account
+ */
+export const useAuthCompleteGithubLink = <
+  TError = ErrorType<
+    | AuthCompleteGithubLink400
+    | AuthCompleteGithubLink409
+    | AuthCompleteGithubLink429
+    | AuthCompleteGithubLink503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authCompleteGithubLink>>,
+      TError,
+      AuthCompleteGithubLinkMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authCompleteGithubLink>>,
+  TError,
+  AuthCompleteGithubLinkMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthCompleteGithubLinkMutationOptions(options), queryClient);
+};
+
+export const getAuthListLinkedAccountsUrl = () => {
+  return `/api/auth/linked-accounts`;
+};
+
+/**
+ * @summary List linked external accounts
+ */
+export const authListLinkedAccounts = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthListLinkedAccounts200Item[]> => {
+  return apiFetch<AuthListLinkedAccounts200Item[]>(getAuthListLinkedAccountsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthListLinkedAccountsQueryKey = () => {
+  return [`/api/auth/linked-accounts`] as const;
+};
+
+export const getAuthListLinkedAccountsQueryOptions = <
+  TData = Awaited<ReturnType<typeof authListLinkedAccounts>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof authListLinkedAccounts>>, TError, TData>
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthListLinkedAccountsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authListLinkedAccounts>>> = ({ signal }) =>
+    authListLinkedAccounts({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authListLinkedAccounts>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthListLinkedAccountsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof authListLinkedAccounts>>
+>;
+export type AuthListLinkedAccountsQueryError = ErrorType<unknown>;
+
+/** @summary List linked external accounts */
+export function useAuthListLinkedAccounts<
+  TData = Awaited<ReturnType<typeof authListLinkedAccounts>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof authListLinkedAccounts>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authListLinkedAccounts>>,
+          TError,
+          Awaited<ReturnType<typeof authListLinkedAccounts>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List linked external accounts */
+export function useAuthListLinkedAccounts<
+  TData = Awaited<ReturnType<typeof authListLinkedAccounts>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof authListLinkedAccounts>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authListLinkedAccounts>>,
+          TError,
+          Awaited<ReturnType<typeof authListLinkedAccounts>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List linked external accounts */
+export function useAuthListLinkedAccounts<
+  TData = Awaited<ReturnType<typeof authListLinkedAccounts>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof authListLinkedAccounts>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List linked external accounts */
+export function useAuthListLinkedAccounts<
+  TData = Awaited<ReturnType<typeof authListLinkedAccounts>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof authListLinkedAccounts>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthListLinkedAccountsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAuthUnlinkGithubUrl = () => {
+  return `/api/auth/linked-accounts/github`;
+};
+
+/**
+ * With configured mail this cannot lock the user out: a passwordless account still signs in with an email link. With mail disabled, an account without a password cannot unlink its last way in (409).
+ * @summary Unlink the GitHub account
+ */
+export const authUnlinkGithub = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthUnlinkGithub200> => {
+  return apiFetch<AuthUnlinkGithub200>(getAuthUnlinkGithubUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getAuthUnlinkGithubMutationKey = () => ['authUnlinkGithub'] as const;
+
+export const getAuthUnlinkGithubMutationOptions = <
+  TError = ErrorType<AuthUnlinkGithub404 | AuthUnlinkGithub409>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authUnlinkGithub>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof authUnlinkGithub>>, TError, void, TContext> => {
+  const mutationKey = getAuthUnlinkGithubMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authUnlinkGithub>>, void> = () => {
+    return authUnlinkGithub(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthUnlinkGithubMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authUnlinkGithub>>
+>;
+
+export type AuthUnlinkGithubMutationError = ErrorType<AuthUnlinkGithub404 | AuthUnlinkGithub409>;
+
+/**
+ * With configured mail this cannot lock the user out: a passwordless account still signs in with an email link. With mail disabled, an account without a password cannot unlink its last way in (409).
+ * @summary Unlink the GitHub account
+ */
+export const useAuthUnlinkGithub = <
+  TError = ErrorType<AuthUnlinkGithub404 | AuthUnlinkGithub409>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authUnlinkGithub>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authUnlinkGithub>>, TError, void, TContext> => {
+  return useMutation(getAuthUnlinkGithubMutationOptions(options), queryClient);
+};
+
 export const getChannelListDirectMessagesUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/direct-messages`;
 };
@@ -1707,6 +2509,294 @@ export const useChannelOpenDirectMessage = <
   TContext
 > => {
   return useMutation(getChannelOpenDirectMessageMutationOptions(options), queryClient);
+};
+
+export const getChannelListGroupConversationsUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/group-conversations`;
+};
+
+/**
+ * @summary List group conversations
+ */
+export const channelListGroupConversations = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelListGroupConversations200Item[]> => {
+  return apiFetch<ChannelListGroupConversations200Item[]>(
+    getChannelListGroupConversationsUrl(slug),
+    {
+      ...options,
+      method: 'GET',
+    },
+  );
+};
+
+export const getChannelListGroupConversationsQueryKey = (slug: string) => {
+  return [`/api/workspaces/${slug}/group-conversations`] as const;
+};
+
+export const getChannelListGroupConversationsQueryOptions = <
+  TData = Awaited<ReturnType<typeof channelListGroupConversations>>,
+  TError = ErrorType<
+    | ChannelListGroupConversations400
+    | ChannelListGroupConversations401
+    | ChannelListGroupConversations404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getChannelListGroupConversationsQueryKey(slug);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof channelListGroupConversations>>> = ({
+    signal,
+  }) => channelListGroupConversations(slug, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ChannelListGroupConversationsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof channelListGroupConversations>>
+>;
+export type ChannelListGroupConversationsQueryError = ErrorType<
+  | ChannelListGroupConversations400
+  | ChannelListGroupConversations401
+  | ChannelListGroupConversations404
+>;
+
+/** @summary List group conversations */
+export function useChannelListGroupConversations<
+  TData = Awaited<ReturnType<typeof channelListGroupConversations>>,
+  TError = ErrorType<
+    | ChannelListGroupConversations400
+    | ChannelListGroupConversations401
+    | ChannelListGroupConversations404
+  >,
+>(
+  slug: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelListGroupConversations>>,
+          TError,
+          Awaited<ReturnType<typeof channelListGroupConversations>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List group conversations */
+export function useChannelListGroupConversations<
+  TData = Awaited<ReturnType<typeof channelListGroupConversations>>,
+  TError = ErrorType<
+    | ChannelListGroupConversations400
+    | ChannelListGroupConversations401
+    | ChannelListGroupConversations404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof channelListGroupConversations>>,
+          TError,
+          Awaited<ReturnType<typeof channelListGroupConversations>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List group conversations */
+export function useChannelListGroupConversations<
+  TData = Awaited<ReturnType<typeof channelListGroupConversations>>,
+  TError = ErrorType<
+    | ChannelListGroupConversations400
+    | ChannelListGroupConversations401
+    | ChannelListGroupConversations404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List group conversations */
+export function useChannelListGroupConversations<
+  TData = Awaited<ReturnType<typeof channelListGroupConversations>>,
+  TError = ErrorType<
+    | ChannelListGroupConversations400
+    | ChannelListGroupConversations401
+    | ChannelListGroupConversations404
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof channelListGroupConversations>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getChannelListGroupConversationsQueryOptions(slug, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getChannelCreateGroupConversationUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/group-conversations`;
+};
+
+/**
+ * @summary Create a group conversation
+ */
+export const channelCreateGroupConversation = async (
+  slug: string,
+  channelCreateGroupConversationBody: ChannelCreateGroupConversationBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelCreateGroupConversation201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ChannelCreateGroupConversation201>(getChannelCreateGroupConversationUrl(slug), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(channelCreateGroupConversationBody),
+  });
+};
+
+export const getChannelCreateGroupConversationMutationKey = () =>
+  ['channelCreateGroupConversation'] as const;
+
+export const getChannelCreateGroupConversationMutationOptions = <
+  TError = ErrorType<
+    | ChannelCreateGroupConversation400
+    | ChannelCreateGroupConversation401
+    | ChannelCreateGroupConversation404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelCreateGroupConversation>>,
+    TError,
+    ChannelCreateGroupConversationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelCreateGroupConversation>>,
+  TError,
+  ChannelCreateGroupConversationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelCreateGroupConversationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelCreateGroupConversation>>,
+    ChannelCreateGroupConversationMutationVariables
+  > = (props) => {
+    const { slug, data } = props ?? {};
+
+    return channelCreateGroupConversation(slug, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelCreateGroupConversationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof channelCreateGroupConversation>>
+>;
+export type ChannelCreateGroupConversationMutationBody = ChannelCreateGroupConversationBody;
+export type ChannelCreateGroupConversationMutationError = ErrorType<
+  | ChannelCreateGroupConversation400
+  | ChannelCreateGroupConversation401
+  | ChannelCreateGroupConversation404
+>;
+export type ChannelCreateGroupConversationMutationVariables = {
+  slug: string;
+  data: ChannelCreateGroupConversationBody;
+};
+
+/** @summary Create a group conversation */
+export const useChannelCreateGroupConversation = <
+  TError = ErrorType<
+    | ChannelCreateGroupConversation400
+    | ChannelCreateGroupConversation401
+    | ChannelCreateGroupConversation404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelCreateGroupConversation>>,
+      TError,
+      ChannelCreateGroupConversationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelCreateGroupConversation>>,
+  TError,
+  ChannelCreateGroupConversationMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelCreateGroupConversationMutationOptions(options), queryClient);
 };
 
 export const getChannelCreateUrl = (slug: string, key: string) => {

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { lockExternalAccountUserProvider } from '../external-account-lock.repository.js';
 
 /** The join row as postgres returns it, before camelCase mapping. */
 interface ActiveSessionJoinRow {
@@ -76,6 +77,28 @@ export class SessionRepository {
   }
 
   /**
+   * Inserts a session only while the account is active, read under the user-row lock: a
+   * deactivation that commits between the caller's check and this insert leaves no session row.
+   * Returns false, and writes nothing, for a deactivated or missing account.
+   */
+  async createIfUserActive(data: CreateSessionData, fillLocale?: Locale): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const [user] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users
+        WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
+      if (!user) return false;
+      if (fillLocale) {
+        await tx.user.updateMany({
+          where: { id: data.userId, locale: null },
+          data: { locale: fillLocale },
+        });
+      }
+      await tx.session.create({ data });
+      return true;
+    });
+  }
+
+  /**
    * Inserts a password login's session only if the account still has the password hash that was
    * verified, read under the user-row lock. The first email-link sign-in into a never-confirmed
    * account (claimEmailOwnership) replaces the hash and revokes every session under the same lock,
@@ -94,6 +117,44 @@ export class SessionRepository {
         SELECT password_hash FROM users
         WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
       if (user?.password_hash !== verifiedPasswordHash) return false;
+      if (fillLocale) {
+        await tx.user.updateMany({
+          where: { id: data.userId, locale: null },
+          data: { locale: fillLocale },
+        });
+      }
+      await tx.session.create({ data });
+      return true;
+    });
+  }
+
+  /**
+   * Inserts an OAuth sign-in's session only while the external-account link that authorized the
+   * ticket still belongs to the same active user. The external-account row is locked in the same
+   * transaction, so a concurrent unlink is ordered either before this insert (the row is gone and
+   * nothing is written) or after it (the sign-in genuinely won the race).
+   */
+  async createIfExternalAccountCurrent(
+    data: CreateSessionData,
+    provider: string,
+    link: { id: string; providerAccountId: string },
+    fillLocale?: Locale,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockExternalAccountUserProvider(tx, data.userId, provider);
+      const [user] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users
+        WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL
+        FOR UPDATE`;
+      if (!user) return false;
+      const [current] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM external_accounts
+        WHERE id = ${link.id}::uuid
+          AND user_id = ${data.userId}::uuid
+          AND provider = ${provider}
+          AND provider_account_id = ${link.providerAccountId}
+        FOR UPDATE`;
+      if (!current) return false;
       if (fillLocale) {
         await tx.user.updateMany({
           where: { id: data.userId, locale: null },

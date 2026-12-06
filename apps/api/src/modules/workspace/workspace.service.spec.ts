@@ -27,8 +27,8 @@ function setup() {
   const listAllReadableChannelIds = vi
     .fn<AccessService['listAllReadableChannelIds']>()
     .mockResolvedValue([]);
-  const listDirectMessageIds = vi
-    .fn<WorkspaceRepository['listDirectMessageIds']>()
+  const listConversationIds = vi
+    .fn<WorkspaceRepository['listConversationIds']>()
     .mockResolvedValue([]);
   const findInvite = vi.fn<WorkspaceRepository['findInvite']>();
   const acceptInvite = vi.fn<WorkspaceRepository['acceptInvite']>();
@@ -48,7 +48,7 @@ function setup() {
       findInviteById,
       revokeInvite,
       listChannelIds,
-      listDirectMessageIds,
+      listConversationIds,
       findInvite,
       acceptInvite,
     } as unknown as WorkspaceRepository,
@@ -76,7 +76,7 @@ function setup() {
     getWorkspaceRole,
     listChannelIds,
     listAllReadableChannelIds,
-    listDirectMessageIds,
+    listConversationIds,
     findInvite,
     acceptInvite,
     publish,
@@ -326,17 +326,14 @@ describe('WorkspaceService.removeMember', () => {
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
     removeMember.mockResolvedValue({ handedOver: [] });
-    setupResult.listDirectMessageIds.mockImplementation(() => {
+    setupResult.listConversationIds.mockImplementation(() => {
       expect(removeMember).toHaveBeenCalledOnce();
       return Promise.resolve(['dm-1', 'dm-2']);
     });
 
     await service.removeMember(input.slug, userId, targetId);
 
-    expect(setupResult.listDirectMessageIds).toHaveBeenCalledExactlyOnceWith(
-      workspace.id,
-      targetId,
-    );
+    expect(setupResult.listConversationIds).toHaveBeenCalledExactlyOnceWith(workspace.id, targetId);
     expect(setupResult.publishToChannel.mock.calls).toEqual([
       ['dm-1', 'direct-messages:changed', { workspaceSlug: input.slug, channelId: 'dm-1' }],
       ['dm-2', 'direct-messages:changed', { workspaceSlug: input.slug, channelId: 'dm-2' }],
@@ -351,7 +348,7 @@ describe('WorkspaceService.removeMember', () => {
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
     removeMember.mockResolvedValue({ handedOver: [] });
-    setupResult.listDirectMessageIds.mockRejectedValue(new Error('db down'));
+    setupResult.listConversationIds.mockRejectedValue(new Error('db down'));
 
     await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
 
@@ -634,19 +631,19 @@ describe('WorkspaceService.acceptInvite', () => {
     );
     setupResult.can.mockResolvedValue(true);
     setupResult.acceptInvite.mockResolvedValue({ workspaceId, workspaceSlug: input.slug, outcome });
-    setupResult.listDirectMessageIds.mockResolvedValue(['dm-1']);
+    setupResult.listConversationIds.mockResolvedValue(['dm-1']);
     return setupResult;
   }
 
   it('tells the DMs of a member who joins back that they accept messages again', async () => {
-    const { service, listDirectMessageIds, publishToChannel } = accepting('joined');
+    const { service, listConversationIds, publishToChannel } = accepting('joined');
 
     await expect(service.acceptInvite('token', userId)).resolves.toEqual({
       workspaceSlug: input.slug,
       outcome: 'joined',
     });
 
-    expect(listDirectMessageIds).toHaveBeenCalledExactlyOnceWith(workspaceId, userId);
+    expect(listConversationIds).toHaveBeenCalledExactlyOnceWith(workspaceId, userId);
     expect(publishToChannel).toHaveBeenCalledExactlyOnceWith('dm-1', 'direct-messages:changed', {
       workspaceSlug: input.slug,
       channelId: 'dm-1',
@@ -654,14 +651,14 @@ describe('WorkspaceService.acceptInvite', () => {
   });
 
   it('announces nothing when the user already was a member', async () => {
-    const { service, listDirectMessageIds, publishToChannel } = accepting('already_member');
+    const { service, listConversationIds, publishToChannel } = accepting('already_member');
 
     await expect(service.acceptInvite('token', userId)).resolves.toEqual({
       workspaceSlug: input.slug,
       outcome: 'already_member',
     });
 
-    expect(listDirectMessageIds).not.toHaveBeenCalled();
+    expect(listConversationIds).not.toHaveBeenCalled();
     expect(publishToChannel).not.toHaveBeenCalled();
   });
 });

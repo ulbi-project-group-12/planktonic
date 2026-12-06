@@ -32,8 +32,66 @@ describe('stripSensitiveQueryParams', () => {
     );
   });
 
+  it('removes the OAuth authorization code of the GitHub callback, keeping the state', () => {
+    expect(
+      stripSensitiveQueryParams('/api/auth/github/callback?code=gh-auth-code-secret&state=abc'),
+    ).toBe('/api/auth/github/callback?state=abc');
+    expect(stripSensitiveQueryParams('/api/auth/github/callback?state=abc&CODE=x')).toBe(
+      '/api/auth/github/callback?state=abc',
+    );
+  });
+
   it('keeps a param merely containing the word token', () => {
     expect(stripSensitiveQueryParams('/x?csrf_token_marker=1')).toBe('/x?csrf_token_marker=1');
+  });
+
+  it('strips a next whose nested query carries a credential', () => {
+    expect(
+      stripSensitiveQueryParams('/api/auth/github?next=%2Freset-password%3Ftoken%3Dsecret'),
+    ).toBe('/api/auth/github');
+    expect(
+      stripSensitiveQueryParams('/api/auth/github?next=%2Fapi%2Ffiles%2F1%3FX-Amz-Signature%3Dabc'),
+    ).toBe('/api/auth/github');
+    expect(stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces%3Fpage%3D2')).toBe(
+      '/api/auth/github?next=%2Fworkspaces%3Fpage%3D2',
+    );
+  });
+
+  it('strips a next that carries an invite credential, keeps an innocent one', () => {
+    expect(stripSensitiveQueryParams('/api/auth/github?next=%2Finvite%2Fsecret-invite-token')).toBe(
+      '/api/auth/github',
+    );
+    expect(
+      stripSensitiveQueryParams(
+        '/api/auth/github?next=%2Fchannel-invite%2Fteam%2Fchan%2Fsecret-invite-id',
+      ),
+    ).toBe('/api/auth/github');
+    // A browser resolves dot segments before navigating, so `/workspaces/../invite/<token>`
+    // is the same invite credential as `/invite/<token>` and must be stripped too.
+    expect(
+      stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces%2F..%2Finvite%2Fsecret'),
+    ).toBe('/api/auth/github');
+    expect(
+      stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces%2F%2e%2e%2Finvite%2Fsecret'),
+    ).toBe('/api/auth/github');
+    // The raw value is what reaches the log: dot segments must not hide a credential there,
+    // even when the browser-normalized destination itself is innocent.
+    expect(
+      stripSensitiveQueryParams('/api/auth/github?next=%2Finvite%2Fsecret%2F..%2F..%2Fworkspaces'),
+    ).toBe('/api/auth/github');
+    expect(
+      stripSensitiveQueryParams(
+        '/api/auth/github?next=%2Fapi%2Finvites%2Fsecret%2F..%2F..%2Ffiles',
+      ),
+    ).toBe('/api/auth/github');
+    // The api-invite route itself is an in-app path too, and its path segment is the credential.
+    expect(stripSensitiveQueryParams('/api/auth/github?next=%2Fapi%2Finvites%2Fsecret')).toBe(
+      '/api/auth/github',
+    );
+    // Ordinary return addresses are not credentials and stay in the log for debugging.
+    expect(stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces')).toBe(
+      '/api/auth/github?next=%2Fworkspaces',
+    );
   });
 });
 
@@ -64,9 +122,12 @@ describe('loggableUrl', () => {
     '/api/workspaces/acme/invites',
     '/api/workspaces/acme/invites/0193a5e0-0000-7000-8000-000000000001',
     '/api/workspaces/invites/members',
-    '/api/files?next=/api/invites/not-a-path',
   ])('keeps %s as sent', (url) => {
     expect(loggableUrl(url)).toBe(url);
+  });
+
+  it('strips a next carrying the api invite route, whose path segment is the credential', () => {
+    expect(loggableUrl('/api/files?next=/api/invites/not-a-path')).toBe('/api/files');
   });
 });
 
