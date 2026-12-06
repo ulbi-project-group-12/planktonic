@@ -112,7 +112,7 @@
       "update_forbidden": "You cannot manage this channel."
     },
     "message": {
-      "client_msg_id_reused": "This message key was already used in another channel. Change the text and send it again.",
+      "client_msg_id_reused": "This message key was already used in another channel. Send the message again.",
       "send_forbidden": "You cannot send messages to this channel.",
       "not_found": "Message not found.",
       "edit_forbidden": "You cannot edit this message.",

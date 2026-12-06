@@ -1,6 +1,6 @@
 import type { InfiniteData } from '@tanstack/react-query';
 import { onlineManager } from '@tanstack/react-query';
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createElement } from 'react';
@@ -12,6 +12,7 @@ import {
   removeOutgoingMessage,
   returnToLatestMessages,
   messagesQueryKey,
+  SEND_TIMEOUT_MS,
   subscribeToChannelMessages,
   useChannelMessages,
   useEditMessage,
@@ -29,6 +30,7 @@ import {
   type MessagesList200,
   messagesCreate,
   type AppSocket,
+  useAuthMe,
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -869,11 +871,11 @@ describe('useChannelMessages', () => {
 describe('useSendMessage', () => {
   let send: ReturnType<typeof useSendMessage> | undefined;
   function SendProbe() {
-    send = useSendMessage(CHANNEL);
+    send = useSendMessage();
     return null;
   }
   function CombinedSendProbe() {
-    send = useSendMessage(CHANNEL);
+    send = useSendMessage();
     useChannelMessages(CHANNEL, AUTHOR);
     return null;
   }
@@ -1116,62 +1118,120 @@ describe('useSendMessage', () => {
     expect(failed?.status === 'failed' && failed.failure.code).toBe('message.send_forbidden');
   });
 
-  it('does not resurrect a message when a cancelled send completes late', async () => {
+  it('confirms a send whose answer was lost when the newest page already has it', async () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
-
-    let resolvePost: (value: MessageResponse) => void = () => undefined;
-    const postHeld = new Promise<MessageResponse>((resolve) => {
-      resolvePost = resolve;
-    });
-
-    let createPromise: Promise<MessageResponse> | undefined;
-    const createCompleted = vi.fn();
-    const mockCreate = messagesCreate as Mock<
-      (channelId: string, body: { clientMsgId: string; body: string }) => Promise<MessageResponse>
-    >;
-    mockCreate.mockImplementation(async (_channelId, body) => {
-      createPromise = postHeld.then((result) => {
-        createCompleted();
-        return { ...result, body: body.body, clientMsgId: body.clientMsgId };
-      });
-      return createPromise;
-    });
-
+    // The server stored the message, but the connection dropped before its 201 arrived.
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () => HttpResponse.error()),
+      http.get(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json({ messages: [msg(1), msg(2)], hasMore: false }),
+      ),
+    );
     renderWithApi(createElement(SendProbe), { queryClient });
     const probe = pendingSendsProbe();
 
-    const promise = send
-      ?.mutateAsync({
-        channelId: CHANNEL,
-        data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
-      })
-      .catch(() => undefined);
+    const answer = await send?.mutateAsync({
+      channelId: CHANNEL,
+      data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+    });
 
+    expect(answer?.id).toBe(msg(2).id);
     await waitFor(() => {
-      expect(probe.result.current[0]?.status).toBe('pending');
+      expect(probe.result.current).toHaveLength(0);
     });
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+  });
 
-    act(() => {
-      removeOutgoingMessage(CHANNEL, msg(2).clientMsgId);
-    });
-    expect(probe.result.current).toHaveLength(0);
-
+  it('marks a lost answer failed with an unknown outcome when the newest page lacks it', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    // Another author's message under the same key does not count as this send.
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () => HttpResponse.error()),
+      http.get(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json({
+          messages: [msg(1), msg(2, { authorId: OTHER_AUTHOR })],
+          hasMore: false,
+        }),
+      ),
+    );
+    vi.mocked(useAuthMe).mockImplementation(
+      () => ({ data: { id: AUTHOR } }) as unknown as ReturnType<typeof useAuthMe>,
+    );
     try {
-      resolvePost(msg(2));
-      await act(async () => {
-        await createPromise;
+      renderWithApi(createElement(SendProbe), { queryClient });
+      const probe = pendingSendsProbe();
+
+      await send
+        ?.mutateAsync({
+          channelId: CHANNEL,
+          data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+        })
+        .catch(() => undefined);
+
+      await waitFor(() => {
+        expect(probe.result.current[0]?.status).toBe('failed');
+      });
+      const failed = probe.result.current[0];
+      expect(failed?.status === 'failed' && failed.failure).toEqual({
+        retryable: true,
+        reason: 'network',
+        outcomeUnknown: true,
       });
     } finally {
-      resolvePost(msg(2));
+      vi.mocked(useAuthMe).mockImplementation(
+        () => ({ data: undefined }) as unknown as ReturnType<typeof useAuthMe>,
+      );
     }
+  });
 
-    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
-    expect(page?.messages.map((message) => message.seq)).toEqual(['1']);
-    expect(probe.result.current).toHaveLength(0);
-    expect(createCompleted).toHaveBeenCalledTimes(1);
+  it('waits the full send timeout, then checks the newest page before failing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const reads = vi.fn(() => HttpResponse.json({ messages: [msg(1)], hasMore: false }));
+    server.use(http.get(`*/api/channels/${CHANNEL}/messages`, reads));
+    let signal: AbortSignal | undefined;
+    vi.mocked(messagesCreate).mockImplementationOnce((_channelId, _body, options) => {
+      signal = (options as { signal?: AbortSignal } | undefined)?.signal;
+      // A slow network: the answer never comes.
+      return new Promise<never>(() => undefined);
+    });
+    try {
+      renderWithApi(createElement(SendProbe), { queryClient });
+      const probe = pendingSendsProbe();
 
-    await promise;
+      const promise = send
+        ?.mutateAsync({
+          channelId: CHANNEL,
+          data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+        })
+        .catch(() => undefined);
+
+      // Five seconds is no longer a failure: a slow network or a token refresh may take longer.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(probe.result.current[0]?.status).toBe('pending');
+      expect(signal?.aborted).toBe(false);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS - 5_000);
+      });
+      await waitFor(() => {
+        expect(probe.result.current[0]?.status).toBe('failed');
+      });
+      expect(signal?.aborted).toBe(true);
+      expect(reads).toHaveBeenCalledTimes(1);
+      const failed = probe.result.current[0];
+      expect(failed?.status === 'failed' && failed.failure.reason).toBe('timeout');
+      expect(failed?.status === 'failed' && failed.failure.outcomeUnknown).toBe(true);
+      await promise;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('fails fast instead of pausing when the browser reports offline', async () => {
@@ -1379,7 +1439,7 @@ describe('useSendMessage', () => {
 });
 
 describe('removeOutgoingMessage', () => {
-  it('drops a pending row from the backup store', () => {
+  function failedRow(failure: Parameters<typeof failPendingChannelSend>[2]) {
     act(() => {
       addPendingChannelSend(CHANNEL, {
         clientMsgId: msg(2).clientMsgId,
@@ -1387,38 +1447,40 @@ describe('removeOutgoingMessage', () => {
         createdAt: 1,
         status: 'pending',
       });
+      failPendingChannelSend(CHANNEL, msg(2).clientMsgId, failure);
     });
-    const probe = pendingSendsProbe();
-    expect(probe.result.current).toHaveLength(1);
+  }
 
-    act(() => {
-      removeOutgoingMessage(CHANNEL, msg(2).clientMsgId);
-    });
-
-    expect(probe.result.current).toHaveLength(0);
-  });
-
-  it('drops a failed row from the backup store', () => {
-    act(() => {
-      addPendingChannelSend(CHANNEL, {
-        clientMsgId: msg(2).clientMsgId,
-        body: 'hello',
-        createdAt: 1,
-        status: 'pending',
-      });
-      failPendingChannelSend(CHANNEL, msg(2).clientMsgId, {
-        retryable: true,
-        reason: 'network',
-      });
-    });
+  it('deletes a send that certainly did not go through without reading the feed again', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    failedRow({ retryable: true, reason: 'offline' });
     const probe = pendingSendsProbe();
     expect(probe.result.current[0]?.status).toBe('failed');
 
     act(() => {
-      removeOutgoingMessage(CHANNEL, msg(2).clientMsgId);
+      removeOutgoingMessage(queryClient, CHANNEL, msg(2).clientMsgId);
     });
 
     expect(probe.result.current).toHaveLength(0);
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it('hides a send with an unknown outcome and reads the newest page again', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    failedRow({ retryable: true, reason: 'timeout', outcomeUnknown: true });
+    const probe = pendingSendsProbe();
+
+    act(() => {
+      removeOutgoingMessage(queryClient, CHANNEL, msg(2).clientMsgId);
+    });
+
+    expect(probe.result.current).toHaveLength(0);
+    await waitFor(() => {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKey() });
+    });
   });
 });
 

@@ -971,9 +971,20 @@ describe('ChannelView', () => {
       const article = row.closest('article');
       expect(article).not.toBeNull();
       expect(article).toHaveTextContent(/Not sent/);
-      expect(within(article!).getByRole('alert')).toBeInTheDocument();
       expect(within(article!).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     });
+    const article = within(list).getByText('Did not send').closest('article')!;
+    // The live region is the only announcer: the row caption is no second alert, it describes
+    // the row's buttons instead.
+    expect(within(article).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(article).getByRole('button', { name: 'Retry' })).toHaveAccessibleDescription(
+      /Not sent/,
+    );
+    // A 5xx may come from a proxy after the API stored the message: the row is only hidden.
+    expect(within(article).getByRole('button', { name: 'Hide' })).toHaveAccessibleDescription(
+      /Not sent/,
+    );
+    expect(within(article).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
     // The composer clears at once for the optimistic row.
     expect(input).toHaveValue('');
   });
@@ -1018,7 +1029,14 @@ describe('ChannelView', () => {
     });
     // Query the button fresh from the mounted list: the virtual feed remounts and re-measures
     // row subtrees on data changes, so a held reference can be detached or briefly hidden.
-    await user.click(await within(list).findByRole('button', { name: 'Retry' }));
+    const retry = await within(list).findByRole('button', { name: 'Retry' });
+    // A double click in one frame starts one request: the row turns pending synchronously.
+    act(() => {
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+    });
+    // The Retry button leaves with the failed row: focus goes to the composer, not the body.
+    expect(input).toHaveFocus();
     await waitFor(() => {
       row = within(list).getByText('Once');
       expect(row.closest('article')).not.toHaveTextContent(/Not sent/);
@@ -1034,12 +1052,16 @@ describe('ChannelView', () => {
     expect(keys[2]).not.toBe(keys[0]);
   });
 
-  it('dismisses a failed row and removes it from the feed', async () => {
-    const channel = await postChannel({ name: 'dismiss' });
+  it('hides a failed row with an unknown outcome, reads the feed again and focuses the composer', async () => {
+    const channel = await postChannel({ name: 'hide' });
+    const reads = vi.fn();
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, () =>
         HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
       ),
+      http.get(`*/api/channels/${channel.id}/messages`, () => {
+        reads();
+      }),
     );
     const user = userEvent.setup();
     renderWithApi(view(channel.id));
@@ -1053,110 +1075,67 @@ describe('ChannelView', () => {
       const row = await within(list).findByText('Gone');
       expect(row.closest('article')).toHaveTextContent(/Not sent/);
     });
+    const readsBefore = reads.mock.calls.length;
 
     // Query the button fresh from the mounted list: the virtual feed remounts and re-measures
     // row subtrees on data changes, so a held reference can be detached or briefly hidden.
-    await user.click(await within(list).findByRole('button', { name: 'Delete' }));
+    await user.click(await within(list).findByRole('button', { name: 'Hide' }));
 
     await waitFor(() => {
       expect(within(list).queryByText('Gone')).not.toBeInTheDocument();
     });
-  });
-
-  it('cancels a pending row and removes it from the feed', async () => {
-    const channel = await postChannel({ name: 'cancel' });
-    let releasePost = () => {};
-    const postHeld = new Promise<void>((resolve) => {
-      releasePost = resolve;
+    // The server may have stored it after all: the newest page is read again to show it.
+    await waitFor(() => {
+      expect(reads.mock.calls.length).toBeGreaterThan(readsBefore);
     });
-    server.use(
-      http.post(`*/api/channels/${channel.id}/messages`, async () => {
-        await postHeld;
-        return HttpResponse.json({ statusCode: 201 });
-      }),
-    );
-    try {
-      const user = userEvent.setup();
-      renderWithApi(view(channel.id));
-
-      const input = await screen.findByLabelText('Message');
-      await user.type(input, 'Cancel me');
-      await user.click(screen.getByRole('button', { name: 'Send' }));
-
-      const list = await screen.findByRole('log', { name: 'Channel messages' });
-      const row = await within(list).findByText('Cancel me');
-      await waitFor(() => {
-        expect(row.closest('article')).toHaveTextContent(/Sending/);
-      });
-
-      // Query the button fresh from the mounted list: the virtual feed remounts and re-measures
-      // row subtrees on data changes, so a held reference can be detached or briefly hidden.
-      const cancelButton = await within(list).findByRole('button', { name: 'Cancel' });
-      act(() => {
-        fireEvent.click(cancelButton);
-      });
-
-      // The row and the composer loading state must disappear in the same synchronous update.
-      expect(within(list).queryByText('Cancel me')).not.toBeInTheDocument();
-      const sendButton = screen.getByRole('button', { name: 'Send' });
-      expect(sendButton).toBeInTheDocument();
-      expect(sendButton).not.toHaveAttribute('data-loading');
-    } finally {
-      releasePost();
-    }
+    expect(input).toHaveFocus();
   });
 
-  it('cancelling a pending send does not re-render confirmed messages', async () => {
-    const channel = await postChannel({ name: 'cancel-rerender' });
+  it('deletes a rejected send without re-rendering confirmed messages', async () => {
+    const channel = await postChannel({ name: 'delete-rerender' });
     await postMessage(channel.id, 'first confirmed');
     await postMessage(channel.id, 'second confirmed');
     await postMessage(channel.id, 'third confirmed');
-    let releasePost = () => {};
-    const postHeld = new Promise<void>((resolve) => {
-      releasePost = resolve;
-    });
     server.use(
-      http.post(`*/api/channels/${channel.id}/messages`, async () => {
-        await postHeld;
-        return HttpResponse.json({ statusCode: 201 });
-      }),
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json(
+          { statusCode: 403, code: 'message.send_forbidden', message: 'Forbidden' },
+          { status: 403 },
+        ),
+      ),
     );
-    try {
-      const user = userEvent.setup();
-      renderWithApi(view(channel.id));
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
 
-      const list = await screen.findByRole('log', { name: 'Channel messages' });
-      await within(list).findByText('third confirmed');
-      const input = screen.getByLabelText('Message');
-      await user.type(input, 'Cancel me');
-      await user.click(screen.getByRole('button', { name: 'Send' }));
-      const row = await within(list).findByText('Cancel me');
-      await waitFor(() => {
-        expect(row.closest('article')).toHaveTextContent(/Sending/);
-      });
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    await within(list).findByText('third confirmed');
+    const input = screen.getByLabelText('Message');
+    await user.type(input, 'Rejected');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(async () => {
+      const row = await within(list).findByText('Rejected');
+      expect(row.closest('article')).toHaveTextContent(/Not sent/);
+    });
 
-      const cancelButton = await within(list).findByRole('button', { name: 'Cancel' });
-      markdownRenderLog.length = 0;
-      act(() => {
-        fireEvent.click(cancelButton);
-      });
+    // A rejected send certainly was not stored: it can be deleted.
+    const deleteButton = await within(list).findByRole('button', { name: 'Delete' });
+    markdownRenderLog.length = 0;
+    act(() => {
+      fireEvent.click(deleteButton);
+    });
 
-      await waitFor(() => {
-        expect(within(list).queryByText('Cancel me')).not.toBeInTheDocument();
-      });
-      // React commits the cancel together with the feed update, so every confirmed row that
-      // re-rendered here would delay the composer's visual clear by its Markdown parse (UL-193:
-      // ~1 s of "sending" on a slow machine with a full feed). Memoized rows must skip the pass.
-      // The outgoing row being cancelled is allowed to render; only confirmed messages must not.
-      const confirmedBodies = ['first confirmed', 'second confirmed', 'third confirmed'];
-      expect(markdownRenderLog.filter((body) => confirmedBodies.includes(body))).toEqual([]);
-    } finally {
-      releasePost();
-    }
+    await waitFor(() => {
+      expect(within(list).queryByText('Rejected')).not.toBeInTheDocument();
+    });
+    // Memoized rows skip the outgoing update: a full feed would otherwise re-parse every row's
+    // Markdown in the same commit (UL-193). Only the outgoing row may render.
+    const confirmedBodies = ['first confirmed', 'second confirmed', 'third confirmed'];
+    expect(markdownRenderLog.filter((body) => confirmedBodies.includes(body))).toEqual([]);
+    expect(input).toHaveFocus();
   });
 
-  it('keeps the composer sending while another pending send remains after a cancel', async () => {
-    const channel = await postChannel({ name: 'cancel-one-of-two' });
+  it('offers no Cancel on an in-flight send: the server may already have stored it', async () => {
+    const channel = await postChannel({ name: 'no-cancel' });
     let releasePost = () => {};
     const postHeld = new Promise<void>((resolve) => {
       releasePost = resolve;
@@ -1164,7 +1143,7 @@ describe('ChannelView', () => {
     server.use(
       http.post(`*/api/channels/${channel.id}/messages`, async () => {
         await postHeld;
-        return HttpResponse.json({ statusCode: 201 });
+        return HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 });
       }),
     );
     try {
@@ -1177,36 +1156,19 @@ describe('ChannelView', () => {
       const list = await screen.findByRole('log', { name: 'Channel messages' });
       await within(list).findByText('first pending');
 
-      // The submit button is no longer blocked by the sending indicator, so Enter and a click
-      // both submit a new draft while another send is in flight.
+      // The submit button is not blocked by the sending indicator, so Enter submits a new
+      // draft while another send is in flight.
       await user.type(input, 'second pending');
       await user.keyboard('{Enter}');
       const secondRow = await within(list).findByText('second pending');
       await waitFor(() => {
         expect(secondRow.closest('article')).toHaveTextContent(/Sending/);
       });
-
-      const firstRow = within(list).getByText('first pending');
-      expect(firstRow.closest('article')).toHaveTextContent(/Sending/);
-      // Query buttons fresh from the mounted list: the virtual feed remounts and re-measures
-      // row subtrees on data changes, so a held reference can be detached or briefly hidden.
-      await user.click((await within(list).findAllByRole('button', { name: 'Cancel' }))[0]!);
-
-      // The cancelled row is gone, but the composer keeps sending: one pending send remains.
-      await waitFor(() => {
-        expect(within(list).queryByText('first pending')).not.toBeInTheDocument();
-      });
-      expect(screen.getByRole('button', { name: 'Sending…' })).toHaveAttribute('data-loading');
-      expect(within(list).getByText('second pending').closest('article')).toHaveTextContent(
+      expect(within(list).getByText('first pending').closest('article')).toHaveTextContent(
         /Sending/,
       );
-
-      // Only the second pending row remains: exactly one Cancel button is left.
-      await user.click(await within(list).findByRole('button', { name: 'Cancel' }));
-      await waitFor(() => {
-        expect(within(list).queryByText('second pending')).not.toBeInTheDocument();
-      });
-      expect(screen.getByRole('button', { name: 'Send' })).not.toHaveAttribute('data-loading');
+      expect(within(list).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Sending…' })).toHaveAttribute('data-loading');
     } finally {
       releasePost();
     }
@@ -1553,9 +1515,30 @@ describe('ChannelView', () => {
       const article = row.closest('article');
       expect(article).not.toBeNull();
       expect(article).toHaveTextContent(
-        'This message key was already used in another channel. Change the text and send it again. (409)',
+        'This message key was already used in another channel. Send the message again.',
       );
+      // The HTTP status is not shown to the reader.
+      expect(article).not.toHaveTextContent('409');
       expect(within(article!).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('announces the first send into an empty channel from the same live region', async () => {
+    const channel = await postChannel({ name: 'announce-empty' });
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    expect(await screen.findByText('No messages in this channel yet')).toBeInTheDocument();
+    // The live region exists before the first row does, so its first change is announced.
+    const status = screen.getByRole('status', { name: 'Send status' });
+
+    await user.type(screen.getByLabelText('Message'), 'first ever');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    await screen.findByRole('log', { name: 'Channel messages' });
+    expect(screen.getByRole('status', { name: 'Send status' })).toBe(status);
+    await waitFor(() => {
+      expect(status).toHaveTextContent(/Sending message|Message sent/);
     });
   });
 
@@ -1782,7 +1765,9 @@ describe('ChannelView', () => {
     const row = await screen.findByText('below boundary');
     const article = row.closest('article');
     expect(article).not.toBeNull();
-    expect(await within(article!).findByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(article).toHaveTextContent(/Sending/);
+    });
     restoreLayout();
   });
 

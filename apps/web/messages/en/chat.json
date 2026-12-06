@@ -19,6 +19,7 @@
     "notSent": "Not sent: {reason}",
     "retryWontHelp": "Retrying won't help.",
     "dismiss": "Delete",
+    "hide": "Hide",
     "retryLoad": "Retry loading messages",
     "announce": {
       "sent": "Message sent.",
@@ -27,8 +28,8 @@
       "failedFinal": "Message not sent: {reason}. Retrying won't help."
     },
     "failure": {
-      "withStatus": "{reason} ({status})",
       "unknown": "something went wrong",
+      "offline": "you are offline",
       "network": "no connection to the server",
       "timeout": "the server didn't answer in time",
       "unavailable": "the server is unavailable right now",

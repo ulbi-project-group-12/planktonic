@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
@@ -38,6 +38,8 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   const workspace = useWorkspace(workspaceSlug);
   // Counts this user's submits, so the feed follows to the optimistic row they just created.
   const [sendCount, setSendCount] = useState(0);
+  // The feed returns focus here after Retry or Hide/Delete of a failed row.
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
 
   if (channel.isPending) {
     return (
@@ -155,7 +157,14 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           </Typography>
         ) : null}
       </header>
-      <ChannelMessages workspaceSlug={workspaceSlug} channelId={channelId} sendCount={sendCount} />
+      <ChannelMessages
+        workspaceSlug={workspaceSlug}
+        channelId={channelId}
+        sendCount={sendCount}
+        onFocusComposer={() => {
+          composerInputRef.current?.focus();
+        }}
+      />
       {isDirectMessage && peer?.active !== true ? (
         <Typography color="text-secondary" role="status">
           {t('directMessageUnavailable')}
@@ -165,6 +174,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           channelId={channelId}
           channelName={channelDisplayName}
           isArchived={isArchived}
+          inputRef={composerInputRef}
           onSend={() => {
             setSendCount((count) => count + 1);
           }}

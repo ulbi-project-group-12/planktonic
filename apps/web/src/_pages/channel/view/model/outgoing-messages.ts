@@ -4,6 +4,7 @@ import { ApiError } from '@/shared/api';
 /** Why a send did not go through, as shown on its row. */
 export type OutgoingFailureReason =
   | 'unknown'
+  | 'offline'
   | 'network'
   | 'timeout'
   | 'unavailable'
@@ -23,6 +24,12 @@ export interface OutgoingMessageFailure {
   readonly params?: Record<string, unknown>;
   /** The API's English fallback message. */
   readonly message?: string;
+  /**
+   * `true` when the request may have reached the server (a lost answer, a timeout): the message
+   * may be stored and broadcast, so the row can only be hidden, not deleted. Absent when the send
+   * certainly did not go through (offline before the request, a 4xx rejection).
+   */
+  readonly outcomeUnknown?: boolean;
 }
 
 /** One message this client sent that the server has not confirmed yet. */
@@ -136,16 +143,25 @@ export type FeedRow =
 export function buildFeedRows(
   confirmed: readonly MessageResponse[],
   outgoing: readonly OutgoingMessage[],
+  currentUserId: string | undefined,
 ): readonly FeedRow[] {
   const confirmedRows: FeedRow[] = confirmed.map((message) => ({
     status: 'confirmed',
     key: message.id,
     message,
   }));
-  const outgoingRows: FeedRow[] = outgoing.map((row) => ({
-    ...row,
-    key: `unsent:${row.clientMsgId}`,
-  }));
+  // Defensive, independent of the store cleanup: an outgoing row whose canonical copy is already
+  // in the feed is never shown next to it, not even for the frame before the cleanup effect runs
+  // (or while the current user is still unknown and the cleanup waits). With a known user only
+  // their own messages count, so a foreign message reusing the key does not hide the row.
+  const confirmedKeys = new Set(
+    confirmed
+      .filter((message) => currentUserId === undefined || message.authorId === currentUserId)
+      .map((message) => keyOf(message.clientMsgId)),
+  );
+  const outgoingRows: FeedRow[] = outgoing
+    .filter((row) => !confirmedKeys.has(keyOf(row.clientMsgId)))
+    .map((row) => ({ ...row, key: `unsent:${row.clientMsgId}` }));
   return [...confirmedRows, ...outgoingRows];
 }
 
@@ -251,7 +267,10 @@ function rejectedReason(status: number | undefined): OutgoingFailureReason {
 function apiFailure(error: ApiError): OutgoingMessageFailure {
   const { status, body } = error;
   if (status >= 500 || status === 408 || status === 429) {
-    return { retryable: true, reason: 'unavailable', status };
+    // A 5xx may come from a proxy after the API already stored the message; 408/429 were refused.
+    return status >= 500
+      ? { retryable: true, reason: 'unavailable', status, outcomeUnknown: true }
+      : { retryable: true, reason: 'unavailable', status };
   }
   if (status >= 400) {
     const coded =
@@ -267,7 +286,15 @@ function apiFailure(error: ApiError): OutgoingMessageFailure {
       message: coded.message,
     };
   }
-  return { retryable: true, reason: 'invalidResponse', status };
+  return { retryable: true, reason: 'invalidResponse', status, outcomeUnknown: true };
+}
+
+/** Thrown before a request is made when the browser reports it is offline. */
+export class OfflineError extends Error {
+  override name = 'OfflineError';
+  constructor() {
+    super('offline');
+  }
 }
 
 /**
@@ -275,15 +302,17 @@ function apiFailure(error: ApiError): OutgoingMessageFailure {
  * reason is a fixed key and the optional API code is used for localization.
  */
 export function classifySendError(error: unknown): OutgoingMessageFailure {
+  if (error instanceof OfflineError) return { retryable: true, reason: 'offline' };
   if (error instanceof ApiError) return apiFailure(error);
-  if (error instanceof TypeError) return { retryable: true, reason: 'network' };
+  if (error instanceof TypeError)
+    return { retryable: true, reason: 'network', outcomeUnknown: true };
   if (
     typeof error === 'object' &&
     error !== null &&
     'name' in error &&
     (error.name === 'TimeoutError' || error.name === 'AbortError')
   ) {
-    return { retryable: true, reason: 'timeout' };
+    return { retryable: true, reason: 'timeout', outcomeUnknown: true };
   }
-  return { retryable: true, reason: 'unknown' };
+  return { retryable: true, reason: 'unknown', outcomeUnknown: true };
 }

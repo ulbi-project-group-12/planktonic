@@ -1,6 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ArrowDown, Pencil } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
@@ -11,6 +19,7 @@ import { useMessageEditing } from '../model/message-editing';
 import {
   buildFeedRows,
   type FeedRow,
+  keyOf,
   removeOutgoingMessage,
   returnToLatestMessages,
   type SendAnnouncement,
@@ -23,7 +32,7 @@ import {
   nextOutgoingHistory,
   type OutgoingHistory,
 } from '../model/outgoing-messages';
-import { usePendingChannelSends } from '../model/composer-drafts';
+import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
 import { MessageEditor } from './message-editor';
 
 interface ChannelMessagesProps {
@@ -34,6 +43,11 @@ interface ChannelMessagesProps {
    * newest end even if the user had scrolled up, so the sender lands on their optimistic row.
    */
   sendCount?: number;
+  /**
+   * Moves focus to the composer. Called after Retry or Hide/Delete of a failed row, whose buttons
+   * disappear with the click, so keyboard focus is not dropped to the document body.
+   */
+  onFocusComposer?: () => void;
 }
 
 /** How close to the end (px) still counts as "reading the newest messages". */
@@ -72,12 +86,15 @@ function failureText(
   errorText: ReturnType<typeof useApiErrorText>,
   failure: Extract<FeedRow, { status: 'failed' }>['failure'],
 ): string {
-  const reason = failure.code
+  // The HTTP status stays out of the text: it means nothing to the reader.
+  return failure.code
     ? errorText({ code: failure.code, params: failure.params, message: failure.message })
     : t(`failure.${failure.reason}`);
-  return failure.status === undefined
-    ? reason
-    : t('failure.withStatus', { reason, status: String(failure.status) });
+}
+
+/** DOM id of a failed row's status caption, referenced by its buttons. */
+function failureCaptionId(row: Extract<FeedRow, { status: 'failed' }>): string {
+  return `outgoing-failure-${keyOf(row.clientMsgId)}`;
 }
 
 function announcementText(
@@ -95,7 +112,12 @@ function announcementText(
 const EMPTY_MESSAGES: readonly never[] = [];
 
 /** The virtualized feed of the open channel, oldest first, with outgoing rows at the end. */
-export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: ChannelMessagesProps) {
+export function ChannelMessages({
+  workspaceSlug,
+  channelId,
+  sendCount = 0,
+  onFocusComposer,
+}: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
   const errorText = useApiErrorText();
@@ -104,7 +126,7 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
   const currentUserId = me.data?.id;
   const messages = useChannelMessages(channelId, currentUserId);
   useLiveChannelMessages(channelId, currentUserId);
-  const send = useSendMessage(channelId);
+  const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
   // The inline edit lives here, not in the editor: the virtual list unmounts rows scrolled out of
@@ -130,7 +152,10 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
   const confirmed = messages.data?.messages ?? EMPTY_MESSAGES;
   const newestId = viewingHistory ? undefined : confirmed.at(-1)?.id;
   // Confirmed messages merged with this client's outgoing rows; the newest end of the list.
-  const rows = useMemo(() => buildFeedRows(confirmed, pendingSends), [confirmed, pendingSends]);
+  const rows = useMemo(
+    () => buildFeedRows(confirmed, pendingSends, currentUserId),
+    [confirmed, pendingSends, currentUserId],
+  );
   // Moving the first index back by the number of prepended rows keeps the reading position.
   const firstItemIndex = INITIAL_ITEM_INDEX + (messages.data?.offset ?? 0);
 
@@ -298,6 +323,15 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
   );
   const ownName = me.data?.name ?? t('unknownAuthor');
 
+  // The clicked row button is about to disappear (the row turns pending or leaves the feed).
+  const focusComposer = () => {
+    if (onFocusComposer) {
+      onFocusComposer();
+    } else {
+      scrollerRef.current?.focus();
+    }
+  };
+
   const scrollToNewest = () => {
     listRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
     atBottomRef.current = true;
@@ -364,33 +398,21 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
               {t('sending')}
             </Typography>
           }
-        >
-          <Button
-            type="button"
-            variant="subtle"
-            size="s"
-            onClick={() => {
-              removeOutgoingMessage(channelId, row.clientMsgId);
-              outgoingHistoryRef.current = dropOutgoingHistory(
-                outgoingHistoryRef.current,
-                row.clientMsgId,
-              );
-            }}
-          >
-            {tCommon('cancel')}
-          </Button>
-        </MessageRow>
+        />
       );
     }
 
     const reason = failureText(t, errorText, row.failure);
+    // The live region below announces the failure once; the caption is not a second live source
+    // (a row re-mounted by the virtual list would announce it again) and describes the buttons.
+    const captionId = failureCaptionId(row);
     return (
       <MessageRow
         message={message}
         authorName={ownName}
         isOwnMessage
         timeAccessories={
-          <Typography as="span" size="caption" color="danger" role="alert">
+          <Typography as="span" size="caption" color="danger" id={captionId}>
             {t('notSent', { reason })}
           </Typography>
         }
@@ -401,8 +423,12 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
               type="button"
               variant="secondary"
               size="s"
+              aria-describedby={captionId}
               onClick={() => {
+                // Flips the row to pending synchronously: a double click starts one request.
+                if (!retryPendingChannelSend(channelId, row.clientMsgId)) return;
                 send.mutate({ channelId, data: { clientMsgId: row.clientMsgId, body: row.body } });
+                focusComposer();
               }}
             >
               {tCommon('retry')}
@@ -416,23 +442,43 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
             type="button"
             variant="subtle"
             size="s"
+            aria-describedby={captionId}
             onClick={() => {
-              removeOutgoingMessage(channelId, row.clientMsgId);
+              removeOutgoingMessage(queryClient, channelId, row.clientMsgId);
               outgoingHistoryRef.current = dropOutgoingHistory(
                 outgoingHistoryRef.current,
                 row.clientMsgId,
               );
+              focusComposer();
             }}
           >
-            {t('dismiss')}
+            {/* The server may have stored a send whose answer was lost: only hide that row. */}
+            {t(row.failure.outcomeUnknown ? 'hide' : 'dismiss')}
           </Button>
         </div>
       </MessageRow>
     );
   };
 
+  // One live source for send status, rendered in every branch at the same tree position: the first
+  // send into an empty channel switches branches and must still be announced.
+  const statusRegion = (
+    <p role="status" aria-label={t('sendStatus')} className="sr-only">
+      {announcement.value && announcement.channelId === channelId ? (
+        <span key={announcement.id}>{announcementText(t, errorText, announcement.value)}</span>
+      ) : null}
+    </p>
+  );
+
+  const withStatus = (feed: ReactNode) => (
+    <>
+      {statusRegion}
+      {feed}
+    </>
+  );
+
   if (messages.isPending && rows.length === 0) {
-    return (
+    return withStatus(
       <div
         role="status"
         aria-label={t('loading')}
@@ -441,12 +487,12 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
         <Skeleton className="h-14 w-2/3" />
         <Skeleton className="h-14 w-4/5" />
         <Skeleton className="h-14 w-1/2" />
-      </div>
+      </div>,
     );
   }
 
   if (accessDenied || (!messages.data && rows.length === 0)) {
-    return (
+    return withStatus(
       <div className="flex min-h-0 flex-1 flex-col items-start justify-center gap-3">
         <Typography color="text-secondary">{t('loadFailed')}</Typography>
         <Button
@@ -457,26 +503,21 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
         >
           {tCommon('retry')}
         </Button>
-      </div>
+      </div>,
     );
   }
 
   if (rows.length === 0) {
-    return (
+    return withStatus(
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 text-center">
         <Typography weight="700">{t('emptyTitle')}</Typography>
         <Typography color="text-secondary">{t('emptyHint')}</Typography>
-      </div>
+      </div>,
     );
   }
 
-  return (
+  return withStatus(
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <p role="status" aria-label={t('sendStatus')} className="sr-only">
-        {announcement.value && announcement.channelId === channelId ? (
-          <span key={announcement.id}>{announcementText(t, errorText, announcement.value)}</span>
-        ) : null}
-      </p>
       <Virtuoso
         // A reset to the latest page (a history-mode submit, "back to latest") is a fresh list:
         // it mounts at the newest end instead of keeping a scroll window that no longer exists.
@@ -565,6 +606,6 @@ export function ChannelMessages({ workspaceSlug, channelId, sendCount = 0 }: Cha
           {t(viewingHistory ? 'backToLatest' : 'newMessages')}
         </Button>
       ) : null}
-    </div>
+    </div>,
   );
 }

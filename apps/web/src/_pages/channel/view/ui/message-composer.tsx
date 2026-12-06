@@ -1,17 +1,14 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
+import { type RefObject, useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
 import { LoaderCircle, Lock, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { cn, uuidv7 } from '@/shared/lib';
 import { Button } from '@/shared/ui';
 import {
   addPendingChannelSend,
-  clearChannelClientMsgId,
-  setChannelClientMsgId,
   setChannelDraft,
-  useChannelClientMsgId,
   useComposerDraft,
   usePendingChannelSends,
 } from '../model/composer-drafts';
@@ -30,6 +27,8 @@ interface MessageComposerProps {
   isArchived: boolean;
   /** Called when a message is submitted and the optimistic row is created. */
   onSend?: () => void;
+  /** Receives the message textarea, so the feed can return focus to it. */
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
 }
 
 /**
@@ -41,11 +40,11 @@ export function MessageComposer({
   channelName,
   isArchived,
   onSend,
+  inputRef,
 }: MessageComposerProps) {
   const t = useTranslations('chat.composer');
   const draft = useComposerDraft(channelId);
-  const storedClientMsgId = useChannelClientMsgId(channelId);
-  const send = useSendMessage(channelId);
+  const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const isSending = pendingSends.some((row) => row.status === 'pending');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -88,7 +87,6 @@ export function MessageComposer({
 
   const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = event.target.value;
-    if (next !== draft) clearChannelClientMsgId(channelId);
     setChannelDraft(channelId, next);
     setActiveFormat(null);
   };
@@ -96,16 +94,19 @@ export function MessageComposer({
   const handleSubmit = (event?: SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
     if (sendDisabled) return;
-    const clientMsgId = storedClientMsgId ?? uuidv7();
-    if (storedClientMsgId === undefined) {
-      setChannelClientMsgId(channelId, clientMsgId);
-    }
+    // One key per logical message; Retry on the failed row reuses it.
+    const clientMsgId = uuidv7();
     const body = draft;
-    const createdAt = Date.now();
+    // Not redundant with the mutation's `onMutate`: that one runs a microtask later, and the
+    // optimistic row must appear in the same commit that clears the draft.
+    addPendingChannelSend(channelId, {
+      clientMsgId,
+      body,
+      createdAt: Date.now(),
+      status: 'pending',
+    });
     send.mutate({ channelId, data: { clientMsgId, body } });
-    addPendingChannelSend(channelId, { clientMsgId, body, createdAt, status: 'pending' });
     setChannelDraft(channelId, '');
-    clearChannelClientMsgId(channelId);
     onSend?.();
   };
 
@@ -150,7 +151,6 @@ export function MessageComposer({
       format,
     );
     if (result.value !== draft) {
-      clearChannelClientMsgId(channelId);
       setChannelDraft(channelId, result.value);
       setActiveFormat(result.unwrapped ? null : format);
     }
@@ -180,7 +180,10 @@ export function MessageComposer({
         <div className="border-t border-line" />
         <div className="relative">
           <textarea
-            ref={textareaRef}
+            ref={(element) => {
+              textareaRef.current = element;
+              if (inputRef) inputRef.current = element;
+            }}
             id={textareaId}
             aria-label={t('label')}
             aria-invalid={containerInvalid || undefined}

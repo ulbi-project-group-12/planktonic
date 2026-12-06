@@ -9,6 +9,7 @@ import {
   dropOutgoingHistory,
   failOutgoing,
   nextOutgoingHistory,
+  OfflineError,
   removeOutgoing,
   sendAnnouncement,
   type OutgoingHistory,
@@ -151,21 +152,40 @@ describe('buildFeedRows', () => {
   it('places earlier confirmed rows before later outgoing rows', () => {
     const conf = [confirmedAt('msg-1', OTHER_ID, 1)];
     const outgoing = [pending(CLIENT_MSG_ID, 'hi', 2)];
-    const rows = buildFeedRows(conf, outgoing);
+    const rows = buildFeedRows(conf, outgoing, undefined);
     expect(rows.map((row) => row.key)).toEqual(['msg-1', `unsent:${CLIENT_MSG_ID}`]);
   });
 
   it('keeps outgoing rows at the newest end even when their local time is earlier than confirmed rows', () => {
     const outgoing = [pending(CLIENT_MSG_ID, 'hi', 1)];
     const conf = [confirmedAt('msg-1', OTHER_ID, 2)];
-    const rows = buildFeedRows(conf, outgoing);
+    const rows = buildFeedRows(conf, outgoing, undefined);
     expect(rows.map((row) => row.key)).toEqual(['msg-1', `unsent:${CLIENT_MSG_ID}`]);
   });
 
   it('keeps outgoing rows in send order', () => {
     const outgoing = [pending(CLIENT_MSG_ID, 'a', 1), pending(OTHER_ID, 'b', 2)];
-    const rows = buildFeedRows([], outgoing);
+    const rows = buildFeedRows([], outgoing, undefined);
     expect(rows.map((row) => (row.status !== 'confirmed' ? row.body : null))).toEqual(['a', 'b']);
+  });
+
+  it('drops an outgoing row whose own canonical copy is already confirmed', () => {
+    const conf = [{ ...confirmed('msg-1', CLIENT_MSG_ID_LOWER), authorId: 'me' }];
+    const outgoing = [pending(CLIENT_MSG_ID, 'hi', 1), pending(OTHER_ID, 'b', 2)];
+    const rows = buildFeedRows(conf, outgoing, 'me');
+    expect(rows.map((row) => row.key)).toEqual(['msg-1', `unsent:${OTHER_ID}`]);
+  });
+
+  it('keeps an outgoing row when only another author used the same key', () => {
+    const conf = [{ ...confirmed('msg-1', CLIENT_MSG_ID), authorId: 'someone-else' }];
+    const rows = buildFeedRows(conf, [pending(CLIENT_MSG_ID, 'hi', 1)], 'me');
+    expect(rows.map((row) => row.key)).toEqual(['msg-1', `unsent:${CLIENT_MSG_ID}`]);
+  });
+
+  it('drops a matching outgoing row by key while the current user is still unknown', () => {
+    const conf = [confirmed('msg-1', CLIENT_MSG_ID)];
+    const rows = buildFeedRows(conf, [pending(CLIENT_MSG_ID, 'hi', 1)], undefined);
+    expect(rows.map((row) => row.key)).toEqual(['msg-1']);
   });
 });
 
@@ -234,19 +254,24 @@ describe('nextOutgoingHistory', () => {
 });
 
 describe('classifySendError', () => {
-  it('treats a TypeError as retryable network', () => {
-    const failure = classifySendError(new TypeError('offline'));
-    expect(failure).toEqual({ retryable: true, reason: 'network' });
+  it('treats an OfflineError as retryable offline with a certain outcome', () => {
+    const failure = classifySendError(new OfflineError());
+    expect(failure).toEqual({ retryable: true, reason: 'offline' });
+  });
+
+  it('treats a TypeError as retryable network with an unknown outcome', () => {
+    const failure = classifySendError(new TypeError('Failed to fetch'));
+    expect(failure).toEqual({ retryable: true, reason: 'network', outcomeUnknown: true });
   });
 
   it('treats a TimeoutError as retryable timeout', () => {
     const failure = classifySendError(new DOMException('timeout', 'TimeoutError'));
-    expect(failure).toEqual({ retryable: true, reason: 'timeout' });
+    expect(failure).toEqual({ retryable: true, reason: 'timeout', outcomeUnknown: true });
   });
 
   it('treats an AbortError as retryable timeout', () => {
     const failure = classifySendError(new DOMException('aborted', 'AbortError'));
-    expect(failure).toEqual({ retryable: true, reason: 'timeout' });
+    expect(failure).toEqual({ retryable: true, reason: 'timeout', outcomeUnknown: true });
   });
 
   it.each([500, 502, 503, 504])('treats %i as retryable unavailable', (status) => {
@@ -254,12 +279,15 @@ describe('classifySendError', () => {
     expect(failure.retryable).toBe(true);
     expect(failure.reason).toBe('unavailable');
     expect(failure.status).toBe(status);
+    // A proxy may answer 5xx after the API stored the message.
+    expect(failure.outcomeUnknown).toBe(true);
   });
 
   it.each([408, 429])('treats %i as retryable unavailable', (status) => {
     const failure = classifySendError(new ApiError(status, {}));
     expect(failure.retryable).toBe(true);
     expect(failure.reason).toBe('unavailable');
+    expect(failure.outcomeUnknown).toBeUndefined();
   });
 
   it('treats 403 send_forbidden as final rejected with code', () => {
@@ -270,6 +298,7 @@ describe('classifySendError', () => {
     expect(failure.reason).toBe('rejected');
     expect(failure.status).toBe(403);
     expect(failure.code).toBe('message.send_forbidden');
+    expect(failure.outcomeUnknown).toBeUndefined();
   });
 
   it('treats 409 as keyReused', () => {
@@ -292,6 +321,6 @@ describe('classifySendError', () => {
 
   it('treats unknown errors as retryable', () => {
     const failure = classifySendError(new Error('boom'));
-    expect(failure).toEqual({ retryable: true, reason: 'unknown' });
+    expect(failure).toEqual({ retryable: true, reason: 'unknown', outcomeUnknown: true });
   });
 });

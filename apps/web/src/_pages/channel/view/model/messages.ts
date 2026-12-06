@@ -30,38 +30,26 @@ import {
 } from '@/shared/api';
 import {
   addPendingChannelSend,
-  clearSubmittedChannelDraft,
   confirmPendingChannelSend,
   failPendingChannelSend,
+  getPendingChannelSend,
   hasPendingChannelSend,
   removePendingChannelSend,
 } from './composer-drafts';
-import { classifySendError, keyOf } from './outgoing-messages';
+import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
 
 /** Number of messages requested for one page. */
 export const CHANNEL_MESSAGES_LIMIT = 50;
 export const CHANNEL_MESSAGES_MAX_PAGES = 10;
 
-/** How long the client waits for a message send before treating it as a timeout. */
-const SEND_TIMEOUT_MS = 5_000;
-
-interface SendHandle {
-  controller: AbortController;
-  reject: (error: Error) => void;
-}
-
-/** Handles for sends currently in flight, keyed by `clientMsgId`. */
-const sendHandles = new Map<string, SendHandle>();
-
-/** Aborts one in-flight send, if it is still pending. */
-export function abortSend(clientMsgId: string): void {
-  const handle = sendHandles.get(clientMsgId);
-  if (!handle) return;
-  handle.controller.abort();
-  const cancelled = new Error('Send cancelled');
-  cancelled.name = 'AbortError';
-  handle.reject(cancelled);
-}
+/**
+ * How long the client waits for the answer to a message send. Generous on purpose: a slow mobile
+ * network or a token refresh in front of the POST must not turn a send that is about to land into
+ * a failure. After it the newest page is read to settle the outcome (`findStoredSend`).
+ */
+export const SEND_TIMEOUT_MS = 20_000;
+/** How long the outcome check after a lost send answer may take. */
+const SEND_CHECK_TIMEOUT_MS = 5_000;
 
 const historyParams = { limit: String(CHANNEL_MESSAGES_LIMIT) } as const;
 
@@ -89,6 +77,35 @@ function readOlderCursor(data: ChannelMessagesData) {
 
 export function messagesQueryKey(channelId: string) {
   return [...getMessagesListQueryKey(channelId, historyParams), 'infinite'] as const;
+}
+
+/**
+ * Looks for this client's send on the channel's newest page after its answer was lost (a timeout,
+ * a dropped connection, a 5xx from a proxy): the server may have stored the message all the same.
+ * Returns the canonical message, or `undefined` when it is not there or the check itself failed.
+ */
+async function findStoredSend(
+  channelId: string,
+  clientMsgId: string,
+  currentUserId: string | undefined,
+): Promise<MessageResponse | undefined> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort();
+  }, SEND_CHECK_TIMEOUT_MS);
+  try {
+    const page = await messagesList(channelId, historyParams, { signal: controller.signal });
+    const key = keyOf(clientMsgId);
+    return page.messages.find(
+      (message) =>
+        keyOf(message.clientMsgId) === key &&
+        (currentUserId === undefined || message.authorId === currentUserId),
+    );
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 function selectMessages(data: ChannelMessagesData) {
@@ -502,15 +519,16 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
 }
 
 /**
- * Sends one message. An optimistic pending row is backed up in the composer store synchronously
- * (`onMutate`), the canonical 201, a live `message:new` or a refetched page confirms it, and a
- * network/server/5xx error turns it into a failed row with Retry. `clientMsgId` is created once
- * per logical message and reused on Retry. No automatic retries: the user chooses when to retry.
- * The confirmed message goes into the live page; if the sender has scrolled past the cache
- * window, the latest page is reloaded so the confirmed message is visible again.
+ * Sends one message. An optimistic pending row is backed up in the composer store (the composer
+ * adds it in the submit handler, `onMutate` again for any other caller), the canonical 201, a live
+ * `message:new` or a refetched page confirms it, and an error turns it into a failed row with
+ * Retry where retrying can help. When the outcome is unknown (timeout, lost connection, 5xx) the
+ * newest page is read first, so a message the server did store is confirmed instead of failed.
+ * `clientMsgId` is created once per logical message and reused on Retry (the API deduplicates it).
+ * No automatic retries: the user chooses when to retry. The channel comes from each request's
+ * variables, so a send stays with the channel it was submitted to even after a channel switch.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- signature kept for callers; the mutation uses variables.channelId so a send is attributed to the channel it was submitted to even if the hook is reused after a channel switch.
-export function useSendMessage(_channelId: string) {
+export function useSendMessage() {
   const queryClient = useQueryClient();
   const me = useAuthMe();
   return useMessagesCreate({
@@ -518,30 +536,25 @@ export function useSendMessage(_channelId: string) {
       retry: false,
       // The send must own its offline behavior: with the default networkMode React Query
       // pauses the mutation while its onlineManager is offline (a real browser fires the
-      // `offline` event, e.g. on DevTools offline), so `mutationFn` would never run — no
-      // offline check, no timeout, no abort handle. The row would hang in "sending" until
-      // Cancel, and the paused send would still deliver after reconnect, resurrecting a
-      // message the user cancelled. `always` runs `mutationFn` at once: it fails fast
-      // below when offline, and Cancel/timeout settle the send for good.
+      // `offline` event, e.g. on DevTools offline), so `mutationFn` would never run and the
+      // paused send would deliver behind the user's back after reconnect. `always` runs
+      // `mutationFn` at once: it fails fast below when offline.
       networkMode: 'always',
       mutationFn: async (variables) => {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          throw new TypeError('offline');
+          // Nothing left the client: the row can be deleted safely.
+          throw new OfflineError();
         }
         const controller = new AbortController();
-        let rejectRace: (error: Error) => void = () => undefined;
-        const cancellablePromise = new Promise<never>((_, reject) => {
-          rejectRace = reject;
-        });
-        sendHandles.set(variables.data.clientMsgId, { controller, reject: rejectRace });
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
         const sendPromise = messagesCreate(variables.channelId, variables.data, {
           signal: controller.signal,
         });
+        // The abandoned fetch may settle late; swallow it so it is not an unhandled rejection.
+        sendPromise.catch(() => undefined);
         try {
           return await Promise.race([
             sendPromise,
-            cancellablePromise,
             new Promise<never>((_, reject) => {
               timeoutId = setTimeout(() => {
                 controller.abort();
@@ -551,12 +564,17 @@ export function useSendMessage(_channelId: string) {
               }, SEND_TIMEOUT_MS);
             }),
           ]);
+        } catch (error) {
+          if (!classifySendError(error).outcomeUnknown) throw error;
+          const stored = await findStoredSend(
+            variables.channelId,
+            variables.data.clientMsgId,
+            me.data?.id,
+          );
+          if (stored) return stored;
+          throw error;
         } finally {
           clearTimeout(timeoutId);
-          sendHandles.delete(variables.data.clientMsgId);
-          // The abandoned fetch may settle late (an abort does not always settle it at once);
-          // swallow it so it does not become an unhandled rejection.
-          sendPromise.catch(() => undefined);
         }
       },
       onMutate: (variables) => {
@@ -597,7 +615,6 @@ export function useSendMessage(_channelId: string) {
         if (hasCanonical) {
           confirmPendingChannelSend(variables.channelId, message.clientMsgId);
         }
-        clearSubmittedChannelDraft(variables.channelId, variables.data.clientMsgId);
       },
       onError: (error, variables) => {
         failPendingChannelSend(
@@ -611,14 +628,20 @@ export function useSendMessage(_channelId: string) {
 }
 
 /**
- * Drops one outgoing/failed row from the backup store and aborts its request. Called when the
- * user dismisses a failed send or cancels a pending send that has not left the client yet: the
- * cancellable race in `mutationFn` settles the mutation for good, so a late answer never
- * resurrects the row.
+ * Drops one failed row from the backup store when the user dismisses it. A send whose outcome is
+ * unknown may have been stored after all, so the newest page is read again: such a message then
+ * shows up as an ordinary sent message instead of reappearing unexpectedly later.
  */
-export function removeOutgoingMessage(channelId: string, clientMsgId: string): void {
-  abortSend(clientMsgId);
+export function removeOutgoingMessage(
+  queryClient: QueryClient,
+  channelId: string,
+  clientMsgId: string,
+): void {
+  const row = getPendingChannelSend(channelId, clientMsgId);
   removePendingChannelSend(channelId, clientMsgId);
+  if (row?.status !== 'failed' || row.failure.outcomeUnknown) {
+    refetchMessages(queryClient, channelId);
+  }
 }
 
 /** What the editing session learns from a save, wherever the editor is mounted at the time. */
