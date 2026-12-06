@@ -81,6 +81,13 @@ export function ChannelMessages({
   const editingId = editing.draft?.messageId;
   const { close: closeEditor } = editing;
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
+  // The feed is not remounted on a channel switch: a delete chosen in the previous channel must not
+  // stay open here (its DELETE would go to this channel with the other channel's message id).
+  const [deletingIn, setDeletingIn] = useState(channelId);
+  if (deletingIn !== channelId) {
+    setDeletingIn(channelId);
+    setDeletingMessage(null);
+  }
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const readingPositionRef = useRef<ReadingPosition | undefined>(undefined);

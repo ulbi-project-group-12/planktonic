@@ -70,7 +70,10 @@ export function MessageDeleteDialog({
     >
       <div className="flex flex-col gap-3" aria-busy={remove.isPending}>
         <Typography as="p">{t('description')}</Typography>
-        {remove.isError ? <Alert palette="danger" title={failure} /> : null}
+        {/* Only this message's failure: the dialog stays mounted across messages and channels. */}
+        {remove.isError && remove.variables.messageId === message?.id ? (
+          <Alert palette="danger" title={failure} />
+        ) : null}
       </div>
     </Modal>
   );

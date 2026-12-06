@@ -176,6 +176,37 @@ function mergeRefetchedPage(
   };
 }
 
+/**
+ * A refetch of several pages reads each page with no regard to the cache, and only the newest one
+ * is merged with it (`mergeRefetchedPage`): a page read before an edit or a delete landed would
+ * bring the old row back. Every message the cache holds in a newer copy (a tombstone, a higher
+ * version, see `isStaleCopy`) keeps that copy, whatever page and `seq` it is on.
+ */
+function keepNewerCopies(
+  current: ChannelMessagesData | undefined,
+  incoming: ChannelMessagesData,
+): ChannelMessagesData {
+  if (!current) return incoming;
+  const cached = new Map(
+    current.pages.flatMap((page) => page.messages).map((message) => [message.id, message]),
+  );
+  const newer = (message: MessageResponse) => {
+    const known = cached.get(message.id);
+    return known !== undefined && isStaleCopy(known, message) ? known : message;
+  };
+  if (!incoming.pages.some((page) => page.messages.some((message) => newer(message) !== message))) {
+    return incoming;
+  }
+  return {
+    ...incoming,
+    pages: incoming.pages.map((page) =>
+      page.messages.some((message) => newer(message) !== message)
+        ? { ...page, messages: page.messages.map(newer) }
+        : page,
+    ),
+  };
+}
+
 function preserveLiveTail(
   current: ChannelMessagesData | undefined,
   incoming: ChannelMessagesData,
@@ -369,7 +400,8 @@ export function useChannelMessages(channelId: string) {
         };
         return replaceEqualDeep(current, boundLivePage(merged, 'oldest'));
       }
-      const settled = fetchingOlder ? incoming : boundLivePage(preserveLiveTail(current, incoming));
+      const checked = keepNewerCopies(current, incoming);
+      const settled = fetchingOlder ? checked : boundLivePage(preserveLiveTail(current, checked));
       return replaceEqualDeep(current, settled);
     },
     refetchInterval: (query) =>

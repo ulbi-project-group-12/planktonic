@@ -330,6 +330,59 @@ describe('useChannelMessages', () => {
     expect(reads).toHaveBeenCalledTimes(readCount);
   });
 
+  it('keeps a tombstone in an older page when a multi-page refetch reads the stale row', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+        const end = beforeSeq === null ? 150 : Number(beforeSeq) - 1;
+        const start = end - CHANNEL_MESSAGES_LIMIT + 1;
+        return HttpResponse.json({
+          messages: Array.from({ length: CHANNEL_MESSAGES_LIMIT }, (_, index) =>
+            msg(start + index),
+          ),
+          hasMore: true,
+        });
+      }),
+    );
+    let feed: ReturnType<typeof useChannelMessages> | undefined;
+    renderWithApi(
+      createElement(MessagesProbe, {
+        observe: (result: ReturnType<typeof useChannelMessages>) => {
+          feed = { ...result };
+        },
+      }),
+      { queryClient },
+    );
+    await waitFor(() => {
+      expect(feed?.hasNextPage).toBe(true);
+    });
+    await act(async () => {
+      await feed?.fetchNextPage();
+    });
+    const deleted = msg(60, { body: '', version: 2, deletedAt: '2026-11-18T12:00:00.000Z' });
+    queryClient.setQueryData<InfiniteData<MessagesList200>>(queryKey(), (current) =>
+      current
+        ? {
+            ...current,
+            pages: current.pages.map((page) => ({
+              ...page,
+              messages: page.messages.map((m) => (m.id === deleted.id ? deleted : m)),
+            })),
+          }
+        : current,
+    );
+
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: queryKey() });
+    });
+
+    const cached = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+    expect(cached?.pages).toHaveLength(2);
+    const row = cached?.pages.flatMap((page) => page.messages).find((m) => m.seq === '60');
+    expect(row).toEqual(deleted);
+  });
+
   it('keeps every live message that split the live page while a refetch was in flight', async () => {
     const queryClient = createQueryClient({ retry: false });
     const range = (start: number, end: number) =>

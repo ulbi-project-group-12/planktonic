@@ -2269,6 +2269,31 @@ describe('ChannelView', () => {
       expect(screen.queryByText('already gone')).not.toBeInTheDocument();
     });
 
+    it('drops a delete chosen in one channel when the user switches to another', async () => {
+      const first = await postChannel({ name: 'switch-delete-a' });
+      const second = await postChannel({ name: 'switch-delete-b' });
+      await createOwnMessage(first.id, 'chosen here');
+      await createOwnMessage(second.id, 'other channel');
+      const user = userEvent.setup();
+      // Both channels are cached, so switching keeps the feed mounted (no loading state between).
+      const { rerender } = renderWithApi(view(second.id));
+      expect(await screen.findByText('other channel')).toBeInTheDocument();
+      rerender(view(first.id));
+
+      const item = (await screen.findByText('chosen here')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+
+      rerender(view(second.id));
+      expect(await screen.findByText('other channel')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      rerender(view(first.id));
+      expect(await screen.findByText('chosen here')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
     it('offers no Edit or Delete on own messages of an archived channel', async () => {
       const channel = await postChannel({ name: 'archived-actions' });
       await createOwnMessage(channel.id, 'frozen');
