@@ -65,6 +65,17 @@ export const TwoFactorLoginRequestSchema = z.object({
 
 export type TwoFactorLoginRequest = z.infer<typeof TwoFactorLoginRequestSchema>;
 
+/** 429 of the authenticated setup/management routes after repeated wrong factor or password attempts. */
+export const TwoFactorRateLimitResponseSchema = z.object({
+  statusCode: z.literal(429),
+  code: z.literal('auth.too_many_two_factor_attempts'),
+  message: z.string(),
+  error: z.string(),
+  retryAfterSeconds: z.number().int().positive(),
+});
+
+export type TwoFactorRateLimitResponse = z.infer<typeof TwoFactorRateLimitResponseSchema>;
+
 /** 401 body of POST /auth/login when the password is right but the second factor is still due. */
 export const LoginTwoFactorRequiredResponseSchema = z.object({
   statusCode: z.literal(401),

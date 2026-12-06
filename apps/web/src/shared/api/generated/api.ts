@@ -81,6 +81,7 @@ import type {
   AuthTwoFactorDisable400,
   AuthTwoFactorDisable401,
   AuthTwoFactorDisable409,
+  AuthTwoFactorDisable429,
   AuthTwoFactorDisableBody,
   AuthTwoFactorLogin200,
   AuthTwoFactorLogin400,
@@ -91,11 +92,13 @@ import type {
   AuthTwoFactorRecoveryCodes400,
   AuthTwoFactorRecoveryCodes401,
   AuthTwoFactorRecoveryCodes409,
+  AuthTwoFactorRecoveryCodes429,
   AuthTwoFactorRecoveryCodesBody,
   AuthTwoFactorSetupConfirm200,
   AuthTwoFactorSetupConfirm400,
   AuthTwoFactorSetupConfirm401,
   AuthTwoFactorSetupConfirm409,
+  AuthTwoFactorSetupConfirm429,
   AuthTwoFactorSetupConfirmBody,
   AuthTwoFactorSetupStart200,
   AuthTwoFactorSetupStart401,
@@ -1737,7 +1740,10 @@ export const getAuthTwoFactorSetupConfirmMutationKey = () => ['authTwoFactorSetu
 
 export const getAuthTwoFactorSetupConfirmMutationOptions = <
   TError = ErrorType<
-    AuthTwoFactorSetupConfirm400 | AuthTwoFactorSetupConfirm401 | AuthTwoFactorSetupConfirm409
+    | AuthTwoFactorSetupConfirm400
+    | AuthTwoFactorSetupConfirm401
+    | AuthTwoFactorSetupConfirm409
+    | AuthTwoFactorSetupConfirm429
   >,
   TContext = unknown,
 >(options?: {
@@ -1778,14 +1784,20 @@ export type AuthTwoFactorSetupConfirmMutationResult = NonNullable<
 >;
 export type AuthTwoFactorSetupConfirmMutationBody = AuthTwoFactorSetupConfirmBody;
 export type AuthTwoFactorSetupConfirmMutationError = ErrorType<
-  AuthTwoFactorSetupConfirm400 | AuthTwoFactorSetupConfirm401 | AuthTwoFactorSetupConfirm409
+  | AuthTwoFactorSetupConfirm400
+  | AuthTwoFactorSetupConfirm401
+  | AuthTwoFactorSetupConfirm409
+  | AuthTwoFactorSetupConfirm429
 >;
 export type AuthTwoFactorSetupConfirmMutationVariables = { data: AuthTwoFactorSetupConfirmBody };
 
 /** @summary Confirm TOTP setup */
 export const useAuthTwoFactorSetupConfirm = <
   TError = ErrorType<
-    AuthTwoFactorSetupConfirm400 | AuthTwoFactorSetupConfirm401 | AuthTwoFactorSetupConfirm409
+    | AuthTwoFactorSetupConfirm400
+    | AuthTwoFactorSetupConfirm401
+    | AuthTwoFactorSetupConfirm409
+    | AuthTwoFactorSetupConfirm429
   >,
   TContext = unknown,
 >(
@@ -1849,7 +1861,12 @@ export const authTwoFactorDisable = async (
 export const getAuthTwoFactorDisableMutationKey = () => ['authTwoFactorDisable'] as const;
 
 export const getAuthTwoFactorDisableMutationOptions = <
-  TError = ErrorType<AuthTwoFactorDisable400 | AuthTwoFactorDisable401 | AuthTwoFactorDisable409>,
+  TError = ErrorType<
+    | AuthTwoFactorDisable400
+    | AuthTwoFactorDisable401
+    | AuthTwoFactorDisable409
+    | AuthTwoFactorDisable429
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -1889,13 +1906,21 @@ export type AuthTwoFactorDisableMutationResult = NonNullable<
 >;
 export type AuthTwoFactorDisableMutationBody = AuthTwoFactorDisableBody;
 export type AuthTwoFactorDisableMutationError = ErrorType<
-  AuthTwoFactorDisable400 | AuthTwoFactorDisable401 | AuthTwoFactorDisable409
+  | AuthTwoFactorDisable400
+  | AuthTwoFactorDisable401
+  | AuthTwoFactorDisable409
+  | AuthTwoFactorDisable429
 >;
 export type AuthTwoFactorDisableMutationVariables = { data: AuthTwoFactorDisableBody };
 
 /** @summary Disable two-factor authentication */
 export const useAuthTwoFactorDisable = <
-  TError = ErrorType<AuthTwoFactorDisable400 | AuthTwoFactorDisable401 | AuthTwoFactorDisable409>,
+  TError = ErrorType<
+    | AuthTwoFactorDisable400
+    | AuthTwoFactorDisable401
+    | AuthTwoFactorDisable409
+    | AuthTwoFactorDisable429
+  >,
   TContext = unknown,
 >(
   options?: {
@@ -1960,7 +1985,10 @@ export const getAuthTwoFactorRecoveryCodesMutationKey = () =>
 
 export const getAuthTwoFactorRecoveryCodesMutationOptions = <
   TError = ErrorType<
-    AuthTwoFactorRecoveryCodes400 | AuthTwoFactorRecoveryCodes401 | AuthTwoFactorRecoveryCodes409
+    | AuthTwoFactorRecoveryCodes400
+    | AuthTwoFactorRecoveryCodes401
+    | AuthTwoFactorRecoveryCodes409
+    | AuthTwoFactorRecoveryCodes429
   >,
   TContext = unknown,
 >(options?: {
@@ -2001,14 +2029,20 @@ export type AuthTwoFactorRecoveryCodesMutationResult = NonNullable<
 >;
 export type AuthTwoFactorRecoveryCodesMutationBody = AuthTwoFactorRecoveryCodesBody;
 export type AuthTwoFactorRecoveryCodesMutationError = ErrorType<
-  AuthTwoFactorRecoveryCodes400 | AuthTwoFactorRecoveryCodes401 | AuthTwoFactorRecoveryCodes409
+  | AuthTwoFactorRecoveryCodes400
+  | AuthTwoFactorRecoveryCodes401
+  | AuthTwoFactorRecoveryCodes409
+  | AuthTwoFactorRecoveryCodes429
 >;
 export type AuthTwoFactorRecoveryCodesMutationVariables = { data: AuthTwoFactorRecoveryCodesBody };
 
 /** @summary Regenerate recovery codes */
 export const useAuthTwoFactorRecoveryCodes = <
   TError = ErrorType<
-    AuthTwoFactorRecoveryCodes400 | AuthTwoFactorRecoveryCodes401 | AuthTwoFactorRecoveryCodes409
+    | AuthTwoFactorRecoveryCodes400
+    | AuthTwoFactorRecoveryCodes401
+    | AuthTwoFactorRecoveryCodes409
+    | AuthTwoFactorRecoveryCodes429
   >,
   TContext = unknown,
 >(

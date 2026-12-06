@@ -68,6 +68,9 @@ describe('two-factor authentication API', () => {
   it('sets up TOTP, shows recovery codes once, requires the second factor and makes backup codes single-use', async () => {
     const email = `two-factor-${crypto.randomUUID()}@example.com`;
     const { id, accessToken } = await registerAndConfirm(email);
+    const otherLogin = await post('/api/auth/login', { email, password });
+    expect(otherLogin.status).toBe(200);
+    const { accessToken: otherAccessToken } = LoginResponseSchema.parse(await otherLogin.json());
 
     const initial = TwoFactorStatusResponseSchema.parse(
       await (await api('/api/auth/two-factor', {}, accessToken)).json(),
@@ -114,6 +117,10 @@ describe('two-factor authentication API', () => {
     });
     for (const code of confirmed.recoveryCodes) expect(storedHash.codeHash).not.toContain(code);
 
+    // Enabling 2FA ends other devices' sessions, but keeps the session that confirmed setup.
+    expect((await api('/api/auth/two-factor', {}, otherAccessToken)).status).toBe(401);
+    expect((await api('/api/auth/two-factor', {}, accessToken)).status).toBe(200);
+
     const challenged = await post('/api/auth/login', { email, password });
     expect(challenged.status).toBe(401);
     expect(challenged.headers.get('set-cookie')).toBeNull();
@@ -133,6 +140,15 @@ describe('two-factor authentication API', () => {
     expect(completed.status).toBe(200);
     LoginResponseSchema.parse(await completed.json());
     expect(completed.headers.get('set-cookie')).toMatch(/refresh_token=/);
+
+    const reusedTicket = await post('/api/auth/login/two-factor', {
+      ticket: challenge.twoFactorTicket,
+      code: confirmed.recoveryCodes[1],
+    });
+    expect(reusedTicket.status).toBe(401);
+    expect(((await reusedTicket.json()) as { code?: string }).code).toBe(
+      'auth.two_factor_challenge_invalid',
+    );
 
     const secondChallengeResponse = await post('/api/auth/login', { email, password });
     const secondChallenge = LoginTwoFactorRequiredResponseSchema.parse(
@@ -195,7 +211,78 @@ describe('two-factor authentication API', () => {
       code: currentTotp(setup.secret),
     });
     expect(limited.status).toBe(429);
+    expect(limited.headers.get('retry-after')).toMatch(/^\d+$/);
     expect(((await limited.json()) as { code?: string }).code).toBe('auth.too_many_login_attempts');
+  });
+
+  it('rejects setup for an account without a password', async () => {
+    const user = await registerAndConfirm(
+      `two-factor-passwordless-${crypto.randomUUID()}@example.com`,
+    );
+    await stand.prisma.user.update({ where: { id: user.id }, data: { passwordHash: '!' } });
+
+    const response = await post('/api/auth/two-factor/setup', {}, user.accessToken);
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { code?: string }).code).toBe(
+      'auth.two_factor_password_required',
+    );
+  });
+
+  it('limits wrong authenticator codes while setup is being confirmed', async () => {
+    const email = `two-factor-setup-throttle-${crypto.randomUUID()}@example.com`;
+    const { accessToken } = await registerAndConfirm(email);
+    const setup = TwoFactorSetupStartResponseSchema.parse(
+      await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
+    );
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const wrong = await post(
+        '/api/auth/two-factor/confirm',
+        { code: wrongTotp(setup.secret) },
+        accessToken,
+      );
+      expect(wrong.status).toBe(401);
+    }
+
+    const limited = await post(
+      '/api/auth/two-factor/confirm',
+      { code: currentTotp(setup.secret) },
+      accessToken,
+    );
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('retry-after')).toMatch(/^\d+$/);
+    expect(((await limited.json()) as { code?: string }).code).toBe(
+      'auth.too_many_two_factor_attempts',
+    );
+  });
+
+  it('limits password and factor attempts of recovery-code management', async () => {
+    const email = `two-factor-manage-throttle-${crypto.randomUUID()}@example.com`;
+    const { accessToken } = await registerAndConfirm(email);
+    const setup = TwoFactorSetupStartResponseSchema.parse(
+      await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
+    );
+    await post('/api/auth/two-factor/confirm', { code: currentTotp(setup.secret) }, accessToken);
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const wrong = await post(
+        '/api/auth/two-factor/recovery-codes',
+        { password: 'wrong-password', code: currentTotp(setup.secret) },
+        accessToken,
+      );
+      expect(wrong.status).toBe(401);
+    }
+
+    const limited = await post(
+      '/api/auth/two-factor/recovery-codes',
+      { password, code: currentTotp(setup.secret) },
+      accessToken,
+    );
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('retry-after')).toMatch(/^\d+$/);
+    expect(((await limited.json()) as { code?: string }).code).toBe(
+      'auth.too_many_two_factor_attempts',
+    );
   });
 
   it('requires password and a factor to regenerate codes or disable, and invalidates replaced codes', async () => {

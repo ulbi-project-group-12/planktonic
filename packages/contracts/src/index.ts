@@ -221,6 +221,8 @@ export {
   TwoFactorDisableRequestSchema,
   type TwoFactorLoginRequest,
   TwoFactorLoginRequestSchema,
+  type TwoFactorRateLimitResponse,
+  TwoFactorRateLimitResponseSchema,
   type TwoFactorRecoveryCodesRequest,
   TwoFactorRecoveryCodesRequestSchema,
   type TwoFactorRecoveryCodesResponse,

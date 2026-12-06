@@ -205,6 +205,7 @@ export function LoginForm({ next }: { next?: string } = {}) {
             hint={t('login.twoFactor.hint')}
           >
             <Input
+              key="two-factor-code"
               type="text"
               autoComplete="one-time-code"
               placeholder={t('login.twoFactor.placeholder')}

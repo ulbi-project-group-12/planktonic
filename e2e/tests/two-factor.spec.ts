@@ -83,7 +83,9 @@ test('enables TOTP, signs in with backup codes and rejects their reuse', async (
   await expect(
     page.getByRole('dialog', { name: t('account.security.wizard.recoveryTitle') }),
   ).toBeVisible();
-  const recoveryCodes = (await page.locator('ol li').allTextContents()).map((code) => code.trim());
+  const recoveryCodes = (await page.locator('ol li').allTextContents())
+    .map((code) => code.trim())
+    .filter((code) => /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(code));
   expect(recoveryCodes).toHaveLength(10);
   await page
     .getByRole('button', { name: t('account.security.recovery.saved'), exact: true })

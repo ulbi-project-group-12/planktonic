@@ -81,8 +81,10 @@ export const ERROR_MESSAGES = {
   'auth.two_factor_invalid': 'Invalid authentication code',
   'auth.two_factor_challenge_invalid': 'This sign-in attempt is invalid or has expired',
   'auth.two_factor_already_enabled': 'Two-factor authentication is already enabled',
+  'auth.two_factor_password_required': 'Set a password before enabling two-factor authentication',
   'auth.two_factor_not_enabled': 'Two-factor authentication is not enabled',
   'auth.two_factor_setup_not_started': 'Two-factor setup has not been started',
+  'auth.too_many_two_factor_attempts': 'Too many authentication code attempts',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 

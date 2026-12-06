@@ -86,11 +86,13 @@
       "too_many_email_verification_requests": "Too many confirmation emails requested. Try again later.",
       "too_many_github_requests": "Too many GitHub sign-in attempts. Try again later.",
       "too_many_login_attempts": "Too many sign-in attempts. Try again a little later.",
+      "too_many_two_factor_attempts": "Too many authentication code attempts. Try again later.",
       "unauthorized": "Sign in to continue.",
       "two_factor_required": "Enter your authentication code to finish signing in.",
       "two_factor_invalid": "The authentication code is wrong or was already used.",
       "two_factor_challenge_invalid": "This sign-in attempt expired. Enter your password again.",
       "two_factor_already_enabled": "Two-factor authentication is already enabled.",
+      "two_factor_password_required": "Set a password before enabling two-factor authentication.",
       "two_factor_not_enabled": "Two-factor authentication is not enabled.",
       "two_factor_setup_not_started": "Start two-factor setup first."
     },

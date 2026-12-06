@@ -1,4 +1,15 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Ip, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpException,
+  HttpStatus,
+  Ip,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import {
   LoginRateLimitResponseSchema,
@@ -9,6 +20,7 @@ import {
   TwoFactorDisableRequestSchema,
   type TwoFactorLoginRequest,
   TwoFactorLoginRequestSchema,
+  TwoFactorRateLimitResponseSchema,
   type TwoFactorRecoveryCodesResponse,
   TwoFactorRecoveryCodesResponseSchema,
   type TwoFactorSetupConfirmRequest,
@@ -26,6 +38,7 @@ import { RequireAccess } from '../../../core/access/access.decorator.js';
 import { requestLocale } from '../../../core/i18n/request-locale.js';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth.request.js';
+import { CurrentSessionId } from '../decorators/current-session-id.decorator.js';
 import { CurrentUser } from '../decorators/current-user.decorator.js';
 import { Public } from '../decorators/public.decorator.js';
 import { refreshCookieValue } from '../session/session.cookie.js';
@@ -42,6 +55,28 @@ const conflictResponse = z.object({
   message: z.string(),
   error: z.literal('Conflict'),
 });
+
+interface HeaderResponse {
+  setHeader(name: string, value: string): unknown;
+}
+
+/** RFC 6585: the 429 body carries the wait, and so does Retry-After for non-JSON clients. */
+async function withTwoFactorRetryAfter<T>(
+  response: HeaderResponse,
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof HttpException && error.getStatus() === 429) {
+      const limit = z
+        .object({ retryAfterSeconds: z.number().int().positive() })
+        .safeParse(error.getResponse());
+      if (limit.success) response.setHeader('Retry-After', String(limit.data.retryAfterSeconds));
+    }
+    throw error;
+  }
+}
 
 @Controller('auth')
 export class TwoFactorController {
@@ -81,11 +116,16 @@ export class TwoFactorController {
   @ApiZodResponse(400, 'Invalid code field', ValidationErrorResponse)
   @ApiZodResponse(401, 'Invalid authentication code', unauthorizedResponse)
   @ApiZodResponse(409, 'Setup state conflict', conflictResponse)
+  @ApiZodResponse(429, 'Too many authentication code attempts', TwoFactorRateLimitResponseSchema)
   confirmSetup(
     @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: TwoFactorSetupConfirmRequestSchema }) body: TwoFactorSetupConfirmRequest,
+    @CurrentSessionId() currentSessionId: string,
+    @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<TwoFactorSetupConfirmResponse> {
-    return this.twoFactor.confirmSetup(user, body.code);
+    return withTwoFactorRetryAfter(response, () =>
+      this.twoFactor.confirmSetup(user, body.code, currentSessionId),
+    );
   }
 
   @Post('two-factor/disable')
@@ -100,11 +140,15 @@ export class TwoFactorController {
   @ApiZodResponse(400, 'Invalid password or code fields', ValidationErrorResponse)
   @ApiZodResponse(401, 'Invalid password or authentication code', unauthorizedResponse)
   @ApiZodResponse(409, 'Two-factor authentication is not enabled', conflictResponse)
+  @ApiZodResponse(429, 'Too many authentication code attempts', TwoFactorRateLimitResponseSchema)
   async disable(
     @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: TwoFactorDisableRequestSchema }) body: TwoFactorDisableRequest,
+    @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<Record<string, never>> {
-    await this.twoFactor.disable(user, body.password, body.code);
+    await withTwoFactorRetryAfter(response, () =>
+      this.twoFactor.disable(user, body.password, body.code),
+    );
     return {};
   }
 
@@ -120,11 +164,15 @@ export class TwoFactorController {
   @ApiZodResponse(400, 'Invalid password or code fields', ValidationErrorResponse)
   @ApiZodResponse(401, 'Invalid password or authentication code', unauthorizedResponse)
   @ApiZodResponse(409, 'Two-factor authentication is not enabled', conflictResponse)
+  @ApiZodResponse(429, 'Too many authentication code attempts', TwoFactorRateLimitResponseSchema)
   recoveryCodes(
     @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: TwoFactorDisableRequestSchema }) body: TwoFactorDisableRequest,
+    @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<TwoFactorRecoveryCodesResponse> {
-    return this.twoFactor.regenerateRecoveryCodes(user, body.password, body.code);
+    return withTwoFactorRetryAfter(response, () =>
+      this.twoFactor.regenerateRecoveryCodes(user, body.password, body.code),
+    );
   }
 
   @Post('login/two-factor')
@@ -144,11 +192,13 @@ export class TwoFactorController {
     @Req() request: { headers: { 'user-agent'?: string; 'accept-language'?: string } },
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): unknown },
   ): Promise<LoginResponse> {
-    const { accessToken, refreshToken } = await this.twoFactor.completeLogin(
-      body,
-      ip,
-      request.headers['user-agent'],
-      requestLocale(request.headers['accept-language']),
+    const { accessToken, refreshToken } = await withTwoFactorRetryAfter(response, () =>
+      this.twoFactor.completeLogin(
+        body,
+        ip,
+        request.headers['user-agent'],
+        requestLocale(request.headers['accept-language']),
+      ),
     );
     const secure = process.env.NODE_ENV === 'production';
     response.setHeader('Set-Cookie', refreshCookieValue(refreshToken, secure));

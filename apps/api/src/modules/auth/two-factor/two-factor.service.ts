@@ -1,9 +1,11 @@
-import { HttpException, Injectable } from '@nestjs/common';
+import { HttpException, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DEFAULT_LOCALE,
+  errorMessage,
   type Locale,
   type TwoFactorLoginRequest,
+  type TwoFactorRateLimitResponse,
   type TwoFactorSetupConfirmResponse,
   type TwoFactorSetupStartResponse,
   type TwoFactorStatusResponse,
@@ -12,6 +14,9 @@ import { verify } from 'argon2';
 import type { Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { productName } from '../../../core/mail/product-name.js';
+import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import { SessionSockets } from '../../../core/realtime/session-sockets.js';
+import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import type { AuthenticatedUser } from '../auth.request.js';
 import { LoginAttemptsConnection } from '../login/login-attempts.connection.js';
 import type { AttemptOutcome } from '../login/login-attempts.store.js';
@@ -28,6 +33,46 @@ import {
 import { TwoFactorRepository, type TwoFactorUser } from './two-factor.repository.js';
 
 const LOGIN_CHALLENGE_TTL_MS = 5 * 60_000;
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+/**
+ * Authenticated factor checks are attacks on a six-digit code too, not only the public login's
+ * second step. The daily ceiling keeps even patient distributed guessing negligible; the short
+ * ceiling stops a burst long before the roughly one-million-code space becomes meaningful.
+ */
+const SETUP_ATTEMPT_LIMITS = [
+  { limit: 5, windowMs: 15 * MINUTE_MS },
+  { limit: 10, windowMs: DAY_MS },
+] as const;
+const MANAGE_ATTEMPT_LIMITS = [
+  { limit: 5, windowMs: 15 * MINUTE_MS },
+  { limit: 20, windowMs: DAY_MS },
+] as const;
+
+function attemptBuckets(
+  scope: string,
+  userId: string,
+  limits: readonly { limit: number; windowMs: number }[],
+): RateLimitBucket[] {
+  return limits.map(({ limit, windowMs }) => ({
+    scope: `${scope}:${String(windowMs)}`,
+    subject: userId,
+    limit,
+    windowMs,
+  }));
+}
+
+function tooManyTwoFactorAttempts(retryAfterMs: number): HttpException {
+  const body: TwoFactorRateLimitResponse = {
+    statusCode: 429,
+    code: 'auth.too_many_two_factor_attempts',
+    message: errorMessage('auth.too_many_two_factor_attempts'),
+    error: 'Too Many Requests',
+    retryAfterSeconds: Math.max(1, Math.ceil(retryAfterMs / 1000)),
+  };
+  return new HttpException(body, 429);
+}
 
 @Injectable()
 export class TwoFactorService {
@@ -35,8 +80,20 @@ export class TwoFactorService {
     private readonly repository: TwoFactorRepository,
     private readonly sessions: SessionIssuer,
     private readonly attempts: LoginAttemptsConnection,
+    private readonly limiter: RateLimiter,
     private readonly config: ConfigService<Env, true>,
+    // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
+    @Optional() private readonly sockets?: SessionSockets,
   ) {}
+
+  private async consumeAttemptBudget(
+    scope: string,
+    userId: string,
+    limits: readonly { limit: number; windowMs: number }[],
+  ): Promise<void> {
+    const decision = await this.limiter.consume(attemptBuckets(scope, userId, limits));
+    if (!decision.allowed) throw tooManyTwoFactorAttempts(decision.retryAfterMs);
+  }
 
   private refreshSecret(): string {
     const secret = this.config.get('JWT_REFRESH_SECRET', { infer: true });
@@ -52,6 +109,9 @@ export class TwoFactorService {
   async startSetup(user: AuthenticatedUser): Promise<TwoFactorSetupStartResponse> {
     const refreshSecret = this.refreshSecret();
     const row = await this.requireUser(user.id);
+    if (!row.passwordHash.startsWith('$argon2id$')) {
+      throw apiError(409, 'auth.two_factor_password_required');
+    }
     if (row.totpEnabledAt) throw apiError(409, 'auth.two_factor_already_enabled');
 
     const secret = generateTotpSecret();
@@ -67,11 +127,13 @@ export class TwoFactorService {
   async confirmSetup(
     user: AuthenticatedUser,
     code: string,
+    currentSessionId: string,
   ): Promise<TwoFactorSetupConfirmResponse> {
     const refreshSecret = this.refreshSecret();
     const row = await this.requireUser(user.id);
     if (row.totpEnabledAt) throw apiError(409, 'auth.two_factor_already_enabled');
     if (!row.totpSecretEncrypted) throw apiError(409, 'auth.two_factor_setup_not_started');
+    await this.consumeAttemptBudget('two-factor:setup:user', user.id, SETUP_ATTEMPT_LIMITS);
 
     const secret = decryptTotpSecret(row.totpSecretEncrypted, refreshSecret);
     const step = matchTotpStep(secret, code);
@@ -81,13 +143,21 @@ export class TwoFactorService {
     const hashes = recoveryCodes.map((recoveryCode) =>
       backupCodeHash(user.id, recoveryCode, refreshSecret),
     );
-    const enabled = await this.repository.enable(user.id, row.totpSecretEncrypted, step, hashes);
-    if (!enabled) throw apiError(409, 'auth.two_factor_already_enabled');
+    const revokedSessionIds = await this.repository.enable(
+      user.id,
+      row.totpSecretEncrypted,
+      step,
+      hashes,
+      currentSessionId,
+    );
+    if (!revokedSessionIds) throw apiError(409, 'auth.two_factor_already_enabled');
+    for (const sessionId of revokedSessionIds) this.sockets?.disconnectSession(sessionId);
     return { recoveryCodes };
   }
 
   async disable(user: AuthenticatedUser, password: string, code: string): Promise<void> {
     const row = await this.requireEnabledUser(user.id);
+    await this.consumeAttemptBudget('two-factor:manage:user', user.id, MANAGE_ATTEMPT_LIMITS);
     await this.requirePassword(row, password);
     await this.requireSecondFactor(row, code);
     await this.repository.disable(user.id);
@@ -100,6 +170,7 @@ export class TwoFactorService {
   ): Promise<TwoFactorSetupConfirmResponse> {
     const refreshSecret = this.refreshSecret();
     const row = await this.requireEnabledUser(user.id);
+    await this.consumeAttemptBudget('two-factor:manage:user', user.id, MANAGE_ATTEMPT_LIMITS);
     await this.requirePassword(row, password);
     await this.requireSecondFactor(row, code);
     const recoveryCodes = generateBackupCodes();
@@ -172,6 +243,7 @@ export class TwoFactorService {
         challenge.passwordHash,
         userAgent,
         locale,
+        true,
       );
       if (!session) throw apiError(401, 'auth.two_factor_challenge_invalid');
       outcome = 'success';

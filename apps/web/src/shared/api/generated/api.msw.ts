@@ -71,6 +71,7 @@ import type {
   AuthTwoFactorDisable400,
   AuthTwoFactorDisable401,
   AuthTwoFactorDisable409,
+  AuthTwoFactorDisable429,
   AuthTwoFactorDisableBody,
   AuthTwoFactorLogin200,
   AuthTwoFactorLogin400,
@@ -81,11 +82,13 @@ import type {
   AuthTwoFactorRecoveryCodes400,
   AuthTwoFactorRecoveryCodes401,
   AuthTwoFactorRecoveryCodes409,
+  AuthTwoFactorRecoveryCodes429,
   AuthTwoFactorRecoveryCodesBody,
   AuthTwoFactorSetupConfirm200,
   AuthTwoFactorSetupConfirm400,
   AuthTwoFactorSetupConfirm401,
   AuthTwoFactorSetupConfirm409,
+  AuthTwoFactorSetupConfirm429,
   AuthTwoFactorSetupConfirmBody,
   AuthTwoFactorSetupStart200,
   AuthTwoFactorSetupStart401,
@@ -1082,6 +1085,17 @@ export const getAuthTwoFactorSetupConfirmResponseMock409 = (
   ...overrideResponse,
 });
 
+export const getAuthTwoFactorSetupConfirmResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorSetupConfirm429, object>> = {},
+): AuthTwoFactorSetupConfirm429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_two_factor_attempts'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getAuthTwoFactorDisableResponseMock = (
   overrideResponse: Partial<Extract<AuthTwoFactorDisable200, object>> = {},
 ): AuthTwoFactorDisable200 => ({ ...overrideResponse });
@@ -1132,6 +1146,17 @@ export const getAuthTwoFactorDisableResponseMock409 = (
   statusCode: faker.helpers.arrayElement([409] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.helpers.arrayElement(['Conflict'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorDisableResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorDisable429, object>> = {},
+): AuthTwoFactorDisable429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_two_factor_attempts'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -1197,6 +1222,17 @@ export const getAuthTwoFactorRecoveryCodesResponseMock409 = (
   statusCode: faker.helpers.arrayElement([409] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.helpers.arrayElement(['Conflict'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorRecoveryCodesResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryCodes429, object>> = {},
+): AuthTwoFactorRecoveryCodes429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_two_factor_attempts'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -7095,6 +7131,32 @@ export const getAuthTwoFactorSetupConfirmMockHandler409 = (
   );
 };
 
+export const getAuthTwoFactorSetupConfirmMockHandler429 = (
+  overrideResponse?:
+    | AuthTwoFactorSetupConfirm429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorSetupConfirmBody>>[0],
+      ) => Promise<AuthTwoFactorSetupConfirm429> | AuthTwoFactorSetupConfirm429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorSetupConfirmBody>(
+    '*/api/auth/two-factor/confirm',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorSetupConfirmBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorSetupConfirmResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAuthTwoFactorDisableMockHandler = (
   overrideResponse?:
     | AuthTwoFactorDisable200
@@ -7209,6 +7271,30 @@ export const getAuthTwoFactorDisableMockHandler409 = (
             : overrideResponse
           : getAuthTwoFactorDisableResponseMock409(),
         { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorDisableMockHandler429 = (
+  overrideResponse?:
+    | AuthTwoFactorDisable429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorDisableBody>>[0],
+      ) => Promise<AuthTwoFactorDisable429> | AuthTwoFactorDisable429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorDisableBody>(
+    '*/api/auth/two-factor/disable',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorDisableBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorDisableResponseMock429(),
+        { status: 429 },
       );
     },
     options,
@@ -7339,6 +7425,32 @@ export const getAuthTwoFactorRecoveryCodesMockHandler409 = (
             : overrideResponse
           : getAuthTwoFactorRecoveryCodesResponseMock409(),
         { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryCodesMockHandler429 = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryCodes429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCodesBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryCodes429> | AuthTwoFactorRecoveryCodes429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryCodesBody>(
+    '*/api/auth/two-factor/recovery-codes',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCodesBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryCodesResponseMock429(),
+        { status: 429 },
       );
     },
     options,

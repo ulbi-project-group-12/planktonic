@@ -11,6 +11,7 @@ vi.mock('qrcode', () => ({
 }));
 
 const secret = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const otpauthUrl = `otpauth://totp/product:ada@example.com?secret=${secret}&issuer=product`;
 
 describe('SecuritySettingsPage', () => {
   it('starts TOTP setup, shows the manual key and QR, and shows recovery codes once after confirmation', async () => {
@@ -23,7 +24,7 @@ describe('SecuritySettingsPage', () => {
       http.post('*/api/auth/two-factor/setup', () =>
         HttpResponse.json({
           secret,
-          otpauthUrl: `otpauth://totp/product:ada@example.com?secret=${secret}&issuer=product`,
+          otpauthUrl,
         }),
       ),
       http.post('*/api/auth/two-factor/confirm', async ({ request }) => {
@@ -43,11 +44,14 @@ describe('SecuritySettingsPage', () => {
     expect(
       screen.getByRole('img', { name: 'QR code for an authenticator app' }),
     ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open in app' })).toBeVisible();
+    expect(document.querySelector('img')).toBeNull();
+    expect(document.querySelector('a[href^="otpauth:"]')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Enter the key manually' }));
     expect(await screen.findByText(secret)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.type(screen.getByLabelText('Authentication code'), '123456');
-    await user.click(screen.getByRole('button', { name: 'Enable two-factor authentication' }));
+    await user.type(screen.getByLabelText('Authentication code'), '12ab3456c');
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
 
     expect(await screen.findByText('Save recovery codes')).toBeVisible();
     expect(screen.getByText('AAAA-BBBB')).toBeVisible();

@@ -21,6 +21,8 @@ export interface TwoFactorChallenge {
   user: { email: string; deactivatedAt: Date | null };
 }
 
+const MAX_LIVE_LOGIN_CHALLENGES = 10;
+
 @Injectable()
 export class TwoFactorRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -64,18 +66,29 @@ export class TwoFactorRepository {
     ciphertext: string,
     step: number,
     backupHashes: string[],
-  ): Promise<boolean> {
+    keepSessionId: string,
+  ): Promise<string[] | null> {
     return this.prisma.$transaction(async (tx) => {
       const enabled = await tx.user.updateMany({
         where: { id: userId, totpSecretEncrypted: ciphertext, totpEnabledAt: null },
         data: { totpEnabledAt: new Date(), totpLastStep: BigInt(step) },
       });
-      if (enabled.count !== 1) return false;
+      if (enabled.count !== 1) return null;
       await tx.twoFactorBackupCode.deleteMany({ where: { userId } });
       await tx.twoFactorBackupCode.createMany({
         data: backupHashes.map((codeHash) => ({ userId, codeHash })),
       });
-      return true;
+      const ended = await tx.session.updateManyAndReturn({
+        where: {
+          userId,
+          id: { not: keepSessionId },
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        data: { revokedAt: new Date() },
+        select: { id: true },
+      });
+      return ended.map((session) => session.id);
     });
   }
 
@@ -117,27 +130,47 @@ export class TwoFactorRepository {
         data: { totpSecretEncrypted: null, totpEnabledAt: null, totpLastStep: null },
       }),
       this.prisma.twoFactorBackupCode.deleteMany({ where: { userId } }),
-      this.prisma.twoFactorLoginChallenge.updateMany({
+      this.prisma.twoFactorLoginChallenge.deleteMany({
         where: { userId, consumedAt: null },
-        data: { consumedAt: new Date() },
       }),
     ]);
   }
 
+  /**
+   * Starts a challenge while keeping at most ten live ones per user. Spent and expired rows are
+   * deleted rather than kept as audit noise: every row duplicates the password hash of its login.
+   */
   createLoginChallenge(
     userId: string,
     ticket: string,
     passwordHash: string,
     expiresAt: Date,
   ): Promise<void> {
-    return this.prisma.twoFactorLoginChallenge
-      .create({
-        data: {
-          userId,
-          tokenHash: createHash('sha256').update(ticket).digest('hex'),
-          passwordHash,
-          expiresAt,
-        },
+    return this.prisma
+      .$transaction(async (tx) => {
+        const now = new Date();
+        await tx.twoFactorLoginChallenge.deleteMany({
+          where: { userId, OR: [{ consumedAt: { not: null } }, { expiresAt: { lte: now } }] },
+        });
+        const live = await tx.twoFactorLoginChallenge.findMany({
+          where: { userId, consumedAt: null, expiresAt: { gt: now } },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true },
+        });
+        const excess = live.length + 1 - MAX_LIVE_LOGIN_CHALLENGES;
+        if (excess > 0) {
+          await tx.twoFactorLoginChallenge.deleteMany({
+            where: { id: { in: live.slice(0, excess).map(({ id }) => id) } },
+          });
+        }
+        await tx.twoFactorLoginChallenge.create({
+          data: {
+            userId,
+            tokenHash: createHash('sha256').update(ticket).digest('hex'),
+            passwordHash,
+            expiresAt,
+          },
+        });
       })
       .then(() => undefined);
   }
@@ -157,9 +190,8 @@ export class TwoFactorRepository {
   }
 
   async consumeLoginChallenge(id: string): Promise<boolean> {
-    const result = await this.prisma.twoFactorLoginChallenge.updateMany({
+    const result = await this.prisma.twoFactorLoginChallenge.deleteMany({
       where: { id, consumedAt: null, expiresAt: { gt: new Date() } },
-      data: { consumedAt: new Date() },
     });
     return result.count === 1;
   }

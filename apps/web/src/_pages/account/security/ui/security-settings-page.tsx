@@ -131,6 +131,8 @@ export function SecuritySettingsPage() {
           ) : (
             <div className="border-t border-line pt-4">
               <Button
+                fullWidth
+                className="h-auto min-h-9 whitespace-normal py-1.5 desktop-s:h-9 desktop-s:w-auto desktop-s:whitespace-nowrap desktop-s:py-0"
                 onClick={() => {
                   setWizardCodes(undefined);
                   setWizardOpen(true);
