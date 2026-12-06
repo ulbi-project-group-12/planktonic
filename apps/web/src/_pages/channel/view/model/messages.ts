@@ -308,7 +308,8 @@ function preserveLiveTail(
  * any page, is merged into that page: live events may have split the live page into history
  * pages while the request ran, so checking the live page alone would add a second copy. The
  * newer copy wins (`mergeMessages`, `isStaleCopy`). A message the cache does not hold goes to
- * the newest page whose oldest message is not newer than it, so page boundaries and cursors stay.
+ * the newest page whose oldest message is not newer than it, so page boundaries and cursors stay;
+ * one older than the whole window is dropped (the window moved past it while the request ran).
  */
 function mergeIntoPages(
   data: ChannelMessagesData,
@@ -338,10 +339,15 @@ function mergeIntoPages(
       }
       return BigInt(oldest.seq) <= seq;
     });
-    return index === -1 ? 0 : index;
+    // -1: older than the whole window. A late answer can be overtaken by live events that pushed
+    // its rows out of the window; put on the live page they would sit above much newer history.
+    return index;
   };
   const buckets = data.pages.map((): MessageResponse[] => []);
-  for (const message of incoming) buckets[homeOf(message)]?.push(message);
+  for (const message of incoming) {
+    const home = homeOf(message);
+    if (home !== -1) buckets[home]?.push(message);
+  }
 
   const keepBoundary = history.length > 0;
   const pages = data.pages.map((page, index) => {

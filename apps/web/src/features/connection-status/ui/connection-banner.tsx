@@ -23,20 +23,6 @@ interface ConnectionBannerProps {
   className?: string;
 }
 
-/**
- * Whether the tab is still starting its session: `connecting` after a sign-in or a page load,
- * and the `syncing` of that first `connect`. A `syncing` after a reconnect is not.
- */
-function useStartup(state: ConnectionState): boolean {
-  const [previous, setPrevious] = useState(state);
-  const [startup, setStartup] = useState(state === 'connecting');
-  if (previous !== state) {
-    setPrevious(state);
-    setStartup(state === 'connecting' || (state === 'syncing' && startup));
-  }
-  return startup;
-}
-
 /** Whether the current session start has outlasted `CONNECTING_GRACE_MS`. */
 function useGraceOver(startup: boolean): boolean {
   const [over, setOver] = useState(false);
@@ -60,8 +46,9 @@ function useGraceOver(startup: boolean): boolean {
 /**
  * The shell's realtime connection banner (UL-186). It appears while the tab is reconnecting,
  * offline or catching up after a reconnect, and disappears once the transport is fully
- * connected. The start of a session (connecting and its first catch-up) shows only when it takes
- * longer than `CONNECTING_GRACE_MS`, so a page load does not flash it. The component only reads
+ * connected. The start of a session (connecting and its first catch-up, `sessionStarting`) shows
+ * only when it lasts longer than `CONNECTING_GRACE_MS` after the banner mounted or the start
+ * began, so a page load does not flash it, even when the banner first sees its `syncing`. The component only reads
  * `useConnectionStore`; socket lifecycle listeners are the store's writers.
  *
  * The `role=status` region is always mounted and empty while there is nothing to say: some
@@ -71,7 +58,9 @@ function useGraceOver(startup: boolean): boolean {
 export function ConnectionBanner({ className }: ConnectionBannerProps) {
   const t = useTranslations('chat.connection.banner');
   const state = useConnectionStore((store) => store.state);
-  const startup = useStartup(state);
+  // The transport knows whether a `syncing` belongs to the session's first connect or to a
+  // reconnect; the shell may mount only after that first connect, so the banner cannot tell.
+  const startup = useConnectionStore((store) => store.sessionStarting);
   const graceOver = useGraceOver(startup);
 
   const visible = state !== 'connected' && (!startup || graceOver);

@@ -4,18 +4,28 @@ import type { ConnectionState } from '@/shared/api';
 import { renderWithIntl } from '@/shared/lib/testing';
 import { CONNECTING_GRACE_MS, ConnectionBanner } from './connection-banner';
 
-const store = vi.hoisted((): { state: ConnectionState } => ({ state: 'connected' }));
+interface Store {
+  state: ConnectionState;
+  sessionStarting: boolean;
+}
+
+const store = vi.hoisted((): Store => ({ state: 'connected', sessionStarting: false }));
 
 vi.mock('@/shared/api', () => ({
-  useConnectionStore: <T,>(selector: (s: { state: ConnectionState }) => T): T =>
-    selector({ state: store.state }),
+  useConnectionStore: <T,>(selector: (s: Store) => T): T => selector({ ...store }),
 }));
+
+/** Moves the mocked store like the transport would. */
+function set(state: ConnectionState, sessionStarting = false) {
+  store.state = state;
+  store.sessionStarting = sessionStarting;
+}
 
 const banner = () => document.querySelector('[data-slot="alert"]');
 
 describe('ConnectionBanner', () => {
   beforeEach(() => {
-    store.state = 'connected';
+    set('connected');
   });
 
   afterEach(() => {
@@ -49,7 +59,7 @@ describe('ConnectionBanner', () => {
   ] as const)(
     'announces %s politely with a %s banner',
     (state, palette, enTitle, enDescription, ruTitle) => {
-      store.state = state;
+      set(state);
       const { unmount } = renderWithIntl(<ConnectionBanner />);
 
       const status = screen.getByRole('status');
@@ -70,7 +80,7 @@ describe('ConnectionBanner', () => {
     const { rerender } = renderWithIntl(<ConnectionBanner />);
     const status = screen.getByRole('status');
 
-    store.state = 'reconnecting';
+    set('reconnecting');
     rerender(<ConnectionBanner />);
 
     expect(screen.getByRole('status')).toBe(status);
@@ -78,32 +88,32 @@ describe('ConnectionBanner', () => {
   });
 
   it('empties the status region once the connection is synced', () => {
-    store.state = 'syncing';
+    set('syncing');
     const { rerender } = renderWithIntl(<ConnectionBanner />);
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent('Syncing…');
 
-    store.state = 'connected';
+    set('connected');
     rerender(<ConnectionBanner />);
 
     expect(screen.getByRole('status')).toBe(status);
     expect(status).toBeEmptyDOMElement();
   });
 
-  it('shows nothing for a connect that is done within the grace period', () => {
+  it('shows nothing for a session start that is done within the grace period', () => {
     vi.useFakeTimers();
-    store.state = 'connecting';
+    set('connecting', true);
     const { rerender } = renderWithIntl(<ConnectionBanner />);
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
 
     act(() => {
       vi.advanceTimersByTime(CONNECTING_GRACE_MS / 2);
     });
-    store.state = 'syncing';
+    set('syncing', true);
     rerender(<ConnectionBanner />);
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
 
-    store.state = 'connected';
+    set('connected');
     rerender(<ConnectionBanner />);
     act(() => {
       vi.advanceTimersByTime(CONNECTING_GRACE_MS);
@@ -111,9 +121,9 @@ describe('ConnectionBanner', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
-  it('shows a connect that outlasts the grace period', () => {
+  it('shows a session start that outlasts the grace period', () => {
     vi.useFakeTimers();
-    store.state = 'connecting';
+    set('connecting', true);
     const { rerender } = renderWithIntl(<ConnectionBanner />);
 
     act(() => {
@@ -123,40 +133,54 @@ describe('ConnectionBanner', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Connecting…');
 
     // The first catch-up of that slow start keeps showing.
-    store.state = 'syncing';
+    set('syncing', true);
     rerender(<ConnectionBanner />);
     expect(screen.getByRole('status')).toHaveTextContent('Syncing…');
   });
 
-  it('shows the syncing of a reconnect at once', () => {
+  it('hides the session start syncing for the grace period when it mounts in it', () => {
     vi.useFakeTimers();
-    store.state = 'connecting';
+    // The shell mounted after the socket's first connect, while its catch-up runs.
+    set('syncing', true);
+    renderWithIntl(<ConnectionBanner />);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+    act(() => {
+      vi.advanceTimersByTime(CONNECTING_GRACE_MS);
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Syncing…');
+  });
+
+  it('shows the syncing of a reconnect at once, also when it mounts in it', () => {
+    vi.useFakeTimers();
+    set('syncing');
+    const { unmount } = renderWithIntl(<ConnectionBanner />);
+    expect(screen.getByRole('status')).toHaveTextContent('Syncing…');
+    unmount();
+
+    set('connected');
     const { rerender } = renderWithIntl(<ConnectionBanner />);
-    store.state = 'connected';
-    rerender(<ConnectionBanner />);
-    store.state = 'reconnecting';
+    set('reconnecting');
     rerender(<ConnectionBanner />);
     expect(screen.getByRole('status')).toHaveTextContent('Reconnecting…');
-
-    store.state = 'syncing';
+    set('syncing');
     rerender(<ConnectionBanner />);
-
     expect(screen.getByRole('status')).toHaveTextContent('Syncing…');
   });
 
   it('starts the grace period over for a new session', () => {
     vi.useFakeTimers();
-    store.state = 'connecting';
+    set('connecting', true);
     const { rerender } = renderWithIntl(<ConnectionBanner />);
     act(() => {
       vi.advanceTimersByTime(CONNECTING_GRACE_MS);
     });
     expect(screen.getByRole('status')).toHaveTextContent('Connecting…');
 
-    store.state = 'offline';
+    set('offline');
     rerender(<ConnectionBanner />);
     expect(screen.getByRole('status')).toHaveTextContent('You are offline');
-    store.state = 'connecting';
+    set('connecting', true);
     rerender(<ConnectionBanner />);
 
     expect(screen.getByRole('status')).toBeEmptyDOMElement();

@@ -5,6 +5,7 @@ import {
   applyConnectionEvent,
   bindConnectionListeners,
   getConnectionState,
+  isSessionStarting,
   nextConnectionState,
   refusalOf,
   registerCatchUp,
@@ -316,7 +317,7 @@ describe('connection store + lifecycle listeners', () => {
 
   it('exposes no way to write the store from a reader', () => {
     const { result } = renderHook(() => useConnectionStore((s) => s));
-    expect(Object.keys(result.current)).toEqual(['state']);
+    expect(Object.keys(result.current)).toEqual(['state', 'sessionStarting']);
   });
 });
 
@@ -492,6 +493,45 @@ describe('catch-up and syncing (UL-130)', () => {
     quiet.resolve();
     await quietDone;
     expect(getConnectionState()).toBe('connected');
+    off();
+  });
+  it('marks the syncing of the first connect as the session start, not that of a reconnect', async () => {
+    const { socket, asSocket } = fakeSocket();
+    unbind = bindConnectionListeners(asSocket);
+    const off = registerCatchUp(() => Promise.resolve());
+    expect(isSessionStarting()).toBe(false);
+
+    applyConnectionEvent({ type: 'open' });
+    expect(isSessionStarting()).toBe(true);
+    socket.fire('connect');
+    expect(getConnectionState()).toBe('syncing');
+    expect(isSessionStarting()).toBe(true);
+    await vi.waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    expect(isSessionStarting()).toBe(false);
+
+    socket.fire('disconnect', 'transport close');
+    socket.fire('connect');
+    expect(getConnectionState()).toBe('syncing');
+    expect(isSessionStarting()).toBe(false);
+    await vi.waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    off();
+  });
+
+  it('ends the session start when the first connect is lost before it synced', () => {
+    const { socket, asSocket } = fakeSocket();
+    unbind = bindConnectionListeners(asSocket);
+    const off = registerCatchUp(() => new Promise(() => undefined));
+    applyConnectionEvent({ type: 'open' });
+    socket.fire('connect');
+    socket.fire('disconnect', 'transport close');
+    socket.fire('connect');
+
+    expect(getConnectionState()).toBe('syncing');
+    expect(isSessionStarting()).toBe(false);
     off();
   });
 });

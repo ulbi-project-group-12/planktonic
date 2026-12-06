@@ -100,17 +100,31 @@ export function nextConnectionState(
 
 interface ConnectionStoreState {
   state: ConnectionState;
+  /**
+   * Whether the session is still starting: from `open` (a sign-in or a page load) through its
+   * first `connect` and that connect's catch-up. It ends at the first state that is neither
+   * `connecting` nor `syncing`, so a `syncing` after a reconnect (or a seq gap) has it `false`.
+   * The banner uses it to hide a normal start, whatever state it mounts in.
+   */
+  sessionStarting: boolean;
 }
 
 // Nobody is signed in when the tab starts, so there is no connection and none is being opened.
-const INITIAL: ConnectionStoreState = { state: 'offline' };
+const INITIAL: ConnectionStoreState = { state: 'offline', sessionStarting: false };
 
 // Module-private: only the transport writes it (the listeners in this file and `./socket`).
 // Components read it through `useConnectionStore`, which has no actions and no `setState`.
 const connectionStore = createStore<ConnectionStoreState>()(() => INITIAL);
 
 function apply(event: ConnectionEvent): void {
-  connectionStore.setState(({ state }) => ({ state: nextConnectionState(state, event) }));
+  connectionStore.setState(({ state, sessionStarting }) => {
+    const next = nextConnectionState(state, event);
+    const starting =
+      event.type === 'open'
+        ? next === 'connecting'
+        : sessionStarting && (next === 'connecting' || next === 'syncing');
+    return { state: next, sessionStarting: starting };
+  });
 }
 
 /**
@@ -137,6 +151,11 @@ export function useConnectionStore<T>(selector: (store: ConnectionStoreState) =>
 /** Current state outside React (tests, future non-React readers). */
 export function getConnectionState(): ConnectionState {
   return connectionStore.getState().state;
+}
+
+/** Whether the session is still starting (`sessionStarting`), outside React. */
+export function isSessionStarting(): boolean {
+  return connectionStore.getState().sessionStarting;
 }
 
 /** A catch-up: brings the data on screen up to date after a (re)connect (UL-130). */

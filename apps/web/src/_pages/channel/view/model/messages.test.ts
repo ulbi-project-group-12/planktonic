@@ -2062,6 +2062,53 @@ describe('catchUpChannelMessages: first load, history mode, pages (UL-186 review
     expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(false);
   });
 
+  it('drops a late answer that live events pushed below the whole window', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const seqRange = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, index) => msg(from + index));
+    queryClient.setQueryData<Feed>(queryKey(), {
+      pages: [
+        { messages: seqRange(3, 52), hasMore: true, offset: 2 },
+        { messages: seqRange(1, 2), hasMore: false, offset: 0 },
+      ],
+      pageParams: [null, { beforeSeq: '3', endOffset: 2 }],
+    });
+    // Events 55-654 arrived while the request ran: the window is now 155-654.
+    const pages = Array.from({ length: 10 }, (_, index) => {
+      const to = 654 - index * 50;
+      return { messages: seqRange(to - 49, to), hasMore: true, offset: to - 49 };
+    });
+    const moved: Feed = {
+      pages,
+      pageParams: [
+        null,
+        ...pages.slice(0, -1).map((page) => ({
+          beforeSeq: page.messages[0]!.seq,
+          endOffset: page.offset,
+        })),
+      ],
+    };
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        if (new URL(request.url).searchParams.get('afterSeq') === '52') {
+          queryClient.setQueryData(queryKey(), moved);
+          return HttpResponse.json({ messages: [msg(53), msg(54)], hasMore: false });
+        }
+        return new Promise<never>(() => undefined);
+      }),
+    );
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    const data = queryClient.getQueryData<Feed>(queryKey());
+    const seqs = data?.pages
+      .toReversed()
+      .flatMap((page) => page.messages)
+      .map((message) => Number(message.seq));
+    expect(seqs).toEqual(Array.from({ length: 500 }, (_, index) => 155 + index));
+    expect(data).toEqual(moved);
+  });
+
   it('dedups against every page after live events split the live page meanwhile', async () => {
     const queryClient = createQueryClient({ retry: false });
     const before: Feed = {
