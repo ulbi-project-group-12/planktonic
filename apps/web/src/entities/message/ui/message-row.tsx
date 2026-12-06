@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { memo } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { MoreHorizontal } from 'lucide-react';
 import type { MessageResponse } from '@app/contracts';
@@ -14,7 +15,7 @@ import {
   Typography,
 } from '@/shared/ui';
 
-type MessageRowMessage = Pick<MessageResponse, 'id' | 'seq' | 'body' | 'createdAt'>;
+type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & { seq?: string };
 
 interface MessageActionContext {
   message: MessageRowMessage;
@@ -50,7 +51,13 @@ function actionIsVisible(action: MessageRowAction, context: MessageActionContext
   return action.visible ?? true;
 }
 
-function MessageRow({
+// Memoized: a channel feed re-renders on every outgoing-send change (submit, cancel, confirm,
+// failure), and React commits those updates together with the composer's state. Without the
+// bailout every confirmed row re-parses its Markdown in that commit, so on a slow machine the
+// composer button visually stayed in "sending" long after Cancel had cleared the store (UL-193).
+// Confirmed rows receive stable props (cached message object, name string, boolean), so they
+// skip the pass; pending/failed rows get fresh props and re-render as before.
+const MessageRow = memo(function MessageRow({
   message,
   authorName,
   authorAvatarUrl,
@@ -71,7 +78,7 @@ function MessageRow({
     <article
       tabIndex={tabIndex}
       data-message-id={message.id}
-      data-message-seq={message.seq}
+      {...(message.seq !== undefined ? { 'data-message-seq': message.seq } : {})}
       className={cn(
         'group relative flex gap-3 rounded-button px-3 py-2 hover:bg-sunken focus-within:bg-sunken',
         className,
@@ -129,7 +136,7 @@ function MessageRow({
       ) : null}
     </article>
   );
-}
+});
 
 export {
   MessageRow,

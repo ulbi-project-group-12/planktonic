@@ -2,13 +2,13 @@ import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '@/shared/api';
 import {
-  clearChannelClientMsgId,
-  clearSentChannelDraft,
+  addPendingChannelSend,
+  failPendingChannelSend,
   resetComposerDrafts,
-  setChannelClientMsgId,
+  retryPendingChannelSend,
   setChannelDraft,
-  useChannelClientMsgId,
   useComposerDraft,
+  usePendingChannelSends,
 } from './composer-drafts';
 
 // Sign-in bumps the session generation inside shared/api; the test drives it directly.
@@ -20,6 +20,7 @@ vi.mock('@/shared/api', async (importOriginal) => ({
 
 const CHANNEL_A = 'channel-a';
 const CHANNEL_B = 'channel-b';
+const ROW = { clientMsgId: 'id-a', body: 'hi', createdAt: 1, status: 'pending' } as const;
 
 describe('composer-drafts store', () => {
   beforeEach(() => {
@@ -65,9 +66,7 @@ describe('composer-drafts store', () => {
     act(() => {
       setChannelDraft(CHANNEL_A, 'draft A');
       setChannelDraft(CHANNEL_B, 'draft B');
-      setChannelClientMsgId(CHANNEL_A, 'id-a');
-      setChannelClientMsgId(CHANNEL_B, 'id-b');
-      clearSentChannelDraft(CHANNEL_A, 'id-a');
+      setChannelDraft(CHANNEL_A, '');
     });
 
     expect(draftA.current).toBe('');
@@ -88,84 +87,35 @@ describe('composer-drafts store', () => {
     expect(draftB.current).toBe('');
   });
 
-  it('stores and returns a client message id per channel', () => {
-    const { result: idA } = renderHook(() => useChannelClientMsgId(CHANNEL_A));
-    const { result: idB } = renderHook(() => useChannelClientMsgId(CHANNEL_B));
-
-    act(() => {
-      setChannelClientMsgId(CHANNEL_A, 'id-a');
-      setChannelClientMsgId(CHANNEL_B, 'id-b');
-    });
-
-    expect(idA.current).toBe('id-a');
-    expect(idB.current).toBe('id-b');
-  });
-
-  it('clears only the requested channel client message id', () => {
-    const { result: idA } = renderHook(() => useChannelClientMsgId(CHANNEL_A));
-    const { result: idB } = renderHook(() => useChannelClientMsgId(CHANNEL_B));
-
-    act(() => {
-      setChannelClientMsgId(CHANNEL_A, 'id-a');
-      setChannelClientMsgId(CHANNEL_B, 'id-b');
-      clearChannelClientMsgId(CHANNEL_A);
-    });
-
-    expect(idA.current).toBeUndefined();
-    expect(idB.current).toBe('id-b');
-  });
-
-  it('clears the sent draft only while its idempotency key is still stored', () => {
-    const { result: draft } = renderHook(() => useComposerDraft(CHANNEL_A));
-    const { result: id } = renderHook(() => useChannelClientMsgId(CHANNEL_A));
-
-    act(() => {
-      setChannelDraft(CHANNEL_A, 'new draft');
-      setChannelClientMsgId(CHANNEL_A, 'id-new');
-      clearSentChannelDraft(CHANNEL_A, 'id-old');
-    });
-    expect(draft.current).toBe('new draft');
-    expect(id.current).toBe('id-new');
-
-    act(() => {
-      clearSentChannelDraft(CHANNEL_A, 'id-new');
-    });
-    expect(draft.current).toBe('');
-    expect(id.current).toBeUndefined();
-  });
-
   it('keeps drafts when the access token is refreshed within the same session', () => {
     act(() => {
       sessionStore.setState({ accessToken: 'token-1' });
     });
     const { result: draft } = renderHook(() => useComposerDraft(CHANNEL_A));
-    const { result: id } = renderHook(() => useChannelClientMsgId(CHANNEL_A));
 
     act(() => {
       setChannelDraft(CHANNEL_A, 'draft A');
-      setChannelClientMsgId(CHANNEL_A, 'id-a');
       sessionStore.setState({ accessToken: 'token-2' });
     });
 
     expect(draft.current).toBe('draft A');
-    expect(id.current).toBe('id-a');
   });
 
-  it('clears drafts and client message ids when the session ends', () => {
+  it('clears drafts and pending sends when the session ends', () => {
     act(() => {
       sessionStore.setState({ accessToken: 'token-1' });
     });
     const { result: draft } = renderHook(() => useComposerDraft(CHANNEL_A));
-    const { result: id } = renderHook(() => useChannelClientMsgId(CHANNEL_A));
+    const { result: sends } = renderHook(() => usePendingChannelSends(CHANNEL_A));
 
     act(() => {
       setChannelDraft(CHANNEL_A, 'draft A');
-      setChannelClientMsgId(CHANNEL_A, 'id-a');
+      addPendingChannelSend(CHANNEL_A, ROW);
       sessionStore.setState({ accessToken: undefined });
     });
 
     expect(draft.current).toBe('');
-    expect(id.current).toBeUndefined();
+    expect(sends.current).toEqual([]);
   });
 
   it('clears drafts when a new session starts', () => {
@@ -178,5 +128,81 @@ describe('composer-drafts store', () => {
     });
 
     expect(draft.current).toBe('');
+  });
+});
+
+describe('pending channel sends', () => {
+  beforeEach(() => {
+    resetComposerDrafts();
+  });
+
+  it('does not re-render a pending-sends reader when only a draft changes', () => {
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return usePendingChannelSends(CHANNEL_A);
+    });
+    const empty = result.current;
+
+    act(() => {
+      setChannelDraft(CHANNEL_A, 'typing');
+      setChannelDraft(CHANNEL_A, 'typing more');
+    });
+
+    expect(renders).toBe(1);
+    expect(result.current).toBe(empty);
+  });
+
+  it('turns a failed send pending only once, so a double Retry starts one request', () => {
+    const { result } = renderHook(() => usePendingChannelSends(CHANNEL_A));
+    act(() => {
+      addPendingChannelSend(CHANNEL_A, ROW);
+      failPendingChannelSend(CHANNEL_A, 'id-a', { retryable: true, reason: 'network' });
+    });
+
+    let first = false;
+    let second = true;
+    act(() => {
+      first = retryPendingChannelSend(CHANNEL_A, 'ID-A');
+      second = retryPendingChannelSend(CHANNEL_A, 'id-a');
+    });
+
+    expect(first).toBe(true);
+    expect(second).toBe(false);
+    expect(result.current).toEqual([ROW]);
+  });
+
+  it('keeps an unknown outcome for the whole send when a later retry fails offline', () => {
+    const { result } = renderHook(() => usePendingChannelSends(CHANNEL_A));
+    act(() => {
+      addPendingChannelSend(CHANNEL_A, ROW);
+      failPendingChannelSend(CHANNEL_A, 'id-a', {
+        retryable: true,
+        reason: 'timeout',
+        outcomeUnknown: true,
+      });
+      retryPendingChannelSend(CHANNEL_A, 'id-a');
+      // The retry's own onMutate re-adds the row without the flag.
+      addPendingChannelSend(CHANNEL_A, ROW);
+      failPendingChannelSend(CHANNEL_A, 'id-a', { retryable: true, reason: 'offline' });
+    });
+
+    const row = result.current[0];
+    expect(row?.status === 'failed' && row.failure).toEqual({
+      retryable: true,
+      reason: 'offline',
+      outcomeUnknown: true,
+    });
+  });
+
+  it('keeps a first offline failure deletable', () => {
+    const { result } = renderHook(() => usePendingChannelSends(CHANNEL_A));
+    act(() => {
+      addPendingChannelSend(CHANNEL_A, ROW);
+      failPendingChannelSend(CHANNEL_A, 'id-a', { retryable: true, reason: 'offline' });
+    });
+
+    const row = result.current[0];
+    expect(row?.status === 'failed' && row.failure.outcomeUnknown).toBeUndefined();
   });
 });

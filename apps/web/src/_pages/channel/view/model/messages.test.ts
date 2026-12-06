@@ -1,6 +1,7 @@
 import type { InfiniteData } from '@tanstack/react-query';
-import { describe, expect, it, vi } from 'vitest';
-import { act, waitFor } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createElement } from 'react';
 import { MESSAGE_NEW_EVENT, type MessageResponse } from '@app/contracts';
@@ -8,20 +9,57 @@ import {
   applyMessageNewEvent,
   CHANNEL_MESSAGES_LIMIT,
   CHANNEL_MESSAGES_MAX_PAGES,
+  removeOutgoingMessage,
   returnToLatestMessages,
   messagesQueryKey,
+  SEND_TIMEOUT_MS,
   subscribeToChannelMessages,
   useChannelMessages,
   useEditMessage,
   useSendMessage,
 } from './messages';
-import { createQueryClient, type MessagesList200, type AppSocket } from '@/shared/api';
+import {
+  addPendingChannelSend,
+  failPendingChannelSend,
+  resetComposerDrafts,
+  usePendingChannelSends,
+} from './composer-drafts';
+import * as composerDrafts from './composer-drafts';
+import {
+  createQueryClient,
+  type MessagesList200,
+  messagesCreate,
+  type AppSocket,
+  useAuthMe,
+} from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+
+vi.mock('@/shared/api', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/shared/api')>();
+  return {
+    ...original,
+    messagesCreate: vi.fn(original.messagesCreate),
+    useAuthMe: vi.fn(
+      () => ({ data: undefined }) as unknown as ReturnType<typeof original.useAuthMe>,
+    ),
+  };
+});
+
+// Outgoing rows live in the module-level composer store: every test starts from a clean one.
+beforeEach(() => {
+  resetComposerDrafts();
+});
+
+/** Reads the backed-up outgoing rows of one channel through the same hook the feed uses. */
+function pendingSendsProbe(channelId = CHANNEL) {
+  return renderHook(() => usePendingChannelSends(channelId));
+}
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const OTHER_CHANNEL = '00000000-0000-7000-8000-000000000002';
 const AUTHOR = '00000000-0000-7000-8000-000000000003';
+const OTHER_AUTHOR = '00000000-0000-7000-8000-000000000004';
 
 function msg(seq: number, overrides: Partial<MessageResponse> = {}): MessageResponse {
   const n = String(seq).padStart(12, '0');
@@ -80,8 +118,8 @@ describe('applyMessageNewEvent', () => {
     queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
 
     const first = { message: msg(2) };
-    applyMessageNewEvent(queryClient, CHANNEL, first);
-    applyMessageNewEvent(queryClient, CHANNEL, first);
+    applyMessageNewEvent(queryClient, CHANNEL, first, AUTHOR);
+    applyMessageNewEvent(queryClient, CHANNEL, first, AUTHOR);
 
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2']);
@@ -100,11 +138,186 @@ describe('applyMessageNewEvent', () => {
       body: 'canonical',
     };
 
-    applyMessageNewEvent(queryClient, CHANNEL, { message: live });
+    applyMessageNewEvent(queryClient, CHANNEL, { message: live }, AUTHOR);
 
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages).toHaveLength(2);
     expect(page?.messages.at(-1)).toEqual(live);
+  });
+
+  it('removes the matching outgoing row when a live event confirms it', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(2).clientMsgId,
+        body: msg(2).body,
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    const probe = pendingSendsProbe();
+
+    act(() => {
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(2) }, AUTHOR);
+    });
+
+    expect(probe.result.current).toHaveLength(0);
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+  });
+
+  it('does not confirm an outgoing row when the live message is from another author', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(2).clientMsgId,
+        body: msg(2).body,
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    const probe = pendingSendsProbe();
+
+    act(() => {
+      applyMessageNewEvent(
+        queryClient,
+        CHANNEL,
+        { message: msg(2, { authorId: OTHER_AUTHOR }) },
+        AUTHOR,
+      );
+    });
+
+    expect(probe.result.current).toHaveLength(1);
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+  });
+
+  it('returns to the latest page when a live event confirms an own send in history view', () => {
+    const queryClient = createQueryClient({ retry: false });
+    // The live page was evicted: only an old history window is cached (UL-189).
+    queryClient.setQueryData(queryKey(), {
+      pages: [{ messages: [msg(1)], hasMore: true, offset: -100 }],
+      pageParams: [{ beforeSeq: '51', endOffset: -100 }],
+    });
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(2).clientMsgId,
+        body: msg(2).body,
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    const probe = pendingSendsProbe();
+
+    // The POST answer was lost; the broadcast ACK is the only confirmation. The feed returns
+    // to the latest page, but the outgoing row stays until the canonical copy actually appears
+    // in the loaded window (UL-193: do not remove the reserve before the message is visible).
+    act(() => {
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(2) }, AUTHOR);
+    });
+
+    expect(probe.result.current).toHaveLength(1);
+    expect(queryClient.getQueryData(queryKey())).toBeUndefined();
+  });
+
+  it("keeps the history window when someone else's message arrives in history view", () => {
+    const queryClient = createQueryClient({ retry: false });
+    const historyWindow = {
+      pages: [{ messages: [msg(1)], hasMore: true, offset: -100 }],
+      pageParams: [{ beforeSeq: '51', endOffset: -100 }],
+    };
+    queryClient.setQueryData(queryKey(), historyWindow);
+
+    act(() => {
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(2) }, AUTHOR);
+    });
+
+    // A foreign live message never moves the reader out of the history window.
+    expect(queryClient.getQueryData(queryKey())).toEqual(historyWindow);
+  });
+
+  it('keeps the outgoing row visible when an own confirmed message is below the loaded boundary', () => {
+    const queryClient = createQueryClient({ retry: false });
+    // Newest page starts at seq 51 and an older page is loaded behind it, but pageParams[0] is
+    // still null (not the explicit history view), so the boundary is preserved.
+    queryClient.setQueryData(queryKey(), {
+      pages: [
+        { messages: [msg(51), msg(52)], hasMore: true },
+        { messages: [msg(1)], hasMore: true, offset: -50 },
+      ],
+      pageParams: [null, { beforeSeq: '51', endOffset: 0 }],
+    });
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(25).clientMsgId,
+        body: msg(25).body,
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    const probe = pendingSendsProbe();
+
+    act(() => {
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(25) }, AUTHOR);
+    });
+
+    // The outgoing row must stay until the canonical copy becomes visible; the feed returns to
+    // the latest page so the message will be loaded and the row can be confirmed.
+    expect(probe.result.current).toHaveLength(1);
+    expect(queryClient.getQueryData(queryKey())).toBeUndefined();
+  });
+
+  it('keeps an own late confirmation on a full single newest page and confirms the row', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({
+        messages: Array.from({ length: CHANNEL_MESSAGES_LIMIT }, (_, index) => msg(index + 2)),
+        hasMore: false,
+      }),
+    );
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(1).clientMsgId,
+        body: msg(1).body,
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    const probe = pendingSendsProbe();
+
+    act(() => {
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(1) }, AUTHOR);
+    });
+
+    // The own seq=1 arrived after fifty newer messages: it is not trimmed off the full page (a
+    // reset would load only seq 2..51 and leave the row "Sending" forever), so the row confirms.
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]?.seq).toBe('1');
+    expect(page?.messages).toHaveLength(CHANNEL_MESSAGES_LIMIT + 1);
+    expect(page?.hasMore).toBe(true);
+    expect(probe.result.current).toHaveLength(0);
+  });
+
+  it('still trims a foreign old message off a full single newest page', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({
+        messages: Array.from({ length: CHANNEL_MESSAGES_LIMIT }, (_, index) => msg(index + 2)),
+        hasMore: false,
+      }),
+    );
+
+    act(() => {
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(1) }, OTHER_AUTHOR);
+    });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toHaveLength(CHANNEL_MESSAGES_LIMIT);
+    expect(page?.messages[0]?.seq).toBe('2');
   });
 
   it('ignores other channels and invalid payloads', () => {
@@ -113,8 +326,13 @@ describe('applyMessageNewEvent', () => {
     queryClient.setQueryData(queryKey(), feedData(original));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    applyMessageNewEvent(queryClient, CHANNEL, { message: msg(2, { channelId: OTHER_CHANNEL }) });
-    applyMessageNewEvent(queryClient, CHANNEL, { nope: true });
+    applyMessageNewEvent(
+      queryClient,
+      CHANNEL,
+      { message: msg(2, { channelId: OTHER_CHANNEL }) },
+      AUTHOR,
+    );
+    applyMessageNewEvent(queryClient, CHANNEL, { nope: true }, AUTHOR);
 
     expect(queryClient.getQueryData(queryKey())).toEqual(feedData(original));
     warn.mockRestore();
@@ -124,7 +342,7 @@ describe('applyMessageNewEvent', () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
 
-    applyMessageNewEvent(queryClient, CHANNEL, { message: msg(3) });
+    applyMessageNewEvent(queryClient, CHANNEL, { message: msg(3) }, AUTHOR);
 
     await waitFor(() => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
@@ -134,10 +352,12 @@ describe('applyMessageNewEvent', () => {
 
 function MessagesProbe({
   observe,
+  currentUserId = AUTHOR,
 }: {
   observe?: (feed: ReturnType<typeof useChannelMessages>) => void;
+  currentUserId?: string;
 }) {
-  const feed = useChannelMessages(CHANNEL);
+  const feed = useChannelMessages(CHANNEL, currentUserId);
   observe?.(feed);
   return null;
 }
@@ -188,7 +408,7 @@ describe('useChannelMessages', () => {
 
     newest += 1;
     act(() => {
-      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(newest) });
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(newest) }, AUTHOR);
     });
     expect(queryClient.getQueryData(queryKey())).toBe(cached);
 
@@ -242,7 +462,7 @@ describe('useChannelMessages', () => {
         expect(readHistory).toHaveBeenCalledExactlyOnceWith('3');
       });
       act(() => {
-        applyMessageNewEvent(queryClient, CHANNEL, { message: msg(53) });
+        applyMessageNewEvent(queryClient, CHANNEL, { message: msg(53) }, AUTHOR);
       });
     } finally {
       release();
@@ -258,7 +478,7 @@ describe('useChannelMessages', () => {
 
     act(() => {
       for (let seq = 54; seq <= 102; seq += 1) {
-        applyMessageNewEvent(queryClient, CHANNEL, { message: msg(seq) });
+        applyMessageNewEvent(queryClient, CHANNEL, { message: msg(seq) }, AUTHOR);
       }
     });
     await waitFor(() => {
@@ -294,7 +514,7 @@ describe('useChannelMessages', () => {
     renderWithApi(createElement(MessagesProbe), { queryClient });
 
     act(() => {
-      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(202) });
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(202) }, AUTHOR);
     });
 
     await waitFor(() => {
@@ -305,7 +525,7 @@ describe('useChannelMessages', () => {
 
     const readCount = reads.mock.calls.length;
     act(() => {
-      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(203) });
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(203) }, AUTHOR);
     });
     expect(queryClient.getQueryState(queryKey())?.fetchStatus).toBe('idle');
     expect(reads).toHaveBeenCalledTimes(readCount);
@@ -360,7 +580,7 @@ describe('useChannelMessages', () => {
       // Two splits of the live page while the history page of the refresh is still in flight.
       act(() => {
         for (let seq = 151; seq <= 250; seq += 1) {
-          applyMessageNewEvent(queryClient, CHANNEL, { message: msg(seq) });
+          applyMessageNewEvent(queryClient, CHANNEL, { message: msg(seq) }, AUTHOR);
         }
       });
       expect(
@@ -435,7 +655,7 @@ describe('useChannelMessages', () => {
       });
       act(() => {
         for (let seq = newest + 1; seq <= newest + CHANNEL_MESSAGES_LIMIT; seq += 1) {
-          applyMessageNewEvent(queryClient, CHANNEL, { message: msg(seq) });
+          applyMessageNewEvent(queryClient, CHANNEL, { message: msg(seq) }, AUTHOR);
         }
       });
     } finally {
@@ -486,7 +706,7 @@ describe('useChannelMessages', () => {
       await waitFor(() => {
         expect(calls).toBe(2);
       });
-      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(3) });
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(3) }, AUTHOR);
       expect(
         queryClient
           .getQueryData<InfiniteData<MessagesList200>>(queryKey())
@@ -500,12 +720,182 @@ describe('useChannelMessages', () => {
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3']);
   });
+
+  it('keeps outgoing rows across a refetch and removes ones confirmed by history', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    addPendingChannelSend(CHANNEL, {
+      clientMsgId: msg(2).clientMsgId,
+      body: 'pending',
+      createdAt: 1,
+      status: 'pending',
+    });
+    addPendingChannelSend(CHANNEL, {
+      clientMsgId: msg(3).clientMsgId,
+      body: 'failed',
+      createdAt: 2,
+      status: 'pending',
+    });
+    failPendingChannelSend(CHANNEL, msg(3).clientMsgId, { retryable: true, reason: 'network' });
+
+    // History already holds the pending send (its POST answer was lost); the failed one is not
+    // there, so it must survive the refetch untouched.
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json({ messages: [msg(1), msg(2)], hasMore: false }),
+      ),
+    );
+    const probe = pendingSendsProbe();
+    renderWithApi(createElement(MessagesProbe), { queryClient });
+
+    await queryClient.refetchQueries({ queryKey: queryKey() });
+
+    await waitFor(() => {
+      expect(probe.result.current.map((row) => [row.clientMsgId, row.status])).toEqual([
+        [msg(3).clientMsgId, 'failed'],
+      ]);
+    });
+  });
+
+  it('confirms an outgoing row from an older page without an unsent duplicate', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    // The live page holds seq 51..100; the local send actually committed as seq 50 long ago and
+    // only an older page can confirm it.
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+        if (beforeSeq !== null) {
+          return HttpResponse.json({ messages: [msg(50)], hasMore: false });
+        }
+        return HttpResponse.json({
+          messages: Array.from({ length: CHANNEL_MESSAGES_LIMIT }, (_, index) => msg(51 + index)),
+          hasMore: true,
+        });
+      }),
+    );
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(50).clientMsgId,
+        body: 'committed long ago',
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    const probe = pendingSendsProbe();
+    let feed: ReturnType<typeof useChannelMessages> | undefined;
+    renderWithApi(
+      createElement(MessagesProbe, {
+        observe: (result: ReturnType<typeof useChannelMessages>) => {
+          feed = { ...result };
+        },
+      }),
+      { queryClient },
+    );
+    await waitFor(() => {
+      expect(feed?.hasNextPage).toBe(true);
+    });
+
+    const originalConfirm = composerDrafts.confirmPendingChannelSend;
+    const confirm = vi
+      .spyOn(composerDrafts, 'confirmPendingChannelSend')
+      .mockImplementation((channelId, clientMsgId) => {
+        const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+        expect(
+          data?.pages
+            .flatMap((page) => page.messages)
+            .some((message) => message.clientMsgId === clientMsgId),
+        ).toBe(true);
+        originalConfirm(channelId, clientMsgId);
+      });
+
+    await act(async () => {
+      await feed?.fetchNextPage();
+    });
+
+    await waitFor(() => {
+      expect(probe.result.current).toHaveLength(0);
+    });
+    confirm.mockRestore();
+  });
+
+  it('confirms an own row from a newest refetch only after the canonical page is committed', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(2).clientMsgId,
+        body: 'pending',
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json({ messages: [msg(1), msg(2)], hasMore: false }),
+      ),
+    );
+    const probe = pendingSendsProbe();
+    renderWithApi(createElement(MessagesProbe), { queryClient });
+
+    const originalConfirm = composerDrafts.confirmPendingChannelSend;
+    const confirm = vi
+      .spyOn(composerDrafts, 'confirmPendingChannelSend')
+      .mockImplementation((channelId, clientMsgId) => {
+        const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+        expect(
+          data?.pages[0]?.messages.some((message) => message.clientMsgId === clientMsgId),
+        ).toBe(true);
+        originalConfirm(channelId, clientMsgId);
+      });
+
+    await queryClient.refetchQueries({ queryKey: queryKey() });
+
+    await waitFor(() => {
+      expect(probe.result.current).toHaveLength(0);
+    });
+    confirm.mockRestore();
+  });
+
+  it('does not confirm an own pending row from a live event of another author with the same clientMsgId', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(2).clientMsgId,
+        body: 'pending',
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    const probe = pendingSendsProbe();
+    renderWithApi(createElement(MessagesProbe), { queryClient });
+
+    act(() => {
+      applyMessageNewEvent(
+        queryClient,
+        CHANNEL,
+        { message: msg(2, { authorId: OTHER_AUTHOR }) },
+        AUTHOR,
+      );
+    });
+
+    await waitFor(() => {
+      const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+      expect(page?.messages).toHaveLength(2);
+    });
+    expect(probe.result.current).toHaveLength(1);
+  });
 });
 
 describe('useSendMessage', () => {
   let send: ReturnType<typeof useSendMessage> | undefined;
   function SendProbe() {
-    send = useSendMessage(CHANNEL);
+    send = useSendMessage();
+    return null;
+  }
+  function CombinedSendProbe() {
+    send = useSendMessage();
+    useChannelMessages(CHANNEL, AUTHOR);
     return null;
   }
 
@@ -543,6 +933,616 @@ describe('useSendMessage', () => {
     expect(page?.messages.map((message) => message.seq)).toEqual(['1', '3']);
     await waitFor(() => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
+    });
+  });
+
+  it('creates an optimistic pending row before the POST resolves', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, async () => {
+        await held;
+        return HttpResponse.json(msg(2), { status: 201 });
+      }),
+    );
+    renderWithApi(createElement(SendProbe), { queryClient });
+    const probe = pendingSendsProbe();
+
+    try {
+      const promise = send?.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+      });
+
+      await waitFor(() => {
+        expect(probe.result.current).toHaveLength(1);
+        expect(probe.result.current[0]?.status).toBe('pending');
+      });
+
+      release();
+      await promise;
+      expect(probe.result.current).toHaveLength(0);
+      const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+      expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+    } finally {
+      release();
+    }
+  });
+
+  it('ends with one row when the POST answer arrives before the live event', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json(msg(2), { status: 201 }),
+      ),
+    );
+    renderWithApi(createElement(SendProbe), { queryClient });
+    const probe = pendingSendsProbe();
+
+    await send?.mutateAsync({
+      channelId: CHANNEL,
+      data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+    });
+    applyMessageNewEvent(queryClient, CHANNEL, { message: msg(2) }, AUTHOR);
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toHaveLength(2);
+    expect(probe.result.current).toHaveLength(0);
+  });
+
+  it('ends with one row when the live event arrives before the POST answer', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    let release = () => {};
+    let entered = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const enteredPromise = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, async () => {
+        entered();
+        await held;
+        return HttpResponse.json(msg(2), { status: 201 });
+      }),
+    );
+    renderWithApi(createElement(SendProbe), { queryClient });
+    const probe = pendingSendsProbe();
+
+    try {
+      const promise = send?.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+      });
+
+      await waitFor(() => {
+        expect(probe.result.current[0]?.status).toBe('pending');
+      });
+      await enteredPromise;
+
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(2) }, AUTHOR);
+      await waitFor(() => {
+        const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+        expect(page?.messages).toHaveLength(2);
+        expect(probe.result.current).toHaveLength(0);
+      });
+
+      release();
+      await promise;
+      const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+      expect(page?.messages).toHaveLength(2);
+      expect(probe.result.current).toHaveLength(0);
+    } finally {
+      release();
+    }
+  });
+
+  it('keeps a late 5xx from turning a confirmed row back to failed', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, async () => {
+        await held;
+        return HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 });
+      }),
+    );
+    renderWithApi(createElement(SendProbe), { queryClient });
+    const probe = pendingSendsProbe();
+
+    try {
+      const promise = send?.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+      });
+      await waitFor(() => {
+        expect(probe.result.current).toHaveLength(1);
+      });
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(2) }, AUTHOR);
+      release();
+      await promise?.catch(() => undefined);
+
+      const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+      expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+      expect(probe.result.current).toHaveLength(0);
+    } finally {
+      release();
+    }
+  });
+
+  it('turns a network failure into a failed row with the same key on retry', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const keys: string[] = [];
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, async ({ request }) => {
+        const body = (await request.json()) as { clientMsgId: string };
+        keys.push(body.clientMsgId);
+        if (keys.length === 1) return HttpResponse.error();
+        return HttpResponse.json({ ...msg(2), clientMsgId: body.clientMsgId }, { status: 201 });
+      }),
+    );
+    renderWithApi(createElement(SendProbe), { queryClient });
+    const probe = pendingSendsProbe();
+
+    const clientMsgId = msg(2).clientMsgId;
+    await send
+      ?.mutateAsync({ channelId: CHANNEL, data: { clientMsgId, body: 'hello' } })
+      .catch(() => undefined);
+    await waitFor(() => {
+      expect(probe.result.current[0]?.status).toBe('failed');
+    });
+
+    await send?.mutateAsync({ channelId: CHANNEL, data: { clientMsgId, body: 'hello' } });
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect(probe.result.current).toHaveLength(0);
+  });
+
+  it('turns a 4xx into a final failed row without retrying automatically', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const posts = vi.fn(() =>
+      HttpResponse.json(
+        { statusCode: 403, code: 'message.send_forbidden', message: 'Forbidden' },
+        { status: 403 },
+      ),
+    );
+    server.use(http.post(`*/api/channels/${CHANNEL}/messages`, posts));
+    renderWithApi(createElement(SendProbe), { queryClient });
+    const probe = pendingSendsProbe();
+
+    await send
+      ?.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+      })
+      .catch(() => undefined);
+
+    expect(posts).toHaveBeenCalledTimes(1);
+    expect(probe.result.current).toHaveLength(1);
+    const failed = probe.result.current[0];
+    expect(failed?.status).toBe('failed');
+    expect(failed?.status === 'failed' && failed.failure.retryable).toBe(false);
+    expect(failed?.status === 'failed' && failed.failure.code).toBe('message.send_forbidden');
+  });
+
+  it('confirms a send whose answer was lost when the newest page already has it', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    // The server stored the message, but the connection dropped before its 201 arrived.
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () => HttpResponse.error()),
+      http.get(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json({ messages: [msg(1), msg(2)], hasMore: false }),
+      ),
+    );
+    vi.mocked(useAuthMe).mockImplementation(
+      () => ({ data: { id: AUTHOR } }) as unknown as ReturnType<typeof useAuthMe>,
+    );
+    try {
+      renderWithApi(createElement(SendProbe), { queryClient });
+      const probe = pendingSendsProbe();
+
+      const answer = await send?.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+      });
+
+      expect(answer?.id).toBe(msg(2).id);
+      await waitFor(() => {
+        expect(probe.result.current).toHaveLength(0);
+      });
+      const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+      expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+    } finally {
+      vi.mocked(useAuthMe).mockImplementation(
+        () => ({ data: undefined }) as unknown as ReturnType<typeof useAuthMe>,
+      );
+    }
+  });
+
+  it('does not take a stored message for this send while the current user is unknown', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const reads = vi.fn(() => HttpResponse.json({ messages: [msg(1), msg(2)], hasMore: false }));
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () => HttpResponse.error()),
+      http.get(`*/api/channels/${CHANNEL}/messages`, reads),
+    );
+    renderWithApi(createElement(SendProbe), { queryClient });
+    const probe = pendingSendsProbe();
+
+    await send
+      ?.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+      })
+      .catch(() => undefined);
+
+    // Without a known author a key match proves nothing: the row stays failed with Retry.
+    await waitFor(() => {
+      expect(probe.result.current[0]?.status).toBe('failed');
+    });
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it('marks a lost answer failed with an unknown outcome when the newest page lacks it', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    // Another author's message under the same key does not count as this send.
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () => HttpResponse.error()),
+      http.get(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json({
+          messages: [msg(1), msg(2, { authorId: OTHER_AUTHOR })],
+          hasMore: false,
+        }),
+      ),
+    );
+    vi.mocked(useAuthMe).mockImplementation(
+      () => ({ data: { id: AUTHOR } }) as unknown as ReturnType<typeof useAuthMe>,
+    );
+    try {
+      renderWithApi(createElement(SendProbe), { queryClient });
+      const probe = pendingSendsProbe();
+
+      await send
+        ?.mutateAsync({
+          channelId: CHANNEL,
+          data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+        })
+        .catch(() => undefined);
+
+      await waitFor(() => {
+        expect(probe.result.current[0]?.status).toBe('failed');
+      });
+      const failed = probe.result.current[0];
+      expect(failed?.status === 'failed' && failed.failure).toEqual({
+        retryable: true,
+        reason: 'network',
+        outcomeUnknown: true,
+      });
+    } finally {
+      vi.mocked(useAuthMe).mockImplementation(
+        () => ({ data: undefined }) as unknown as ReturnType<typeof useAuthMe>,
+      );
+    }
+  });
+
+  it('waits the full send timeout, then checks the newest page before failing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const reads = vi.fn(() => HttpResponse.json({ messages: [msg(1)], hasMore: false }));
+    server.use(http.get(`*/api/channels/${CHANNEL}/messages`, reads));
+    let signal: AbortSignal | undefined;
+    vi.mocked(messagesCreate).mockImplementationOnce((_channelId, _body, options) => {
+      signal = (options as { signal?: AbortSignal } | undefined)?.signal;
+      // A slow network: the answer never comes.
+      return new Promise<never>(() => undefined);
+    });
+    vi.mocked(useAuthMe).mockImplementation(
+      () => ({ data: { id: AUTHOR } }) as unknown as ReturnType<typeof useAuthMe>,
+    );
+    try {
+      renderWithApi(createElement(SendProbe), { queryClient });
+      const probe = pendingSendsProbe();
+
+      const promise = send
+        ?.mutateAsync({
+          channelId: CHANNEL,
+          data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+        })
+        .catch(() => undefined);
+
+      // Five seconds is no longer a failure: a slow network or a token refresh may take longer.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(probe.result.current[0]?.status).toBe('pending');
+      expect(signal?.aborted).toBe(false);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS - 5_000);
+      });
+      await waitFor(() => {
+        expect(probe.result.current[0]?.status).toBe('failed');
+      });
+      expect(signal?.aborted).toBe(true);
+      expect(reads).toHaveBeenCalledTimes(1);
+      const failed = probe.result.current[0];
+      expect(failed?.status === 'failed' && failed.failure.reason).toBe('timeout');
+      expect(failed?.status === 'failed' && failed.failure.outcomeUnknown).toBe(true);
+      await promise;
+    } finally {
+      vi.useRealTimers();
+      vi.mocked(useAuthMe).mockImplementation(
+        () => ({ data: undefined }) as unknown as ReturnType<typeof useAuthMe>,
+      );
+    }
+  });
+
+  it('fails fast instead of pausing when the browser reports offline', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const post = vi.fn(() => HttpResponse.json(msg(2), { status: 201 }));
+    server.use(http.post(`*/api/channels/${CHANNEL}/messages`, post));
+    renderWithApi(createElement(SendProbe), { queryClient });
+    const probe = pendingSendsProbe();
+
+    // A real browser fires the `offline` event (e.g. on DevTools offline), so React Query's
+    // onlineManager goes offline and would pause a default mutation before its mutationFn —
+    // and its offline check, timeout and abort handle — ever ran (UL-193).
+    onlineManager.setOnline(false);
+    Object.defineProperty(window.navigator, 'onLine', {
+      value: false,
+      configurable: true,
+      writable: true,
+    });
+
+    let promise: Promise<unknown> | undefined;
+    try {
+      promise = send
+        ?.mutateAsync({
+          channelId: CHANNEL,
+          data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+        })
+        .catch(() => undefined);
+
+      await waitFor(() => {
+        expect(probe.result.current).toHaveLength(1);
+        expect(probe.result.current[0]?.status).toBe('failed');
+      });
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+      Object.defineProperty(window.navigator, 'onLine', {
+        value: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+    await promise;
+  });
+
+  it('keeps the outgoing row when an own POST falls below the boundary and the reset fails', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    // The newest page starts at seq 51; the pending send committed as seq 25, below the window.
+    queryClient.setQueryData(queryKey(), {
+      pages: [
+        { messages: [msg(51), msg(52)], hasMore: true },
+        { messages: [msg(1)], hasMore: true, offset: -50 },
+      ],
+      pageParams: [null, { beforeSeq: '51', endOffset: 0 }],
+    });
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(25).clientMsgId,
+        body: 'below',
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json(msg(25), { status: 201 }),
+      ),
+      http.get(`*/api/channels/${CHANNEL}/messages`, () => HttpResponse.error()),
+    );
+    const probe = pendingSendsProbe();
+    renderWithApi(createElement(SendProbe), { queryClient });
+
+    await send
+      ?.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: msg(25).clientMsgId, body: 'below' },
+      })
+      .catch(() => undefined);
+
+    await waitFor(() => {
+      expect(queryClient.getQueryData(queryKey())).toBeUndefined();
+    });
+    expect(probe.result.current).toHaveLength(1);
+  });
+
+  it('confirms an own POST below the boundary after the reset loads the canonical message', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), {
+      pages: [
+        { messages: [msg(51), msg(52)], hasMore: true },
+        { messages: [msg(1)], hasMore: true, offset: -50 },
+      ],
+      pageParams: [null, { beforeSeq: '51', endOffset: 0 }],
+    });
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(25).clientMsgId,
+        body: 'below',
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json(msg(25), { status: 201 }),
+      ),
+      http.get(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json({ messages: [msg(25), msg(51), msg(52)], hasMore: false }),
+      ),
+    );
+    const probe = pendingSendsProbe();
+    renderWithApi(createElement(CombinedSendProbe), { queryClient });
+
+    await send?.mutateAsync({
+      channelId: CHANNEL,
+      data: { clientMsgId: msg(25).clientMsgId, body: 'below' },
+    });
+
+    await waitFor(() => {
+      expect(probe.result.current).toHaveLength(0);
+    });
+    const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+    expect(data?.pages[0]?.messages.map((message) => message.seq)).toContain('25');
+  });
+
+  it('keeps the outgoing row when a POST answer arrives in history view and the reset fails', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), {
+      pages: [{ messages: [msg(1)], hasMore: true, offset: -100 }],
+      pageParams: [{ beforeSeq: '51', endOffset: -100 }],
+    });
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(2).clientMsgId,
+        body: 'history',
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json(msg(2), { status: 201 }),
+      ),
+      http.get(`*/api/channels/${CHANNEL}/messages`, () => HttpResponse.error()),
+    );
+    const probe = pendingSendsProbe();
+    renderWithApi(createElement(CombinedSendProbe), { queryClient });
+
+    await send
+      ?.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: msg(2).clientMsgId, body: 'history' },
+      })
+      .catch(() => undefined);
+
+    await waitFor(() => {
+      expect(queryClient.getQueryState(queryKey())?.status).toBe('error');
+    });
+    expect(probe.result.current).toHaveLength(1);
+  });
+
+  it('confirms from the exact own copy, not a foreign cached message with the same clientMsgId', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    // A full newest page where someone else's message at the edge reused our pending key.
+    const reusedKey = msg(1).clientMsgId;
+    const foreignAtEdge = msg(CHANNEL_MESSAGES_LIMIT + 2, {
+      authorId: OTHER_AUTHOR,
+      clientMsgId: reusedKey,
+    });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({
+        messages: [
+          ...Array.from({ length: CHANNEL_MESSAGES_LIMIT }, (_, index) => msg(index + 2)),
+          foreignAtEdge,
+        ],
+        hasMore: false,
+      }),
+    );
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: reusedKey,
+        body: 'own',
+        createdAt: 1,
+        status: 'pending',
+      });
+    });
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () =>
+        HttpResponse.json(msg(1, { clientMsgId: reusedKey }), { status: 201 }),
+      ),
+    );
+    const probe = pendingSendsProbe();
+    renderWithApi(createElement(SendProbe), { queryClient });
+
+    await send?.mutateAsync({
+      channelId: CHANNEL,
+      data: { clientMsgId: reusedKey, body: 'own' },
+    });
+
+    // The own canonical is kept on the full page (not trimmed), so the row confirms from the
+    // exact own copy, never from the foreign message under the same key (UL-193).
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(
+      page?.messages.some((message) => message.id === msg(1).id && message.authorId === AUTHOR),
+    ).toBe(true);
+    expect(probe.result.current).toHaveLength(0);
+  });
+});
+
+describe('removeOutgoingMessage', () => {
+  function failedRow(failure: Parameters<typeof failPendingChannelSend>[2]) {
+    act(() => {
+      addPendingChannelSend(CHANNEL, {
+        clientMsgId: msg(2).clientMsgId,
+        body: 'hello',
+        createdAt: 1,
+        status: 'pending',
+      });
+      failPendingChannelSend(CHANNEL, msg(2).clientMsgId, failure);
+    });
+  }
+
+  it('deletes a send that certainly did not go through without reading the feed again', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    failedRow({ retryable: true, reason: 'offline' });
+    const probe = pendingSendsProbe();
+    expect(probe.result.current[0]?.status).toBe('failed');
+
+    act(() => {
+      removeOutgoingMessage(queryClient, CHANNEL, msg(2).clientMsgId);
+    });
+
+    expect(probe.result.current).toHaveLength(0);
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it('hides a send with an unknown outcome and reads the newest page again', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    failedRow({ retryable: true, reason: 'timeout', outcomeUnknown: true });
+    const probe = pendingSendsProbe();
+
+    act(() => {
+      removeOutgoingMessage(queryClient, CHANNEL, msg(2).clientMsgId);
+    });
+
+    expect(probe.result.current).toHaveLength(0);
+    await waitFor(() => {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKey() });
     });
   });
 });
@@ -628,7 +1628,7 @@ describe('useEditMessage', () => {
       // The edit cancels this read.
       .catch(() => undefined);
     await readStarted;
-    applyMessageNewEvent(queryClient, CHANNEL, { message: msg(3) });
+    applyMessageNewEvent(queryClient, CHANNEL, { message: msg(3) }, AUTHOR);
 
     await act(async () => {
       await edit?.mutateAsync({
@@ -685,7 +1685,7 @@ describe('subscribeToChannelMessages', () => {
     queryClient.setQueryData(queryKey(), feedData({ messages: [], hasMore: false }));
     const { socket, fire, listenerCount } = fakeSocket();
 
-    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket);
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
     fire({ message: msg(1) });
     unsubscribe();
     fire({ message: msg(2) });
@@ -702,7 +1702,7 @@ describe('subscribeToChannelMessages', () => {
     expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(false);
     const { socket } = fakeSocket();
 
-    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket);
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
 
     await waitFor(() => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
@@ -714,7 +1714,7 @@ describe('subscribeToChannelMessages', () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
     const { socket, emit } = fakeSocket();
-    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket);
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
     // Subscribing reads the page again (see the next test); start from a valid page.
     queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
 

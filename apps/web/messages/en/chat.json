@@ -13,7 +13,32 @@
     "newMessages": "New messages",
     "messageActions": "Message actions",
     "editAction": "Edit",
-    "edited": "edited"
+    "edited": "edited",
+    "sendStatus": "Send status",
+    "sending": "Sending…",
+    "notSent": "Not sent: {reason}",
+    "retryWontHelp": "Retrying won't help.",
+    "dismiss": "Delete",
+    "hide": "Hide",
+    "retryLoad": "Retry loading messages",
+    "announce": {
+      "sent": "Message sent.",
+      "sending": "Sending message…",
+      "failedRetryable": "Message not sent: {reason}. Press Retry to try again.",
+      "failedFinal": "Message not sent: {reason}. Retrying won't help."
+    },
+    "failure": {
+      "unknown": "something went wrong",
+      "offline": "you are offline",
+      "network": "no connection to the server",
+      "timeout": "the server didn't answer in time",
+      "unavailable": "the server is unavailable right now",
+      "notFound": "the channel was not found",
+      "keyReused": "this message key was already used in another channel",
+      "tooLarge": "the message is too large",
+      "rejected": "the server rejected the message",
+      "invalidResponse": "the server sent an unexpected response"
+    }
   },
   "composer": {
     "form": "Send a message",
