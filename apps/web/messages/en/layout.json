@@ -20,6 +20,7 @@
       "label": "User menu {name}",
       "profile": "Profile settings",
       "devices": "Devices",
+      "linkedAccounts": "Linked accounts",
       "signOut": "Sign out"
     }
   },

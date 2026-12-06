@@ -15,6 +15,8 @@ function msg(seq: number): MessageResponse {
     createdAt: '2026-11-18T12:00:00.000Z',
     version: 1,
     editedAt: null,
+    deletedAt: null,
+    deletedByModerator: false,
   };
 }
 

@@ -24,6 +24,8 @@ const message = {
   createdAt: '2026-11-16T10:00:00.000Z',
   version: 1,
   editedAt: null,
+  deletedAt: null,
+  deletedByModerator: false,
 };
 
 describe('MessageNewEvent', () => {

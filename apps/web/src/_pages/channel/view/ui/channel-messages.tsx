@@ -1,28 +1,65 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Pencil } from 'lucide-react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { ArrowDown, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
-import { MessageRow } from '@/entities/message';
-import { useWorkspaceMembers } from '@/entities/workspace';
-import { hasApiStatus, useAuthMe } from '@/shared/api';
+import type { MessageResponse } from '@app/contracts';
+import { MessageRow, type MessageRowAction } from '@/entities/message';
+import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
+import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Skeleton, Spinner, Typography } from '@/shared/ui';
 import { useMessageEditing } from '../model/message-editing';
 import {
+  buildFeedRows,
+  type FeedRow,
+  keyOf,
+  removeOutgoingMessage,
   returnToLatestMessages,
+  type SendAnnouncement,
   useChannelMessages,
   useLiveChannelMessages,
+  useSendMessage,
 } from '../model/messages';
+import {
+  dropOutgoingHistory,
+  nextOutgoingHistory,
+  type OutgoingHistory,
+} from '../model/outgoing-messages';
+import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
+import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
   channelId: string;
   /**
-   * Changes each time this user sends a message from the composer: the feed then follows to the
-   * newest end even if the user had scrolled up, so the sender lands on what they just posted.
+   * Changes each time this user submits a message from the composer: the feed then follows to the
+   * newest end even if the user had scrolled up, so the sender lands on their optimistic row.
    */
-  sentCount?: number;
+  sendCount?: number;
+  /**
+   * Moves focus to the composer. Called after Retry or Hide/Delete of a failed row, whose buttons
+   * disappear with the click, so keyboard focus is not dropped to the document body. Returns
+   * whether it could (the composer may be disabled or not mounted); otherwise the feed takes focus.
+   */
+  onFocusComposer?: () => boolean;
+  /** An archived channel is read-only: its messages offer no Edit or Delete. */
+  isArchived?: boolean;
+  /**
+   * The api's `canManageChannel` for a `PUBLIC` or `PRIVATE` channel: whoever may manage it (channel,
+   * project or workspace admin, ADR-0002 §5) may also delete other people's messages (UL-478).
+   */
+  canManageChannel?: boolean;
+  /** A `DM` or `GROUP`: no channel admins, so a workspace OWNER/ADMIN taking part moderates it. */
+  isConversation?: boolean;
 }
 
 /** How close to the end (px) still counts as "reading the newest messages". */
@@ -56,20 +93,77 @@ function readPosition(scroller: HTMLElement, channelId: string): ReadingPosition
   return undefined;
 }
 
-/** The virtualized feed of the open channel, oldest first, with author and time. */
-export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: ChannelMessagesProps) {
+function failureText(
+  t: ReturnType<typeof useTranslations<'chat.feed'>>,
+  errorText: ReturnType<typeof useApiErrorText>,
+  failure: Extract<FeedRow, { status: 'failed' }>['failure'],
+): string {
+  // The HTTP status stays out of the text: it means nothing to the reader.
+  return failure.code
+    ? errorText({ code: failure.code, params: failure.params, message: failure.message })
+    : t(`failure.${failure.reason}`);
+}
+
+/** DOM id of a failed row's status caption, referenced by its buttons. */
+function failureCaptionId(row: Extract<FeedRow, { status: 'failed' }>): string {
+  return `outgoing-failure-${keyOf(row.clientMsgId)}`;
+}
+
+function announcementText(
+  t: ReturnType<typeof useTranslations<'chat.feed'>>,
+  errorText: ReturnType<typeof useApiErrorText>,
+  announcement: SendAnnouncement,
+): string {
+  if (announcement.kind !== 'failed') return t(`announce.${announcement.kind}`);
+  const reason = failureText(t, errorText, announcement.failure);
+  return announcement.failure.retryable
+    ? t('announce.failedRetryable', { reason })
+    : t('announce.failedFinal', { reason });
+}
+
+const EMPTY_MESSAGES: readonly never[] = [];
+
+/** The virtualized feed of the open channel, oldest first, with outgoing rows at the end. */
+export function ChannelMessages({
+  workspaceSlug,
+  channelId,
+  sendCount = 0,
+  onFocusComposer,
+  isArchived = false,
+  canManageChannel = false,
+  isConversation = false,
+}: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
+  const errorText = useApiErrorText();
   const queryClient = useQueryClient();
-  const messages = useChannelMessages(channelId);
-  useLiveChannelMessages(channelId);
-  const members = useWorkspaceMembers(workspaceSlug);
   const me = useAuthMe();
+  const currentUserId = me.data?.id;
+  const messages = useChannelMessages(channelId, currentUserId);
+  useLiveChannelMessages(channelId, currentUserId);
+  const send = useSendMessage();
+  const pendingSends = usePendingChannelSends(channelId);
+  const members = useWorkspaceMembers(workspaceSlug);
+  // Who may delete other people's messages (UL-478, ADR-0002 §7): the channel's managers, or in a
+  // DM or group a workspace OWNER/ADMIN. The server decides; this only offers the action.
+  const workspaceRole = useWorkspace(workspaceSlug).data?.role;
+  const canModerate = isConversation
+    ? workspaceRole === 'OWNER' || workspaceRole === 'ADMIN'
+    : canManageChannel;
   // The inline edit lives here, not in the editor: the virtual list unmounts rows scrolled out of
   // view and the feed may pass through its error state, and neither may lose the draft or the
   // outcome of a save. Switching channels leaves the draft behind.
   const editing = useMessageEditing(channelId);
   const editingId = editing.draft?.messageId;
+  const { close: closeEditor } = editing;
+  const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
+  // The feed is not remounted on a channel switch: a delete chosen in the previous channel must not
+  // stay open here (its DELETE would go to this channel with the other channel's message id).
+  const [deletingIn, setDeletingIn] = useState(channelId);
+  if (deletingIn !== channelId) {
+    setDeletingIn(channelId);
+    setDeletingMessage(null);
+  }
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const readingPositionRef = useRef<ReadingPosition | undefined>(undefined);
@@ -85,9 +179,93 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
     hasApiStatus(messages.error, 404);
   const hasFeedError = messages.isLoadingError || accessDenied;
   const viewingHistory = messages.data?.isViewingHistory ?? false;
-  const newestId = viewingHistory ? undefined : messages.data?.messages.at(-1)?.id;
+  const confirmed = messages.data?.messages ?? EMPTY_MESSAGES;
+  const newestId = viewingHistory ? undefined : confirmed.at(-1)?.id;
+  // Confirmed messages merged with this client's outgoing rows; the newest end of the list.
+  const rows = useMemo(
+    () => buildFeedRows(confirmed, pendingSends, currentUserId),
+    [confirmed, pendingSends, currentUserId],
+  );
   // Moving the first index back by the number of prepended rows keeps the reading position.
   const firstItemIndex = INITIAL_ITEM_INDEX + (messages.data?.offset ?? 0);
+
+  // One stable actions array for every confirmed row: the memoized MessageRow skips re-renders
+  // only while its props keep their identity, and `onSelect` receives the row's own message id
+  // from the row context, resolved to the full cached message (with its version) at click time,
+  // so nothing goes stale. The refs always point at the latest render's values.
+  const startEditRef = useRef(editing.start);
+  startEditRef.current = editing.start;
+  const confirmedRef = useRef(confirmed);
+  confirmedRef.current = confirmed;
+  const messageActions = useMemo<MessageRowAction[]>(
+    () => [
+      {
+        id: 'edit',
+        label: t('editAction'),
+        icon: <Pencil className="size-3.5 text-fg-muted" />,
+        visible: ({ isOwnMessage, message }) =>
+          isOwnMessage && message.deletedAt == null && !isArchived,
+        // One draft at a time: another message's unsaved text is never replaced.
+        disabled: editingId !== undefined,
+        onSelect: ({ message }) => {
+          const full = confirmedRef.current.find((item) => item.id === message.id);
+          if (full) startEditRef.current(full);
+        },
+      },
+      {
+        id: 'delete',
+        label: t('deleteAction'),
+        icon: <Trash2 className="size-3.5" />,
+        danger: true,
+        visible: ({ isOwnMessage, message }) =>
+          (isOwnMessage || canModerate) && message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          const full = confirmedRef.current.find((item) => item.id === message.id);
+          if (full) setDeletingMessage(full);
+        },
+      },
+    ],
+    [t, editingId, isArchived, canModerate],
+  );
+  const editedBadge = useMemo(
+    () => (
+      <Typography as="span" size="caption" color="text-muted">
+        {t('edited')}
+      </Typography>
+    ),
+    [t],
+  );
+
+  // Screen-reader announcements derived from outgoing changes, so a late failure after delivery
+  // is never announced and a confirmed failed row is announced as sent. The tracked history is
+  // scoped to the current channel and survives a transient disappearance from the backup store
+  // until the canonical message is confirmed or the row is explicitly dropped by the user.
+  const outgoingHistoryRef = useRef<OutgoingHistory>({ prev: [], missing: new Set() });
+  const announcementChannelRef = useRef(channelId);
+  const [announcement, setAnnouncement] = useState<{
+    value: SendAnnouncement | null;
+    id: number;
+    channelId: string;
+  }>({ value: null, id: 0, channelId });
+  useEffect(() => {
+    // Switching channels starts a fresh outgoing history and clears stale announcements:
+    // A → B → A must not replay the old channel's status. Seed the history with the current
+    // pending rows so existing failed/pending rows do not look like new events.
+    if (announcementChannelRef.current !== channelId) {
+      announcementChannelRef.current = channelId;
+      outgoingHistoryRef.current = { prev: pendingSends, missing: new Set() };
+      setAnnouncement({ value: null, id: 0, channelId });
+    }
+    const { next, announcement: nextAnnouncement } = nextOutgoingHistory(
+      outgoingHistoryRef.current,
+      pendingSends,
+      confirmed,
+    );
+    if (nextAnnouncement) {
+      setAnnouncement((current) => ({ value: nextAnnouncement, id: current.id + 1, channelId }));
+    }
+    outgoingHistoryRef.current = next;
+  }, [pendingSends, confirmed, channelId]);
 
   const loadOlder = useCallback(() => {
     if (!hasNextPage || isFetching) return;
@@ -116,7 +294,6 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   const previousOldestRef = useRef<{ channelId: string; seq: string | undefined } | undefined>(
     undefined,
   );
-  const rows = messages.data?.messages;
   useLayoutEffect(() => {
     // Both refs outlive a channel switch (only the list is keyed by channel): a position or an
     // oldest seq recorded in another channel is never compared with or applied to this one.
@@ -152,7 +329,9 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
           row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
         if (Math.abs(drift) > 1) scroller.scrollTop += drift;
       } else if (attempts === 1) {
-        const index = rows?.findIndex((message) => message.seq === anchor.seq) ?? -1;
+        const index = rows.findIndex(
+          (feedRow) => feedRow.status === 'confirmed' && feedRow.message.seq === anchor.seq,
+        );
         if (index >= 0)
           listRef.current?.scrollToIndex({ index, align: 'start', offset: -anchor.top });
       }
@@ -170,7 +349,7 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   // Whether the reader was at the newest end before the latest change. Updated on scroll, so it
   // describes the position the user chose, not the one a new message pushed the content to.
   const atBottomRef = useRef(true);
-  const seenSentCountRef = useRef(sentCount);
+  const seenSendCountRef = useRef(sendCount);
   const seenNewestRef = useRef<string | undefined>(undefined);
   // The channel whose newest messages arrived while the reader was further up. Keyed by channel,
   // so switching channels never carries the button over.
@@ -181,10 +360,25 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
   const [fitsIn, setFitsIn] = useState<string | null>(null);
   const fitsViewport = fitsIn === channelId;
 
+  // The edited message was deleted elsewhere and the feed now shows its tombstone (a refetch, a
+  // focus, a reconnect): there is nothing left to save, so the editor closes.
+  const editedDeleted =
+    editingId !== undefined &&
+    confirmed.some((message) => message.id === editingId && message.deletedAt !== null);
+  useEffect(() => {
+    if (editedDeleted) closeEditor();
+  }, [editedDeleted, closeEditor]);
+
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
   );
+  const ownName = me.data?.name ?? t('unknownAuthor');
+
+  // The clicked row button is about to disappear (the row turns pending or leaves the feed).
+  const focusComposer = () => {
+    if (!onFocusComposer?.()) scrollerRef.current?.focus();
+  };
 
   const scrollToNewest = () => {
     listRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
@@ -197,15 +391,20 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
     seenNewestRef.current = undefined;
   }, [channelId, hasFeedError, messages.isPending]);
 
-  // A new newest message (live, or one's own) follows the reader only while they are at the end,
-  // or when they have just sent it (also once the page is full: 50 rows stay 50). Someone reading
-  // older messages keeps their place and gets a "new messages" button instead. A background
-  // refetch with nothing new changes nothing.
+  // A new newest row (live, or one's own optimistic row) follows the reader only while they are
+  // at the end, or when they have just sent it (also once the page is full: 50 rows stay 50).
+  // Someone reading older messages keeps their place and gets a "new messages" button instead.
+  // A background refetch with nothing new changes nothing.
   useEffect(() => {
-    const justSent = seenSentCountRef.current !== sentCount;
-    seenSentCountRef.current = sentCount;
+    const justSent = seenSendCountRef.current !== sendCount;
+    seenSendCountRef.current = sendCount;
     const previousNewest = seenNewestRef.current;
     seenNewestRef.current = newestId;
+    // A send follows to the new row even when no confirmed message exists yet.
+    if (justSent && newestId === undefined) {
+      scrollToNewest();
+      return;
+    }
     // Virtuoso positions the first page itself after measuring the initial rows.
     if (newestId === undefined || previousNewest === undefined) return;
     if (atBottomRef.current || justSent) {
@@ -213,10 +412,128 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
     } else {
       setUnseenIn(channelId);
     }
-  }, [channelId, newestId, sentCount]);
+  }, [channelId, newestId, sendCount]);
 
-  if (messages.isPending) {
+  const renderFeedRow = (row: FeedRow) => {
+    if (row.status === 'confirmed') {
+      const message = row.message;
+      return editingId === message.id ? (
+        <div className="px-3 py-2">
+          <MessageEditor editing={editing} />
+        </div>
+      ) : (
+        <MessageRow
+          message={message}
+          tabIndex={-1}
+          className="focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
+          authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
+          isOwnMessage={message.authorId === me.data?.id}
+          actions={messageActions}
+          timeAccessories={
+            message.deletedAt === null && message.editedAt !== null ? editedBadge : null
+          }
+        />
+      );
+    }
+
+    const message = {
+      id: row.key,
+      body: row.body,
+      createdAt: new Date(row.createdAt).toISOString(),
+    };
+
+    if (row.status === 'pending') {
+      return (
+        <MessageRow
+          message={message}
+          authorName={ownName}
+          isOwnMessage
+          timeAccessories={
+            <Typography as="span" size="caption" color="text-muted">
+              {t('sending')}
+            </Typography>
+          }
+        />
+      );
+    }
+
+    const reason = failureText(t, errorText, row.failure);
+    // The live region below announces the failure once; the caption is not a second live source
+    // (a row re-mounted by the virtual list would announce it again) and describes the buttons.
+    const captionId = failureCaptionId(row);
     return (
+      <MessageRow
+        message={message}
+        authorName={ownName}
+        isOwnMessage
+        timeAccessories={
+          <Typography as="span" size="caption" color="danger" id={captionId}>
+            {t('notSent', { reason })}
+          </Typography>
+        }
+      >
+        <div className="flex items-center gap-2">
+          {row.failure.retryable ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="s"
+              aria-describedby={captionId}
+              onClick={() => {
+                // Flips the row to pending synchronously: a double click starts one request.
+                if (!retryPendingChannelSend(channelId, row.clientMsgId)) return;
+                send.mutate({ channelId, data: { clientMsgId: row.clientMsgId, body: row.body } });
+                focusComposer();
+              }}
+            >
+              {tCommon('retry')}
+            </Button>
+          ) : (
+            <Typography as="span" size="caption" color="text-muted">
+              {t('retryWontHelp')}
+            </Typography>
+          )}
+          <Button
+            type="button"
+            variant="subtle"
+            size="s"
+            aria-describedby={captionId}
+            onClick={() => {
+              removeOutgoingMessage(queryClient, channelId, row.clientMsgId);
+              outgoingHistoryRef.current = dropOutgoingHistory(
+                outgoingHistoryRef.current,
+                row.clientMsgId,
+              );
+              focusComposer();
+            }}
+          >
+            {/* The server may have stored a send whose answer was lost: only hide that row. */}
+            {t(row.failure.outcomeUnknown ? 'hide' : 'dismiss')}
+          </Button>
+        </div>
+      </MessageRow>
+    );
+  };
+
+  // One live source for send status, rendered in every branch at the same tree position: the first
+  // send into an empty channel switches branches and must still be announced.
+  const statusRegion = (
+    <p role="status" aria-label={t('sendStatus')} className="sr-only">
+      {announcement.value && announcement.channelId === channelId ? (
+        <span key={announcement.id}>{announcementText(t, errorText, announcement.value)}</span>
+      ) : null}
+    </p>
+  );
+
+  const withStatus = (feed: ReactNode) => (
+    <>
+      {statusRegion}
+      {feed}
+    </>
+  );
+
+  if (messages.isPending && rows.length === 0) {
+    return withStatus(
       <div
         role="status"
         aria-label={t('loading')}
@@ -225,12 +542,12 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
         <Skeleton className="h-14 w-2/3" />
         <Skeleton className="h-14 w-4/5" />
         <Skeleton className="h-14 w-1/2" />
-      </div>
+      </div>,
     );
   }
 
-  if (!messages.data || accessDenied) {
-    return (
+  if (accessDenied || (!messages.data && rows.length === 0)) {
+    return withStatus(
       <div className="flex min-h-0 flex-1 flex-col items-start justify-center gap-3">
         <Typography color="text-secondary">{t('loadFailed')}</Typography>
         <Button
@@ -241,32 +558,34 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
         >
           {tCommon('retry')}
         </Button>
-      </div>
+      </div>,
     );
   }
 
-  if (messages.data.messages.length === 0) {
-    return (
+  if (rows.length === 0) {
+    return withStatus(
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 text-center">
         <Typography weight="700">{t('emptyTitle')}</Typography>
         <Typography color="text-secondary">{t('emptyHint')}</Typography>
-      </div>
+      </div>,
     );
   }
 
-  return (
+  return withStatus(
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Virtuoso
-        key={channelId}
+        // A reset to the latest page (a history-mode submit, "back to latest") is a fresh list:
+        // it mounts at the newest end instead of keeping a scroll window that no longer exists.
+        key={`${channelId}:${String(messages.isPending)}`}
         ref={listRef}
         scrollerRef={setScroller}
         role="log"
         aria-label={t('label')}
         className="min-h-0 flex-1 scroll-py-2 focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
-        data={messages.data.messages}
+        data={rows}
         firstItemIndex={firstItemIndex}
         initialTopMostItemIndex={{ index: 'LAST', align: 'end' }}
-        computeItemKey={(_, message) => message.id}
+        computeItemKey={(_, row) => row.key}
         increaseViewportBy={{ top: 200, bottom: 200 }}
         totalListHeightChanged={(height) => {
           const viewport = scrollerRef.current?.clientHeight ?? 0;
@@ -297,46 +616,9 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
             deferredOlderChannelRef.current = undefined;
           }
         }}
-        itemContent={(_, message) => (
-          <div className="py-0.5">
-            {editingId === message.id ? (
-              <div className="px-3 py-2">
-                <MessageEditor editing={editing} />
-              </div>
-            ) : (
-              <MessageRow
-                message={message}
-                tabIndex={-1}
-                className="focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
-                authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
-                isOwnMessage={message.authorId === me.data?.id}
-                actions={[
-                  {
-                    id: 'edit',
-                    label: t('editAction'),
-                    icon: <Pencil className="size-3.5 text-fg-muted" />,
-                    visible: ({ isOwnMessage }) => isOwnMessage,
-                    // One draft at a time: another message's unsaved text is never replaced.
-                    disabled: editingId !== undefined,
-                    onSelect: () => {
-                      editing.start(message);
-                    },
-                  },
-                ]}
-                timeAccessories={
-                  message.editedAt !== null ? (
-                    <Typography as="span" size="caption" color="text-muted">
-                      {t('edited')}
-                    </Typography>
-                  ) : null
-                }
-              />
-            )}
-          </div>
-        )}
+        itemContent={(_, row) => <div className="py-0.5">{renderFeedRow(row)}</div>}
       />
-      {editingId !== undefined &&
-      !messages.data.messages.some((message) => message.id === editingId) ? (
+      {editingId !== undefined && !confirmed.some((message) => message.id === editingId) ? (
         // The edited message left the loaded pages: the draft stays editable below the feed.
         <div className="border-t border-line px-3 py-2">
           <MessageEditor editing={editing} />
@@ -379,6 +661,23 @@ export function ChannelMessages({ workspaceSlug, channelId, sentCount = 0 }: Cha
           {t(viewingHistory ? 'backToLatest' : 'newMessages')}
         </Button>
       ) : null}
-    </div>
+      <MessageDeleteDialog
+        channelId={channelId}
+        message={deletingMessage}
+        foreignAuthorName={
+          deletingMessage && deletingMessage.authorId !== currentUserId
+            ? (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
+            : undefined
+        }
+        onClose={() => {
+          setDeletingMessage(null);
+        }}
+        onDeleted={(deleted) => {
+          if (editingId === deleted.id) {
+            editing.close();
+          }
+        }}
+      />
+    </div>,
   );
 }

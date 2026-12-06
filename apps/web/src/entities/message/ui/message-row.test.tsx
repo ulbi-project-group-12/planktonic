@@ -28,6 +28,15 @@ describe('MessageRow', () => {
     );
   });
 
+  it('does not expose data-message-seq when the message has no seq', () => {
+    const { container } = renderWithIntl(
+      row({ message: { id: message.id, body: message.body, createdAt: message.createdAt } }),
+    );
+
+    const article = container.querySelector('[data-message-id]');
+    expect(article).not.toHaveAttribute('data-message-seq');
+  });
+
   it('renders slots for time marks and blocks below the text', () => {
     renderWithIntl(
       row({
@@ -172,6 +181,27 @@ describe('MessageRow', () => {
     renderWithIntl(row({ actions: [] }));
 
     expect(screen.getByText('Мария Соколова')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Message actions' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [false, 'Message deleted'],
+    [true, 'Message deleted by admin'],
+  ])('labels a tombstone deleted by a moderator (%s) as "%s" (UL-478)', (byModerator, label) => {
+    const actions: MessageRowAction[] = [{ id: 'delete', label: 'Delete', onSelect: vi.fn() }];
+    renderWithIntl(
+      row({
+        message: {
+          ...message,
+          body: '',
+          deletedAt: '2026-11-30T10:05:00.000Z',
+          deletedByModerator: byModerator,
+        },
+        actions,
+      }),
+    );
+
+    expect(screen.getByText(label, { exact: true })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Message actions' })).not.toBeInTheDocument();
   });
 });

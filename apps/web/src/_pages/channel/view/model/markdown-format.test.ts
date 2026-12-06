@@ -189,8 +189,54 @@ describe('applyMarkdownFormat', () => {
     expect(bold.value).toBe('**one****gap****two**');
     expect(bold.unwrapped).toBeUndefined();
     const code = applyMarkdownFormat('`one`gap`two`', 5, 8, 'code');
-    expect(code.value).toBe('`one``gap``two`');
+    expect(code.value).not.toBe('`one`gap`two`');
     expect(code.unwrapped).toBeUndefined();
+  });
+
+  it('merges neighbouring code spans with the selection under one delimiter', () => {
+    const result = applyMarkdownFormat('`one`gap`two`', 5, 8, 'code');
+    expect(result.value).toBe('`onegaptwo`');
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('gap');
+  });
+
+  it('merges a code span that touches only one side of the selection', () => {
+    const left = applyMarkdownFormat('see `one`gap now', 9, 12, 'code');
+    expect(left.value).toBe('see `onegap` now');
+    expect(left.value.slice(left.selectionStart, left.selectionEnd)).toBe('gap');
+    const right = applyMarkdownFormat('see gap`two` now', 4, 7, 'code');
+    expect(right.value).toBe('see `gaptwo` now');
+    expect(right.value.slice(right.selectionStart, right.selectionEnd)).toBe('gap');
+  });
+
+  it('merges neighbouring spans that need a longer delimiter or padding', () => {
+    const result = applyMarkdownFormat('``a`b``gap', 7, 10, 'code');
+    expect(result.value).toBe('``a`bgap``');
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('gap');
+    const padded = applyMarkdownFormat('`` `x` ``gap', 9, 12, 'code');
+    expect(padded.value).toBe('`` `x`gap ``');
+    expect(padded.value.slice(padded.selectionStart, padded.selectionEnd)).toBe('gap');
+  });
+
+  it('ignores literal bold markers inside inline code when unwrapping bold', () => {
+    const result = applyMarkdownFormat('`**` **word**', 7, 11, 'bold');
+    expect(result).toEqual({
+      value: '`**` word',
+      selectionStart: 5,
+      selectionEnd: 9,
+      unwrapped: true,
+    });
+  });
+
+  it('does not unwrap bold markers that are literal text inside inline code', () => {
+    const result = applyMarkdownFormat('`**x**`', 3, 4, 'bold');
+    expect(result.unwrapped).toBeUndefined();
+    expect(result.value).toBe('`****x****`');
+  });
+
+  it('still keeps neighbouring bold spans after a code span with markers', () => {
+    const result = applyMarkdownFormat('`**` **one**gap**two**', 12, 15, 'bold');
+    expect(result.unwrapped).toBeUndefined();
+    expect(result.value).toBe('`**` **one****gap****two**');
   });
 
   it('still unwraps a span that follows a closed one in the same paragraph', () => {
@@ -222,5 +268,24 @@ describe('applyMarkdownFormat', () => {
     expect(result.value).toBe('a x b');
     // One-sided or all-space selections need no pad.
     expect(applyMarkdownFormat(' x', 0, 2, 'code').value).toBe('` x`');
+  });
+
+  it('pads space-edged inline code made of other whitespace too', () => {
+    const wrapped = applyMarkdownFormat('a \t b', 1, 4, 'code');
+    expect(wrapped.value).toBe('a`  \t  `b');
+    expect(wrapped.value.slice(wrapped.selectionStart, wrapped.selectionEnd)).toBe(' \t ');
+    const result = applyMarkdownFormat(
+      wrapped.value,
+      wrapped.selectionStart,
+      wrapped.selectionEnd,
+      'code',
+    );
+    expect(result.value).toBe('a \t b');
+  });
+
+  it('does not pad inline code made only of spaces', () => {
+    const result = applyMarkdownFormat('a   b', 1, 4, 'code');
+    expect(result.value).toBe('a`   `b');
+    expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('   ');
   });
 });

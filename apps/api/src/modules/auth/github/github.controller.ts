@@ -1,0 +1,370 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpException,
+  HttpStatus,
+  Ip,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import {
+  type GithubCompleteRequest,
+  GithubCompleteRequestSchema,
+  type GithubCompleteResponse,
+  GithubCompleteResponseSchema,
+  type GithubLinkCompleteRequest,
+  GithubLinkCompleteRequestSchema,
+  type GithubLinkStartResponse,
+  GithubLinkStartResponseSchema,
+  GithubRateLimitResponseSchema,
+  GithubTicketBadRequestResponseSchema,
+  GithubAccountTakenResponseSchema,
+  HttpErrorResponse,
+  LinkedAccountSchema,
+} from '@app/contracts';
+import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
+import { apiError } from '../../../core/errors/api-error.js';
+import { appPublicUrl, type Env } from '../../../core/config/env.js';
+import { ConfigService } from '@nestjs/config';
+import { navigationLocale, requestLocale } from '../../../core/i18n/request-locale.js';
+import { RequireAccess } from '../../../core/access/access.decorator.js';
+import { Public } from '../decorators/public.decorator.js';
+import { CurrentUser } from '../decorators/current-user.decorator.js';
+import type { AuthenticatedUser } from '../auth.request.js';
+import { refreshCookieValue } from '../session/session.cookie.js';
+import { safeNextPath } from '../email-link/next-path.js';
+import { clearOauthNonceCookie, parseOauthNonceCookie } from './github.secrets.js';
+import { GithubOAuthService } from './github.service.js';
+
+interface HeaderRequest {
+  headers: {
+    'user-agent'?: string;
+    'accept-language'?: string;
+    cookie?: string;
+    host?: string;
+    'x-forwarded-host'?: string;
+  };
+}
+
+interface FlowResponse {
+  setHeader(name: string, value: string | string[]): unknown;
+  redirect(status: number, url: string): unknown;
+}
+
+/** Express may turn repeated query parameters into arrays/objects; OAuth treats them as absent. */
+function singleQueryValue(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+const HOST_HEADER_PATTERN = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+function hostnameOf(host: string): string | undefined {
+  if (!HOST_HEADER_PATTERN.test(host)) return undefined;
+  try {
+    return new URL(`http://${host}`).hostname.toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Converts the contract-shaped 429 of the JSON routes into a `Retry-After` header too, for
+ * clients that do not read the body (same rule as the email-link routes).
+ */
+async function withRetryAfter<T>(response: FlowResponse, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof HttpException && error.getStatus() === 429) {
+      const limit = GithubRateLimitResponseSchema.safeParse(error.getResponse());
+      if (limit.success) response.setHeader('Retry-After', String(limit.data.retryAfterSeconds));
+    }
+    throw error;
+  }
+}
+
+/**
+ * Browser sign-in with GitHub (UL-160). The two GET routes are the redirect chain — the browser
+ * is mid-navigation there, so they answer only redirects, never JSON: failures land on the web
+ * app's pages with the error code in the fragment. The POST routes are ordinary JSON endpoints
+ * the web app calls after reading that fragment.
+ */
+@Controller('auth/github')
+export class GithubController {
+  constructor(
+    private readonly service: GithubOAuthService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  /** Error redirects of the GET chain are absolute, like the service's: the api may be
+   *  reached on its own host in development, where a relative target would strand the browser.
+   *  A validated return address rides along, so "back to sign in" keeps an invitation. */
+  private doneRedirect(code: string, next: string | null = null): string {
+    const query = next ? `?next=${encodeURIComponent(next)}` : '';
+    return `${this.appUrl()}/login/github${query}#error=${code}`;
+  }
+
+  private appUrl(): string {
+    const APP_PUBLIC_URL = this.config.get('APP_PUBLIC_URL', { infer: true });
+    return appPublicUrl({ APP_PUBLIC_URL });
+  }
+
+  /**
+   * The nonce cookie is host-only, so either OAuth entry point must run on the canonical host.
+   * Without a configured public URL (local development) every host is accepted; with one, a
+   * missing Host header is left to the platform/proxy rather than rejected here.
+   */
+  private isCanonicalHost(request: HeaderRequest, ip: string): boolean {
+    // Blank counts as unset: compose passes an unset variable as '' (see appPublicUrl).
+    if (!this.config.get('APP_PUBLIC_URL', { infer: true })?.trim()) return true;
+    const requestHost = this.requestHost(request, ip);
+    if (requestHost === undefined) return true;
+    const requestName = hostnameOf(requestHost);
+    if (requestName === undefined) return false;
+    const canonicalName = new URL(this.appUrl()).hostname.toLowerCase();
+    return requestName === canonicalName;
+  }
+
+  /**
+   * Next.js development rewrites use `changeOrigin`, so the API sees its own loopback Host while
+   * the browser's original host is in `X-Forwarded-Host`. That header is client-controlled on a
+   * direct request, so trust it only for the local rewrite shape: a loopback peer, a loopback API
+   * Host and no trusted-edge mode. Traefik preserves the public Host in production instead.
+   */
+  private requestHost(request: HeaderRequest, ip: string): string | undefined {
+    const host = request.headers.host;
+    if (host === undefined) return undefined;
+    const behindTraefik = this.config.get('API_BEHIND_TRAEFIK', { infer: true }) === 'true';
+    const hostName = hostnameOf(host);
+    const localRewrite =
+      !behindTraefik &&
+      hostName !== undefined &&
+      LOOPBACK_HOSTS.has(hostName) &&
+      LOOPBACK_IPS.has(ip);
+    const forwardedHost = request.headers['x-forwarded-host'];
+    if (localRewrite && forwardedHost !== undefined && !forwardedHost.includes(',')) {
+      return forwardedHost;
+    }
+    return host;
+  }
+
+  @Get()
+  @Public()
+  @ApiOperation({
+    summary: 'Start sign-in with GitHub',
+    description:
+      'Redirects to GitHub authorization with state and PKCE, or to the done page with an error fragment.',
+    operationId: 'Auth_startGithub',
+  })
+  async start(
+    @Query('next') next: string | undefined,
+    @Ip() ip: string,
+    @Req() request: HeaderRequest,
+    @Res() response: FlowResponse,
+  ): Promise<void> {
+    // The flow binds the browser with a host-only cookie and ends on the canonical app host
+    // (the redirect_uri registered at GitHub), so it must also *start* there: a deployment that
+    // serves the app on two hosts would otherwise set the nonce on one host and check it on
+    // the other. A start on any other host is first moved to the canonical one — no state is
+    // spent, no cookie is set — and only that second, same-host pass begins the real flow.
+    const nextValue = singleQueryValue(next);
+    if (!this.isCanonicalHost(request, ip)) {
+      const query = nextValue ? `?next=${encodeURIComponent(nextValue)}` : '';
+      response.redirect(302, `${this.appUrl()}/api/auth/github${query}`);
+      return;
+    }
+    // A plain navigation from the sign-in page: the interface language is in the switcher's
+    // cookie, not in Accept-Language. A new account keeps the language the person chose.
+    const locale = navigationLocale(request.headers.cookie, request.headers['accept-language']);
+    const safeNext = safeNextPath(nextValue);
+    let flow;
+    try {
+      flow = await this.service.startLogin(safeNext, locale, ip);
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === 429) {
+        response.redirect(302, this.doneRedirect('auth.too_many_github_requests', safeNext));
+        return;
+      }
+      // A dead Redis must not end a browser navigation in a JSON error: same treatment as an
+      // unconfigured OAuth — the landing page explains.
+      if (error instanceof HttpException && error.getStatus() === 503) {
+        response.redirect(302, this.doneRedirect('auth.github_unavailable', safeNext));
+        return;
+      }
+      throw error;
+    }
+    if (!flow) {
+      response.redirect(302, this.doneRedirect('auth.github_unavailable', safeNext));
+      return;
+    }
+    response.setHeader('Set-Cookie', flow.nonceCookie);
+    response.redirect(302, flow.authorizeUrl);
+  }
+
+  @Get('callback')
+  @Public()
+  @ApiOperation({
+    summary: 'GitHub OAuth callback',
+    description:
+      'Verifies state and nonce, resolves the identity and redirects to the web app with a one-time ticket (or an error) in the fragment.',
+    operationId: 'Auth_githubCallback',
+  })
+  async callback(
+    @Query('code') code: string | undefined,
+    @Query('state') state: string | undefined,
+    @Query('error') error: string | undefined,
+    @Req() request: HeaderRequest,
+    @Res() response: FlowResponse,
+  ): Promise<void> {
+    const codeValue = singleQueryValue(code);
+    const stateValue = singleQueryValue(state);
+    const errorValue = singleQueryValue(error);
+    const nonce = stateValue
+      ? parseOauthNonceCookie(request.headers.cookie, stateValue)
+      : undefined;
+    const result = await this.service.handleCallback(
+      { code: codeValue, state: stateValue, error: errorValue },
+      nonce,
+    );
+    response.setHeader('Set-Cookie', result.cookies);
+    response.redirect(302, result.redirectUrl);
+  }
+
+  @Post('complete')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Spend the sign-in ticket',
+    description:
+      'The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.',
+    operationId: 'Auth_githubComplete',
+  })
+  @ApiZodResponse(
+    200,
+    'Access token issued, with the stored return address',
+    GithubCompleteResponseSchema,
+  )
+  @ApiZodResponse(
+    400,
+    'Invalid, used or expired ticket, or a body that fails the contract',
+    GithubTicketBadRequestResponseSchema,
+  )
+  @ApiZodResponse(401, 'The account is no longer active', HttpErrorResponse)
+  @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
+  @ApiZodResponse(503, 'Sign-in is unavailable', HttpErrorResponse)
+  complete(
+    @Body({ schema: GithubCompleteRequestSchema }) body: GithubCompleteRequest,
+    @Ip() ip: string,
+    @Req() request: HeaderRequest,
+    @Res({ passthrough: true }) response: FlowResponse,
+  ): Promise<GithubCompleteResponse> {
+    return withRetryAfter(response, async () => {
+      const { accessToken, refreshToken, next, cookieState } = await this.service.completeLogin(
+        body.ticket,
+        request.headers.cookie,
+        request.headers['user-agent'],
+        requestLocale(request.headers['accept-language']),
+        ip,
+      );
+      const secure = process.env.NODE_ENV === 'production';
+      response.setHeader('Set-Cookie', [
+        refreshCookieValue(refreshToken, secure),
+        clearOauthNonceCookie(cookieState, secure),
+      ]);
+      return next ? { accessToken, next } : { accessToken };
+    });
+  }
+
+  @Post('link')
+  @RequireAccess({ kind: 'authenticated' })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Start linking a GitHub account',
+    description:
+      'The signed-in user is sent to GitHub authorization; the settings screen confirms the link afterwards, so a flow one person starts cannot attach a GitHub account to another account.',
+    operationId: 'Auth_startGithubLink',
+  })
+  @ApiZodResponse(200, 'The GitHub authorization address', GithubLinkStartResponseSchema)
+  @ApiZodResponse(400, 'The flow must start on the canonical application host', HttpErrorResponse)
+  @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
+  @ApiZodResponse(503, 'Sign-in with GitHub is unavailable', HttpErrorResponse)
+  async startLink(
+    @CurrentUser() user: AuthenticatedUser,
+    @Ip() ip: string,
+    @Req() request: HeaderRequest,
+    @Res({ passthrough: true }) response: FlowResponse,
+  ): Promise<GithubLinkStartResponse> {
+    // A POST cannot be moved to another host by a browser navigation in the same way the GET
+    // flow can. Refuse before any state is written or nonce cookie is set: a link started on
+    // the wrong host would otherwise become impossible to complete on the canonical callback.
+    if (!this.isCanonicalHost(request, ip)) {
+      throw apiError(400, 'request.invalid', {
+        message: 'GitHub linking must start on the canonical application host',
+      });
+    }
+    return withRetryAfter(response, async () => {
+      const flow = await this.service.startLink(
+        user.id,
+        requestLocale(request.headers['accept-language']),
+        ip,
+      );
+      if (!flow) {
+        throw apiError(503, 'service.unavailable', {
+          message: 'Sign-in with GitHub is unavailable',
+        });
+      }
+      response.setHeader('Set-Cookie', flow.nonceCookie);
+      return { authorizeUrl: flow.authorizeUrl };
+    });
+  }
+
+  @Post('link/complete')
+  @RequireAccess({ kind: 'authenticated' })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Confirm linking a GitHub account',
+    description: 'Spends the link ticket of the settings redirect fragment.',
+    operationId: 'Auth_completeGithubLink',
+  })
+  @ApiZodResponse(200, 'The account is linked', LinkedAccountSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid, used or expired ticket, or a body that fails the contract',
+    GithubTicketBadRequestResponseSchema,
+  )
+  @ApiZodResponse(
+    409,
+    'This GitHub account belongs to another user',
+    GithubAccountTakenResponseSchema,
+  )
+  @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
+  @ApiZodResponse(503, 'GitHub linking is unavailable', HttpErrorResponse)
+  completeLink(
+    @Body({ schema: GithubLinkCompleteRequestSchema }) body: GithubLinkCompleteRequest,
+    @CurrentUser() user: AuthenticatedUser,
+    @Ip() ip: string,
+    @Req() request: HeaderRequest,
+    @Res({ passthrough: true }) response: FlowResponse,
+  ) {
+    return withRetryAfter(response, async () => {
+      const linked = await this.service.completeLink(
+        body.ticket,
+        user.id,
+        request.headers.cookie,
+        ip,
+      );
+      const secure = process.env.NODE_ENV === 'production';
+      response.setHeader('Set-Cookie', clearOauthNonceCookie(linked.cookieState, secure));
+      return linked.account;
+    });
+  }
+}

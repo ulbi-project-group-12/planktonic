@@ -16,12 +16,15 @@ model User {
   /// UL-451 until its next sign-in fills it.
   locale          String?
 
-  messages               Message[]
+  messages               Message[]         @relation("MessageAuthor")
+  deletedMessages        Message[]         @relation("MessageDeletedBy")
   tasks                  Task[]
   workspaceMemberships   WorkspaceMember[]
   createdInvites         Invite[]
   projectMemberships     ProjectMember[]
   sessions               Session[]
+  externalAccounts       ExternalAccount[]
+  externalAccountTombstones ExternalAccountTombstone[]
   signInLinks            SignInLink[]
   emailVerifications     EmailVerification[]
   createdChannels        Channel[]

@@ -15,6 +15,7 @@ import { RegisterRepository } from '../../src/modules/auth/register/register.rep
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { EmailLinkRepository } from '../../src/modules/auth/email-link/email-link.repository.js';
 import { EmailVerificationRepository } from '../../src/modules/auth/email-verification/email-verification.repository.js';
+import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const refreshSecret = 'test-only-refresh-token-signing-secret';
@@ -54,6 +55,8 @@ beforeAll(async () => {
     .overrideProvider(RegisterRepository)
     .useValue({})
     .overrideProvider(AuthRepository)
+    .useValue({})
+    .overrideProvider(GithubOAuthRepository)
     .useValue({})
     .compile();
   app = configureApp(moduleRef.createNestApplication({ logger: false }));

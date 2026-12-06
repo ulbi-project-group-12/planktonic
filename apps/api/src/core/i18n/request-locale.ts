@@ -27,3 +27,24 @@ export function requestLocale(acceptLanguage: string | undefined): Locale {
   }
   return DEFAULT_LOCALE;
 }
+
+/** The web app's language-switcher cookie (`apps/web/src/shared/i18n/config.ts`, path `/`). */
+const INTERFACE_LOCALE_COOKIE = 'locale';
+
+/**
+ * The language of a browser navigation, which (unlike the web's API calls) carries no interface
+ * language in Accept-Language: the switcher's cookie when it names a language we have, the
+ * browser's Accept-Language otherwise. The same order the web app resolves for a visitor.
+ */
+export function navigationLocale(
+  cookieHeader: string | undefined,
+  acceptLanguage: string | undefined,
+): Locale {
+  for (const part of (cookieHeader ?? '').split(';')) {
+    const [name, value] = part.trim().split('=');
+    if (name !== INTERFACE_LOCALE_COOKIE) continue;
+    const match = LOCALES.find((locale) => locale === value?.trim());
+    if (match) return match;
+  }
+  return requestLocale(acceptLanguage);
+}

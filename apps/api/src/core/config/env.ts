@@ -47,6 +47,12 @@ export const envSchema = z.object({
   ),
   JWT_ACCESS_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
   JWT_REFRESH_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
+  // GitHub OAuth sign-in (UL-160): the OAuth app's credentials, server-side only. Both or
+  // neither (checked below); unset disables the endpoints, which then answer that GitHub
+  // sign-in is unavailable. The callback address is derived from APP_PUBLIC_URL, so a deployed
+  // OAuth app must name exactly `<APP_PUBLIC_URL>/api/auth/github/callback`.
+  GITHUB_OAUTH_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  GITHUB_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   // Mail (UL-458, docs/mail.md). The transport that sends letters: `resend` (HTTP API, servers),
   // `smtp` (any SMTP server; Mailpit locally), `log` (writes one line per letter without its body
   // or recipient; development and tests only) or `disabled` (nothing is sent and email sign-in
@@ -167,7 +173,11 @@ const LOCAL_WEB_ORIGIN = 'http://localhost:3000';
 
 /** The origin letters link to, without a trailing slash. */
 export function appPublicUrl(env: Pick<Env, 'APP_PUBLIC_URL'>): string {
-  return (env.APP_PUBLIC_URL ?? LOCAL_WEB_ORIGIN).replace(/\/+$/, '');
+  // `ConfigService.get` falls back to the raw process.env value, so an unset variable passed by
+  // compose as `''` can arrive here even though the schema maps it to unset: blank means unset.
+  const configured = env.APP_PUBLIC_URL?.trim();
+  if (!configured) return LOCAL_WEB_ORIGIN;
+  return configured.replace(/\/+$/, '');
 }
 
 // One shared secret would let a 7-day refresh token pass as an access token and the reverse.
@@ -190,9 +200,30 @@ const mailConfigured = distinctListenerPorts.superRefine((env, context) => {
   }
 });
 
+// A half pair is dead weight that silently disables the flow, so it is a startup error instead.
+// In production an enabled flow also needs the public origin: without it the callback URL and
+// every error redirect would fall back to the development localhost and strand users off the
+// deployed site. Local development keeps the localhost fallback deliberately.
+const githubOAuthPaired = mailConfigured
+  .refine(
+    (env) =>
+      (env.GITHUB_OAUTH_CLIENT_ID === undefined) === (env.GITHUB_OAUTH_CLIENT_SECRET === undefined),
+    {
+      path: ['GITHUB_OAUTH_CLIENT_SECRET'],
+      message: 'is required together with GITHUB_OAUTH_CLIENT_ID',
+    },
+  )
+  .refine(
+    (env) =>
+      env.NODE_ENV !== 'production' ||
+      env.GITHUB_OAUTH_CLIENT_ID === undefined ||
+      env.APP_PUBLIC_URL !== undefined,
+    { path: ['APP_PUBLIC_URL'], message: 'is required for GitHub sign-in in production' },
+  );
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = mailConfigured.safeParse(raw);
+  const result = githubOAuthPaired.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,

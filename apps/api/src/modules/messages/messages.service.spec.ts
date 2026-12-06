@@ -22,6 +22,8 @@ const row: MessageRow = {
   createdAt: new Date('2026-11-16T10:00:00.000Z'),
   editedAt: null,
   version: 1,
+  deletedAt: null,
+  deletedById: null,
 };
 
 const publish = vi.fn();
@@ -29,6 +31,8 @@ const assertCanRead = vi.fn<AccessService['assertCanRead']>();
 const can = vi.fn<AccessService['can']>();
 const canSendMessageFacts = vi.fn<AccessService['canSendMessageFacts']>();
 const canReadChannelFacts = vi.fn<AccessService['canReadChannelFacts']>();
+const canModerateMessageFacts = vi.fn<AccessService['canModerateMessageFacts']>();
+const canDeleteMessageFacts = vi.fn<AccessService['canDeleteMessageFacts']>();
 
 const readableChannel = {
   id: CHANNEL,
@@ -46,6 +50,8 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
   can.mockReset().mockResolvedValue(true);
   canSendMessageFacts.mockReset().mockReturnValue(true);
   canReadChannelFacts.mockReset().mockReturnValue(true);
+  canModerateMessageFacts.mockReset().mockReturnValue(false);
+  canDeleteMessageFacts.mockReset().mockReturnValue(true);
   const moduleRef = await Test.createTestingModule({
     providers: [
       MessagesService,
@@ -56,7 +62,15 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
       { provide: RealtimePublisher, useValue: { publishToChannel: publish } },
       {
         provide: AccessService,
-        useValue: { assertCanRead, can, canSendMessageFacts, canReadChannelFacts, ...access },
+        useValue: {
+          assertCanRead,
+          can,
+          canSendMessageFacts,
+          canReadChannelFacts,
+          canModerateMessageFacts,
+          canDeleteMessageFacts,
+          ...access,
+        },
       },
       MetricsService,
     ],
@@ -90,6 +104,8 @@ describe('MessagesService', () => {
         createdAt: '2026-11-16T10:00:00.000Z',
         version: 1,
         editedAt: null,
+        deletedAt: null,
+        deletedByModerator: false,
       },
       created: true,
     });
@@ -401,6 +417,8 @@ describe('MessagesService', () => {
         createdAt: '2026-11-16T10:00:00.000Z',
         version: 2,
         editedAt: '2026-11-16T12:00:00.000Z',
+        deletedAt: null,
+        deletedByModerator: false,
       });
       expect(update).toHaveBeenCalledWith(
         CHANNEL,
@@ -491,6 +509,148 @@ describe('MessagesService', () => {
       const service = await setup({}, access);
 
       await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('delete', () => {
+    const deletedRow: MessageRow = {
+      ...row,
+      body: '',
+      deletedAt: new Date('2026-11-16T13:00:00.000Z'),
+      deletedById: AUTHOR,
+    };
+
+    it('returns the deleted message tombstone when the repository reports success', async () => {
+      const remove = vi.fn().mockResolvedValue(deletedRow);
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).resolves.toEqual({
+        id: row.id,
+        seq: '7',
+        channelId: CHANNEL,
+        authorId: AUTHOR,
+        clientMsgId: KEY,
+        body: '',
+        createdAt: '2026-11-16T10:00:00.000Z',
+        version: 1,
+        editedAt: null,
+        deletedAt: '2026-11-16T13:00:00.000Z',
+        deletedByModerator: false,
+      });
+      expect(remove).toHaveBeenCalledWith(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        expect.objectContaining({
+          canRead: expect.any(Function) as unknown,
+          canDelete: expect.any(Function) as unknown,
+          canModerate: expect.any(Function) as unknown,
+        }),
+      );
+    });
+
+    it('marks a tombstone deleted by someone other than its author (UL-478)', async () => {
+      const remove = vi.fn().mockResolvedValue({ ...deletedRow, deletedById: OTHER });
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, OTHER)).resolves.toMatchObject({
+        body: '',
+        deletedByModerator: true,
+      });
+    });
+
+    it('reports no moderator for a tombstone from before UL-478 (no deleter stored)', async () => {
+      const remove = vi.fn().mockResolvedValue({ ...deletedRow, deletedById: null });
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).resolves.toMatchObject({
+        deletedByModerator: false,
+      });
+    });
+
+    it('reports no editedAt for a tombstone of an edited message', async () => {
+      const remove = vi.fn().mockResolvedValue({
+        ...deletedRow,
+        version: 3,
+        editedAt: new Date('2026-11-16T12:00:00.000Z'),
+      });
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).resolves.toMatchObject({
+        version: 3,
+        editedAt: null,
+        deletedAt: '2026-11-16T13:00:00.000Z',
+      });
+    });
+
+    it('forwards the in-transaction read and send checks to the access service', async () => {
+      const remove = vi.fn().mockResolvedValue(deletedRow);
+      const service = await setup({ delete: remove });
+
+      await service.delete(CHANNEL, row.id, AUTHOR);
+      const checks = remove.mock.calls[0]?.[3] as {
+        canRead: (facts: unknown) => boolean;
+        canDelete: (facts: unknown) => boolean;
+        canModerate: (facts: unknown) => boolean;
+      };
+      checks.canRead({});
+      checks.canDelete({});
+      checks.canModerate({});
+      expect(canReadChannelFacts).toHaveBeenCalled();
+      expect(canDeleteMessageFacts).toHaveBeenCalled();
+      expect(canModerateMessageFacts).toHaveBeenCalled();
+    });
+
+    it('throws 403 delete_forbidden in an archived channel', async () => {
+      const remove = vi.fn();
+      const service = await setup({ delete: remove });
+      assertCanRead.mockResolvedValue({
+        ...readableChannel,
+        archivedAt: new Date('2026-12-01T00:00:00.000Z'),
+      });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'message.delete_forbidden' },
+      });
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('leaves sending rights (a DM with a departed peer) to the locked delete check', async () => {
+      const remove = vi.fn().mockResolvedValue(deletedRow);
+      const service = await setup({ delete: remove }, { can: vi.fn().mockResolvedValue(false) });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).resolves.toMatchObject({ body: '' });
+    });
+
+    it('throws 404 when the repository cannot find the message', async () => {
+      const remove = vi.fn().mockResolvedValue('not_found');
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it('throws 403 when the message belongs to someone else', async () => {
+      const remove = vi.fn().mockResolvedValue('forbidden');
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'message.delete_forbidden' },
+      });
+    });
+
+    it('propagates 404 for a channel the caller cannot read', async () => {
+      const access = {
+        assertCanRead: vi.fn().mockRejectedValue(new NotFoundException('Channel not found')),
+      };
+      const service = await setup({}, access);
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toBeInstanceOf(
         NotFoundException,
       );
     });

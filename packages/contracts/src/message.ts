@@ -56,10 +56,18 @@ export const MessageResponse = z.object({
   body: z.string(),
   /** ISO 8601 timestamp. */
   createdAt: z.iso.datetime(),
-  /** Version for optimistic locking on edit; starts at 1 and increments by 1 on every successful PATCH. */
+  /** Version for optimistic locking on edit; starts at 1 and increments by 1 on every successful PATCH and on the soft delete. */
   version: z.number().int().min(1),
-  /** ISO 8601 timestamp of the last successful edit, or `null` for a message that has never been edited. */
+  /** ISO 8601 timestamp of the last successful edit, or `null` for a message that has never been edited or is deleted. */
   editedAt: z.iso.datetime().nullable(),
+  /** ISO 8601 timestamp of soft deletion, or `null` while the message is active. */
+  deletedAt: z.iso.datetime().nullable(),
+  /**
+   * `true` when a channel manager or workspace admin deleted someone else's message (UL-478, ADR-0002 §7): the client then
+   * shows "deleted by admin" instead of "deleted". Always `false` for an active message and for a
+   * message its author deleted. Who the moderator was is not exposed.
+   */
+  deletedByModerator: z.boolean(),
 });
 
 export type MessageResponse = z.infer<typeof MessageResponse>;

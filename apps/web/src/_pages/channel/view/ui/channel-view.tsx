@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
@@ -36,8 +36,10 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
   const workspace = useWorkspace(workspaceSlug);
-  // Counts this user's sends, so the feed follows to the message they just posted.
-  const [sentCount, setSentCount] = useState(0);
+  // Counts this user's submits, so the feed follows to the optimistic row they just created.
+  const [sendCount, setSendCount] = useState(0);
+  // The feed returns focus here after Retry or Hide/Delete of a failed row.
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
 
   if (channel.isPending) {
     return (
@@ -155,7 +157,20 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           </Typography>
         ) : null}
       </header>
-      <ChannelMessages workspaceSlug={workspaceSlug} channelId={channelId} sentCount={sentCount} />
+      <ChannelMessages
+        workspaceSlug={workspaceSlug}
+        channelId={channelId}
+        sendCount={sendCount}
+        isArchived={isArchived}
+        canManageChannel={channel.data.canManageChannel}
+        isConversation={isDirectMessage || isGroup}
+        onFocusComposer={() => {
+          const input = composerInputRef.current;
+          if (!input || input.disabled) return false;
+          input.focus();
+          return document.activeElement === input;
+        }}
+      />
       {isDirectMessage && peer?.active !== true ? (
         <Typography color="text-secondary" role="status">
           {t('directMessageUnavailable')}
@@ -165,8 +180,9 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           channelId={channelId}
           channelName={channelDisplayName}
           isArchived={isArchived}
-          onSent={() => {
-            setSentCount((count) => count + 1);
+          inputRef={composerInputRef}
+          onSend={() => {
+            setSendCount((count) => count + 1);
           }}
         />
       )}

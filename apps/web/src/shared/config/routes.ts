@@ -65,6 +65,14 @@ export const routes = {
   emailLinkSignIn: (next?: string) => withQuery('/login/email', { next: inAppPath(next) }),
   /** The page the emailed link opens; the token follows in the fragment (`#…`), never here. */
   emailLinkLanding: () => '/login/link',
+  /**
+   * The api's sign-in start, not a page: the browser navigates there with a full load (never the
+   * router), the api redirects to GitHub, and the flow comes back on `githubCallback`. Listed
+   * here because it is a navigation target of this app's origin, like the pages above.
+   */
+  githubSignIn: (next?: string) => withQuery('/api/auth/github', { next: inAppPath(next) }),
+  /** The page the GitHub flow returns to; the one-time ticket or error follows in the fragment. */
+  githubCallback: () => '/login/github',
   register: (next?: string) => withQuery('/register', { next: inAppPath(next) }),
   forgotPassword: () => '/forgot-password',
   resetPassword: (token?: string) => withQuery('/reset-password', { token }),
@@ -72,6 +80,7 @@ export const routes = {
   // Account
   profileSettings: () => '/settings/profile',
   devicesSettings: () => '/settings/devices',
+  linkedAccountsSettings: () => '/settings/linked-accounts',
   notificationSettings: () => '/settings/notifications',
   appearanceSettings: () => '/settings/appearance',
 

@@ -2,7 +2,7 @@ import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
 import { routes } from '@/shared/config';
-import { Button, buttonClassName } from '@/shared/ui/button';
+import { buttonClassName } from '@/shared/ui/button';
 import { Link } from '@/shared/ui/link';
 import { Typography } from '@/shared/ui/typography';
 import { LoginForm } from './login-form';
@@ -48,17 +48,24 @@ export function LoginPage({ next }: { next?: string } = {}) {
         >
           {t('login.emailLink')}
         </NextLink>
-        <Button
-          type="button"
-          variant="secondary"
-          size="l"
-          fullWidth
-          disabled
-          title={t('login.githubUnavailable')}
-          className="text-[15px] leading-6"
+        {/* A plain anchor, never the router: the api's start route answers with a redirect
+            chain to GitHub and back, and only a full navigation can follow it. */}
+        <a
+          href={routes.githubSignIn(next)}
+          className={buttonClassName({
+            variant: 'secondary',
+            size: 'l',
+            fullWidth: true,
+            className: 'text-[15px] leading-6',
+          })}
         >
           {t('login.github')}
-        </Button>
+        </a>
+        {/* A GitHub sign-in creates the account when none matches, so this button is a sign-up
+            as much as the register page's one: the same consent line as there. */}
+        <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
+          {t('github.terms')}
+        </Typography>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
           {t('login.noAccount')}{' '}
           <Link href={routes.register(next)} className="font-bold leading-6">

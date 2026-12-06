@@ -84,6 +84,8 @@ function msg(seq: number, body: string): MessageResponse {
     createdAt: '2026-11-18T12:00:00.000Z',
     version: 1,
     editedAt: null,
+    deletedAt: null,
+    deletedByModerator: false,
   };
 }
 
@@ -97,12 +99,14 @@ let healthDown = false;
 let historyFaults: ('fail' | 'invalid')[] = [];
 /** Answers each POST; the test sets it. */
 let postResponder: (payload: CreateMessageBody) => Promise<Response>;
+
 /** A 201 carrying the server's copy of the posted message at `seq`. */
 function created(payload: CreateMessageBody, seq: number): Promise<Response> {
   return Promise.resolve(
     json({ ...msg(seq, payload.body), clientMsgId: payload.clientMsgId }, 201),
   );
 }
+
 const posted: CreateMessageBody[] = [];
 
 /** The api's GET messages over `history`: `afterSeq` ascending, or the newest page; `hasMore`. */
@@ -242,6 +246,18 @@ describe('PrototypePage', () => {
     serverConnects();
     expect(await screen.findByText('#2 second')).toBeInTheDocument();
     expect(rows()).toEqual(['#1 first', '#2 second']);
+  });
+
+  it('renders a deleted message as the deleted label, not its (empty) body', async () => {
+    history = [
+      msg(1, 'first'),
+      { ...msg(2, ''), version: 2, deletedAt: '2026-11-18T12:00:00.000Z' },
+    ];
+    renderPage();
+    await screen.findByText('Instance: api-test-1');
+    serverConnects();
+    expect(await screen.findByText('#2 Message deleted')).toBeInTheDocument();
+    expect(rows()).toEqual(['#1 first', '#2 Message deleted']);
   });
 
   it('loads the history without connect() when the singleton is already connected', async () => {
