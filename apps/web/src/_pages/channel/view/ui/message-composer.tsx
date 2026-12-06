@@ -1,18 +1,16 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
-import { Lock, Send } from 'lucide-react';
+import { type RefObject, useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
+import { LoaderCircle, Lock, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
-import { getApiErrorCode, useApiErrorText } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
 import { Button } from '@/shared/ui';
 import {
-  clearChannelClientMsgId,
-  setChannelClientMsgId,
+  addPendingChannelSend,
   setChannelDraft,
-  useChannelClientMsgId,
   useComposerDraft,
+  usePendingChannelSends,
 } from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
 import { useSendMessage } from '../model/messages';
@@ -27,8 +25,10 @@ interface MessageComposerProps {
   channelId: string;
   channelName: string;
   isArchived: boolean;
-  /** Called after a message was accepted (the feed then follows to it). */
-  onSent?: () => void;
+  /** Called when a message is submitted and the optimistic row is created. */
+  onSend?: () => void;
+  /** Receives the message textarea, so the feed can return focus to it. */
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
 }
 
 /**
@@ -39,13 +39,14 @@ export function MessageComposer({
   channelId,
   channelName,
   isArchived,
-  onSent,
+  onSend,
+  inputRef,
 }: MessageComposerProps) {
   const t = useTranslations('chat.composer');
-  const errorText = useApiErrorText();
   const draft = useComposerDraft(channelId);
-  const storedClientMsgId = useChannelClientMsgId(channelId);
-  const send = useSendMessage(channelId);
+  const send = useSendMessage();
+  const pendingSends = usePendingChannelSends(channelId);
+  const isSending = pendingSends.some((row) => row.status === 'pending');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const [focused, setFocused] = useState(false);
@@ -56,21 +57,11 @@ export function MessageComposer({
   const overLimit = length > MESSAGE_BODY_MAX_LENGTH;
   const showCounter = length >= COUNTER_THRESHOLD;
   const trimmed = draft.trim();
-  const sendDisabled = isArchived || trimmed === '' || overLimit || send.isPending;
-  const inputDisabled = isArchived || send.isPending;
-
-  const apiErrorMessage = !send.isError
-    ? undefined
-    : getApiErrorCode(send.error)?.code
-      ? errorText(send.error)
-      : t('failed');
+  const sendDisabled = isArchived || trimmed === '' || overLimit;
+  const inputDisabled = isArchived;
 
   const lengthErrorId = `${textareaId}-length`;
-  const apiErrorId = `${textareaId}-api`;
-  const describedBy =
-    [overLimit ? lengthErrorId : undefined, apiErrorMessage ? apiErrorId : undefined]
-      .filter(Boolean)
-      .join(' ') || undefined;
+  const describedBy = overLimit ? lengthErrorId : undefined;
 
   const adjustHeight = () => {
     const textarea = textareaRef.current;
@@ -96,27 +87,27 @@ export function MessageComposer({
 
   const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = event.target.value;
-    if (next !== draft) clearChannelClientMsgId(channelId);
     setChannelDraft(channelId, next);
     setActiveFormat(null);
-    if (send.isError) send.reset();
   };
 
   const handleSubmit = (event?: SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
     if (sendDisabled) return;
-    const clientMsgId = storedClientMsgId ?? uuidv7();
-    if (storedClientMsgId === undefined) {
-      setChannelClientMsgId(channelId, clientMsgId);
-    }
-    send.mutate(
-      { channelId, data: { clientMsgId, body: draft } },
-      {
-        onSuccess: () => {
-          onSent?.();
-        },
-      },
-    );
+    // One key per logical message; Retry on the failed row reuses it.
+    const clientMsgId = uuidv7();
+    const body = draft;
+    // Not redundant with the mutation's `onMutate`: that one runs a microtask later, and the
+    // optimistic row must appear in the same commit that clears the draft.
+    addPendingChannelSend(channelId, {
+      clientMsgId,
+      body,
+      createdAt: Date.now(),
+      status: 'pending',
+    });
+    send.mutate({ channelId, data: { clientMsgId, body } });
+    setChannelDraft(channelId, '');
+    onSend?.();
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -160,15 +151,13 @@ export function MessageComposer({
       format,
     );
     if (result.value !== draft) {
-      clearChannelClientMsgId(channelId);
       setChannelDraft(channelId, result.value);
       setActiveFormat(result.unwrapped ? null : format);
-      if (send.isError) send.reset();
     }
     pendingSelectionRef.current = { start: result.selectionStart, end: result.selectionEnd };
   };
 
-  const containerInvalid = overLimit || send.isError;
+  const containerInvalid = overLimit;
 
   return (
     <form aria-label={t('form')} className="flex flex-col gap-1.5" onSubmit={handleSubmit}>
@@ -191,7 +180,10 @@ export function MessageComposer({
         <div className="border-t border-line" />
         <div className="relative">
           <textarea
-            ref={textareaRef}
+            ref={(element) => {
+              textareaRef.current = element;
+              if (inputRef) inputRef.current = element;
+            }}
             id={textareaId}
             aria-label={t('label')}
             aria-invalid={containerInvalid || undefined}
@@ -232,12 +224,13 @@ export function MessageComposer({
               size="l"
               className="w-10 px-0 desktop-s:w-auto desktop-s:px-4"
               disabled={sendDisabled}
-              loading={send.isPending}
-              aria-label={send.isPending ? t('sending') : t('send')}
+              data-loading={isSending || undefined}
+              aria-busy={isSending || undefined}
+              aria-label={isSending ? t('sending') : t('send')}
             >
-              {!send.isPending && <Send className="inline" />}
+              {isSending ? <LoaderCircle className="animate-spin" /> : <Send className="inline" />}
               <span className="hidden desktop-s:inline">
-                {send.isPending ? t('sending') : t('send')}
+                {isSending ? t('sending') : t('send')}
               </span>
             </Button>
           </div>
@@ -246,11 +239,6 @@ export function MessageComposer({
       {overLimit ? (
         <p id={lengthErrorId} className="text-caption text-danger">
           {t('tooLong', { max: MESSAGE_BODY_MAX_LENGTH })}
-        </p>
-      ) : null}
-      {apiErrorMessage ? (
-        <p id={apiErrorId} className="text-caption text-danger">
-          {apiErrorMessage}
         </p>
       ) : null}
     </form>

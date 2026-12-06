@@ -21,7 +21,12 @@ function toResponse(row: MessageRow): MessageResponse {
     body: row.body,
     createdAt: row.createdAt.toISOString(),
     version: row.version,
-    editedAt: row.editedAt?.toISOString() ?? null,
+    // A tombstone has no edited text to mark: the edit history went with the body.
+    editedAt: row.deletedAt === null ? (row.editedAt?.toISOString() ?? null) : null,
+    deletedAt: row.deletedAt?.toISOString() ?? null,
+    // Tombstones from before UL-478 have no deleter: their authors deleted them.
+    deletedByModerator:
+      row.deletedAt !== null && row.deletedById !== null && row.deletedById !== row.authorId,
   };
 }
 
@@ -173,6 +178,31 @@ export class MessagesService {
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');
     if (result === 'conflict') throw apiError(409, 'message.version_conflict');
+    return toResponse(result);
+  }
+
+  /**
+   * Soft-deletes one of the caller's own messages (UL-196), or, for a moderator (the channel's
+   * managers, or a workspace `OWNER`/`ADMIN` in a DM or group; ADR-0002 §7), anyone's message in a
+   * channel they can read (UL-478; the tombstone then has `deletedByModerator: true`).
+   * Missing/inaccessible channel or message is `404` (admin rights do not widen reading); an
+   * archived channel or someone else's message without a moderator role is
+   * `403 message.delete_forbidden`. A `DM` whose peer left still allows deleting (ADR-0002 §7).
+   * Read access lost after `assertCanRead` is caught by the locked re-check in the repository.
+   */
+  async delete(channelId: string, messageId: string, userId: string): Promise<MessageResponse> {
+    const user = { id: userId };
+    const channel = await this.access.assertCanRead(user, channelId);
+    if (channel.archivedAt !== null) {
+      throw apiError(403, 'message.delete_forbidden');
+    }
+    const result = await this.repository.delete(channelId, messageId, userId, {
+      canRead: (facts) => this.access.canReadChannelFacts(facts),
+      canDelete: (facts) => this.access.canDeleteMessageFacts(facts),
+      canModerate: (facts) => this.access.canModerateMessageFacts(facts),
+    });
+    if (result === 'not_found') throw apiError(404, 'message.not_found');
+    if (result === 'forbidden') throw apiError(403, 'message.delete_forbidden');
     return toResponse(result);
   }
 }

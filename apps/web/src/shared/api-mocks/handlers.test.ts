@@ -1267,3 +1267,101 @@ it('lets the mock user leave a private channel once, like the api, but not a pub
   expect((await leave(secret.id)).status).toBe(404);
   expect((await leave(general.id)).status).toBe(404);
 });
+
+it('lets channel managers delete others’ messages only in channels they can read (UL-478)', async () => {
+  await postWorkspace({ name: 'Moderation Team', slug: 'moderation-team' });
+  await postProject('moderation-team', { name: 'Web', key: 'WEB' });
+  const createdChannel = await fetch(
+    'http://api.example.invalid/api/workspaces/moderation-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'general' }),
+    },
+  );
+  const channel = (await createdChannel.json()) as { id: string };
+  const created = await fetch(`http://api.example.invalid/api/channels/${channel.id}/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ clientMsgId: uuidv7(), body: 'theirs' }),
+  });
+  const message = (await created.json()) as { id: string };
+  const remove = (channelId: string, messageId: string, headers: Record<string, string> = {}) =>
+    fetch(`http://api.example.invalid/api/channels/${channelId}/messages/${messageId}`, {
+      method: 'DELETE',
+      headers,
+    });
+
+  const messagesKey = 'api-mocks.messages';
+  const channelsKey = 'api-mocks.channels';
+  const messagesBefore = localStorage.getItem(messagesKey);
+  const channelsBefore = localStorage.getItem(channelsKey);
+  const rostersKey = 'api-mocks.channel-rosters';
+  const rostersBefore = localStorage.getItem(rostersKey);
+  const other = '00000000-0000-7000-8000-000000000009';
+  const groupId = uuidv7();
+  const groupMessageId = uuidv7();
+  const secondId = uuidv7();
+  try {
+    const messages = new Map<string, unknown>(
+      JSON.parse(messagesBefore ?? '[]') as [string, unknown][],
+    );
+    const list = (messages.get(channel.id) as { id: string; authorId: string }[] | undefined) ?? [];
+    const stored = list.find((item) => item.id === message.id)!;
+    stored.authorId = other;
+    list.push({ ...stored, id: secondId, seq: 2 } as (typeof list)[number]);
+    // A group of two colleagues without the mock user, with a message of theirs.
+    messages.set(groupId, [{ ...stored, id: groupMessageId, channelId: groupId, seq: 1 }]);
+    localStorage.setItem(messagesKey, JSON.stringify([...messages.entries()]));
+    const channels = new Map<string, unknown>(
+      JSON.parse(channelsBefore ?? '[]') as [string, unknown][],
+    );
+    channels.set(groupId, {
+      id: groupId,
+      workspaceSlug: 'moderation-team',
+      projectKey: null,
+      name: '',
+      description: '',
+      type: 'GROUP',
+      archivedAt: null,
+      createdById: other,
+      groupMembers: [
+        { userId: other, name: 'Мария Соколова', active: true },
+        { userId: uuidv7(), name: 'Дмитрий Лебедев', active: true },
+      ],
+    });
+    localStorage.setItem(channelsKey, JSON.stringify([...channels.entries()]));
+    // The mock user is a plain member of the channel, not its creator-admin.
+    const roster = (role: 'ADMIN' | 'MEMBER') =>
+      JSON.stringify([[channel.id, [{ userId: ADA_ID, name: 'Ada', role }]]]);
+    localStorage.setItem(rostersKey, roster('MEMBER'));
+    server.resetHandlers(...createApiHandlers());
+
+    const asMember = await remove(channel.id, message.id, MEMBER_HEADERS);
+    expect(asMember.status).toBe(403);
+    expect(await asMember.json()).toMatchObject({ code: 'message.delete_forbidden' });
+
+    const unreadable = await remove(groupId, groupMessageId);
+    expect(unreadable.status).toBe(404);
+
+    // A workspace admin manages a PUBLIC channel.
+    const asOwner = await remove(channel.id, message.id);
+    expect(asOwner.status).toBe(200);
+    expect(await asOwner.json()).toMatchObject({ body: '', deletedByModerator: true });
+
+    // A workspace member who is the channel admin moderates it too.
+    localStorage.setItem(rostersKey, roster('ADMIN'));
+    server.resetHandlers(...createApiHandlers());
+    const asChannelAdmin = await remove(channel.id, secondId, MEMBER_HEADERS);
+    expect(asChannelAdmin.status).toBe(200);
+    expect(await asChannelAdmin.json()).toMatchObject({ body: '', deletedByModerator: true });
+  } finally {
+    if (rostersBefore === null) localStorage.removeItem(rostersKey);
+    else localStorage.setItem(rostersKey, rostersBefore);
+    if (messagesBefore === null) localStorage.removeItem(messagesKey);
+    else localStorage.setItem(messagesKey, messagesBefore);
+    if (channelsBefore === null) localStorage.removeItem(channelsKey);
+    else localStorage.setItem(channelsKey, channelsBefore);
+    server.resetHandlers(...createApiHandlers());
+  }
+});

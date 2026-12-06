@@ -11,7 +11,13 @@ import { GetMessagesResponse, MessageResponse } from '@app/contracts';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { MessagesRepository } from '../../src/modules/messages/messages.repository.js';
-import { createChannel, getMessages, patchMessage, postMessage } from './support/http.js';
+import {
+  createChannel,
+  getMessages,
+  patchMessage,
+  postMessage,
+  deleteMessage,
+} from './support/http.js';
 import { useStand } from './support/stand.js';
 
 const PARALLEL_SENDS = 20;
@@ -24,6 +30,26 @@ function newChannel(): Promise<string> {
   return createChannel(stand.prisma);
 }
 
+async function createOtherAuthor(channelId: string): Promise<string> {
+  const userId = randomUUIDv7();
+  const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+  await stand.prisma.user.create({
+    data: {
+      id: userId,
+      name: 'it-other-author',
+      email: 'it-other-author@users.invalid',
+      passwordHash: '!',
+      emailVerifiedAt: new Date(),
+    },
+  });
+  await stand.prisma.workspaceMember.create({
+    data: { userId, workspaceId: channel.workspaceId, role: 'MEMBER' },
+  });
+  await stand.prisma.projectMember.create({
+    data: { userId, projectId: channel.projectId!, role: 'MEMBER' },
+  });
+  return userId;
+}
 function post(channelId: string, body: string, clientMsgId?: string): Promise<Response> {
   return postMessage(stand.apps[0]!, channelId, body, clientMsgId);
 }
@@ -330,27 +356,6 @@ describe('idempotent send (UL-126)', () => {
 });
 
 describe('message edits (UL-195)', () => {
-  async function createOtherAuthor(channelId: string): Promise<string> {
-    const userId = randomUUIDv7();
-    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
-    await stand.prisma.user.create({
-      data: {
-        id: userId,
-        name: 'it-other-author',
-        email: 'it-other-author@users.invalid',
-        passwordHash: '!',
-        emailVerifiedAt: new Date(),
-      },
-    });
-    await stand.prisma.workspaceMember.create({
-      data: { userId, workspaceId: channel.workspaceId, role: 'MEMBER' },
-    });
-    await stand.prisma.projectMember.create({
-      data: { userId, projectId: channel.projectId!, role: 'MEMBER' },
-    });
-    return userId;
-  }
-
   it('edits an own message, increments version and keeps seq and lastSeq unchanged', async () => {
     const channelId = await newChannel();
     const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
@@ -570,5 +575,462 @@ describe('message edits (UL-195)', () => {
     const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
     expect(row.body).toBe('edited');
     expect(row.version).toBe(2);
+  });
+});
+
+describe('message soft-delete (UL-196)', () => {
+  it('soft-deletes an own message, clears body/bodyText, keeps seq and hides text in history and pagination', async () => {
+    const channelId = await newChannel();
+    const first = MessageResponse.parse(await (await post(channelId, 'secret first')).json());
+    const second = MessageResponse.parse(await (await post(channelId, 'second message')).json());
+
+    const response = await deleteMessage(stand.apps[0]!, channelId, first.id);
+    expect(response.status).toBe(200);
+    const deleted = MessageResponse.parse(await response.json());
+    expect(deleted).toMatchObject({
+      id: first.id,
+      seq: first.seq,
+      body: '',
+    });
+    expect(deleted.deletedAt).not.toBeNull();
+
+    // Row and seq stay intact in DB, while body and bodyText are wiped.
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: first.id } });
+    expect(row.seq).toBe(1n);
+    expect(row.body).toBe('');
+    expect(row.bodyText).toBe('');
+    expect(row.deletedAt).not.toBeNull();
+    expect(await lastSeq(channelId)).toBe(2n);
+
+    // Latest history GET does not leak deleted body.
+    const latest = GetMessagesResponse.parse(
+      await (await getMessages(stand.apps[0]!, channelId)).json(),
+    );
+    expect(latest.messages.map((m) => m.seq)).toEqual(['1', '2']);
+    expect(latest.messages[0]).toEqual(deleted);
+    expect(latest.messages[1]).toEqual(second);
+
+    // Catch-up (afterSeq) and scroll-back (beforeSeq) pagination do not leak deleted body either.
+    const after = GetMessagesResponse.parse(
+      await (await getMessages(stand.apps[0]!, channelId, { afterSeq: '0' })).json(),
+    );
+    expect(after.messages[0]?.body).toBe('');
+    expect(after.messages[0]?.deletedAt).toBe(deleted.deletedAt);
+
+    const before = GetMessagesResponse.parse(
+      await (await getMessages(stand.apps[0]!, channelId, { beforeSeq: '2' })).json(),
+    );
+    expect(before.messages).toHaveLength(1);
+    expect(before.messages[0]?.body).toBe('');
+    expect(before.messages[0]?.deletedAt).toBe(deleted.deletedAt);
+  });
+
+  it('is idempotent when deleting an already deleted own message', async () => {
+    const channelId = await newChannel();
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+
+    const firstDelete = await deleteMessage(stand.apps[0]!, channelId, posted.id);
+    expect(firstDelete.status).toBe(200);
+    const firstTombstone = MessageResponse.parse(await firstDelete.json());
+
+    const secondDelete = await deleteMessage(stand.apps[0]!, channelId, posted.id);
+    expect(secondDelete.status).toBe(200);
+    const secondTombstone = MessageResponse.parse(await secondDelete.json());
+
+    expect(secondTombstone).toEqual(firstTombstone);
+  });
+
+  it('forbids deleting a message owned by another channel member (403)', async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    const otherMessage = MessageResponse.parse(
+      await (await postMessage(stand.apps[0]!, channelId, 'theirs', undefined, otherAuthor)).json(),
+    );
+
+    const denied = await deleteMessage(stand.apps[0]!, channelId, otherMessage.id);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'message.delete_forbidden' });
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: otherMessage.id } });
+    expect(row.body).toBe('theirs');
+    expect(row.deletedAt).toBeNull();
+  });
+
+  it('returns 404 when trying to edit an already deleted message', async () => {
+    const channelId = await newChannel();
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+    expect((await deleteMessage(stand.apps[0]!, channelId, posted.id)).status).toBe(200);
+
+    const editDenied = await patchMessage(
+      stand.apps[0]!,
+      channelId,
+      posted.id,
+      'revived',
+      posted.version,
+    );
+    expect(editDenied.status).toBe(404);
+    expect(await editDenied.json()).toMatchObject({ code: 'message.not_found' });
+  });
+
+  it('returns 403 after the channel is archived', async () => {
+    const channelId = await newChannel();
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+    await stand.prisma.channel.update({
+      where: { id: channelId },
+      data: { archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+    });
+
+    const denied = await deleteMessage(stand.apps[0]!, channelId, posted.id);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'message.delete_forbidden' });
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.body).toBe('hello');
+    expect(row.deletedAt).toBeNull();
+  });
+
+  it('bumps version and drops editedAt, so a stale live copy is older than the tombstone', async () => {
+    const channelId = await newChannel();
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+    const edited = MessageResponse.parse(
+      await (
+        await patchMessage(stand.apps[0]!, channelId, posted.id, 'edited', posted.version)
+      ).json(),
+    );
+    expect(edited).toMatchObject({ version: 2, editedAt: expect.any(String) as string });
+
+    const deleted = MessageResponse.parse(
+      await (await deleteMessage(stand.apps[0]!, channelId, posted.id)).json(),
+    );
+    expect(deleted).toMatchObject({ version: 3, editedAt: null, body: '' });
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.version).toBe(3);
+
+    // A repeated delete is idempotent: it bumps nothing.
+    const again = MessageResponse.parse(
+      await (await deleteMessage(stand.apps[0]!, channelId, posted.id)).json(),
+    );
+    expect(again).toEqual(deleted);
+  });
+
+  it('returns 404 after losing workspace membership', async () => {
+    const channelId = await newChannel();
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    await stand.prisma.workspaceMember.deleteMany({
+      where: { workspaceId: channel.workspaceId, userId: DEFAULT_AUTHOR_ID },
+    });
+
+    const denied = await deleteMessage(stand.apps[0]!, channelId, posted.id);
+    expect(denied.status).toBe(404);
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.body).toBe('hello');
+    expect(row.deletedAt).toBeNull();
+  });
+
+  it('returns 404 when an own message is deleted through a different channel', async () => {
+    const [channelA, channelB] = await Promise.all([newChannel(), newChannel()]);
+    const posted = MessageResponse.parse(await (await post(channelA, 'hello')).json());
+
+    const denied = await deleteMessage(stand.apps[0]!, channelB, posted.id);
+    expect(denied.status).toBe(404);
+    expect(await denied.json()).toMatchObject({ code: 'message.not_found' });
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.channelId).toBe(channelA);
+    expect(row.body).toBe('hello');
+    expect(row.deletedAt).toBeNull();
+  });
+
+  it("forbids deleting another member's message that is already deleted (403, not a tombstone)", async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    const otherMessage = MessageResponse.parse(
+      await (await postMessage(stand.apps[0]!, channelId, 'theirs', undefined, otherAuthor)).json(),
+    );
+    const ownDelete = await deleteMessage(stand.apps[0]!, channelId, otherMessage.id, otherAuthor);
+    expect(ownDelete.status).toBe(200);
+
+    const denied = await deleteMessage(stand.apps[0]!, channelId, otherMessage.id);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'message.delete_forbidden' });
+  });
+
+  it('a concurrent PATCH and DELETE on one row: the delete wins, the edit is 200 before it or 404 after', async () => {
+    const channelId = await newChannel();
+    const posted = MessageResponse.parse(await (await post(channelId, 'hello')).json());
+
+    const [edit, remove] = await Promise.all([
+      patchMessage(stand.apps[0]!, channelId, posted.id, 'raced', posted.version),
+      deleteMessage(stand.apps[0]!, channelId, posted.id),
+    ]);
+    expect(remove.status).toBe(200);
+    // The rows are locked in turn: an edit that commits first is followed by the delete; an edit
+    // that runs after it finds a tombstone, which is "not found" (never a version conflict).
+    expect([200, 404]).toContain(edit.status);
+    if (edit.status === 404) {
+      expect(await edit.json()).toMatchObject({ code: 'message.not_found' });
+    }
+
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: posted.id } });
+    expect(row.body).toBe('');
+    expect(row.bodyText).toBe('');
+    expect(row.deletedAt).not.toBeNull();
+    expect(row.version).toBe(edit.status === 200 ? 3 : 2);
+    expect(MessageResponse.parse(await remove.json())).toMatchObject({
+      version: row.version,
+      body: '',
+      editedAt: null,
+    });
+  });
+});
+
+describe('channel managers delete other members’ messages (UL-478)', () => {
+  async function setWorkspaceRole(channelId: string, userId: string, role: 'OWNER' | 'ADMIN') {
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    await stand.prisma.workspaceMember.update({
+      where: { workspaceId_userId: { workspaceId: channel.workspaceId, userId } },
+      data: { role },
+    });
+  }
+
+  async function postAs(channelId: string, userId: string, body: string) {
+    return MessageResponse.parse(
+      await (await postMessage(stand.apps[0]!, channelId, body, undefined, userId)).json(),
+    );
+  }
+
+  it.each(['ADMIN', 'OWNER'] as const)(
+    "a workspace %s deletes another member's message: 200, tombstone marked deletedByModerator",
+    async (role) => {
+      const channelId = await newChannel();
+      const otherAuthor = await createOtherAuthor(channelId);
+      await setWorkspaceRole(channelId, DEFAULT_AUTHOR_ID, role);
+      const theirs = await postAs(channelId, otherAuthor, 'spam');
+
+      const response = await deleteMessage(stand.apps[0]!, channelId, theirs.id);
+      expect(response.status).toBe(200);
+      const tombstone = MessageResponse.parse(await response.json());
+      expect(tombstone).toMatchObject({
+        id: theirs.id,
+        authorId: otherAuthor,
+        body: '',
+        version: theirs.version + 1,
+        editedAt: null,
+        deletedByModerator: true,
+      });
+      expect(tombstone.deletedAt).not.toBeNull();
+
+      const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: theirs.id } });
+      expect(row).toMatchObject({ body: '', bodyText: '', deletedById: DEFAULT_AUTHOR_ID });
+
+      // Everyone reading the history sees the moderated tombstone.
+      const history = GetMessagesResponse.parse(
+        await (await getMessages(stand.apps[0]!, channelId)).json(),
+      );
+      expect(history.messages).toEqual([tombstone]);
+
+      // Idempotent: a repeat (by the admin or by the author) returns the same tombstone.
+      const again = await deleteMessage(stand.apps[0]!, channelId, theirs.id);
+      expect(again.status).toBe(200);
+      expect(MessageResponse.parse(await again.json())).toEqual(tombstone);
+      const byAuthor = await deleteMessage(stand.apps[0]!, channelId, theirs.id, otherAuthor);
+      expect(byAuthor.status).toBe(200);
+      expect(MessageResponse.parse(await byAuthor.json())).toEqual(tombstone);
+    },
+  );
+
+  it("a member deleting another member's message still gets 403 and changes nothing", async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    const mine = await postAs(channelId, DEFAULT_AUTHOR_ID, 'mine');
+
+    const denied = await deleteMessage(stand.apps[0]!, channelId, mine.id, otherAuthor);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'message.delete_forbidden' });
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: mine.id } });
+    expect(row).toMatchObject({ body: 'mine', deletedAt: null, deletedById: null });
+  });
+
+  it('an author deleting their own message keeps deletedByModerator false, also as an admin', async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    const theirs = await postAs(channelId, otherAuthor, 'theirs');
+    await setWorkspaceRole(channelId, DEFAULT_AUTHOR_ID, 'ADMIN');
+    const mine = await postAs(channelId, DEFAULT_AUTHOR_ID, 'mine');
+
+    const own = MessageResponse.parse(
+      await (await deleteMessage(stand.apps[0]!, channelId, theirs.id, otherAuthor)).json(),
+    );
+    expect(own).toMatchObject({ body: '', deletedByModerator: false });
+    const adminOwn = MessageResponse.parse(
+      await (await deleteMessage(stand.apps[0]!, channelId, mine.id)).json(),
+    );
+    expect(adminOwn).toMatchObject({ body: '', deletedByModerator: false });
+
+    // The admin repeating the author's delete gets the author's tombstone back unchanged.
+    const repeat = await deleteMessage(stand.apps[0]!, channelId, theirs.id);
+    expect(repeat.status).toBe(200);
+    expect(MessageResponse.parse(await repeat.json())).toEqual(own);
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: theirs.id } });
+    expect(row.deletedById).toBe(otherAuthor);
+  });
+
+  async function expectModerated(channelId: string, messageId: string) {
+    const response = await deleteMessage(stand.apps[0]!, channelId, messageId);
+    expect(response.status).toBe(200);
+    expect(MessageResponse.parse(await response.json())).toMatchObject({
+      body: '',
+      deletedByModerator: true,
+    });
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: messageId } });
+    expect(row.deletedById).toBe(DEFAULT_AUTHOR_ID);
+  }
+
+  it("a channel admin of a private channel deletes another member's message (workspace member)", async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    await stand.prisma.channel.update({ where: { id: channelId }, data: { type: 'PRIVATE' } });
+    await stand.prisma.channelMember.createMany({
+      data: [
+        { channelId, userId: DEFAULT_AUTHOR_ID, role: 'ADMIN' },
+        { channelId, userId: otherAuthor, role: 'MEMBER' },
+      ],
+    });
+    const theirs = await postAs(channelId, otherAuthor, 'private spam');
+
+    await expectModerated(channelId, theirs.id);
+  });
+
+  it("a project admin deletes another member's message in a public channel of the project", async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    const { projectId } = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: channelId },
+    });
+    await stand.prisma.projectMember.update({
+      where: { projectId_userId: { projectId: projectId!, userId: DEFAULT_AUTHOR_ID } },
+      data: { role: 'ADMIN' },
+    });
+    const theirs = await postAs(channelId, otherAuthor, 'public spam');
+
+    await expectModerated(channelId, theirs.id);
+  });
+
+  it("a channel admin of a public channel deletes another member's message", async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    await stand.prisma.channelMember.create({
+      data: { channelId, userId: DEFAULT_AUTHOR_ID, role: 'ADMIN' },
+    });
+    const theirs = await postAs(channelId, otherAuthor, 'public spam');
+
+    await expectModerated(channelId, theirs.id);
+  });
+
+  it('a private channel member without any admin role still gets 403', async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    await stand.prisma.channel.update({ where: { id: channelId }, data: { type: 'PRIVATE' } });
+    await stand.prisma.channelMember.createMany({
+      data: [
+        { channelId, userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' },
+        { channelId, userId: otherAuthor, role: 'ADMIN' },
+      ],
+    });
+    const theirs = await postAs(channelId, otherAuthor, 'private');
+
+    const denied = await deleteMessage(stand.apps[0]!, channelId, theirs.id);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'message.delete_forbidden' });
+  });
+
+  it('an admin who cannot read a private channel gets 404 and the message stays', async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    await stand.prisma.channel.update({ where: { id: channelId }, data: { type: 'PRIVATE' } });
+    await stand.prisma.channelMember.create({
+      data: { channelId, userId: otherAuthor, role: 'ADMIN' },
+    });
+    const theirs = await postAs(channelId, otherAuthor, 'private');
+    // The workspace admin is in the project, but not a member of the private channel.
+    await setWorkspaceRole(channelId, DEFAULT_AUTHOR_ID, 'ADMIN');
+
+    const denied = await deleteMessage(stand.apps[0]!, channelId, theirs.id);
+    expect(denied.status).toBe(404);
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: theirs.id } });
+    expect(row).toMatchObject({ body: 'private', deletedAt: null });
+  });
+
+  it('an admin outside the project of a public channel gets 404', async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    const theirs = await postAs(channelId, otherAuthor, 'public');
+    await setWorkspaceRole(channelId, DEFAULT_AUTHOR_ID, 'OWNER');
+    await stand.prisma.projectMember.deleteMany({ where: { userId: DEFAULT_AUTHOR_ID } });
+
+    const denied = await deleteMessage(stand.apps[0]!, channelId, theirs.id);
+    expect(denied.status).toBe(404);
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: theirs.id } });
+    expect(row.deletedAt).toBeNull();
+  });
+
+  it("deletes in a DM whose peer was deactivated: the admin the peer's message, the author their own", async () => {
+    const publicChannelId = await newChannel();
+    const peer = await createOtherAuthor(publicChannelId);
+    const { workspaceId } = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: publicChannelId },
+    });
+    const dm = await stand.prisma.channel.create({
+      data: {
+        type: 'DM',
+        workspaceId,
+        createdById: DEFAULT_AUTHOR_ID,
+        dmKey: `${workspaceId}:${[DEFAULT_AUTHOR_ID, peer].sort().join(':')}`,
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' },
+            { userId: peer, role: 'MEMBER' },
+          ],
+        },
+      },
+    });
+    const theirs = await postAs(dm.id, peer, 'from the peer');
+    const mine = await postAs(dm.id, DEFAULT_AUTHOR_ID, 'mine');
+    await setWorkspaceRole(dm.id, DEFAULT_AUTHOR_ID, 'ADMIN');
+    await stand.prisma.user.update({ where: { id: peer }, data: { deactivatedAt: new Date() } });
+    // Sending is closed in such a DM (ADR-0002 §4); deleting is not (§7).
+    expect((await post(dm.id, 'more')).status).toBe(403);
+
+    const moderated = await deleteMessage(stand.apps[0]!, dm.id, theirs.id);
+    expect(moderated.status).toBe(200);
+    expect(MessageResponse.parse(await moderated.json())).toMatchObject({
+      body: '',
+      deletedByModerator: true,
+    });
+    const own = await deleteMessage(stand.apps[0]!, dm.id, mine.id);
+    expect(own.status).toBe(200);
+    expect(MessageResponse.parse(await own.json())).toMatchObject({
+      body: '',
+      deletedByModerator: false,
+    });
+  });
+
+  it('an admin cannot delete in an archived channel (403)', async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    const theirs = await postAs(channelId, otherAuthor, 'archived');
+    await setWorkspaceRole(channelId, DEFAULT_AUTHOR_ID, 'ADMIN');
+    await stand.prisma.channel.update({
+      where: { id: channelId },
+      data: { archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+    });
+
+    const denied = await deleteMessage(stand.apps[0]!, channelId, theirs.id);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'message.delete_forbidden' });
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: theirs.id } });
+    expect(row.deletedAt).toBeNull();
   });
 });

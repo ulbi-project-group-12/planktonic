@@ -52,6 +52,20 @@ export class SessionIssuer {
   }
 
   /**
+   * A session written only while the account is active (SessionRepository.createIfUserActive);
+   * `null` when it was deactivated after the caller checked it.
+   */
+  async issueIfActive(
+    userId: string,
+    userAgent?: string,
+    fillLocale?: Locale,
+  ): Promise<IssuedSession | null> {
+    const { row, ...session } = await this.prepare(userId, userAgent);
+    const created = await this.sessionRepository.createIfUserActive(row, fillLocale);
+    return created ? session : null;
+  }
+
+  /**
    * A password login's session: written only if the account still has `verifiedPasswordHash`
    * (see SessionRepository.createIfPasswordUnchanged). `null` when the password changed — or was
    * dropped by the first email-link sign-in (UL-468) — after it was verified.
@@ -66,6 +80,29 @@ export class SessionIssuer {
     const created = await this.sessionRepository.createIfPasswordUnchanged(
       row,
       verifiedPasswordHash,
+      fillLocale,
+    );
+    return created ? session : null;
+  }
+
+  /**
+   * An external-account login's session: written only while the exact provider link row that
+   * authorized the sign-in ticket still belongs to this active user. `null` when the link or
+   * the account was revoked between the OAuth callback and the ticket completion — including an
+   * unlink followed by a re-link, which creates a different row.
+   */
+  async issueForExternalAccount(
+    userId: string,
+    provider: string,
+    link: { id: string; providerAccountId: string },
+    userAgent?: string,
+    fillLocale?: Locale,
+  ): Promise<IssuedSession | null> {
+    const { row, ...session } = await this.prepare(userId, userAgent);
+    const created = await this.sessionRepository.createIfExternalAccountCurrent(
+      row,
+      provider,
+      link,
       fillLocale,
     );
     return created ? session : null;

@@ -19,6 +19,7 @@ import { LoginAttemptsConnection } from '../../src/modules/auth/login/login-atte
 import { LoginRepository } from '../../src/modules/auth/login/login.repository.js';
 import { RegisterRepository } from '../../src/modules/auth/register/register.repository.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
+import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000001';
@@ -89,6 +90,8 @@ beforeAll(async () => {
       isRevokedOwned,
       findRevokedUnexpiredOwnedIds,
     })
+    .overrideProvider(GithubOAuthRepository)
+    .useValue({})
     .compile();
 
   app = configureApp(moduleRef.createNestApplication({ logger: false }));

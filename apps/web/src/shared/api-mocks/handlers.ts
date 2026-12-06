@@ -715,18 +715,8 @@ function createChannelHandlers(
   channels: Map<string, MockChannel>,
   rosters: Map<string, MockChannelMember[]>,
 ) {
-  /**
-   * `canManageChannel` like the api's `channel.manage`: never for a DM or an archived channel.
-   * The channel admin manages it whatever their workspace role, so a demotion through the roster
-   * takes the settings away; a PUBLIC channel is managed by a workspace admin too (any caller but
-   * `MEMBER_BEARER`), a PRIVATE one only by its channel admin.
-   */
-  const canManage = (channel: MockChannel, request: Request) => {
-    if (channel.type === 'DM' || channel.type === 'GROUP' || channel.archivedAt !== null)
-      return false;
-    if (isChannelAdmin(rosters.get(channel.id))) return true;
-    return channel.type === 'PUBLIC' && !isMember(request);
-  };
+  const canManage = (channel: MockChannel, request: Request) =>
+    canManageMockChannel(channel, rosters.get(channel.id), request);
   // The same map the project handlers write to: a project created a moment ago exists here
   // even when localStorage is unavailable or its write failed (storage is only a backup).
   const projectExists = (slug: string, key: string) => projects.has(`${slug}#${key}`);
@@ -1389,10 +1379,18 @@ interface MockMessage {
   createdAt: string;
   version: number;
   editedAt: string | null;
+  deletedAt: string | null;
+  /** Someone other than the author (a channel manager or workspace admin) deleted it (UL-478). */
+  deletedByModerator: boolean;
 }
 
 function toMessageResponse(message: MockMessage) {
-  return { ...message, seq: String(message.seq) };
+  return {
+    ...message,
+    seq: String(message.seq),
+    deletedAt: message.deletedAt ?? null,
+    deletedByModerator: message.deletedByModerator,
+  };
 }
 
 /**
@@ -1401,17 +1399,50 @@ function toMessageResponse(message: MockMessage) {
  * localStorage like channels themselves, so a browser page reload still shows history.
  */
 function normalizeMessage(
-  message: Omit<MockMessage, 'version' | 'editedAt'> &
-    Partial<Pick<MockMessage, 'version' | 'editedAt'>>,
+  message: Omit<MockMessage, 'version' | 'editedAt' | 'deletedByModerator'> &
+    Partial<Pick<MockMessage, 'version' | 'editedAt' | 'deletedByModerator'>>,
 ): MockMessage {
   return {
     ...message,
     version: message.version ?? 1,
     editedAt: message.editedAt ?? null,
+    deletedAt: message.deletedAt ?? null,
+    deletedByModerator: message.deletedByModerator ?? false,
   };
 }
 
-function createMessageHandlers(channels: Map<string, MockChannel>) {
+/**
+ * `canManageChannel` like the api's `channel.manage`: never for a DM or an archived channel.
+ * The channel admin manages it whatever their workspace role, so a demotion through the roster
+ * takes the settings away; a PUBLIC channel is managed by a workspace admin too (any caller but
+ * `MEMBER_BEARER`), a PRIVATE one only by its channel admin.
+ */
+function canManageMockChannel(
+  channel: MockChannel,
+  roster: MockChannelMember[] | undefined,
+  request: Request,
+): boolean {
+  if (channel.type === 'DM' || channel.type === 'GROUP' || channel.archivedAt !== null)
+    return false;
+  if (isChannelAdmin(roster)) return true;
+  return channel.type === 'PUBLIC' && !isMember(request);
+}
+
+/**
+ * Whether the mock user may read the channel, as the channel GET decides it: a `GROUP` only by its
+ * participants. Admin roles never widen reading (ADR-0002 §4, UL-478).
+ */
+function canReadMockChannel(channel: MockChannel): boolean {
+  return (
+    channel.type !== 'GROUP' ||
+    channel.groupMembers?.some(({ userId }) => userId === currentUser.id) === true
+  );
+}
+
+function createMessageHandlers(
+  channels: Map<string, MockChannel>,
+  rosters: Map<string, MockChannelMember[]>,
+) {
   const messagesByChannel = loadMap<MockMessage[]>(MESSAGES_KEY);
   for (const [channelId, list] of messagesByChannel) {
     messagesByChannel.set(channelId, list.map(normalizeMessage));
@@ -1498,6 +1529,8 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
           createdAt: new Date().toISOString(),
           version: 1,
           editedAt: null,
+          deletedAt: null,
+          deletedByModerator: false,
         };
         messagesByChannel.set(channelId, [...list, message]);
         saveMessages();
@@ -1533,7 +1566,7 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
         }
         const list = messagesByChannel.get(channelId) ?? [];
         const message = list.find((item) => item.id === messageId);
-        if (!message) {
+        if (message?.deletedAt !== null) {
           return HttpResponse.json(
             {
               statusCode: 404,
@@ -1577,6 +1610,81 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
         messagesByChannel.set(channelId, next);
         saveMessages();
         return HttpResponse.json(toMessageResponse(updated));
+      },
+    ),
+
+    http.delete<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/messages/:messageId',
+      ({ params, request }) => {
+        const parsedParams = ChannelMessageParams.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { channelId, messageId } = parsedParams.data;
+
+        const channel = channels.get(channelId);
+        // A channel the user cannot read is "not found", also for a workspace admin.
+        if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+        if (channel.archivedAt !== null) {
+          return HttpResponse.json(
+            {
+              statusCode: 403,
+              code: 'message.delete_forbidden',
+              message: 'Message deletion forbidden',
+              error: 'Forbidden',
+            },
+            { status: 403 },
+          );
+        }
+        const list = messagesByChannel.get(channelId) ?? [];
+        const message = list.find((item) => item.id === messageId);
+        if (!message) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'message.not_found',
+              message: 'Message not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        // Like the api (UL-478): whoever manages the channel (channel admin, or for PUBLIC a
+        // workspace admin, the mock user unless signed in as the member) may delete anyone's
+        // message; in a DM or group a workspace admin; everyone else only their own.
+        const byModerator = message.authorId !== currentUser.id;
+        const canModerate =
+          channel.type === 'DM' || channel.type === 'GROUP'
+            ? !isMember(request)
+            : canManageMockChannel(channel, rosters.get(channel.id), request);
+        if (byModerator && !canModerate) {
+          return HttpResponse.json(
+            {
+              statusCode: 403,
+              code: 'message.delete_forbidden',
+              message: 'Message deletion forbidden',
+              error: 'Forbidden',
+            },
+            { status: 403 },
+          );
+        }
+        if (message.deletedAt !== null) {
+          return HttpResponse.json(toMessageResponse(message));
+        }
+
+        // Like the api: the tombstone is a newer version, and it carries no edited mark.
+        const deleted: MockMessage = {
+          ...message,
+          body: '',
+          version: message.version + 1,
+          editedAt: null,
+          deletedAt: new Date().toISOString(),
+          deletedByModerator: byModerator,
+        };
+        const next = list.map((item) => (item.id === message.id ? deleted : item));
+        messagesByChannel.set(channelId, next);
+        saveMessages();
+        return HttpResponse.json(toMessageResponse(deleted));
       },
     ),
   ];
@@ -1709,7 +1817,7 @@ export function createApiHandlers() {
     ...createProjectHandlers(workspaces, projects),
     ...createChannelHandlers(workspaces, projects, channels, channelRosters),
     ...createChannelMemberHandlers(workspaces, channels, channelRosters),
-    ...createMessageHandlers(channels),
+    ...createMessageHandlers(channels, channelRosters),
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),

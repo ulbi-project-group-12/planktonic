@@ -319,6 +319,37 @@ export class AccessService {
   }
 
   /**
+   * Deleting a message (ADR-0002 §7): the channel is readable and not archived. Unlike sending, a
+   * `DM` whose peer left the workspace or was deactivated still allows it.
+   */
+  canDeleteMessageFacts(facts: MessageSendFacts): boolean {
+    return facts.channel.archivedAt === null && this.canReadChannelFacts(facts);
+  }
+
+  /**
+   * Deleting someone else's message (UL-478, ADR-0002 §7), where a delete is allowed at all
+   * (`canDeleteMessageFacts`): in `PUBLIC` and `PRIVATE`, whoever may manage the channel by §5
+   * (channel admin, project admin, workspace `OWNER`/`ADMIN`); in `DM` and `GROUP`, which have no
+   * channel or project admins, a workspace `OWNER`/`ADMIN` taking part in the conversation. Admin
+   * rights never widen reading: without channel access it is `404`. For a `PUBLIC` channel the
+   * facts must carry the caller's channel role.
+   */
+  canModerateMessageFacts(facts: MessageSendFacts): boolean {
+    if (!this.canDeleteMessageFacts(facts)) return false;
+    const { channel, workspaceRole, projectRole, channelRole } = facts;
+    if (channel.type === 'DM' || channel.type === 'GROUP') {
+      return workspaceRole === OWNER || workspaceRole === ADMIN;
+    }
+    return this.canManageChannel(
+      workspaceRole,
+      projectRole,
+      channelRole,
+      channel.type,
+      channel.archivedAt,
+    );
+  }
+
+  /**
    * Reads every membership fact a channel management decision needs: management of a `PUBLIC`
    * channel also looks at the channel role (a channel `ADMIN` may manage it), unlike reading.
    */
