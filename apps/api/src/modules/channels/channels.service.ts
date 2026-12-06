@@ -2,6 +2,7 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
+  CHANNEL_UPDATED_EVENT,
   DIRECT_MESSAGES_CHANGED_EVENT,
   type ChannelInviteResponse,
   type ChannelMembersResponse,
@@ -377,7 +378,7 @@ export class ChannelsService {
   }
 
   async updateChannel(
-    slug: string,
+    slug: WorkspaceSlugParams['slug'],
     channelId: string,
     input: UpdateChannelRequest,
     userId: string,
@@ -422,6 +423,13 @@ export class ChannelsService {
       };
       throw new ConflictException(response);
     }
+    // Committed: every reader's open tabs refetch the channel and the workspace's channel lists,
+    // so a rename, a new description or the archive show without a reload (UL-465, ADR-0006).
+    // Only a UI hint, like `channel:removed`; the archive itself is enforced by the server.
+    await this.realtime.publishToChannel(channelId.toLowerCase(), CHANNEL_UPDATED_EVENT, {
+      workspaceSlug: slug,
+      channelId: channelId.toLowerCase(),
+    });
     return ChannelResponseSchema.parse(toResponse(updated));
   }
 }

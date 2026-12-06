@@ -176,10 +176,12 @@ export {
 export {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
+  CHANNEL_UPDATED_EVENT,
   ChannelChangedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
   ChannelRemovedEvent,
+  ChannelUpdatedEvent,
   type ClientToServerEvents,
   CONNECTION_STATES,
   type ConnectionState,

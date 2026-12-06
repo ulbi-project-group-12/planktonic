@@ -2284,6 +2284,41 @@ describe('PATCH /api/workspaces/:slug/channels/:channelId', () => {
     );
   });
 
+  it('tells the channel readers about a rename and an archive, after the commit (UL-465)', async () => {
+    const { member } = await setupProject();
+    const channel = await createChannel(member.id, { name: 'General' });
+    const patch = (channelId: string, body: unknown) =>
+      api(member.id, byId(channelId), { method: 'PATCH', body });
+    const publishToChannel = vi.spyOn(stand.apps[0]!.get(RealtimeService), 'publishToChannel');
+    const updatedCalls = () =>
+      publishToChannel.mock.calls.filter(([, event]) => event === 'channel:updated');
+    try {
+      // Upper case on purpose: UUIDs are case-insensitive, the event's ids are not.
+      expect((await patch(channel.id.toUpperCase(), { name: 'Renamed' })).status).toBe(200);
+      expect(updatedCalls()).toEqual([
+        [channel.id, 'channel:updated', { workspaceSlug: 'team', channelId: channel.id }],
+      ]);
+
+      publishToChannel.mockClear();
+      expect((await patch(channel.id, { archived: true })).status).toBe(200);
+      expect(updatedCalls()).toEqual([
+        [channel.id, 'channel:updated', { workspaceSlug: 'team', channelId: channel.id }],
+      ]);
+
+      // A patch that commits nothing tells nobody: the channel is already archived (403), the
+      // body is empty (400), the channel does not exist (404) and the name is taken (409).
+      publishToChannel.mockClear();
+      expect((await patch(channel.id, { name: 'X' })).status).toBe(403);
+      expect((await patch(channel.id, {})).status).toBe(400);
+      expect((await patch(randomUUID(), { name: 'X' })).status).toBe(404);
+      const other = await createChannel(member.id, { name: 'Other' });
+      expect((await patch(other.id, { name: ' renamed ' })).status).toBe(409);
+      expect(updatedCalls()).toEqual([]);
+    } finally {
+      publishToChannel.mockRestore();
+    }
+  });
+
   it('rejects a patch when the role is lost between the check and the write', async () => {
     const { member } = await setupProject();
     const channel = await createChannel(member.id, { name: 'General' });
