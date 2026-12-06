@@ -221,7 +221,10 @@ export function PrototypePage() {
       <ol aria-label={t('messages')} className="flex flex-col gap-1 text-body-s">
         {feedRows(feed).map((row) => {
           if (row.status === 'sent') {
-            const text = row.message.deletedAt === null ? row.message.body : tFeed('deleted');
+            const text =
+              row.message.deletedAt === null
+                ? row.message.body
+                : tFeed(row.message.deletedByModerator ? 'deletedByAdmin' : 'deleted');
             return <li key={row.key}>{`#${row.message.seq} ${text}`}</li>;
           }
           if (row.status === 'pending') {

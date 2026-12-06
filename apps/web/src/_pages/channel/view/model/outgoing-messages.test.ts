@@ -36,6 +36,7 @@ function confirmed(id: string, clientMsgId: string): MessageResponse {
     version: 1,
     editedAt: null,
     deletedAt: null,
+    deletedByModerator: false,
   };
 }
 

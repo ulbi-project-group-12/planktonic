@@ -3100,6 +3100,7 @@ export const getMessagesCreateResponseMock = (
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -3116,6 +3117,7 @@ export const getMessagesCreateResponseMock201 = (
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -3230,6 +3232,7 @@ export const getMessagesListResponseMock = (
         faker.date.past().toISOString().slice(0, 19) + 'Z',
         null,
       ]),
+      deletedByModerator: faker.datatype.boolean(),
     }),
   ),
   hasMore: faker.datatype.boolean(),
@@ -3257,6 +3260,7 @@ export const getMessagesListResponseMock200 = (
         faker.date.past().toISOString().slice(0, 19) + 'Z',
         null,
       ]),
+      deletedByModerator: faker.datatype.boolean(),
     }),
   ),
   hasMore: faker.datatype.boolean(),
@@ -3324,6 +3328,7 @@ export const getMessagesUpdateResponseMock = (
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -3340,6 +3345,7 @@ export const getMessagesUpdateResponseMock200 = (
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -3446,6 +3452,7 @@ export const getMessagesDeleteResponseMock = (
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -3462,6 +3469,7 @@ export const getMessagesDeleteResponseMock200 = (
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
   ...overrideResponse,
 });
 

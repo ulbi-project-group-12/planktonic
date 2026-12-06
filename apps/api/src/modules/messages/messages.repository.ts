@@ -19,6 +19,7 @@ export interface MessageRow {
   createdAt: Date;
   editedAt: Date | null;
   deletedAt: Date | null;
+  deletedById: string | null;
   version: number;
 }
 
@@ -44,6 +45,14 @@ export type DeleteMessageRepositoryResult = MessageRow | 'not_found' | 'forbidde
 export interface UpdateMessageAccess {
   canRead: (facts: MessageSendFacts) => boolean;
   canSend: (facts: MessageSendFacts) => boolean;
+}
+
+/**
+ * A delete also asks whether the caller may remove someone else's message (UL-478): a workspace
+ * `OWNER`/`ADMIN` in a channel they can write to. Decided on the same locked facts.
+ */
+export interface DeleteMessageAccess extends UpdateMessageAccess {
+  canModerate: (facts: MessageSendFacts) => boolean;
 }
 
 /** Prisma's error code for a unique-constraint violation. */
@@ -365,34 +374,39 @@ export class MessagesRepository {
   }
 
   /**
-   * Soft-deletes one of the caller's own messages inside a transaction.
-   * Clears `body` and `bodyText`, sets `deletedAt` and increments `version`, keeping the row and
-   * `seq` intact.
-   * Idempotent: deleting an already deleted own message returns the existing tombstone row.
+   * Soft-deletes a message inside a transaction: the caller's own, or anyone's when the locked facts
+   * let the caller moderate the channel (UL-478). Clears `body` and `bodyText`, sets `deletedAt`,
+   * records the deleter in `deletedById` and increments `version`, keeping the row and `seq` intact.
+   * Idempotent: deleting an already deleted message the caller could delete returns the existing
+   * tombstone unchanged (its deleter is not overwritten).
    */
   async delete(
     channelId: string,
     messageId: string,
-    authorId: string,
-    access: UpdateMessageAccess,
+    userId: string,
+    access: DeleteMessageAccess,
   ): Promise<DeleteMessageRepositoryResult> {
     return this.prisma.$transaction(async (tx) => {
-      const facts = await this.readSendFacts(tx, channelId, authorId);
+      const facts = await this.readSendFacts(tx, channelId, userId);
       if (facts === null || !access.canRead(facts)) {
         return 'not_found';
       }
       if (!access.canSend(facts)) {
         return 'forbidden';
       }
+      const caller = userId.toLowerCase();
+      const moderator = access.canModerate(facts);
       const { count } = await tx.message.updateMany({
         where: {
           id: messageId,
           channelId,
-          authorId: authorId.toLowerCase(),
+          // A moderator may delete any message of the channel; anyone else only their own.
+          ...(moderator ? {} : { authorId: caller }),
           deletedAt: null,
         },
         data: {
           deletedAt: new Date(),
+          deletedById: caller,
           body: '',
           bodyText: '',
           // A tombstone is a newer state than the live row: clients keep the higher version, so a
@@ -409,7 +423,7 @@ export class MessagesRepository {
       }
       const current = await tx.message.findUnique({ where: { id: messageId } });
       if (current?.channelId !== channelId.toLowerCase()) return 'not_found';
-      if (current.authorId !== authorId.toLowerCase()) return 'forbidden';
+      if (!moderator && current.authorId !== caller) return 'forbidden';
       return current;
     });
   }

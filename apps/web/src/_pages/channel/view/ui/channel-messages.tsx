@@ -13,7 +13,7 @@ import { ArrowDown, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
-import { useWorkspaceMembers } from '@/entities/workspace';
+import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Skeleton, Spinner, Typography } from '@/shared/ui';
 import { useMessageEditing } from '../model/message-editing';
@@ -135,6 +135,10 @@ export function ChannelMessages({
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
+  // A workspace OWNER/ADMIN may also delete other people's messages in a channel they can read
+  // (UL-478, ADR-0002 §7). The server decides; this only offers the action.
+  const workspaceRole = useWorkspace(workspaceSlug).data?.role;
+  const canModerate = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
   // The inline edit lives here, not in the editor: the virtual list unmounts rows scrolled out of
   // view and the feed may pass through its error state, and neither may lose the draft or the
   // outcome of a save. Switching channels leaves the draft behind.
@@ -203,14 +207,14 @@ export function ChannelMessages({
         icon: <Trash2 className="size-3.5" />,
         danger: true,
         visible: ({ isOwnMessage, message }) =>
-          isOwnMessage && message.deletedAt == null && !isArchived,
+          (isOwnMessage || canModerate) && message.deletedAt == null && !isArchived,
         onSelect: ({ message }) => {
           const full = confirmedRef.current.find((item) => item.id === message.id);
           if (full) setDeletingMessage(full);
         },
       },
     ],
-    [t, editingId, isArchived],
+    [t, editingId, isArchived, canModerate],
   );
   const editedBadge = useMemo(
     () => (
@@ -649,6 +653,11 @@ export function ChannelMessages({
       <MessageDeleteDialog
         channelId={channelId}
         message={deletingMessage}
+        foreignAuthorName={
+          deletingMessage && deletingMessage.authorId !== currentUserId
+            ? (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
+            : undefined
+        }
         onClose={() => {
           setDeletingMessage(null);
         }}

@@ -381,6 +381,7 @@ describe('RealtimeService as RealtimePublisher', () => {
       version: 1,
       editedAt: null,
       deletedAt: null,
+      deletedByModerator: false,
     },
   };
 

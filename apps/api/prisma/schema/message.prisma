@@ -6,7 +6,7 @@ model Message {
   /// Per-channel sequence number, gapless from 1 (taken from `channels.last_seq` in the insert transaction).
   seq         BigInt
   authorId    String    @map("author_id") @db.Uuid
-  author      User      @relation(fields: [authorId], references: [id])
+  author      User      @relation("MessageAuthor", fields: [authorId], references: [id])
   /// Idempotency key: the client makes one UUIDv7 per message and resends it on retry (UL-126).
   clientMsgId String    @map("client_msg_id") @db.Uuid
   body        String
@@ -14,6 +14,10 @@ model Message {
   bodyText    String    @map("body_text")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+  /// Who soft-deleted the message: the author, or a workspace OWNER/ADMIN moderating it (UL-478).
+  /// Null while the message is active, and for tombstones made before UL-478 (all by their author).
+  deletedById String?   @map("deleted_by") @db.Uuid
+  deletedBy   User?     @relation("MessageDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
   editedAt    DateTime? @map("edited_at") @db.Timestamptz(3)
   version     Int       @default(1)
 

@@ -24,6 +24,9 @@ function toResponse(row: MessageRow): MessageResponse {
     // A tombstone has no edited text to mark: the edit history went with the body.
     editedAt: row.deletedAt === null ? (row.editedAt?.toISOString() ?? null) : null,
     deletedAt: row.deletedAt?.toISOString() ?? null,
+    // Tombstones from before UL-478 have no deleter: their authors deleted them.
+    deletedByModerator:
+      row.deletedAt !== null && row.deletedById !== null && row.deletedById !== row.authorId,
   };
 }
 
@@ -179,9 +182,11 @@ export class MessagesService {
   }
 
   /**
-   * Soft-deletes one of the caller's own messages (UL-196).
-   * Missing/inaccessible channel or message is `404`; archived/read-only channel or foreign
-   * author is `403 message.delete_forbidden`.
+   * Soft-deletes one of the caller's own messages (UL-196), or, for a workspace `OWNER`/`ADMIN`,
+   * anyone's message in a channel they can read (UL-478; the tombstone then has
+   * `deletedByModerator: true`). Missing/inaccessible channel or message is `404` (admin rights do
+   * not widen reading); archived/read-only channel or someone else's message without the admin role
+   * is `403 message.delete_forbidden`.
    */
   async delete(channelId: string, messageId: string, userId: string): Promise<MessageResponse> {
     const user = { id: userId };
@@ -195,6 +200,7 @@ export class MessagesService {
     const result = await this.repository.delete(channelId, messageId, userId, {
       canRead: (facts) => this.access.canReadChannelFacts(facts),
       canSend: (facts) => this.access.canSendMessageFacts(facts),
+      canModerate: (facts) => this.access.canModerateMessageFacts(facts),
     });
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.delete_forbidden');

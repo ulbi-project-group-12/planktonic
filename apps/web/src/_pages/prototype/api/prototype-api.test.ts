@@ -20,6 +20,7 @@ const MESSAGE: MessageResponse = {
   version: 1,
   editedAt: null,
   deletedAt: null,
+  deletedByModerator: false,
 };
 
 const PAYLOAD = { clientMsgId: MESSAGE.clientMsgId, body: 'hello' };

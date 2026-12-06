@@ -365,6 +365,41 @@ describe('AccessService', () => {
     expect(repository.findWorkspaceRole).not.toHaveBeenCalled();
   });
 
+  it('lets only a workspace OWNER/ADMIN who can write to the channel moderate messages (UL-478)', () => {
+    const facts = {
+      channel: { ...channel, type: 'PUBLIC' as const, archivedAt: null },
+      workspaceRole: ADMIN,
+      projectRole: 'MEMBER' as const,
+      channelRole: null,
+    };
+
+    expect(service.canModerateMessageFacts(facts)).toBe(true);
+    expect(service.canModerateMessageFacts({ ...facts, workspaceRole: OWNER })).toBe(true);
+    expect(service.canModerateMessageFacts({ ...facts, workspaceRole: MEMBER })).toBe(false);
+    // Project or channel admin rights alone do not moderate.
+    expect(
+      service.canModerateMessageFacts({
+        ...facts,
+        workspaceRole: MEMBER,
+        projectRole: 'ADMIN',
+        channelRole: 'ADMIN',
+      }),
+    ).toBe(false);
+    // The admin role never widens reading: no project membership, no access.
+    expect(service.canModerateMessageFacts({ ...facts, projectRole: null })).toBe(false);
+    // A private channel needs direct membership.
+    expect(
+      service.canModerateMessageFacts({ ...facts, channel: { ...facts.channel, type: 'PRIVATE' } }),
+    ).toBe(false);
+    // An archived channel refuses every delete.
+    expect(
+      service.canModerateMessageFacts({
+        ...facts,
+        channel: { ...facts.channel, archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+      }),
+    ).toBe(false);
+  });
+
   it.each([
     [MEMBER, 'MEMBER', true],
     [MEMBER, 'ADMIN', true],

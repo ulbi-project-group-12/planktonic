@@ -319,6 +319,18 @@ export class AccessService {
   }
 
   /**
+   * Deleting someone else's message (UL-478, ADR-0002 §7): a workspace `OWNER` or `ADMIN` who could
+   * delete their own message in this channel, that is who can read it and the channel accepts
+   * writes (not archived). Admin rights never widen reading: without channel access it is `404`.
+   */
+  canModerateMessageFacts(facts: MessageSendFacts): boolean {
+    return (
+      (facts.workspaceRole === OWNER || facts.workspaceRole === ADMIN) &&
+      this.canSendMessageFacts(facts)
+    );
+  }
+
+  /**
    * Reads every membership fact a channel management decision needs: management of a `PUBLIC`
    * channel also looks at the channel role (a channel `ADMIN` may manage it), unlike reading.
    */

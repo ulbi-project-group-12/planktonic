@@ -95,6 +95,7 @@ erDiagram
     User ||--o{ ChannelMember : "состоит"
     Channel ||--o{ Message : "seq"
     User ||--o{ Message : "автор"
+    User |o--o{ Message : "удалил (deleted_by)"
     Message |o--o{ Message : "ветка (parentId)"
     Message ||--o{ Reaction : "реакции"
     Message ||--o{ Mention : "упоминания"
@@ -149,6 +150,7 @@ erDiagram
         text body_text "для поиска"
         int version
         timestamptz deleted_at
+        uuid deleted_by FK "кто удалил: автор или WS OWNER/ADMIN (UL-478, ADR-0002 §7)"
     }
 ```
 

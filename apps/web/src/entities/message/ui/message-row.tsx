@@ -18,6 +18,7 @@ import {
 type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
   seq?: string;
   deletedAt?: MessageResponse['deletedAt'];
+  deletedByModerator?: MessageResponse['deletedByModerator'];
 };
 
 interface MessageActionContext {
@@ -105,7 +106,8 @@ const MessageRow = memo(function MessageRow({
         </div>
         {isDeleted ? (
           <Typography as="p" size="body-s" color="text-muted" className="mt-0.5 italic">
-            {t('deleted')}
+            {/* A workspace admin's removal is labelled as such for everyone (UL-478). */}
+            {t(message.deletedByModerator ? 'deletedByAdmin' : 'deleted')}
           </Typography>
         ) : (
           /* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; `softBreaks` shows

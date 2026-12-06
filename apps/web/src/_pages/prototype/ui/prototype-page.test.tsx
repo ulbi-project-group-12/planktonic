@@ -85,6 +85,7 @@ function msg(seq: number, body: string): MessageResponse {
     version: 1,
     editedAt: null,
     deletedAt: null,
+    deletedByModerator: false,
   };
 }
 

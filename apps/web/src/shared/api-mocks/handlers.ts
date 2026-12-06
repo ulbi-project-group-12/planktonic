@@ -1347,10 +1347,17 @@ interface MockMessage {
   version: number;
   editedAt: string | null;
   deletedAt: string | null;
+  /** A workspace OWNER/ADMIN deleted someone else's message (UL-478). */
+  deletedByModerator: boolean;
 }
 
 function toMessageResponse(message: MockMessage) {
-  return { ...message, seq: String(message.seq), deletedAt: message.deletedAt ?? null };
+  return {
+    ...message,
+    seq: String(message.seq),
+    deletedAt: message.deletedAt ?? null,
+    deletedByModerator: message.deletedByModerator,
+  };
 }
 
 /**
@@ -1359,14 +1366,15 @@ function toMessageResponse(message: MockMessage) {
  * localStorage like channels themselves, so a browser page reload still shows history.
  */
 function normalizeMessage(
-  message: Omit<MockMessage, 'version' | 'editedAt'> &
-    Partial<Pick<MockMessage, 'version' | 'editedAt'>>,
+  message: Omit<MockMessage, 'version' | 'editedAt' | 'deletedByModerator'> &
+    Partial<Pick<MockMessage, 'version' | 'editedAt' | 'deletedByModerator'>>,
 ): MockMessage {
   return {
     ...message,
     version: message.version ?? 1,
     editedAt: message.editedAt ?? null,
     deletedAt: message.deletedAt ?? null,
+    deletedByModerator: message.deletedByModerator ?? false,
   };
 }
 
@@ -1458,6 +1466,7 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
           version: 1,
           editedAt: null,
           deletedAt: null,
+          deletedByModerator: false,
         };
         messagesByChannel.set(channelId, [...list, message]);
         saveMessages();
@@ -1542,7 +1551,7 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
 
     http.delete<{ channelId: string; messageId: string }>(
       '*/api/channels/:channelId/messages/:messageId',
-      ({ params }) => {
+      ({ params, request }) => {
         const parsedParams = ChannelMessageParams.safeParse(params);
         if (!parsedParams.success) {
           return validationFailed(parsedParams.error.issues);
@@ -1575,7 +1584,10 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
             { status: 404 },
           );
         }
-        if (message.authorId !== currentUser.id) {
+        // Like the api (UL-478): a workspace OWNER/ADMIN (the mock user unless signed in as the
+        // member) may delete anyone's message; a member only their own.
+        const byModerator = message.authorId !== currentUser.id;
+        if (byModerator && isMember(request)) {
           return HttpResponse.json(
             {
               statusCode: 403,
@@ -1597,6 +1609,7 @@ function createMessageHandlers(channels: Map<string, MockChannel>) {
           version: message.version + 1,
           editedAt: null,
           deletedAt: new Date().toISOString(),
+          deletedByModerator: byModerator,
         };
         const next = list.map((item) => (item.id === message.id ? deleted : item));
         messagesByChannel.set(channelId, next);

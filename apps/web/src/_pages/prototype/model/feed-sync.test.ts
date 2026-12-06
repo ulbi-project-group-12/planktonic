@@ -16,6 +16,7 @@ function msg(seq: number): MessageResponse {
     version: 1,
     editedAt: null,
     deletedAt: null,
+    deletedByModerator: false,
   };
 }
 

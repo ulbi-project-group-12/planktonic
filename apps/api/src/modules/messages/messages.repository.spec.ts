@@ -20,6 +20,7 @@ const row: MessageRow = {
   editedAt: null,
   version: 1,
   deletedAt: null,
+  deletedById: null,
 };
 
 const uniqueViolation = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
@@ -276,11 +277,14 @@ describe('MessagesRepository.update', () => {
 });
 
 describe('MessagesRepository.delete', () => {
-  const allowed = { canRead: () => true, canSend };
+  const allowed = { canRead: () => true, canSend, canModerate: () => false };
+  const moderator = { canRead: () => true, canSend, canModerate: () => true };
+  const ADMIN = '00000000-0000-7000-8000-000000000020';
   const deletedRow: MessageRow = {
     ...row,
     body: '',
     deletedAt: new Date('2026-11-18T13:00:00.000Z'),
+    deletedById: AUTHOR,
   };
 
   function mockTransaction(
@@ -332,6 +336,7 @@ describe('MessagesRepository.delete', () => {
       },
       data: {
         deletedAt: expect.any(Date) as Date,
+        deletedById: AUTHOR.toLowerCase(),
         body: '',
         bodyText: '',
         version: { increment: 1 },
@@ -373,6 +378,7 @@ describe('MessagesRepository.delete', () => {
       repository.delete(CHANNEL, row.id, AUTHOR, {
         canRead: () => true,
         canSend: () => false,
+        canModerate: () => false,
       }),
     ).resolves.toBe('forbidden');
     expect(updateMany).not.toHaveBeenCalled();
@@ -398,5 +404,57 @@ describe('MessagesRepository.delete', () => {
     );
 
     await expect(repository.delete(CHANNEL, row.id, AUTHOR, allowed)).resolves.toBe('forbidden');
+  });
+
+  describe('by a moderator (UL-478)', () => {
+    function captureUpdate(currentRow: MessageRow | null, count = 1) {
+      const updateMany = vi.fn().mockResolvedValue({ count });
+      const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          $queryRaw: mockQueryRaw(publicChannelFacts),
+          message: { updateMany, findUnique: vi.fn().mockResolvedValue(currentRow) },
+        }),
+      );
+      return { updateMany, repository: setup(vi.fn(), $transaction) };
+    }
+
+    it('drops the author condition and records the moderator as the deleter', async () => {
+      const tombstone = { ...deletedRow, deletedById: ADMIN };
+      const { updateMany, repository } = captureUpdate(tombstone);
+
+      await expect(repository.delete(CHANNEL, row.id, ADMIN, moderator)).resolves.toEqual(
+        tombstone,
+      );
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: row.id, channelId: CHANNEL, deletedAt: null },
+        data: expect.objectContaining({ deletedById: ADMIN }) as unknown,
+      });
+    });
+
+    it("returns someone else's existing tombstone without overwriting its deleter", async () => {
+      const { repository } = captureUpdate(deletedRow, 0);
+
+      await expect(repository.delete(CHANNEL, row.id, ADMIN, moderator)).resolves.toEqual(
+        deletedRow,
+      );
+    });
+
+    it('still refuses an archived or read-only channel', async () => {
+      const { updateMany, repository } = captureUpdate(row);
+
+      await expect(
+        repository.delete(CHANNEL, row.id, ADMIN, { ...moderator, canSend: () => false }),
+      ).resolves.toBe('forbidden');
+      expect(updateMany).not.toHaveBeenCalled();
+    });
+
+    it('still answers not_found for a message of another channel', async () => {
+      const { repository } = captureUpdate(
+        { ...row, channelId: '00000000-0000-7000-8000-000000000099' },
+        0,
+      );
+
+      await expect(repository.delete(CHANNEL, row.id, ADMIN, moderator)).resolves.toBe('not_found');
+    });
   });
 });

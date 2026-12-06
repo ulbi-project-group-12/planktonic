@@ -16,9 +16,12 @@
     "edited": "edited",
     "deleteAction": "Delete",
     "deleted": "Message deleted",
+    "deletedByAdmin": "Message deleted by admin",
     "deleteDialog": {
       "title": "Delete message",
+      "othersTitle": "Delete member's message",
       "description": "Are you sure you want to delete this message? This action cannot be undone.",
+      "othersDescription": "This is {author}'s message. You can delete it as a workspace admin: everyone in the channel will see “Message deleted by admin”. This action cannot be undone.",
       "confirm": "Delete",
       "pending": "Deleting…",
       "failed": "Couldn't delete the message. Try again."
