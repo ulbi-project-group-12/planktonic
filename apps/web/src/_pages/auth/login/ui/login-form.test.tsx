@@ -518,4 +518,49 @@ describe('in English', () => {
     expect(banner).toHaveTextContent('Couldn’t sign in');
     expect(banner).toHaveTextContent('Wrong email or password');
   });
+
+  it('continues a password sign-in with the second factor', async () => {
+    let completed: unknown;
+    server.use(
+      http.post('*/api/auth/login', () =>
+        HttpResponse.json(
+          {
+            statusCode: 401,
+            code: 'auth.two_factor_required',
+            message: 'Two-factor authentication required',
+            error: 'Unauthorized',
+            twoFactorTicket: 'test-two-factor-ticket-with-enough-length',
+          },
+          { status: 401 },
+        ),
+      ),
+      http.post('*/api/auth/login/two-factor', async ({ request }) => {
+        completed = await request.json();
+        return HttpResponse.json({ accessToken: 'test-access-token' });
+      }),
+      http.get('*/api/workspaces', () =>
+        HttpResponse.json([{ id: 'ws-1', name: 'My team', slug: 'my-team' }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<LoginForm />, { locale: 'en' });
+
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await user.type(screen.getByLabelText('Password'), PASSWORD);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    const code = await screen.findByLabelText('Authentication code');
+    expect(screen.getByText(/Enter the 6-digit code/)).toBeVisible();
+    await user.type(code, '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/workspaces');
+    });
+    expect(completed).toEqual({
+      ticket: 'test-two-factor-ticket-with-enough-length',
+      code: '123456',
+    });
+    expect(sessionStore.getState().accessToken).toBe('test-access-token');
+  });
 });

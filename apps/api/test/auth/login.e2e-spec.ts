@@ -16,6 +16,7 @@ import { SessionRepository } from '../../src/modules/auth/session/session.reposi
 import { EmailLinkRepository } from '../../src/modules/auth/email-link/email-link.repository.js';
 import { EmailVerificationRepository } from '../../src/modules/auth/email-verification/email-verification.repository.js';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
+import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const refreshSecret = 'test-only-refresh-token-signing-secret';
@@ -57,6 +58,8 @@ beforeAll(async () => {
     .overrideProvider(AuthRepository)
     .useValue({})
     .overrideProvider(GithubOAuthRepository)
+    .useValue({})
+    .overrideProvider(TwoFactorRepository)
     .useValue({})
     .compile();
   app = configureApp(moduleRef.createNestApplication({ logger: false }));
@@ -102,7 +105,7 @@ describe('POST /api/auth/login', () => {
   });
 
   it('returns a signed access token and an httpOnly refresh cookie', async () => {
-    findActiveByEmail.mockResolvedValue({ id: userId, passwordHash });
+    findActiveByEmail.mockResolvedValue({ id: userId, passwordHash, totpEnabledAt: null });
 
     const response = await login({ ...request, email: ` ${request.email} ` });
 
@@ -137,7 +140,7 @@ describe('POST /api/auth/login', () => {
   it('uses the same 401 response for an unknown email and a wrong password', async () => {
     findActiveByEmail
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: userId, passwordHash });
+      .mockResolvedValueOnce({ id: userId, passwordHash, totpEnabledAt: null });
 
     const unknownEmail = await login({ ...request, email: 'unknown@example.com' });
     const wrongPassword = await login({ ...request, password: request.password.trim() });

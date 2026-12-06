@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { Link2, LogOut, Menu, MonitorSmartphone, Settings } from 'lucide-react';
+import { Link2, LogOut, Menu, MonitorSmartphone, Settings, ShieldCheck } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
@@ -133,6 +133,14 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
             >
               <MonitorSmartphone className="size-4" />
               {t('userMenu.devices')}
+            </DropdownItem>
+            <DropdownItem
+              onClick={() => {
+                router.push(routes.securitySettings());
+              }}
+            >
+              <ShieldCheck className="size-4" />
+              {t('userMenu.security')}
             </DropdownItem>
             <DropdownItem
               onClick={() => {

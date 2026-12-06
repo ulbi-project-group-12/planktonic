@@ -5,6 +5,7 @@ import { LoginAttemptsConnection } from './login-attempts.connection.js';
 import type { AttemptOutcome } from './login-attempts.store.js';
 import { LoginRepository } from './login.repository.js';
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
+import { TwoFactorService } from '../two-factor/two-factor.service.js';
 import { apiError } from '../../../core/errors/api-error.js';
 
 // Match registration's Argon2id cost even when the account has no usable password.
@@ -19,6 +20,7 @@ export class LoginService {
     private readonly repository: LoginRepository,
     private readonly sessions: SessionIssuer,
     private readonly attempts: LoginAttemptsConnection,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
   async login(
@@ -50,6 +52,26 @@ export class LoginService {
       if (!user || !passwordHash || !matches) {
         outcome = 'failure';
         throw apiError(401, 'auth.invalid_credentials');
+      }
+
+      if (user.totpEnabledAt) {
+        // Half-authenticated state (UL-161): no token and no session yet, only a short-lived
+        // database challenge. The ticket names that row; it cannot call any authenticated route.
+        const twoFactorTicket = await this.twoFactor.createLoginChallenge(user.id, passwordHash);
+        // A correct password alone is not a successful sign-in. It must not clear the failure
+        // counters either: otherwise whoever knows the password could reset the second-factor
+        // throttling before every guessed code. Only completing the challenge is a success.
+        outcome = 'challenge';
+        throw new HttpException(
+          {
+            statusCode: 401,
+            code: 'auth.two_factor_required',
+            message: 'Two-factor authentication required',
+            error: 'Unauthorized',
+            twoFactorTicket,
+          },
+          401,
+        );
       }
 
       // The language of the first sign-in is saved with the session, or not at all. The session

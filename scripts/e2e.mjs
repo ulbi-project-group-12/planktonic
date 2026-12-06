@@ -126,4 +126,6 @@ pnpm(['--filter', '@app/e2e', 'exec', 'node', 'scripts/ensure-database.mjs']);
 pnpm(['db:migrate']);
 pnpm(['db:seed']);
 pnpm(['--filter', '@app/e2e', 'exec', 'node', 'scripts/clear-rate-limits.mjs']);
-pnpm(['--filter', '@app/e2e', 'run', 'test:e2e']);
+const playwrightArgs = process.argv.slice(2);
+if (playwrightArgs[0] === '--') playwrightArgs.shift();
+pnpm(['--filter', '@app/e2e', 'run', 'test:e2e', ...playwrightArgs]);

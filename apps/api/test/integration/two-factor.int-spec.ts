@@ -1,0 +1,252 @@
+import {
+  LoginResponseSchema,
+  LoginTwoFactorRequiredResponseSchema,
+  TwoFactorSetupConfirmResponseSchema,
+  TwoFactorSetupStartResponseSchema,
+  TwoFactorStatusResponseSchema,
+} from '@app/contracts';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
+import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
+import { useStand } from './support/stand.js';
+
+const passwordBreach = vi
+  .spyOn(PasswordBreachService.prototype, 'isBlocked')
+  .mockResolvedValue(false);
+afterAll(() => {
+  passwordBreach.mockRestore();
+});
+
+const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const password = 'two-factor-integration-passphrase';
+
+async function api(path: string, init: RequestInit = {}, token?: string): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (init.body) headers.set('content-type', 'application/json');
+  if (token) headers.set('authorization', `Bearer ${token}`);
+  return fetch(`${await stand.apps[0]!.getUrl()}${path}`, { ...init, headers });
+}
+
+function post(path: string, body: unknown, token?: string): Promise<Response> {
+  return api(path, { method: 'POST', body: JSON.stringify(body) }, token);
+}
+
+function currentTotp(secret: string): string {
+  const step = Math.floor(Date.now() / 1000 / 30);
+  return totpAt(secret, step);
+}
+
+function wrongTotp(secret: string): string {
+  const valid = new Set(
+    [-1, 0, 1].map((offset) => totpAt(secret, Math.floor(Date.now() / 1000 / 30) + offset)),
+  );
+  for (let value = 0; value < 1_000_000; value += 1) {
+    const candidate = String(value).padStart(6, '0');
+    if (!valid.has(candidate)) return candidate;
+  }
+  throw new Error('unreachable');
+}
+
+async function registerAndConfirm(email: string): Promise<{ id: string; accessToken: string }> {
+  const registration = await post('/api/auth/register', {
+    name: 'Ada',
+    email,
+    password,
+    confirmPassword: password,
+  });
+  expect(registration.status).toBe(201);
+  const { id } = (await registration.json()) as { id: string };
+  await stand.prisma.user.update({ where: { id }, data: { emailVerifiedAt: new Date() } });
+
+  const login = await post('/api/auth/login', { email, password });
+  expect(login.status).toBe(200);
+  const { accessToken } = LoginResponseSchema.parse(await login.json());
+  return { id, accessToken };
+}
+
+describe('two-factor authentication API', () => {
+  it('sets up TOTP, shows recovery codes once, requires the second factor and makes backup codes single-use', async () => {
+    const email = `two-factor-${crypto.randomUUID()}@example.com`;
+    const { id, accessToken } = await registerAndConfirm(email);
+
+    const initial = TwoFactorStatusResponseSchema.parse(
+      await (await api('/api/auth/two-factor', {}, accessToken)).json(),
+    );
+    expect(initial).toEqual({ enabled: false, recoveryCodesRemaining: 0 });
+
+    const setupResponse = await post('/api/auth/two-factor/setup', {}, accessToken);
+    expect(setupResponse.status).toBe(200);
+    const setup = TwoFactorSetupStartResponseSchema.parse(await setupResponse.json());
+    expect(setup.secret).toMatch(/^[A-Z2-9]{32}$/);
+    expect(setup.otpauthUrl).toContain(`secret=${setup.secret}`);
+    expect(setup.otpauthUrl).toContain(encodeURIComponent(email));
+
+    const pending = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(pending.totpSecretEncrypted).toBeTruthy();
+    expect(pending.totpSecretEncrypted).not.toContain(setup.secret);
+    expect(pending.totpEnabledAt).toBeNull();
+
+    const wrong = await post(
+      '/api/auth/two-factor/confirm',
+      { code: wrongTotp(setup.secret) },
+      accessToken,
+    );
+    expect(wrong.status).toBe(401);
+
+    const confirm = await post(
+      '/api/auth/two-factor/confirm',
+      { code: currentTotp(setup.secret) },
+      accessToken,
+    );
+    expect(confirm.status).toBe(200);
+    const confirmed = TwoFactorSetupConfirmResponseSchema.parse(await confirm.json());
+    expect(confirmed.recoveryCodes).toHaveLength(10);
+    expect(new Set(confirmed.recoveryCodes).size).toBe(10);
+
+    const enabled = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(enabled.totpEnabledAt).not.toBeNull();
+    expect(enabled.totpSecretEncrypted).not.toContain(setup.secret);
+    expect(
+      await stand.prisma.twoFactorBackupCode.count({ where: { userId: id, usedAt: null } }),
+    ).toBe(10);
+    const storedHash = await stand.prisma.twoFactorBackupCode.findFirstOrThrow({
+      where: { userId: id },
+    });
+    for (const code of confirmed.recoveryCodes) expect(storedHash.codeHash).not.toContain(code);
+
+    const challenged = await post('/api/auth/login', { email, password });
+    expect(challenged.status).toBe(401);
+    expect(challenged.headers.get('set-cookie')).toBeNull();
+    const challenge = LoginTwoFactorRequiredResponseSchema.parse(await challenged.json());
+
+    const badFactor = await post('/api/auth/login/two-factor', {
+      ticket: challenge.twoFactorTicket,
+      code: wrongTotp(setup.secret),
+    });
+    expect(badFactor.status).toBe(401);
+
+    const backupCode = confirmed.recoveryCodes[0]!;
+    const completed = await post('/api/auth/login/two-factor', {
+      ticket: challenge.twoFactorTicket,
+      code: backupCode,
+    });
+    expect(completed.status).toBe(200);
+    LoginResponseSchema.parse(await completed.json());
+    expect(completed.headers.get('set-cookie')).toMatch(/refresh_token=/);
+
+    const secondChallengeResponse = await post('/api/auth/login', { email, password });
+    const secondChallenge = LoginTwoFactorRequiredResponseSchema.parse(
+      await secondChallengeResponse.json(),
+    );
+    const reusedBackup = await post('/api/auth/login/two-factor', {
+      ticket: secondChallenge.twoFactorTicket,
+      code: backupCode,
+    });
+    expect(reusedBackup.status).toBe(401);
+    expect(((await reusedBackup.json()) as { code?: string }).code).toBe('auth.two_factor_invalid');
+
+    // A correct authenticator code is one-time in its time step: arrange the state a successful
+    // use leaves behind, then present the same code again through a fresh login challenge.
+    const replayStep = Math.floor(Date.now() / 1000 / 30);
+    await stand.prisma.user.update({
+      where: { id },
+      data: { totpLastStep: BigInt(replayStep) },
+    });
+    const replayChallengeResponse = await post('/api/auth/login', { email, password });
+    const replayChallenge = LoginTwoFactorRequiredResponseSchema.parse(
+      await replayChallengeResponse.json(),
+    );
+    const replayed = await post('/api/auth/login/two-factor', {
+      ticket: replayChallenge.twoFactorTicket,
+      code: totpAt(setup.secret, replayStep),
+    });
+    expect(replayed.status).toBe(401);
+  });
+
+  it('limits wrong second-factor codes and does not let password challenges reset the limit', async () => {
+    const email = `two-factor-throttle-${crypto.randomUUID()}@example.com`;
+    const { accessToken } = await registerAndConfirm(email);
+    const setup = TwoFactorSetupStartResponseSchema.parse(
+      await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
+    );
+    await post('/api/auth/two-factor/confirm', { code: currentTotp(setup.secret) }, accessToken);
+
+    // A challenge from before the limit: if the wrong guesses had not limited the account,
+    // this correct code would still sign in within the ticket's five minutes.
+    const initialChallenge = LoginTwoFactorRequiredResponseSchema.parse(
+      await (await post('/api/auth/login', { email, password })).json(),
+    );
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      // Knowing the password starts another challenge, but must not clear the failures of the
+      // second-factor step. Otherwise the correct password would be a throttle reset button.
+      const challenge = LoginTwoFactorRequiredResponseSchema.parse(
+        await (await post('/api/auth/login', { email, password })).json(),
+      );
+      const wrong = await post('/api/auth/login/two-factor', {
+        ticket: challenge.twoFactorTicket,
+        code: wrongTotp(setup.secret),
+      });
+      expect(wrong.status).toBe(401);
+    }
+
+    const limited = await post('/api/auth/login/two-factor', {
+      ticket: initialChallenge.twoFactorTicket,
+      code: currentTotp(setup.secret),
+    });
+    expect(limited.status).toBe(429);
+    expect(((await limited.json()) as { code?: string }).code).toBe('auth.too_many_login_attempts');
+  });
+
+  it('requires password and a factor to regenerate codes or disable, and invalidates replaced codes', async () => {
+    const email = `two-factor-manage-${crypto.randomUUID()}@example.com`;
+    const { accessToken } = await registerAndConfirm(email);
+    const setup = TwoFactorSetupStartResponseSchema.parse(
+      await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
+    );
+    const confirmed = TwoFactorSetupConfirmResponseSchema.parse(
+      await (
+        await post('/api/auth/two-factor/confirm', { code: currentTotp(setup.secret) }, accessToken)
+      ).json(),
+    );
+
+    const wrongPassword = await post(
+      '/api/auth/two-factor/recovery-codes',
+      { password: 'wrong-password', code: confirmed.recoveryCodes[0] },
+      accessToken,
+    );
+    expect(wrongPassword.status).toBe(401);
+
+    const regeneratedResponse = await post(
+      '/api/auth/two-factor/recovery-codes',
+      { password, code: confirmed.recoveryCodes[0] },
+      accessToken,
+    );
+    expect(regeneratedResponse.status).toBe(200);
+    const regenerated = TwoFactorSetupConfirmResponseSchema.parse(await regeneratedResponse.json());
+    expect(regenerated.recoveryCodes).toHaveLength(10);
+    expect(regenerated.recoveryCodes).not.toContain(confirmed.recoveryCodes[1]);
+
+    const oldCodeChallenge = await post('/api/auth/login', { email, password });
+    const challenge = LoginTwoFactorRequiredResponseSchema.parse(await oldCodeChallenge.json());
+    const oldCode = await post('/api/auth/login/two-factor', {
+      ticket: challenge.twoFactorTicket,
+      code: confirmed.recoveryCodes[1],
+    });
+    expect(oldCode.status).toBe(401);
+
+    const disabled = await post(
+      '/api/auth/two-factor/disable',
+      { password, code: regenerated.recoveryCodes[0] },
+      accessToken,
+    );
+    expect(disabled.status).toBe(200);
+    const status = TwoFactorStatusResponseSchema.parse(
+      await (await api('/api/auth/two-factor', {}, accessToken)).json(),
+    );
+    expect(status).toEqual({ enabled: false, recoveryCodesRemaining: 0 });
+
+    const passwordOnly = await post('/api/auth/login', { email, password });
+    expect(passwordOnly.status).toBe(200);
+  });
+});

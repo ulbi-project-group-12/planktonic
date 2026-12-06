@@ -214,6 +214,27 @@ export {
   LoginRateLimitResponseSchema,
 } from './auth/login.js';
 export {
+  BackupCodeSchema,
+  LoginTwoFactorRequiredResponseSchema,
+  TwoFactorCodeSchema,
+  type TwoFactorDisableRequest,
+  TwoFactorDisableRequestSchema,
+  type TwoFactorLoginRequest,
+  TwoFactorLoginRequestSchema,
+  type TwoFactorRecoveryCodesRequest,
+  TwoFactorRecoveryCodesRequestSchema,
+  type TwoFactorRecoveryCodesResponse,
+  TwoFactorRecoveryCodesResponseSchema,
+  type TwoFactorSetupConfirmRequest,
+  TwoFactorSetupConfirmRequestSchema,
+  type TwoFactorSetupConfirmResponse,
+  TwoFactorSetupConfirmResponseSchema,
+  type TwoFactorSetupStartResponse,
+  TwoFactorSetupStartResponseSchema,
+  type TwoFactorStatusResponse,
+  TwoFactorStatusResponseSchema,
+} from './auth/two-factor.js';
+export {
   EMAIL_LINK_CODE_PATTERN,
   EMAIL_LINK_NEXT_PATTERN,
   EMAIL_LINK_TOKEN_PATTERN,
