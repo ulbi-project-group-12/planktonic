@@ -4,10 +4,12 @@ import { seedWorkspace } from '../support/seed-users.js';
 import { expect, test } from '../support/test.js';
 
 /**
- * UL-193: the send pipeline must own its offline/cancel behavior in a real browser. React
- * Query pauses a default mutation while its onlineManager is offline (DevTools offline fires
- * the browser `offline` event), so before the fix an offline send hung in "Sending…" forever,
- * Cancel could not reach it, and the paused send delivered the cancelled message on reconnect.
+ * UL-193: the send pipeline must own its offline behavior in a real browser. React Query pauses
+ * a default mutation while its onlineManager is offline (DevTools offline fires the browser
+ * `offline` event), so before the fix an offline send hung in "Sending…" forever and the paused
+ * send delivered the message behind the user's back on reconnect. A send whose answer is lost
+ * may still have been stored: it is confirmed from the newest page, or only hidden, never
+ * "deleted" (an in-flight send has no Cancel at all).
  */
 
 const CHANNEL_ID = '00000000-0000-7000-8000-000000000001';
@@ -39,21 +41,22 @@ const NEXT_FRAME = 'new Promise(requestAnimationFrame)';
 /** Records the timestamp of the next click (capture phase, one-shot); await before clicking. */
 const ARM_CLICK_TIMESTAMP =
   "void (window.__ul193ClickAt = -1, document.addEventListener('click', () => { window.__ul193ClickAt = performance.now(); }, { capture: true, once: true }))";
-/** Milliseconds from the recorded click until the composer button loses `data-loading`, polled
- * per animation frame; -1 when it is still loading after 5 s. No auto-waiting assertions. */
-const CLEARED_SINCE_CLICK = `new Promise((resolve) => {
+/** Milliseconds from the recorded click until no feed row contains `marker`, polled per
+ * animation frame; -1 when it is still there after 5 s. No auto-waiting assertions. */
+function clearedSinceClick(marker: string): string {
+  return `new Promise((resolve) => {
   const started = window.__ul193ClickAt;
   const check = () => {
-    const submit = document.querySelector(
-      'form[aria-label="${t('chat.composer.form')}"] button[type="submit"]',
-    );
-    if (started < 0 || !submit) resolve(-1);
-    else if (!submit.hasAttribute('data-loading')) resolve(Math.round(performance.now() - started));
+    const feed = document.querySelector('[role="log"][aria-label="${t('chat.feed.label')}"]');
+    const present = feed !== null && (feed.textContent ?? '').includes(${JSON.stringify(marker)});
+    if (started < 0 || feed === null) resolve(-1);
+    else if (!present) resolve(Math.round(performance.now() - started));
     else if (performance.now() - started > 5000) resolve(-1);
     else requestAnimationFrame(check);
   };
   check();
 })`;
+}
 
 async function openChannel(page: import('@playwright/test').Page) {
   await page.goto(CHANNEL_PATH);
@@ -84,15 +87,17 @@ test('fails fast when the browser is offline and never delivers the message behi
     await page.getByLabel(t('chat.composer.label'), { exact: true }).fill(marker);
     await page.getByRole('button', { name: t('chat.composer.send') }).click();
 
-    // The row turns into a final failure fast instead of hanging in "Sending…", and the
-    // composer is ready for the next message right away.
-    const notSentText = t('chat.feed.notSent', { reason: t('chat.feed.failure.network') });
+    // The row turns into a failure fast instead of hanging in "Sending…", and the composer is
+    // ready for the next message right away.
+    const notSentText = t('chat.feed.notSent', { reason: t('chat.feed.failure.offline') });
     const row = page
       .getByRole('log', { name: t('chat.feed.label') })
       .getByRole('article')
       .filter({ hasText: marker });
     await expect(row).toContainText(notSentText);
     await expect(row.getByRole('button', { name: t('common.actions.retry') })).toBeVisible();
+    // Nothing left the browser, so the row can really be deleted (not only hidden).
+    await expect(row.getByRole('button', { name: t('chat.feed.dismiss') })).toBeVisible();
     // Not loading: the composer button is back to its "Send" name and carries no loading
     // marker (it is disabled only because the draft is empty now).
     const sendButton = page.getByRole('button', { name: t('chat.composer.send') });
@@ -132,91 +137,92 @@ test('fails fast when the browser is offline and never delivers the message behi
   }
 });
 
-test('cancel before the server processes the POST clears within a frame and the abandoned answer does not resurrect the message', async ({
+test('a send whose answer is lost after the server stored it is confirmed, not failed', async ({
   page,
 }) => {
   const marker = `ul193-${randomUUID()}`;
-  const followUp = `ul193-${randomUUID()}`;
 
-  // Hold POST requests so the send stays pending until the test releases them. The gate is
-  // released and the route removed in `finally`, so a failed assertion cannot leave a hanging
-  // handler behind. This scenario covers cancellation before the server has processed the POST:
-  // the client aborts the request and removes the optimistic row, so the message must not
-  // reappear even if a late response arrives.
-  let releasePosts: () => void = () => undefined;
-  const held = new Promise<void>((resolve) => {
-    releasePosts = resolve;
-  });
+  // The POST reaches the API (the message is stored and broadcast), then the connection drops
+  // before the browser sees the 201: the client cannot know the outcome from the request alone.
   const routePattern = `**${MESSAGES_URL}*`;
   await page.route(routePattern, async (route) => {
-    if (route.request().method() === 'POST') await held;
-    await route.continue().catch(() => undefined);
+    if (route.request().method() !== 'POST') {
+      await route.continue().catch(() => undefined);
+      return;
+    }
+    await route.fetch().catch(() => undefined);
+    await route.abort('failed').catch(() => undefined);
   });
 
   try {
     await openChannel(page);
     const list = page.getByRole('log', { name: t('chat.feed.label') });
-
-    const firstPost = page.waitForRequest(
-      (request) => request.method() === 'POST' && request.url().includes(MESSAGES_URL),
-    );
     await page.getByLabel(t('chat.composer.label'), { exact: true }).fill(marker);
     await page.getByRole('button', { name: t('chat.composer.send') }).click();
-    await firstPost;
 
+    // An in-flight send offers no Cancel: the server may already have stored it.
     const row = list.getByRole('article').filter({ hasText: marker });
-    await expect(row).toContainText(t('chat.feed.sending'));
-    // One locator for the composer button in either state, so the one-shot reads below never
-    // wait for a name change.
-    const composerButton = page.getByRole('button', {
-      name: new RegExp(`^(${t('chat.composer.send')}|${t('chat.composer.sending')})$`),
-    });
-    expect(await composerButton.getAttribute('data-loading')).toBe('true');
+    await expect(row.getByRole('button', { name: t('common.actions.cancel') })).toHaveCount(0);
 
-    // Cancel, then give React two animation frames: enough to commit the cancel, far less
-    // than any network settle or the send timeout, so a delayed clear fails these one-shot
-    // reads.
-    const aborted = page.waitForEvent('requestfailed', (request) =>
-      request.url().includes(MESSAGES_URL),
-    );
-    await row.getByRole('button', { name: t('common.actions.cancel') }).click();
-    await page.evaluate(NEXT_FRAME);
-    await page.evaluate(NEXT_FRAME);
-    expect(await composerButton.getAttribute('data-loading')).toBeNull();
-    expect(await list.getByText(marker).count()).toBe(0);
-    await aborted;
-
-    // Let requests through again and send another message. The wait is for the real POST
-    // answer first, then the confirmed state: no "Sending…", no failure caption, exactly one
-    // row — and the cancelled message must still be gone afterwards.
-    releasePosts();
-    const followUpResponse = page.waitForResponse(
-      (response) => response.request().method() === 'POST' && response.url().includes(MESSAGES_URL),
-    );
-    await page.getByLabel(t('chat.composer.label'), { exact: true }).fill(followUp);
-    await page.getByRole('button', { name: t('chat.composer.send') }).click();
-    expect((await followUpResponse).ok()).toBe(true);
-    const followUpRow = list.getByRole('article').filter({ hasText: followUp });
-    await expect(followUpRow).not.toContainText(t('chat.feed.sending'));
-    await expect(followUpRow).not.toContainText(
-      new RegExp(t('chat.feed.notSent', { reason: '.*' })),
-    );
-    await expect(list.getByText(followUp)).toHaveCount(1);
-    await expect(list.getByText(marker)).toHaveCount(0);
+    // The newest page is read after the lost answer and confirms the stored message: one
+    // ordinary row, no failure caption, no Retry/Hide.
+    await expect(row).not.toContainText(t('chat.feed.sending'));
+    await expect(row).not.toContainText(new RegExp(t('chat.feed.notSent', { reason: '.*' })));
+    await expect(row.getByRole('button', { name: t('common.actions.retry') })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: t('chat.feed.hide') })).toHaveCount(0);
+    await expect(list.getByText(marker)).toHaveCount(1);
   } finally {
-    releasePosts();
     await page.unroute(routePattern);
   }
 });
 
-test('cancel clears the composer promptly with a full feed and a throttled CPU', async ({
+test('a send that never reached the server is only hidden, and focus returns to the composer', async ({
+  page,
+}) => {
+  const marker = `ul193-${randomUUID()}`;
+
+  // The connection fails before the API sees the POST. To the browser this looks exactly like a
+  // lost answer, so the row offers Hide (the outcome is unknown), not Delete.
+  const routePattern = `**${MESSAGES_URL}*`;
+  await page.route(routePattern, async (route) => {
+    if (route.request().method() === 'POST') await route.abort('failed');
+    else await route.continue().catch(() => undefined);
+  });
+
+  try {
+    await openChannel(page);
+    const list = page.getByRole('log', { name: t('chat.feed.label') });
+    const composer = page.getByLabel(t('chat.composer.label'), { exact: true });
+    await composer.fill(marker);
+    await page.getByRole('button', { name: t('chat.composer.send') }).click();
+
+    const row = list.getByRole('article').filter({ hasText: marker });
+    await expect(row).toContainText(
+      t('chat.feed.notSent', { reason: t('chat.feed.failure.network') }),
+    );
+    await expect(row.getByRole('button', { name: t('chat.feed.dismiss') })).toHaveCount(0);
+    const reread = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && response.url().includes(MESSAGES_URL),
+    );
+    await row.getByRole('button', { name: t('chat.feed.hide') }).click();
+
+    // Hiding reads the newest page again; nothing was stored, so the message stays gone.
+    expect((await reread).ok()).toBe(true);
+    await expect(list.getByText(marker)).toHaveCount(0);
+    await expect(composer).toBeFocused();
+  } finally {
+    await page.unroute(routePattern);
+  }
+});
+
+test('deleting a failed send clears it promptly with a full feed and a throttled CPU', async ({
   page,
   context,
 }) => {
   const marker = `ul193-${randomUUID()}`;
 
   // A feed at the page-size cap of confirmed messages: without the memoized message rows, the
-  // cancel's React commit re-parses the Markdown of every mounted row and holds the composer's
+  // delete's React commit re-parses the Markdown of every mounted row and holds the composer's
   // visual clear hostage (UL-193; with the virtual feed at 6× CPU throttle: ~0.8 s unmemoized
   // vs ~0.4 s memoized — before UL-189's virtualization it was ~0.7 s vs ~0.09 s on a plain
   // fifty-row list). The API wants the in-memory Bearer token, so trade the stored refresh
@@ -235,15 +241,6 @@ test('cancel clears the composer promptly with a full feed and a throttled CPU',
     expect(response.status(), await response.text()).toBe(201);
   }
 
-  let releasePosts: () => void = () => undefined;
-  const held = new Promise<void>((resolve) => {
-    releasePosts = resolve;
-  });
-  const routePattern = `**${MESSAGES_URL}*`;
-  await page.route(routePattern, async (route) => {
-    if (route.request().method() === 'POST') await held;
-    await route.continue().catch(() => undefined);
-  });
   const cdp = await context.newCDPSession(page);
 
   try {
@@ -264,24 +261,27 @@ test('cancel clears the composer promptly with a full feed and a throttled CPU',
     await expect(list.getByText(/filler 49/)).toBeVisible();
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
 
+    // Offline: the send fails at once and certainly was not stored, so it can be deleted.
+    await context.setOffline(true);
     await page.getByLabel(t('chat.composer.label'), { exact: true }).fill(marker);
     await page.getByRole('button', { name: t('chat.composer.send') }).click();
     const row = list.getByRole('article').filter({ hasText: marker });
-    await expect(row).toContainText(t('chat.feed.sending'));
+    await expect(row).toContainText(
+      t('chat.feed.notSent', { reason: t('chat.feed.failure.offline') }),
+    );
 
     await page.evaluate(ARM_CLICK_TIMESTAMP);
-    await row.getByRole('button', { name: t('common.actions.cancel') }).click();
-    const clearedMs = await page.evaluate<number>(CLEARED_SINCE_CLICK);
-    // Wall-clock budget between the measured populations at 6× throttle with the virtual feed:
-    // ~380-430 ms with the memoized rows, ~790-830 ms without (the pre-virtualization feed
-    // cleared in ~90 ms; the virtual list's own commit is the new baseline). The strict memo
-    // guard is the render-count test in channel-view.test.tsx.
+    await row.getByRole('button', { name: t('chat.feed.dismiss') }).click();
+    const clearedMs = await page.evaluate<number>(clearedSinceClick(marker));
+    // Wall-clock budget carried over from the former Cancel measurement of the same commit (an
+    // outgoing row leaving the feed) at 6× throttle with the virtual feed: ~380-430 ms with the
+    // memoized rows, ~790-830 ms without. The strict memo guard is the render-count test in
+    // channel-view.test.tsx.
     expect(clearedMs).toBeGreaterThanOrEqual(0);
     expect(clearedMs).toBeLessThan(600);
     expect(await list.getByText(marker).count()).toBe(0);
   } finally {
+    await context.setOffline(false);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => undefined);
-    releasePosts();
-    await page.unroute(routePattern);
   }
 });
