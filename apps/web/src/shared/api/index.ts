@@ -27,6 +27,7 @@ export {
   sessionStore,
   signIn,
   signInWithEmailLink,
+  signInWithGithub,
   type EmailLinkSignIn,
   signOut,
 } from './session';

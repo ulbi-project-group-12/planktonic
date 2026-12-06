@@ -119,3 +119,17 @@ export async function patchMessage(
     body: JSON.stringify({ body, version }),
   });
 }
+
+export async function deleteMessage(
+  app: INestApplication,
+  channelId: string,
+  messageId: string,
+  userId = DEFAULT_AUTHOR_ID,
+): Promise<Response> {
+  return fetch(`${await app.getUrl()}/api/channels/${channelId}/messages/${messageId}`, {
+    method: 'DELETE',
+    headers: {
+      authorization: await authorization(app, userId),
+    },
+  });
+}

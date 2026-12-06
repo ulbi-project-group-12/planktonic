@@ -1,20 +1,21 @@
 // Messages table
 model Message {
-  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  channelId   String   @map("channel_id") @db.Uuid
-  channel     Channel  @relation(fields: [channelId], references: [id])
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  channelId   String    @map("channel_id") @db.Uuid
+  channel     Channel   @relation(fields: [channelId], references: [id])
   /// Per-channel sequence number, gapless from 1 (taken from `channels.last_seq` in the insert transaction).
   seq         BigInt
-  authorId    String   @map("author_id") @db.Uuid
-  author      User     @relation(fields: [authorId], references: [id])
+  authorId    String    @map("author_id") @db.Uuid
+  author      User      @relation(fields: [authorId], references: [id])
   /// Idempotency key: the client makes one UUIDv7 per message and resends it on retry (UL-126).
-  clientMsgId String   @map("client_msg_id") @db.Uuid
+  clientMsgId String    @map("client_msg_id") @db.Uuid
   body        String
   /// Plain text for search. UL-183 has no Markdown rendering yet, so it is the body verbatim.
-  bodyText    String   @map("body_text")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  bodyText    String    @map("body_text")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
   editedAt    DateTime? @map("edited_at") @db.Timestamptz(3)
-  version     Int      @default(1)
+  version     Int       @default(1)
 
   // Also the index for reading a channel in `seq` order.
   @@unique([channelId, seq])

@@ -10,7 +10,7 @@ import { useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Spinner } from '@/shared/ui';
 import { useEmailLinkSignIn } from '../api/email-link';
-import { destinationAfterSignIn } from '../model/after-sign-in';
+import { destinationAfterSignIn } from '@/shared/lib/after-sign-in';
 import { classifyFailure, type EmailLinkFailure, retryText } from '../model/errors';
 import { takeLinkToken } from '../model/link-token';
 import { EmailLinkCard } from './email-link-card';

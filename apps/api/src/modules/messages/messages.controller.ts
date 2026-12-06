@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import {
   ChannelMessageParams,
   ChannelMessagesParams,
@@ -74,5 +74,17 @@ export class MessagesController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<MessageResponse> {
     return this.messagesService.update(channelId, messageId, user.id, body.body, body.version);
+  }
+
+  @Delete(':messageId')
+  @ApiZodResponse(200, 'The soft-deleted message tombstone', MessageResponse)
+  @ApiZodResponse(400, 'The channel id or message id failed its contract', ValidationErrorResponse)
+  @ApiZodResponse(403, 'Deleting this message is forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'No such channel or message', HttpErrorResponse)
+  async delete(
+    @Param({ schema: ChannelMessageParams }) { channelId, messageId }: ChannelMessageParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<MessageResponse> {
+    return this.messagesService.delete(channelId, messageId, user.id);
   }
 }

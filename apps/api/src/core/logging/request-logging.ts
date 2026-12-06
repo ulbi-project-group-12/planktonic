@@ -39,11 +39,60 @@ function decodeKey(rawKey: string): string {
   }
 }
 
+/** The path as a browser will resolve it in the return address; dot segments must not hide an invite. */
+function normalizeInAppPath(value: string): string {
+  if (!value.startsWith('/')) return value;
+  try {
+    return new URL(value, 'http://in-app.invalid').pathname;
+  } catch {
+    return value;
+  }
+}
+
+/** True when an in-app return address itself carries a credential in its query. */
+function hasCredentialQuery(value: string): boolean {
+  if (!value.startsWith('/')) return false;
+  try {
+    const url = new URL(value, 'http://in-app.invalid');
+    for (const key of url.searchParams.keys()) {
+      const normalized = key.toLowerCase();
+      if (normalized === 'token' || normalized.startsWith('x-amz-')) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 function isSensitiveParam(rawParam: string): boolean {
   const key = decodeKey(rawParam.split('=')[0] ?? '').toLowerCase();
   // `token` carries invite and file-download credentials; `X-Amz-*` is the S3 presigned
   // query (X-Amz-Signature included), which authorizes whoever holds it.
-  return key === 'token' || key.startsWith('x-amz-');
+  if (key === 'token' || key.startsWith('x-amz-')) return true;
+  // `code` is the OAuth authorization code of `/api/auth/github/callback`. PKCE makes a stolen
+  // code useless without the server-side verifier, but a credential is still a credential: it
+  // never reaches the log. No route uses a harmless query param of that name, so it is global.
+  if (key === 'code') return true;
+  // `next` is usually an innocent in-app path, but the OAuth start carries it in the query,
+  // and for an invited guest that path *is* the invite credential (`/invite/<token>` or
+  // `/channel-invite/…/<inviteId>`). A logged `next` of that shape redeems the invitation,
+  // so such a value is stripped like any other credential; innocent ones stay for debugging.
+  if (key === 'next') {
+    const value = decodeKey(rawParam.split('=').slice(1).join('='));
+    const rawPath = value.split(/[?#]/)[0] ?? value;
+    const path = normalizeInAppPath(value);
+    // Both forms are checked: normalization is what the browser will navigate to, but the raw
+    // value is what this filter writes to the log. A credential removed by dot-segment
+    // normalization is therefore still a credential leak when the raw string survives.
+    return (
+      /^\/?(invite|channel-invite)\//i.test(rawPath) ||
+      redactSecretPathSegments(rawPath) !== rawPath ||
+      /^\/?(invite|channel-invite)\//i.test(path) ||
+      redactSecretPathSegments(path) !== path ||
+      hasCredentialQuery(value)
+    );
+  }
+  return false;
 }
 
 // Routes whose path carries a credential: the invite token of `/api/invites/:token` and

@@ -18,6 +18,7 @@ export interface MessageRow {
   body: string;
   createdAt: Date;
   editedAt: Date | null;
+  deletedAt: Date | null;
   version: number;
 }
 
@@ -33,6 +34,7 @@ export interface CreateMessageRowResult {
 export type CreateMessageRepositoryResult = CreateMessageRowResult | 'forbidden' | null;
 
 export type UpdateMessageRepositoryResult = MessageRow | 'not_found' | 'forbidden' | 'conflict';
+export type DeleteMessageRepositoryResult = MessageRow | 'not_found' | 'forbidden';
 
 /**
  * The two access decisions an edit takes on the facts read under row locks. They are separate so a
@@ -338,6 +340,7 @@ export class MessagesRepository {
           channelId,
           authorId: authorId.toLowerCase(),
           version,
+          deletedAt: null,
         },
         data: {
           body,
@@ -354,9 +357,60 @@ export class MessagesRepository {
         return row;
       }
       const current = await tx.message.findUnique({ where: { id: messageId } });
-      if (current?.channelId !== channelId.toLowerCase()) return 'not_found';
+      if (current?.channelId !== channelId.toLowerCase() || current.deletedAt !== null)
+        return 'not_found';
       if (current.authorId !== authorId.toLowerCase()) return 'forbidden';
       return 'conflict';
+    });
+  }
+
+  /**
+   * Soft-deletes one of the caller's own messages inside a transaction.
+   * Clears `body` and `bodyText`, sets `deletedAt` and increments `version`, keeping the row and
+   * `seq` intact.
+   * Idempotent: deleting an already deleted own message returns the existing tombstone row.
+   */
+  async delete(
+    channelId: string,
+    messageId: string,
+    authorId: string,
+    access: UpdateMessageAccess,
+  ): Promise<DeleteMessageRepositoryResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const facts = await this.readSendFacts(tx, channelId, authorId);
+      if (facts === null || !access.canRead(facts)) {
+        return 'not_found';
+      }
+      if (!access.canSend(facts)) {
+        return 'forbidden';
+      }
+      const { count } = await tx.message.updateMany({
+        where: {
+          id: messageId,
+          channelId,
+          authorId: authorId.toLowerCase(),
+          deletedAt: null,
+        },
+        data: {
+          deletedAt: new Date(),
+          body: '',
+          bodyText: '',
+          // A tombstone is a newer state than the live row: clients keep the higher version, so a
+          // stale read of the live row cannot replace it (`isStaleCopy` in @app/contracts).
+          version: { increment: 1 },
+        },
+      });
+      if (count === 1) {
+        const row = await tx.message.findUnique({ where: { id: messageId } });
+        if (row === null) {
+          throw new Error(`Message ${messageId} vanished after a successful soft delete`);
+        }
+        return row;
+      }
+      const current = await tx.message.findUnique({ where: { id: messageId } });
+      if (current?.channelId !== channelId.toLowerCase()) return 'not_found';
+      if (current.authorId !== authorId.toLowerCase()) return 'forbidden';
+      return current;
     });
   }
 

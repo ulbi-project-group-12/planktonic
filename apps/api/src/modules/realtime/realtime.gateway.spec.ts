@@ -380,6 +380,7 @@ describe('RealtimeService as RealtimePublisher', () => {
       createdAt: '2026-11-18T10:00:00.000Z',
       version: 1,
       editedAt: null,
+      deletedAt: null,
     },
   };
 
