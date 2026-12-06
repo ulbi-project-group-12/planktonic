@@ -187,6 +187,10 @@ import type {
   MessagesCreate404,
   MessagesCreate409,
   MessagesCreateBody,
+  MessagesDelete200,
+  MessagesDelete400,
+  MessagesDelete403,
+  MessagesDelete404,
   MessagesList200,
   MessagesList400,
   MessagesList404,
@@ -3095,6 +3099,7 @@ export const getMessagesCreateResponseMock = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   ...overrideResponse,
 });
 
@@ -3110,6 +3115,7 @@ export const getMessagesCreateResponseMock201 = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   ...overrideResponse,
 });
 
@@ -3220,6 +3226,10 @@ export const getMessagesListResponseMock = (
         faker.date.past().toISOString().slice(0, 19) + 'Z',
         null,
       ]),
+      deletedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
     }),
   ),
   hasMore: faker.datatype.boolean(),
@@ -3240,6 +3250,10 @@ export const getMessagesListResponseMock200 = (
       createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
       version: faker.number.int({ min: 1, max: 9007199254740991 }),
       editedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedAt: faker.helpers.arrayElement([
         faker.date.past().toISOString().slice(0, 19) + 'Z',
         null,
       ]),
@@ -3309,6 +3323,7 @@ export const getMessagesUpdateResponseMock = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   ...overrideResponse,
 });
 
@@ -3324,6 +3339,7 @@ export const getMessagesUpdateResponseMock200 = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   ...overrideResponse,
 });
 
@@ -3399,6 +3415,107 @@ export const getMessagesUpdateResponseMock404 = (
 export const getMessagesUpdateResponseMock409 = (
   overrideResponse: Partial<Extract<MessagesUpdate409, object>> = {},
 ): MessagesUpdate409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesDeleteResponseMock = (
+  overrideResponse: Partial<Extract<MessagesDelete200, object>> = {},
+): MessagesDelete200 => ({
+  id: faker.string.uuid(),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getMessagesDeleteResponseMock200 = (
+  overrideResponse: Partial<Extract<MessagesDelete200, object>> = {},
+): MessagesDelete200 => ({
+  id: faker.string.uuid(),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getMessagesDeleteResponseMock400 = (
+  overrideResponse: Partial<Extract<MessagesDelete400, object>> = {},
+): MessagesDelete400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getMessagesDeleteResponseMock403 = (
+  overrideResponse: Partial<Extract<MessagesDelete403, object>> = {},
+): MessagesDelete403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesDeleteResponseMock404 = (
+  overrideResponse: Partial<Extract<MessagesDelete404, object>> = {},
+): MessagesDelete404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -10070,6 +10187,126 @@ export const getMessagesUpdateMockHandler409 = (
   );
 };
 
+export const getMessagesDeleteMockHandler = (
+  overrideResponse?:
+    | MessagesDelete200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<MessagesDelete200> | MessagesDelete200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesDeleteResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesDeleteMockHandler200 = (
+  overrideResponse?:
+    | MessagesDelete200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<MessagesDelete200> | MessagesDelete200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesDeleteResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesDeleteMockHandler400 = (
+  overrideResponse?:
+    | MessagesDelete400
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<MessagesDelete400> | MessagesDelete400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesDeleteResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesDeleteMockHandler403 = (
+  overrideResponse?:
+    | MessagesDelete403
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<MessagesDelete403> | MessagesDelete403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesDeleteResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesDeleteMockHandler404 = (
+  overrideResponse?:
+    | MessagesDelete404
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<MessagesDelete404> | MessagesDelete404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesDeleteResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getTaskCreateMockHandler = (
   overrideResponse?:
     | TaskCreate201
@@ -12738,6 +12975,7 @@ export const getApiMock = () => [
   getMessagesCreateMockHandler(),
   getMessagesListMockHandler(),
   getMessagesUpdateMockHandler(),
+  getMessagesDeleteMockHandler(),
   getTaskCreateMockHandler(),
   getTaskListMockHandler(),
   getTaskGetByKeyMockHandler(),

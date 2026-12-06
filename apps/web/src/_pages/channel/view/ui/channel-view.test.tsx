@@ -2917,5 +2917,254 @@ describe('ChannelView', () => {
       );
       expect(screen.getByLabelText('Edit message')).toHaveValue('new');
     });
+    it('offers Delete on an own message and hides it on a message from someone else', async () => {
+      const channel = await postChannel({ name: 'own-delete' });
+      await createOwnMessage(channel.id, 'mine');
+      const messagesKey = 'api-mocks.messages';
+      const before = localStorage.getItem(messagesKey);
+      let seededOther: { id: string; body: string; authorId: string } | undefined;
+      try {
+        const map = new Map<string, unknown>(JSON.parse(before ?? '[]') as [string, unknown][]);
+        const list =
+          (map.get(channel.id) as { id: string; authorId: string; body: string }[] | undefined) ??
+          [];
+        const own = list.find((item) => item.authorId === CURRENT_USER_ID);
+        if (own) {
+          seededOther = {
+            ...own,
+            id: uuidv7(),
+            authorId: '00000000-0000-7000-8000-000000000009',
+            body: 'theirs',
+          };
+          list.push(seededOther);
+        }
+        localStorage.setItem(messagesKey, JSON.stringify([...map.entries()]));
+        server.resetHandlers(...createApiHandlers());
+
+        renderWithApi(view(channel.id));
+        const items = await screen.findAllByRole('article');
+        expect(items).toHaveLength(2);
+
+        const ownItem = screen.getByText('mine').closest('article')!;
+        await userEvent.click(feedButton('Message actions', ownItem));
+        expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
+
+        const otherItem = screen.getByText(seededOther!.body).closest('article')!;
+        expect(queryFeedButton('Message actions', otherItem)).not.toBeInTheDocument();
+      } finally {
+        if (before === null) localStorage.removeItem(messagesKey);
+        else localStorage.setItem(messagesKey, before);
+        server.resetHandlers(...createApiHandlers());
+      }
+    });
+
+    it('cancels deletion in the confirmation dialog without removing the message', async () => {
+      const channel = await postChannel({ name: 'cancel-delete' });
+      await createOwnMessage(channel.id, 'keep me');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('keep me')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('Delete message')).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+      expect(screen.getByText('keep me')).toBeInTheDocument();
+    });
+
+    it('deletes the message on confirm, renders the tombstone without actions, and persists after remount', async () => {
+      const channel = await postChannel({ name: 'confirm-delete' });
+      await createOwnMessage(channel.id, 'secret text');
+      const user = userEvent.setup();
+      const first = renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('secret text')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+      expect(screen.queryByText('secret text')).not.toBeInTheDocument();
+      const tombstone = (await screen.findByText('Message deleted')).closest('article')!;
+      expect(queryFeedButton('Message actions', tombstone)).not.toBeInTheDocument();
+
+      first.unmount();
+      renderWithApi(view(channel.id));
+      const persistedTombstone = (await screen.findByText('Message deleted')).closest('article')!;
+      expect(screen.queryByText('secret text')).not.toBeInTheDocument();
+      expect(queryFeedButton('Message actions', persistedTombstone)).not.toBeInTheDocument();
+    });
+
+    it('shows an error alert in the delete dialog when the server fails', async () => {
+      const channel = await postChannel({ name: 'error-delete' });
+      const message = await createOwnMessage(channel.id, 'fail delete');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('fail delete')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+
+      server.use(
+        http.delete(`*/api/channels/${channel.id}/messages/${message.id}`, () =>
+          HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+        ),
+      );
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        "Couldn't delete the message. Try again.",
+      );
+      expect(screen.getByText('fail delete')).toBeInTheDocument();
+    });
+
+    async function deleteViaApi(channelId: string, messageId: string) {
+      const response = await fetch(
+        `http://api.example.invalid/api/channels/${channelId}/messages/${messageId}`,
+        { method: 'DELETE' },
+      );
+      if (!response.ok) throw new Error('deleteViaApi failed');
+    }
+
+    it('shows the api reason in the delete dialog when deleting is forbidden', async () => {
+      const channel = await postChannel({ name: 'forbidden-delete' });
+      const message = await createOwnMessage(channel.id, 'not yours to delete');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('not yours to delete')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      server.use(
+        http.delete(`*/api/channels/${channel.id}/messages/${message.id}`, () =>
+          HttpResponse.json(
+            {
+              statusCode: 403,
+              code: 'message.delete_forbidden',
+              message: 'Message deletion forbidden',
+              error: 'Forbidden',
+            },
+            { status: 403 },
+          ),
+        ),
+      );
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'You cannot delete this message.',
+      );
+    });
+
+    it('closes the delete dialog on a 404 and refreshes the feed', async () => {
+      const channel = await postChannel({ name: 'gone-delete' });
+      const message = await createOwnMessage(channel.id, 'already gone');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('already gone')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      // Deleted elsewhere meanwhile; this tab's delete then finds nothing it may see.
+      await deleteViaApi(channel.id, message.id);
+      server.use(
+        http.delete(`*/api/channels/${channel.id}/messages/${message.id}`, () =>
+          HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'message.not_found',
+              message: 'Message not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          ),
+        ),
+      );
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+      expect(await screen.findByText('Message deleted')).toBeInTheDocument();
+      expect(screen.queryByText('already gone')).not.toBeInTheDocument();
+    });
+
+    it('drops a delete chosen in one channel when the user switches to another', async () => {
+      const first = await postChannel({ name: 'switch-delete-a' });
+      const second = await postChannel({ name: 'switch-delete-b' });
+      await createOwnMessage(first.id, 'chosen here');
+      await createOwnMessage(second.id, 'other channel');
+      const user = userEvent.setup();
+      // Both channels are cached, so switching keeps the feed mounted (no loading state between).
+      const { rerender } = renderWithApi(view(second.id));
+      expect(await screen.findByText('other channel')).toBeInTheDocument();
+      rerender(view(first.id));
+
+      const item = (await screen.findByText('chosen here')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+
+      rerender(view(second.id));
+      expect(await screen.findByText('other channel')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      rerender(view(first.id));
+      expect(await screen.findByText('chosen here')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('offers no Edit or Delete on own messages of an archived channel', async () => {
+      const channel = await postChannel({ name: 'archived-actions' });
+      await createOwnMessage(channel.id, 'frozen');
+      server.use(
+        http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}`, () =>
+          HttpResponse.json({
+            id: channel.id,
+            name: 'archived-actions',
+            description: '',
+            type: 'PUBLIC',
+            archivedAt: '2026-11-30T12:00:00.000Z',
+            canManageChannel: false,
+          }),
+        ),
+      );
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('frozen')).closest('article')!;
+      expect(await screen.findByText('Archived')).toBeInTheDocument();
+      expect(queryFeedButton('Message actions', item)).not.toBeInTheDocument();
+    });
+
+    it('closes the open editor when its message was deleted elsewhere and shows the tombstone', async () => {
+      const channel = await postChannel({ name: 'edit-deleted' });
+      const message = await createOwnMessage(channel.id, 'edit me');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('edit me')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      await user.type(screen.getByLabelText('Edit message'), ' more');
+      await deleteViaApi(channel.id, message.id);
+      await user.click(feedButton('Save'));
+
+      await waitFor(() => {
+        expect(screen.queryByLabelText('Edit message')).not.toBeInTheDocument();
+      });
+      expect(await screen.findByText('Message deleted')).toBeInTheDocument();
+    });
   });
 });

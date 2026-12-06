@@ -15,7 +15,10 @@ import {
   Typography,
 } from '@/shared/ui';
 
-type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & { seq?: string };
+type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
+  seq?: string;
+  deletedAt?: MessageResponse['deletedAt'];
+};
 
 interface MessageActionContext {
   message: MessageRowMessage;
@@ -71,8 +74,11 @@ const MessageRow = memo(function MessageRow({
 }: MessageRowProps) {
   const t = useTranslations('chat.feed');
   const format = useFormatter();
+  const isDeleted = message.deletedAt != null;
   const actionContext: MessageActionContext = { message, isOwnMessage, permissions };
-  const visibleActions = actions.filter((action) => actionIsVisible(action, actionContext));
+  const visibleActions = isDeleted
+    ? []
+    : actions.filter((action) => actionIsVisible(action, actionContext));
 
   return (
     <article
@@ -97,9 +103,15 @@ const MessageRow = memo(function MessageRow({
           </Typography>
           {timeAccessories}
         </div>
-        {/* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; `softBreaks` shows
-            them as line breaks in paragraphs and list items alike. */}
-        <Markdown content={message.body} softBreaks className="mt-0.5 wrap-anywhere" />
+        {isDeleted ? (
+          <Typography as="p" size="body-s" color="text-muted" className="mt-0.5 italic">
+            {t('deleted')}
+          </Typography>
+        ) : (
+          /* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; `softBreaks` shows
+             them as line breaks in paragraphs and list items alike. */
+          <Markdown content={message.body} softBreaks className="mt-0.5 wrap-anywhere" />
+        )}
         {children ? <div className="mt-1 flex flex-col gap-1">{children}</div> : null}
       </div>
       {visibleActions.length > 0 ? (

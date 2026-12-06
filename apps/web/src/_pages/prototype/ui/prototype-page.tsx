@@ -54,6 +54,7 @@ function announcementText(t: PrototypeT, announcement: SendAnnouncement): string
  */
 export function PrototypePage() {
   const t = useTranslations('chat.prototype');
+  const tFeed = useTranslations('chat.feed');
   const tComposer = useTranslations('chat.composer');
   const tCommon = useTranslations('common.actions');
   // The feed lives in a store outside React so the catch-up reads it as it is now (see
@@ -220,7 +221,8 @@ export function PrototypePage() {
       <ol aria-label={t('messages')} className="flex flex-col gap-1 text-body-s">
         {feedRows(feed).map((row) => {
           if (row.status === 'sent') {
-            return <li key={row.key}>{`#${row.message.seq} ${row.message.body}`}</li>;
+            const text = row.message.deletedAt === null ? row.message.body : tFeed('deleted');
+            return <li key={row.key}>{`#${row.message.seq} ${text}`}</li>;
           }
           if (row.status === 'pending') {
             return (

@@ -5,6 +5,7 @@ import {
   type CatchUpPage,
   type FetchMessagesPage,
   isSeqGap,
+  isStaleCopy,
   maxSeq,
   mergeMessages,
   resetFeed,
@@ -26,8 +27,16 @@ function msg(seq: number | string, body = `m${String(seq)}`): MessageResponse {
     createdAt: '2026-11-18T10:00:00.000Z',
     version: 1,
     editedAt: null,
+    deletedAt: null,
   };
 }
+
+const tombstone = (message: MessageResponse): MessageResponse => ({
+  ...message,
+  body: '',
+  version: message.version + 1,
+  deletedAt: '2026-11-18T12:00:00.000Z',
+});
 
 const seqs = (list: readonly MessageResponse[]) => list.map((m) => m.seq);
 
@@ -69,9 +78,37 @@ describe('mergeMessages', () => {
     expect(seqs(big)).toEqual(['9007199254740992', '9007199254740993']);
   });
 
+  it('a stale live copy does not bring a deleted message back', () => {
+    const deleted = tombstone(msg(2));
+    const result = mergeMessages([msg(1), deleted], [msg(2), msg(3)]);
+    expect(result).toEqual([msg(1), deleted, msg(3)]);
+  });
+
+  it('a stale copy does not undo an edit, a newer one replaces it', () => {
+    const edited = { ...msg(1, 'edited'), version: 2 };
+    expect(mergeMessages([edited], [msg(1)])).toEqual([edited]);
+    expect(mergeMessages([msg(1)], [edited])).toEqual([edited]);
+  });
+
   it('returns current itself for an empty incoming list', () => {
     const feed = [msg(1)];
     expect(mergeMessages(feed, [])).toBe(feed);
+  });
+});
+
+describe('isStaleCopy (UL-196)', () => {
+  it('a live copy never replaces a tombstone, even one with the same version', () => {
+    const deleted = { ...msg(1), body: '', deletedAt: '2026-11-18T12:00:00.000Z' };
+    expect(isStaleCopy(deleted, msg(1))).toBe(true);
+    expect(isStaleCopy(tombstone(msg(1)), msg(1))).toBe(true);
+  });
+
+  it('a lower version is stale; an equal or higher one is not', () => {
+    const edited = { ...msg(1, 'edited'), version: 2 };
+    expect(isStaleCopy(edited, msg(1))).toBe(true);
+    expect(isStaleCopy(msg(1), edited)).toBe(false);
+    expect(isStaleCopy(msg(1), msg(1, 'same version'))).toBe(false);
+    expect(isStaleCopy(msg(1), tombstone(msg(1)))).toBe(false);
   });
 });
 
@@ -191,6 +228,12 @@ describe('resetFeed', () => {
     const live = msg(10, 'live copy');
     const result = resetFeed([msg(1), live], [msg(9), msg(10)]);
     expect(seqs(result)).toEqual(['9', '10']);
+  });
+
+  it('a page read before a delete does not replace the tombstone', () => {
+    const deleted = tombstone(msg(10));
+    const result = resetFeed([msg(1), deleted], [msg(9), msg(10)]);
+    expect(result).toEqual([msg(9), deleted]);
   });
 
   it('sorts a page that arrives out of order', () => {

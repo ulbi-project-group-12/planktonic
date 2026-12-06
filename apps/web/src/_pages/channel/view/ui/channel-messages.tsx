@@ -9,8 +9,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, Pencil } from 'lucide-react';
+import { ArrowDown, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
+import type { MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
@@ -33,6 +34,7 @@ import {
   type OutgoingHistory,
 } from '../model/outgoing-messages';
 import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
+import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
 
 interface ChannelMessagesProps {
@@ -49,6 +51,8 @@ interface ChannelMessagesProps {
    * whether it could (the composer may be disabled or not mounted); otherwise the feed takes focus.
    */
   onFocusComposer?: () => boolean;
+  /** An archived channel is read-only: its messages offer no Edit or Delete. */
+  isArchived?: boolean;
 }
 
 /** How close to the end (px) still counts as "reading the newest messages". */
@@ -118,6 +122,7 @@ export function ChannelMessages({
   channelId,
   sendCount = 0,
   onFocusComposer,
+  isArchived = false,
 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
@@ -135,6 +140,15 @@ export function ChannelMessages({
   // outcome of a save. Switching channels leaves the draft behind.
   const editing = useMessageEditing(channelId);
   const editingId = editing.draft?.messageId;
+  const { close: closeEditor } = editing;
+  const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
+  // The feed is not remounted on a channel switch: a delete chosen in the previous channel must not
+  // stay open here (its DELETE would go to this channel with the other channel's message id).
+  const [deletingIn, setDeletingIn] = useState(channelId);
+  if (deletingIn !== channelId) {
+    setDeletingIn(channelId);
+    setDeletingMessage(null);
+  }
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const readingPositionRef = useRef<ReadingPosition | undefined>(undefined);
@@ -174,7 +188,8 @@ export function ChannelMessages({
         id: 'edit',
         label: t('editAction'),
         icon: <Pencil className="size-3.5 text-fg-muted" />,
-        visible: ({ isOwnMessage }) => isOwnMessage,
+        visible: ({ isOwnMessage, message }) =>
+          isOwnMessage && message.deletedAt == null && !isArchived,
         // One draft at a time: another message's unsaved text is never replaced.
         disabled: editingId !== undefined,
         onSelect: ({ message }) => {
@@ -182,8 +197,20 @@ export function ChannelMessages({
           if (full) startEditRef.current(full);
         },
       },
+      {
+        id: 'delete',
+        label: t('deleteAction'),
+        icon: <Trash2 className="size-3.5" />,
+        danger: true,
+        visible: ({ isOwnMessage, message }) =>
+          isOwnMessage && message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          const full = confirmedRef.current.find((item) => item.id === message.id);
+          if (full) setDeletingMessage(full);
+        },
+      },
     ],
-    [t, editingId],
+    [t, editingId, isArchived],
   );
   const editedBadge = useMemo(
     () => (
@@ -318,6 +345,15 @@ export function ChannelMessages({
   const [fitsIn, setFitsIn] = useState<string | null>(null);
   const fitsViewport = fitsIn === channelId;
 
+  // The edited message was deleted elsewhere and the feed now shows its tombstone (a refetch, a
+  // focus, a reconnect): there is nothing left to save, so the editor closes.
+  const editedDeleted =
+    editingId !== undefined &&
+    confirmed.some((message) => message.id === editingId && message.deletedAt !== null);
+  useEffect(() => {
+    if (editedDeleted) closeEditor();
+  }, [editedDeleted, closeEditor]);
+
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
@@ -378,7 +414,9 @@ export function ChannelMessages({
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
-          timeAccessories={message.editedAt !== null ? editedBadge : null}
+          timeAccessories={
+            message.deletedAt === null && message.editedAt !== null ? editedBadge : null
+          }
         />
       );
     }
@@ -608,6 +646,18 @@ export function ChannelMessages({
           {t(viewingHistory ? 'backToLatest' : 'newMessages')}
         </Button>
       ) : null}
+      <MessageDeleteDialog
+        channelId={channelId}
+        message={deletingMessage}
+        onClose={() => {
+          setDeletingMessage(null);
+        }}
+        onDeleted={(deleted) => {
+          if (editingId === deleted.id) {
+            editing.close();
+          }
+        }}
+      />
     </div>,
   );
 }

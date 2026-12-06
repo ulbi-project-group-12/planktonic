@@ -161,6 +161,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
         workspaceSlug={workspaceSlug}
         channelId={channelId}
         sendCount={sendCount}
+        isArchived={isArchived}
         onFocusComposer={() => {
           const input = composerInputRef.current;
           if (!input || input.disabled) return false;

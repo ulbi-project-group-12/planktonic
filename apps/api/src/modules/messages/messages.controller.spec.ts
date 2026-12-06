@@ -57,4 +57,35 @@ describe('MessagesController', () => {
     expect(response).toEqual({ id: MESSAGE, body: 'edited' });
     expect(update).toHaveBeenCalledWith(CHANNEL, MESSAGE, SESSION_USER, 'edited', 2);
   });
+
+  it('deletes with the session user and message id and returns the deleted message', async () => {
+    const remove = vi.fn().mockResolvedValue({
+      id: MESSAGE,
+      body: '',
+      deletedAt: '2026-12-05T10:00:00.000Z',
+    });
+    const moduleRef = await Test.createTestingModule({
+      controllers: [MessagesController],
+      providers: [{ provide: MessagesService, useValue: { delete: remove } }],
+    }).compile();
+
+    const user = {
+      id: SESSION_USER,
+      name: 'Ada',
+      email: 'ada@example.com',
+      tz: 'UTC',
+      locale: null,
+      emailVerified: true,
+    };
+    const response = await moduleRef
+      .get(MessagesController)
+      .delete({ channelId: CHANNEL, messageId: MESSAGE }, user);
+
+    expect(response).toEqual({
+      id: MESSAGE,
+      body: '',
+      deletedAt: '2026-12-05T10:00:00.000Z',
+    });
+    expect(remove).toHaveBeenCalledWith(CHANNEL, MESSAGE, SESSION_USER);
+  });
 });

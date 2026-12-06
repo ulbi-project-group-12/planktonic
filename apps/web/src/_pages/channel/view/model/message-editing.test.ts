@@ -6,7 +6,7 @@ import type { MessageResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { type MessageEditing, useMessageEditing } from './message-editing';
-import { fetchLatestMessage } from './messages';
+import { fetchLatestMessage, messagesQueryKey } from './messages';
 
 vi.mock('./messages', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./messages')>()),
@@ -27,6 +27,7 @@ function message(channelId: string, n: number, overrides: Partial<MessageRespons
     createdAt: '2026-11-18T10:00:00.000Z',
     version: 1,
     editedAt: null,
+    deletedAt: null,
     ...overrides,
   } satisfies MessageResponse;
 }
@@ -37,6 +38,12 @@ const conflict = () =>
   HttpResponse.json(
     { statusCode: 409, code: 'message.version_conflict', message: 'Conflict', error: 'Conflict' },
     { status: 409 },
+  );
+
+const notFound = () =>
+  HttpResponse.json(
+    { statusCode: 404, code: 'message.not_found', message: 'Not found', error: 'Not Found' },
+    { status: 404 },
   );
 
 function deferred<T>() {
@@ -157,4 +164,44 @@ describe('useMessageEditing', () => {
       expect(editing?.draft).toBeNull();
     },
   );
+
+  it('closes the draft and refreshes the feed when the message was deleted elsewhere (404)', async () => {
+    vi.mocked(fetchLatestMessage).mockReset();
+    server.use(http.patch(`*/api/channels/${CHANNEL}/messages/${MESSAGE.id}`, notFound));
+    const { queryClient } = renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+
+    act(() => {
+      editing?.start(MESSAGE);
+    });
+    act(() => {
+      editing?.save();
+    });
+
+    await waitFor(() => {
+      expect(editing?.draft).toBeNull();
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: messagesQueryKey(CHANNEL) });
+    expect(fetchLatestMessage).not.toHaveBeenCalled();
+  });
+
+  it('closes the draft and refreshes the feed when the version read after a 409 finds it deleted', async () => {
+    vi.mocked(fetchLatestMessage).mockReset().mockResolvedValue(null);
+    server.use(http.patch(`*/api/channels/${CHANNEL}/messages/${MESSAGE.id}`, conflict));
+    const { queryClient } = renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+
+    act(() => {
+      editing?.start(MESSAGE);
+    });
+    act(() => {
+      editing?.save();
+    });
+
+    await waitFor(() => {
+      expect(editing?.draft).toBeNull();
+    });
+    expect(fetchLatestMessage).toHaveBeenCalledWith(CHANNEL, MESSAGE.id, MESSAGE.seq);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: messagesQueryKey(CHANNEL) });
+  });
 });

@@ -183,6 +183,7 @@ async function expectOnly(
     createdAt: new Date().toISOString(),
     version: 1,
     editedAt: null,
+    deletedAt: null,
   });
   app.get(RealtimePublisher).publish(userRoom(userId), MESSAGE_NEW_EVENT, { message: control });
   await events.waitForCount(expected.length + 1);

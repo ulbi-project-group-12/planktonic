@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import {
   isSeqGap,
+  isStaleCopy,
   MESSAGE_NEW_EVENT,
   mergeMessages,
   MessageNewEvent,
@@ -27,6 +28,8 @@ import {
   useAuthMe,
   useMessagesCreate,
   useMessagesUpdate,
+  type MessagesDeleteMutationVariables,
+  useMessagesDelete,
 } from '@/shared/api';
 import {
   addPendingChannelSend,
@@ -229,6 +232,37 @@ function mergeRefetchedPage(
     offset,
     messages,
     hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
+  };
+}
+
+/**
+ * A refetch of several pages reads each page with no regard to the cache, and only the newest one
+ * is merged with it (`mergeRefetchedPage`): a page read before an edit or a delete landed would
+ * bring the old row back. Every message the cache holds in a newer copy (a tombstone, a higher
+ * version, see `isStaleCopy`) keeps that copy, whatever page and `seq` it is on.
+ */
+function keepNewerCopies(
+  current: ChannelMessagesData | undefined,
+  incoming: ChannelMessagesData,
+): ChannelMessagesData {
+  if (!current) return incoming;
+  const cached = new Map(
+    current.pages.flatMap((page) => page.messages).map((message) => [message.id, message]),
+  );
+  const newer = (message: MessageResponse) => {
+    const known = cached.get(message.id);
+    return known !== undefined && isStaleCopy(known, message) ? known : message;
+  };
+  if (!incoming.pages.some((page) => page.messages.some((message) => newer(message) !== message))) {
+    return incoming;
+  }
+  return {
+    ...incoming,
+    pages: incoming.pages.map((page) =>
+      page.messages.some((message) => newer(message) !== message)
+        ? { ...page, messages: page.messages.map(newer) }
+        : page,
+    ),
   };
 }
 
@@ -491,7 +525,8 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
         };
         return replaceEqualDeep(current, boundLivePage(merged, 'oldest'));
       }
-      const settled = fetchingOlder ? incoming : boundLivePage(preserveLiveTail(current, incoming));
+      const checked = keepNewerCopies(current, incoming);
+      const settled = fetchingOlder ? checked : boundLivePage(preserveLiveTail(current, checked));
       return replaceEqualDeep(current, settled);
     },
     refetchInterval: (query) =>
@@ -667,10 +702,41 @@ export interface EditMessageCallbacks {
 }
 
 /**
+ * Replaces one cached message with the server's copy of it, in whichever page holds it. A cached
+ * copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`.
+ */
+async function replaceMessageInCache(
+  queryClient: QueryClient,
+  channelId: string,
+  message: MessageResponse,
+): Promise<void> {
+  const queryKey = messagesQueryKey(channelId);
+  // A read still in flight started before the mutation and would bring stale data back, so it
+  // is cancelled. Its rollback keeps live messages added meanwhile: query-core moves the
+  // revert point along with every `setQueryData` made during the fetch.
+  await queryClient.cancelQueries({ queryKey });
+  queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
+    if (!current) return current;
+    return {
+      ...current,
+      pages: current.pages.map((page) => {
+        const index = page.messages.findIndex((item) => item.id === message.id);
+        const cached = page.messages[index];
+        if (cached === undefined || isStaleCopy(cached, message)) return page;
+        const messages = [...page.messages];
+        messages[index] = message;
+        return { ...page, messages };
+      }),
+    };
+  });
+}
+
+/**
  * Edits one of the caller's own messages. On success the cached feed of the message's channel is
  * patched in place: only the matching message is replaced by the canonical response, order,
  * cursors and `hasMore` stay. On a version conflict that feed is invalidated so a background
- * refetch updates the rest of it, but the draft is kept.
+ * refetch updates the rest of it, but the draft is kept. A message that is gone (deleted elsewhere)
+ * invalidates that feed too, so its tombstone replaces the stale row.
  *
  * The channel comes from each request's variables, never from the hook's current props: the user
  * may have switched channels while a save was pending, and its answer belongs to the channel it
@@ -682,28 +748,42 @@ export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
   return useMessagesUpdate({
     mutation: {
       onSuccess: async (message, variables) => {
-        const queryKey = messagesQueryKey(variables.channelId);
-        // A read still in flight started before the edit and would bring the old text back, so it
-        // is cancelled. Its rollback keeps live messages added meanwhile: query-core moves the
-        // revert point along with every `setQueryData` made during the fetch.
-        await queryClient.cancelQueries({ queryKey });
-        queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
-          if (!current) return current;
-          return {
-            ...current,
-            pages: current.pages.map((page) => {
-              const index = page.messages.findIndex((item) => item.id === message.id);
-              if (index === -1) return page;
-              const messages = [...page.messages];
-              messages[index] = message;
-              return { ...page, messages };
-            }),
-          };
-        });
+        await replaceMessageInCache(queryClient, variables.channelId, message);
         callbacks.onSaved?.(message, variables);
       },
       onError: (error, variables) => {
-        if (getApiErrorCode(error)?.code === 'message.version_conflict') {
+        const code = getApiErrorCode(error)?.code;
+        if (code === 'message.version_conflict' || code === 'message.not_found') {
+          void queryClient.invalidateQueries({ queryKey: messagesQueryKey(variables.channelId) });
+        }
+        callbacks.onError?.(error, variables);
+      },
+    },
+  });
+}
+
+/** What the delete dialog learns from a delete, like `EditMessageCallbacks`. */
+export interface DeleteMessageCallbacks {
+  onDeleted?: (message: MessageResponse, variables: MessagesDeleteMutationVariables) => void;
+  onError?: (error: unknown, variables: MessagesDeleteMutationVariables) => void;
+}
+
+/**
+ * Soft-deletes one of the caller's own messages (UL-196). On success the cached row is replaced by
+ * the tombstone the server returns, without a refetch.
+ */
+export function useDeleteMessage(callbacks: DeleteMessageCallbacks = {}) {
+  const queryClient = useQueryClient();
+  return useMessagesDelete({
+    mutation: {
+      onSuccess: async (message, variables) => {
+        await replaceMessageInCache(queryClient, variables.channelId, message);
+        callbacks.onDeleted?.(message, variables);
+      },
+      onError: (error, variables) => {
+        // The message is no longer visible to the caller (an own delete is idempotent, so this is
+        // not a repeat): the feed is refreshed so the row shows what the server has.
+        if (getApiErrorCode(error)?.code === 'message.not_found') {
           void queryClient.invalidateQueries({ queryKey: messagesQueryKey(variables.channelId) });
         }
         callbacks.onError?.(error, variables);
@@ -727,7 +807,9 @@ export async function fetchLatestMessage(
     afterSeq: (BigInt(seq) - 1n).toString(),
     limit: '1',
   });
-  return page.messages.find((message) => message.id === messageId) ?? null;
+  const message = page.messages.find((item) => item.id === messageId) ?? null;
+  if (message?.deletedAt !== null) return null;
+  return message;
 }
 
 export { sendAnnouncement, type SendAnnouncement } from './outgoing-messages';
