@@ -249,13 +249,10 @@ export class GithubOAuthService {
     if (knownLink) {
       return finishOrUnavailable(async () => {
         if (knownLink.user.deactivatedAt) return failure(donePath, 'auth.unauthorized', true);
-        return this.signinRedirect(
-          knownLink.userId,
-          record.next,
-          state,
-          record.nonce,
+        return this.signinRedirect(knownLink.userId, record.next, state, record.nonce, {
+          id: knownLink.id,
           providerAccountId,
-        );
+        });
       });
     }
 
@@ -345,15 +342,16 @@ export class GithubOAuthService {
         message: 'The account is deactivated or no longer exists',
       });
     }
-    const session = data.providerAccountId
-      ? await this.sessionIssuer.issueForExternalAccount(
-          data.userId,
-          GITHUB_PROVIDER,
-          data.providerAccountId,
-          userAgent,
-          locale,
-        )
-      : await this.sessionIssuer.issue(data.userId, userAgent, locale);
+    const session =
+      data.providerAccountId && data.linkId
+        ? await this.sessionIssuer.issueForExternalAccount(
+            data.userId,
+            GITHUB_PROVIDER,
+            { id: data.linkId, providerAccountId: data.providerAccountId },
+            userAgent,
+            locale,
+          )
+        : await this.sessionIssuer.issue(data.userId, userAgent, locale);
     // A ticket that named a concrete GitHub link dies with that link: unlinking or replacing it
     // after the callback must not leave a two-minute window in which the revoked identity can
     // still create a session. The conditional insert above is atomic with the link lookup.
@@ -491,25 +489,28 @@ export class GithubOAuthService {
       );
       if (linked.outcome === 'tombstoned') return failure('auth.github_unlinked');
       if (linked.outcome === 'taken') return failure('auth.github_account_taken');
-      return this.signinRedirect(
-        existing.id,
-        next,
-        state,
-        nonce,
-        linked.outcome === 'already-linked' ? null : providerAccountId,
-      );
+      if (linked.outcome === 'created' || linked.outcome === 'exists') {
+        return this.signinRedirect(existing.id, next, state, nonce, {
+          id: linked.row.id,
+          providerAccountId,
+        });
+      }
+      return this.signinRedirect(existing.id, next, state, nonce, null);
     };
 
     const link = await this.repository.findLinkWithUser(providerAccountId);
     if (link) {
       if (link.user.deactivatedAt) return failure('auth.unauthorized');
-      return this.signinRedirect(link.userId, next, state, nonce, providerAccountId);
+      return this.signinRedirect(link.userId, next, state, nonce, {
+        id: link.id,
+        providerAccountId,
+      });
     }
 
     const matches = await this.repository.findActiveUsersByEmails(candidateEmails);
     if (matches.length > 0) return signinMatching(matches);
 
-    let created: { id: string } | null;
+    let created: { id: string; linkId: string } | null;
     try {
       created = await this.repository.createUserWithLink({
         name: deriveName(ghUser.login, ghUser.name, providerAccountId),
@@ -531,13 +532,19 @@ export class GithubOAuthService {
       const racedLink = await this.repository.findLinkWithUser(providerAccountId);
       if (racedLink) {
         if (racedLink.user.deactivatedAt) return failure('auth.unauthorized');
-        return this.signinRedirect(racedLink.userId, next, state, nonce, providerAccountId);
+        return this.signinRedirect(racedLink.userId, next, state, nonce, {
+          id: racedLink.id,
+          providerAccountId,
+        });
       }
       const racedUsers = await this.repository.findActiveUsersByEmails(candidateEmails);
       if (racedUsers.length > 0) return signinMatching(racedUsers);
       return failure('auth.unauthorized');
     }
-    return this.signinRedirect(created.id, next, state, nonce, providerAccountId);
+    return this.signinRedirect(created.id, next, state, nonce, {
+      id: created.linkId,
+      providerAccountId,
+    });
   }
 
   /** The end of a linking callback: never links directly, only issues the confirmation ticket. */
@@ -567,30 +574,56 @@ export class GithubOAuthService {
     // The login rides in the fragment so the settings screen can ask "link @octocat?": the
     // confirmation is only worth anything when the person can see what is being linked. It is
     // display-only — the ticket's server-side record decides what actually links. The flow's
-    // cookie stays: the confirmation checks the browser binding like the sign-in does.
+    // cookie stays, with a fresh lifetime: the confirmation checks the browser binding like the
+    // sign-in does, and the person may take a while on the confirmation dialog.
     return {
       redirectUrl: `${this.appUrl()}${LINK_DONE_PATH}#ticket=${ticket}&login=${encodeURIComponent(providerLogin)}`,
-      cookies: [],
+      cookies: [this.refreshedNonceCookie(state, nonce)],
     };
   }
 
+  /**
+   * `link` is the exact link row that authorized the sign-in (null for a verified-email basis
+   * that deliberately left another link in place). The ticket names the row itself, not only the
+   * GitHub id: an unlink followed by a deliberate re-link creates a new row, and a ticket issued
+   * before the unlink must not come back to life through it.
+   */
   private async signinRedirect(
     userId: string,
     next: string | null,
     state: string,
     nonce: string,
-    providerAccountId: string | null,
+    link: { id: string; providerAccountId: string } | null,
   ): Promise<CallbackResult> {
     const ticket = generateTicket();
     await this.connection.run((store) =>
       store.saveSigninTicket(
         ticket,
-        { userId, providerAccountId, next, state, nonce },
+        {
+          userId,
+          providerAccountId: link?.providerAccountId ?? null,
+          linkId: link?.id ?? null,
+          next,
+          state,
+          nonce,
+        },
         TICKET_TTL_MS,
       ),
     );
-    // No cookies here: the flow's nonce cookie deliberately survives, the completion needs it.
-    return { redirectUrl: `${this.appUrl()}${LOGIN_DONE_PATH}#ticket=${ticket}`, cookies: [] };
+    return {
+      redirectUrl: `${this.appUrl()}${LOGIN_DONE_PATH}#ticket=${ticket}`,
+      cookies: [this.refreshedNonceCookie(state, nonce)],
+    };
+  }
+
+  /**
+   * The flow's nonce cookie, set again with a fresh lifetime when a ticket is issued. The cookie
+   * was set at the start (ten minutes) and the ticket lives two minutes from the callback, so a
+   * callback late in the flow would otherwise leave a ticket whose cookie expires first — the
+   * completion would burn it. Only a callback that proved the nonce reaches this point.
+   */
+  private refreshedNonceCookie(state: string, nonce: string): string {
+    return oauthNonceCookieValue(nonce, state, this.secure());
   }
 
   /**
@@ -643,8 +676,23 @@ export function deriveName(login: string, ghName: string | null, accountId: stri
   const fallback = `gh${accountId}`;
   for (const candidate of [ghName?.trim(), login, fallback]) {
     if (!candidate) continue;
-    const clean = candidate.replaceAll('\u0000', '').trim().slice(0, USER_NAME_MAX_LENGTH);
+    const clean = truncateUtf16(
+      candidate.replaceAll('\u0000', '').trim(),
+      USER_NAME_MAX_LENGTH,
+    ).trim();
     if (clean.length >= USER_NAME_MIN_LENGTH) return clean;
   }
   return fallback.slice(0, USER_NAME_MAX_LENGTH);
+}
+
+/**
+ * At most `max` UTF-16 code units (the contract's length unit), never ending in half of a
+ * surrogate pair: a cut through an emoji would leave a lone surrogate that the database either
+ * refuses or stores as U+FFFD.
+ */
+function truncateUtf16(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const cut = value.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }

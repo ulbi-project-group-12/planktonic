@@ -26,7 +26,7 @@ type Fragment =
  * no mail scanner can have followed the redirect chain — it is bound to this browser by the
  * nonce cookie.
  */
-export function GithubLandingPage() {
+export function GithubLandingPage({ next }: { next?: string } = {}) {
   const t = useTranslations('auth');
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -84,7 +84,7 @@ export function GithubLandingPage() {
       size="l"
       fullWidth
       onClick={() => {
-        router.push(routes.login());
+        router.push(routes.login(next));
       }}
     >
       {t('github.landing.backToLogin')}

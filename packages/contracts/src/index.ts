@@ -284,6 +284,8 @@ export {
   GithubOAuthErrorCodeSchema,
   type GithubRateLimitResponse,
   GithubRateLimitResponseSchema,
+  type GithubTicketBadRequestResponse,
+  GithubTicketBadRequestResponseSchema,
   type GithubTicketInvalidResponse,
   GithubTicketInvalidResponseSchema,
   type GithubUnlinkLockedOutResponse,

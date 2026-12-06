@@ -951,26 +951,49 @@ export const getAuthGithubCompleteResponseMock200 = (
   ...overrideResponse,
 });
 
-export const getAuthGithubCompleteResponseMock400 = (
-  overrideResponse: Partial<Extract<AuthGithubComplete400, object>> = {},
-): AuthGithubComplete400 => ({
-  statusCode: faker.helpers.arrayElement([400] as const),
-  code: faker.helpers.arrayElement(['auth.github_ticket_invalid'] as const),
-  params: faker.helpers.arrayElement([
+export const getAuthGithubCompleteResponseMock400 = (): AuthGithubComplete400 =>
+  faker.helpers.arrayElement([
     {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['auth.github_ticket_invalid'] as const),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
     },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+  ]);
 
 export const getAuthGithubCompleteResponseMock401 = (
   overrideResponse: Partial<Extract<AuthGithubComplete401, object>> = {},
@@ -1104,26 +1127,49 @@ export const getAuthCompleteGithubLinkResponseMock200 = (
   ...overrideResponse,
 });
 
-export const getAuthCompleteGithubLinkResponseMock400 = (
-  overrideResponse: Partial<Extract<AuthCompleteGithubLink400, object>> = {},
-): AuthCompleteGithubLink400 => ({
-  statusCode: faker.helpers.arrayElement([400] as const),
-  code: faker.helpers.arrayElement(['auth.github_ticket_invalid'] as const),
-  params: faker.helpers.arrayElement([
+export const getAuthCompleteGithubLinkResponseMock400 = (): AuthCompleteGithubLink400 =>
+  faker.helpers.arrayElement([
     {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['auth.github_ticket_invalid'] as const),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
     },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+  ]);
 
 export const getAuthCompleteGithubLinkResponseMock409 = (
   overrideResponse: Partial<Extract<AuthCompleteGithubLink409, object>> = {},

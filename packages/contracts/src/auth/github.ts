@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { HttpErrorResponse } from '../errors.js';
+import { HttpErrorResponse, ValidationErrorResponse } from '../errors.js';
 
 /**
  * Sign-in with GitHub (UL-160). The browser flow is a chain of redirects, so it carries no
@@ -116,6 +116,18 @@ export const GithubTicketInvalidResponseSchema = HttpErrorResponse.extend({
 });
 
 export type GithubTicketInvalidResponse = z.infer<typeof GithubTicketInvalidResponseSchema>;
+
+/**
+ * Every `400` of the ticket-spending routes: a well-formed ticket that is unknown, spent or
+ * expired is `auth.github_ticket_invalid`; a body that fails the request contract (a ticket of
+ * the wrong shape included) is rejected earlier by the global validation as `validation.failed`.
+ */
+export const GithubTicketBadRequestResponseSchema = z.union([
+  GithubTicketInvalidResponseSchema,
+  ValidationErrorResponse,
+]);
+
+export type GithubTicketBadRequestResponse = z.infer<typeof GithubTicketBadRequestResponseSchema>;
 
 /** `409` of link completion: this GitHub account already belongs to another user. */
 export const GithubAccountTakenResponseSchema = HttpErrorResponse.extend({

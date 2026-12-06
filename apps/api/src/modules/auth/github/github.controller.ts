@@ -22,7 +22,7 @@ import {
   type GithubLinkStartResponse,
   GithubLinkStartResponseSchema,
   GithubRateLimitResponseSchema,
-  GithubTicketInvalidResponseSchema,
+  GithubTicketBadRequestResponseSchema,
   GithubAccountTakenResponseSchema,
   HttpErrorResponse,
   LinkedAccountSchema,
@@ -104,9 +104,11 @@ export class GithubController {
   ) {}
 
   /** Error redirects of the GET chain are absolute, like the service's: the api may be
-   *  reached on its own host in development, where a relative target would strand the browser. */
-  private doneRedirect(code: string): string {
-    return `${this.appUrl()}/login/github#error=${code}`;
+   *  reached on its own host in development, where a relative target would strand the browser.
+   *  A validated return address rides along, so "back to sign in" keeps an invitation. */
+  private doneRedirect(code: string, next: string | null = null): string {
+    const query = next ? `?next=${encodeURIComponent(next)}` : '';
+    return `${this.appUrl()}/login/github${query}#error=${code}`;
   }
 
   private appUrl(): string {
@@ -179,24 +181,25 @@ export class GithubController {
       return;
     }
     const locale = requestLocale(request.headers['accept-language']);
+    const safeNext = safeNextPath(nextValue);
     let flow;
     try {
-      flow = await this.service.startLogin(safeNextPath(nextValue), locale, ip);
+      flow = await this.service.startLogin(safeNext, locale, ip);
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
-        response.redirect(302, this.doneRedirect('auth.too_many_github_requests'));
+        response.redirect(302, this.doneRedirect('auth.too_many_github_requests', safeNext));
         return;
       }
       // A dead Redis must not end a browser navigation in a JSON error: same treatment as an
       // unconfigured OAuth — the landing page explains.
       if (error instanceof HttpException && error.getStatus() === 503) {
-        response.redirect(302, this.doneRedirect('auth.github_unavailable'));
+        response.redirect(302, this.doneRedirect('auth.github_unavailable', safeNext));
         return;
       }
       throw error;
     }
     if (!flow) {
-      response.redirect(302, this.doneRedirect('auth.github_unavailable'));
+      response.redirect(302, this.doneRedirect('auth.github_unavailable', safeNext));
       return;
     }
     response.setHeader('Set-Cookie', flow.nonceCookie);
@@ -246,7 +249,11 @@ export class GithubController {
     'Access token issued, with the stored return address',
     GithubCompleteResponseSchema,
   )
-  @ApiZodResponse(400, 'Invalid, used or expired ticket', GithubTicketInvalidResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid, used or expired ticket, or a body that fails the contract',
+    GithubTicketBadRequestResponseSchema,
+  )
   @ApiZodResponse(401, 'The account is no longer active', HttpErrorResponse)
   @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
   @ApiZodResponse(503, 'Sign-in is unavailable', HttpErrorResponse)
@@ -327,7 +334,11 @@ export class GithubController {
     operationId: 'Auth_completeGithubLink',
   })
   @ApiZodResponse(200, 'The account is linked', LinkedAccountSchema)
-  @ApiZodResponse(400, 'Invalid, used or expired ticket', GithubTicketInvalidResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid, used or expired ticket, or a body that fails the contract',
+    GithubTicketBadRequestResponseSchema,
+  )
   @ApiZodResponse(
     409,
     'This GitHub account belongs to another user',

@@ -1,4 +1,5 @@
 import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearSignedOutFlag, sessionStore, setAccessTokenProvider } from '@/shared/api';
@@ -112,6 +113,16 @@ describe('GithubLandingPage', () => {
 
     expect(await screen.findByText('Couldn’t sign in with GitHub')).toBeInTheDocument();
     expect(screen.getByText('This account is deactivated.')).toBeInTheDocument();
+  });
+
+  it('keeps the invitation on the way back from an unavailable GitHub sign-in', async () => {
+    const user = userEvent.setup();
+    openPage('#error=auth.github_unavailable');
+    renderWithApi(<GithubLandingPage next="/invite/abc" />, { locale: 'en' });
+
+    await user.click(await screen.findByRole('button', { name: 'Back to sign in' }));
+
+    expect(push).toHaveBeenCalledWith('/login?next=%2Finvite%2Fabc');
   });
 
   it('shows the missing screen when there is no fragment', async () => {

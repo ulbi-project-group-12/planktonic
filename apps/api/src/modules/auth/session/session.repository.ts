@@ -115,7 +115,7 @@ export class SessionRepository {
   async createIfExternalAccountCurrent(
     data: CreateSessionData,
     provider: string,
-    providerAccountId: string,
+    link: { id: string; providerAccountId: string },
     fillLocale?: Locale,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
@@ -125,13 +125,14 @@ export class SessionRepository {
         WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL
         FOR UPDATE`;
       if (!user) return false;
-      const [link] = await tx.$queryRaw<{ id: string }[]>`
+      const [current] = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM external_accounts
-        WHERE user_id = ${data.userId}::uuid
+        WHERE id = ${link.id}::uuid
+          AND user_id = ${data.userId}::uuid
           AND provider = ${provider}
-          AND provider_account_id = ${providerAccountId}
+          AND provider_account_id = ${link.providerAccountId}
         FOR UPDATE`;
-      if (!link) return false;
+      if (!current) return false;
       if (fillLocale) {
         await tx.user.updateMany({
           where: { id: data.userId, locale: null },

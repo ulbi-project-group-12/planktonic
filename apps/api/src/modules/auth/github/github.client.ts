@@ -161,10 +161,21 @@ export class GithubClient {
   }
 
   private clientId(): string | undefined {
-    return this.config.get('GITHUB_OAUTH_CLIENT_ID', { infer: true });
+    return nonBlank(this.config.get('GITHUB_OAUTH_CLIENT_ID', { infer: true }));
   }
 
   private secret(): string | undefined {
-    return this.config.get('GITHUB_OAUTH_CLIENT_SECRET', { infer: true });
+    return nonBlank(this.config.get('GITHUB_OAUTH_CLIENT_SECRET', { infer: true }));
   }
+}
+
+/**
+ * The env schema maps `''` to unset, but `ConfigService.get` falls back to the raw
+ * `process.env` value, and compose passes an unset credential as an empty string. A blank value
+ * must read as "not configured" here too, or the flow would start and fail with a 500.
+ */
+function nonBlank(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  return trimmed;
 }

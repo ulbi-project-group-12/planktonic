@@ -9,6 +9,7 @@ import {
   GithubLinkStartResponseSchema,
   GithubOAuthErrorCodeSchema,
   GithubRateLimitResponseSchema,
+  GithubTicketBadRequestResponseSchema,
   GithubTicketInvalidResponseSchema,
   GithubUnlinkLockedOutResponseSchema,
   LinkedAccountSchema,
@@ -121,6 +122,18 @@ describe('error response schemas', () => {
     expect(GithubTicketInvalidResponseSchema.safeParse({ ...body, statusCode: 401 }).success).toBe(
       false,
     );
+  });
+
+  it('documents both 400 shapes of the ticket routes: the spent ticket and the failed contract', () => {
+    const spent = { ...base, statusCode: 400, code: 'auth.github_ticket_invalid' };
+    expect(GithubTicketBadRequestResponseSchema.parse(spent)).toEqual(spent);
+    const malformed = {
+      statusCode: 400,
+      code: 'validation.failed',
+      message: 'Validation failed',
+      issues: [{ path: 'ticket', code: 'validation.failed', message: 'Validation failed' }],
+    };
+    expect(GithubTicketBadRequestResponseSchema.parse(malformed)).toEqual(malformed);
   });
 
   it('pins the linking conflict to 409 auth.github_account_taken', () => {

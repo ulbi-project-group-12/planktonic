@@ -104,7 +104,7 @@ export class GithubOAuthRepository {
     locale: Locale;
     providerAccountId: string;
     providerLogin: string;
-  }): Promise<{ id: string } | null> {
+  }): Promise<{ id: string; linkId: string } | null> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const [user] = await tx.$queryRaw<{ id: string }[]>`
@@ -113,7 +113,7 @@ export class GithubOAuthRepository {
           ON CONFLICT (lower(email)) DO NOTHING
           RETURNING id`;
         if (!user) return null;
-        await tx.externalAccount.create({
+        const link = await tx.externalAccount.create({
           data: {
             userId: user.id,
             provider: GITHUB_PROVIDER,
@@ -121,8 +121,9 @@ export class GithubOAuthRepository {
             providerLogin: input.providerLogin,
             email: input.email,
           },
+          select: { id: true },
         });
-        return user;
+        return { id: user.id, linkId: link.id };
       });
     } catch (error) {
       // The user insert already tolerates an email conflict, so the unique race that can escape

@@ -4,14 +4,25 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
-import type { AuthGithubComplete400Code } from './authGithubComplete400Code';
-import type { AuthGithubComplete400StatusCode } from './authGithubComplete400StatusCode';
+import type { ErrorCode } from './errorCode';
 import type { ErrorParams } from './errorParams';
 
-export type AuthGithubComplete400 = {
-  statusCode: AuthGithubComplete400StatusCode;
-  code: AuthGithubComplete400Code;
-  params?: ErrorParams;
-  message: string;
-  error: string;
-};
+export type AuthGithubComplete400 =
+  | {
+      statusCode: 400;
+      code: 'auth.github_ticket_invalid';
+      params?: ErrorParams;
+      message: string;
+      error: string;
+    }
+  | {
+      statusCode: 400;
+      code: 'validation.failed';
+      message: string;
+      issues: {
+        path: string;
+        code: ErrorCode;
+        params?: ErrorParams;
+        message: string;
+      }[];
+    };

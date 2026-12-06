@@ -8,8 +8,6 @@
 export * from './authCompleteGithubLink200';
 export * from './authCompleteGithubLink200Provider';
 export * from './authCompleteGithubLink400';
-export * from './authCompleteGithubLink400Code';
-export * from './authCompleteGithubLink400StatusCode';
 export * from './authCompleteGithubLink409';
 export * from './authCompleteGithubLink409Code';
 export * from './authCompleteGithubLink409StatusCode';
@@ -29,8 +27,6 @@ export * from './authConfirmEmailVerification410';
 export * from './authConfirmEmailVerificationBody';
 export * from './authGithubComplete200';
 export * from './authGithubComplete400';
-export * from './authGithubComplete400Code';
-export * from './authGithubComplete400StatusCode';
 export * from './authGithubComplete401';
 export * from './authGithubComplete429';
 export * from './authGithubComplete429Code';

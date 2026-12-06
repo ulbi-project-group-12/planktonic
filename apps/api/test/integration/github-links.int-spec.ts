@@ -133,7 +133,9 @@ it('a session is written only while the ticket’s external account link is stil
   const ada = await createUser('ada');
   const oauth = repository();
   const sessions = new SessionRepository(stand.prisma as unknown as PrismaService);
-  await oauth.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+  const linked = await oauth.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+  if (linked.outcome === 'taken') throw new Error('expected a link');
+  const link = { id: linked.row.id, providerAccountId: 'github-1' };
   const sessionRow = {
     id: crypto.randomUUID(),
     userId: ada.id,
@@ -143,15 +145,26 @@ it('a session is written only while the ticket’s external account link is stil
     expiresAt: new Date(Date.now() + 60_000),
   };
 
-  await expect(
-    sessions.createIfExternalAccountCurrent(sessionRow, 'github', 'github-1'),
-  ).resolves.toBe(true);
+  await expect(sessions.createIfExternalAccountCurrent(sessionRow, 'github', link)).resolves.toBe(
+    true,
+  );
   await oauth.deleteLink(ada.id, { mailSignInAvailable: true });
   await expect(
     sessions.createIfExternalAccountCurrent(
       { ...sessionRow, id: crypto.randomUUID() },
       'github',
-      'github-1',
+      link,
+    ),
+  ).resolves.toBe(false);
+
+  // A deliberate re-link of the same GitHub account is a new row: the ticket of the old link,
+  // issued before the unlink, stays dead (CodeRabbit, PR #143).
+  await oauth.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+  await expect(
+    sessions.createIfExternalAccountCurrent(
+      { ...sessionRow, id: crypto.randomUUID() },
+      'github',
+      link,
     ),
   ).resolves.toBe(false);
 

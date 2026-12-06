@@ -41,6 +41,13 @@ describe('GithubClient configuration', () => {
     expect(client({ GITHUB_OAUTH_CLIENT_SECRET: undefined }).isConfigured()).toBe(false);
   });
 
+  it('treats the empty strings compose passes for unset credentials as not configured', () => {
+    expect(
+      client({ GITHUB_OAUTH_CLIENT_ID: '', GITHUB_OAUTH_CLIENT_SECRET: '' }).isConfigured(),
+    ).toBe(false);
+    expect(client({ GITHUB_OAUTH_CLIENT_SECRET: '   ' }).isConfigured()).toBe(false);
+  });
+
   it('derives the callback address from the web app origin', () => {
     expect(client().callbackUrl()).toBe('http://localhost:3000/api/auth/github/callback');
     expect(client({ APP_PUBLIC_URL: 'https://app.example.com/' }).callbackUrl()).toBe(

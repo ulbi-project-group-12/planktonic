@@ -28,6 +28,9 @@ const SigninTicketDataSchema = z.object({
   // The exact GitHub identity whose link authorized the ticket, or null when the basis was a
   // verified-email match that deliberately did not create/replace a link.
   providerAccountId: z.string().min(1).nullable(),
+  // The id of that exact link row (null together with providerAccountId). An unlink followed by
+  // a deliberate re-link creates a new row, so the ticket of the old one cannot revive through it.
+  linkId: z.string().min(1).nullable(),
   next: z.string().nullable(),
   state: z.string().min(1),
   nonce: z.string().min(1),

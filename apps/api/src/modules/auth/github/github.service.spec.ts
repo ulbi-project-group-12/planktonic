@@ -86,7 +86,7 @@ function harness(): Harness {
     findLinkWithUser: vi.fn(() => Promise.resolve(null)),
     findActiveUsersByEmails: vi.fn(() => Promise.resolve([])),
     findActiveUserById: vi.fn(() => Promise.resolve({ id: 'new-user-id' })),
-    createUserWithLink: vi.fn(() => Promise.resolve({ id: 'new-user-id' })),
+    createUserWithLink: vi.fn(() => Promise.resolve({ id: 'new-user-id', linkId: 'new-link-id' })),
     upsertLink: vi.fn(() =>
       Promise.resolve({
         outcome: 'created',
@@ -296,13 +296,27 @@ describe('handleCallback — the state substitution tests of the ticket', () => 
     expect(repeated.cookies).toEqual([]);
   });
 
-  it('keeps the nonce cookie past a successful callback: the completion still needs it', async () => {
+  it('renews the nonce cookie past a successful callback: the completion still needs it', async () => {
     const h = harness();
     const flow = await beginLogin(h);
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
 
     expect(result.redirectUrl).toContain('#ticket=');
-    expect(result.cookies).toEqual([]);
+    // Set again with a full lifetime, so a callback late in the flow cannot leave a ticket that
+    // outlives its browser binding.
+    expect(result.cookies).toHaveLength(1);
+    expect(result.cookies[0]).toContain(`oauth_github_nonce_${flow.state}=${flow.nonce}`);
+    expect(result.cookies[0]).toContain('Max-Age=600');
+  });
+
+  it('renews the nonce cookie when a link ticket is issued', async () => {
+    const h = harness();
+    const flow = await beginLink(h, 'user-id');
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toContain('#ticket=');
+    expect(result.cookies[0]).toContain(`oauth_github_nonce_${flow.state}=${flow.nonce}`);
+    expect(result.cookies[0]).toContain('Max-Age=600');
   });
 
   it('lets two parallel flows of one browser both complete — independent per-state cookies', async () => {
@@ -870,11 +884,48 @@ describe('completeLogin', () => {
     expect(h.sessionIssuer.issueForExternalAccount).toHaveBeenCalledWith(
       'new-user-id',
       'github',
-      '42',
+      { id: 'new-link-id', providerAccountId: '42' },
       'UA',
       'en',
     );
     expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+  });
+
+  it('binds the ticket to the exact link row of a known link and of an automatic link', async () => {
+    const known = harness();
+    known.repository.findLinkWithUser.mockResolvedValue({
+      id: 'known-link-id',
+      userId: 'user-id',
+      providerLogin: 'octocat',
+      email: null,
+      createdAt: new Date(),
+      user: { id: 'user-id', deactivatedAt: null },
+    });
+    known.repository.findActiveUserById.mockResolvedValue({ id: 'user-id' });
+    const first = await signinTicket(known);
+    await known.service.completeLogin(first.ticket, cookieFor(first.flow), 'UA', LOCALE, 'ip');
+    expect(known.sessionIssuer.issueForExternalAccount).toHaveBeenCalledWith(
+      'user-id',
+      'github',
+      { id: 'known-link-id', providerAccountId: '42' },
+      'UA',
+      'en',
+    );
+
+    const auto = harness();
+    auto.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'user-id', email: 'octocat@example.com', emailVerifiedAt: new Date() },
+    ]);
+    auto.repository.findActiveUserById.mockResolvedValue({ id: 'user-id' });
+    const second = await signinTicket(auto);
+    await auto.service.completeLogin(second.ticket, cookieFor(second.flow), 'UA', LOCALE, 'ip');
+    expect(auto.sessionIssuer.issueForExternalAccount).toHaveBeenCalledWith(
+      'user-id',
+      'github',
+      { id: 'link-id', providerAccountId: '42' },
+      'UA',
+      'en',
+    );
   });
 
   it('does not issue a session when the ticket’s GitHub link was revoked after the callback', async () => {
@@ -951,6 +1002,7 @@ describe('completeLogin', () => {
       'auth.github_ticket_invalid',
     );
     expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+    expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
   });
 
   it('refuses the ticket with another flow’s nonce cookie', async () => {
@@ -964,6 +1016,7 @@ describe('completeLogin', () => {
       'auth.github_ticket_invalid',
     );
     expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+    expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
   });
 });
 
@@ -1068,6 +1121,15 @@ describe('deriveName', () => {
 
   it('truncates a long profile name', () => {
     expect(deriveName('octocat', 'A very long display name indeed', '42')).toBe('A very long dis');
+  });
+
+  it('never cuts an emoji in half at the length limit', () => {
+    // 14 ASCII characters and an emoji are 16 UTF-16 units: a plain slice(0, 15) would keep a
+    // lone high surrogate.
+    const name = deriveName('octocat', 'abcdefghijklmn\u{1F600}', '42');
+    expect(name).toBe('abcdefghijklmn');
+    expect(name.isWellFormed()).toBe(true);
+    expect(deriveName('octocat', 'abcdefghijklm\u{1F600}', '42')).toBe('abcdefghijklm\u{1F600}');
   });
 
   it('falls back to the login, then to a synthetic name', () => {

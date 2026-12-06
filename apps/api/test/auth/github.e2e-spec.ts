@@ -23,6 +23,8 @@ import { SessionRepository } from '../../src/modules/auth/session/session.reposi
 const accessSecret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000001';
 const sessionId = '019a8f00-0000-7000-8000-000000000002';
+/** The account a GitHub sign-in creates: a real uuid, as the access-token verifier requires. */
+const newUserId = '019a8f00-0000-7000-8000-000000000003';
 const jwt = new JwtService({ secret: accessSecret });
 
 const GH_USER = { id: 42, login: 'octocat', name: 'The Octocat' };
@@ -138,8 +140,11 @@ beforeEach(() => {
   Object.values(repository).forEach((mock) => (mock as ReturnType<typeof vi.fn>).mockReset());
   repository.findLinkWithUser.mockResolvedValue(null);
   repository.findActiveUsersByEmails.mockResolvedValue([]);
-  repository.findActiveUserById.mockResolvedValue({ id: 'new-user-id' });
-  repository.createUserWithLink.mockResolvedValue({ id: 'new-user-id' });
+  repository.findActiveUserById.mockResolvedValue({ id: newUserId });
+  repository.createUserWithLink.mockResolvedValue({
+    id: newUserId,
+    linkId: '019a8f00-0000-7000-8000-000000000004',
+  });
   repository.findTombstone.mockResolvedValue(false);
   repository.autoLinkIfAbsent.mockResolvedValue({
     outcome: 'created',
@@ -316,7 +321,29 @@ describe('the full circle of a new user', () => {
     expect(complete.status).toBe(200);
     const body = GithubCompleteResponseSchema.parse(await complete.json());
     expect(body.next).toBe('/invite/abc');
-    expect(body.accessToken.length).toBeGreaterThan(20);
+    // The issued access token really opens a protected route: its session is the one the
+    // completion just wrote (the session read is faked by the id the token carries).
+    findActiveSession.mockImplementation((sid: string) =>
+      Promise.resolve({
+        id: sid,
+        userId: newUserId,
+        user: {
+          id: newUserId,
+          name: 'The Octocat',
+          email: 'octocat@example.com',
+          tz: 'UTC',
+          locale: 'en',
+          emailVerifiedAt: new Date(),
+          passwordHash: '!',
+          deactivatedAt: null,
+        },
+      }),
+    );
+    const linked = await fetch(`${baseUrl}/api/auth/linked-accounts`, {
+      headers: { authorization: `Bearer ${body.accessToken}` },
+    });
+    expect(linked.status).toBe(200);
+    expect(repository.listLinks).toHaveBeenCalledWith(newUserId);
     // The ordinary UL-141 session cookie, scoped to the auth routes — and the flow's cookie cleared.
     const setCookies = complete.headers.getSetCookie().join('\n');
     expect(setCookies).toContain('refresh_token=');
@@ -387,6 +414,20 @@ describe('GET /api/auth/github when not configured', () => {
     client.isConfigured.mockReturnValueOnce(false);
     const response = await get('/api/auth/github');
     expectErrorRedirect(response, 'auth.github_unavailable');
+  });
+
+  it('keeps a validated invitation return address for the way back to the password form', async () => {
+    client.isConfigured.mockReturnValueOnce(false);
+    const response = await get(`/api/auth/github?next=${encodeURIComponent('/invite/abc')}`);
+    expect(response.headers.get('location')).toBe(
+      'http://localhost:3000/login/github?next=%2Finvite%2Fabc#error=auth.github_unavailable',
+    );
+
+    client.isConfigured.mockReturnValueOnce(false);
+    const foreign = await get(
+      `/api/auth/github?next=${encodeURIComponent('https://evil.example')}`,
+    );
+    expectErrorRedirect(foreign, 'auth.github_unavailable');
   });
 });
 

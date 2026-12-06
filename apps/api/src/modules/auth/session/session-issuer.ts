@@ -72,14 +72,15 @@ export class SessionIssuer {
   }
 
   /**
-   * An external-account login's session: written only while the exact provider link that
+   * An external-account login's session: written only while the exact provider link row that
    * authorized the sign-in ticket still belongs to this active user. `null` when the link or
-   * the account was revoked between the OAuth callback and the ticket completion.
+   * the account was revoked between the OAuth callback and the ticket completion — including an
+   * unlink followed by a re-link, which creates a different row.
    */
   async issueForExternalAccount(
     userId: string,
     provider: string,
-    providerAccountId: string,
+    link: { id: string; providerAccountId: string },
     userAgent?: string,
     fillLocale?: Locale,
   ): Promise<IssuedSession | null> {
@@ -87,7 +88,7 @@ export class SessionIssuer {
     const created = await this.sessionRepository.createIfExternalAccountCurrent(
       row,
       provider,
-      providerAccountId,
+      link,
       fillLocale,
     );
     return created ? session : null;
