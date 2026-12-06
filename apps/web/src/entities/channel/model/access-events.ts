@@ -16,7 +16,9 @@ import {
   getChannelListGroupConversationsQueryKey,
   getChannelListMembersQueryKey,
   getSocket,
+  registerCatchUp,
   sessionStore,
+  syncWith,
 } from '@/shared/api';
 
 const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
@@ -172,14 +174,55 @@ export function applyChannelChanged(queryClient: QueryClient, payload: unknown):
 }
 
 /**
- * Listens to `channel:removed`, `direct-messages:changed` and `channel:changed`. An event sent while the socket was
- * down is lost (at most once), so the first `connect` after a `disconnect` refetches the channel
- * lists, the DM and group details and any channel detail whose first load is still in flight as well; an
- * open channel the user lost refetches on its own when its feed reconnects.
+ * Refetches the channel lists after a connect. After a disconnect project channel lists and
+ * conversation details join them, because their change events may have been missed. The promise
+ * settles when TanStack Query has finished the refetches the invalidation started, so the
+ * connection's `syncing` state covers the whole catch-up.
+ */
+function invalidateChannelAccessQueries(
+  queryClient: QueryClient,
+  refetchProjects: boolean,
+): Promise<void> {
+  const isListKey = (key: string) =>
+    CONVERSATION_LIST_KEY.test(key) || (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key));
+  if (!refetchProjects) {
+    return queryClient
+      .invalidateQueries({ predicate: (query) => isListKey(firstKey(query)) })
+      .then(() => undefined);
+  }
+  // Decided now, while the cached DM and group lists still name the conversations whose first
+  // load is in flight. Such a load may have read the conversation before the disconnect and a
+  // missed `direct-messages:changed` or `channel:removed`. A refetch would reuse an in-flight
+  // fetch that has no data yet (TanStack cancels only a fetch that has), so these are cancelled
+  // first, then fetched again. A first load that started before the lists were cached cannot be
+  // told apart from a channel's, so every channel detail still in its first load is re-run too,
+  // whatever its type. That is the trade-off: usually none or one such query is pending, and
+  // repeating a request that has not answered yet costs one GET. Loaded details of project
+  // channels (PUBLIC, PRIVATE) are left alone.
+  const conversations = queryClient.getQueryCache().findAll({
+    predicate: (query) =>
+      isConversationDetail(queryClient, query) || isFirstDetailLoadInFlight(query),
+  });
+  const isConversation = (query: object) => conversations.some((detail) => detail === query);
+  // The lists are cancelled too: a first list load that read before a missed event would
+  // otherwise absorb the refetch and land its stale answer (TanStack cancels only on data).
+  const isStale = (query: Query) => isListKey(firstKey(query)) || isConversation(query);
+  return queryClient
+    .cancelQueries({ predicate: isStale })
+    .then(() => queryClient.invalidateQueries({ predicate: isStale }))
+    .then(() => undefined);
+}
+
+/**
+ * Listens to `channel:removed`, `direct-messages:changed` and `channel:changed`. An event sent
+ * while the socket was down is lost (at most once), so the first `connect` after a `disconnect`
+ * catches up the channel lists, the DM and group details and any channel detail whose first load
+ * is still in flight as well. The connection transport runs that catch-up and owns the `syncing`
+ * state; an open channel the user lost refetches on its own when its feed reconnects.
  */
 export function subscribeToChannelAccess(
   queryClient: QueryClient,
-  socket: Pick<AppSocket, 'on' | 'off'>,
+  socket: Pick<AppSocket, 'on' | 'off'> & Partial<Pick<AppSocket, 'connected'>>,
 ): () => void {
   let missedEvents = false;
   const onRemoved = (payload: unknown) => {
@@ -194,47 +237,25 @@ export function subscribeToChannelAccess(
   const onDisconnect = () => {
     missedEvents = true;
   };
-  const onConnect = () => {
+  const catchUpTask = () => {
     const refetchProjects = missedEvents;
     missedEvents = false;
-    const isListKey = (key: string) =>
-      CONVERSATION_LIST_KEY.test(key) || (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key));
-    if (!refetchProjects) {
-      void queryClient.invalidateQueries({ predicate: (query) => isListKey(firstKey(query)) });
-      return;
-    }
-    // Decided now, while the cached DM and group lists still name the conversations whose first
-    // load is in flight. Such a load may have read the conversation before the disconnect and a
-    // missed `direct-messages:changed` or `channel:removed`. A refetch would reuse an in-flight
-    // fetch that has no data yet (TanStack cancels only a fetch that has), so these are cancelled
-    // first, then fetched again. A first load that started before the lists were cached cannot be
-    // told apart from a channel's, so every channel detail still in its first load is re-run too,
-    // whatever its type. That is the trade-off: usually none or one such query is pending, and
-    // repeating a request that has not answered yet costs one GET. Loaded details of project
-    // channels (PUBLIC, PRIVATE) are left alone.
-    const conversations = queryClient.getQueryCache().findAll({
-      predicate: (query) =>
-        isConversationDetail(queryClient, query) || isFirstDetailLoadInFlight(query),
-    });
-    const isConversation = (query: object) => conversations.some((detail) => detail === query);
-    // The lists are cancelled too: a first list load that read before a missed event would
-    // otherwise absorb the refetch and land its stale answer (TanStack cancels only on data).
-    const isStale = (query: Query) => isListKey(firstKey(query)) || isConversation(query);
-    void queryClient
-      .cancelQueries({ predicate: isStale })
-      .then(() => queryClient.invalidateQueries({ predicate: isStale }));
+    return invalidateChannelAccessQueries(queryClient, refetchProjects);
   };
+  const unregisterCatchUp = registerCatchUp(catchUpTask);
+
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
   socket.on(CHANNEL_CHANGED_EVENT, onChannelChanged);
   socket.on('disconnect', onDisconnect);
-  socket.on('connect', onConnect);
+  if (socket.connected) void syncWith(catchUpTask);
+
   return () => {
+    unregisterCatchUp();
     socket.off(CHANNEL_REMOVED_EVENT, onRemoved);
     socket.off(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
     socket.off(CHANNEL_CHANGED_EVENT, onChannelChanged);
     socket.off('disconnect', onDisconnect);
-    socket.off('connect', onConnect);
   };
 }
 

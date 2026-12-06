@@ -1,5 +1,5 @@
 import { QueryObserver } from '@tanstack/react-query';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
@@ -21,6 +21,35 @@ import {
   applyDirectMessagesChanged,
   subscribeToChannelAccess,
 } from './access-events';
+
+const connectionMocks = vi.hoisted(() => {
+  const tasks = new Set<() => Promise<void>>();
+  return {
+    tasks,
+    registerCatchUp: vi.fn((task: () => Promise<void>) => {
+      tasks.add(task);
+      return () => {
+        tasks.delete(task);
+      };
+    }),
+    syncWith: vi.fn<(task: () => Promise<void>) => Promise<void>>(() => Promise.resolve()),
+  };
+});
+
+vi.mock('@/shared/api', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/shared/api')>();
+  return {
+    ...original,
+    registerCatchUp: connectionMocks.registerCatchUp,
+    syncWith: connectionMocks.syncWith,
+  };
+});
+
+beforeEach(() => {
+  connectionMocks.tasks.clear();
+  connectionMocks.registerCatchUp.mockClear();
+  connectionMocks.syncWith.mockClear();
+});
 
 const LOST = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
 const KEPT = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e60';
@@ -75,6 +104,7 @@ describe('subscribeToChannelAccess', () => {
   function fakeSocket() {
     const listeners = new Map<string, Set<(payload?: unknown) => void>>();
     const socket = {
+      connected: false,
       on: vi.fn((event: string, listener: (payload?: unknown) => void) => {
         const set = listeners.get(event) ?? new Set();
         set.add(listener);
@@ -83,12 +113,18 @@ describe('subscribeToChannelAccess', () => {
       off: vi.fn((event: string, listener: (payload?: unknown) => void) => {
         listeners.get(event)?.delete(listener);
       }),
-    } as unknown as Pick<AppSocket, 'on' | 'off'>;
+    } as unknown as Pick<AppSocket, 'on' | 'off' | 'connected'>;
     const emit = (event: string, payload?: unknown) => {
       for (const listener of [...(listeners.get(event) ?? [])]) listener(payload);
     };
     const count = () => [...listeners.values()].reduce((sum, set) => sum + set.size, 0);
     return { socket, emit, count };
+  }
+
+  function runRegisteredCatchUp(): Promise<void> {
+    const task = [...connectionMocks.tasks][0];
+    expect(task).toBeDefined();
+    return task?.() ?? Promise.resolve();
   }
 
   it('listens to channel:removed until unsubscribed', async () => {
@@ -97,6 +133,8 @@ describe('subscribeToChannelAccess', () => {
 
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
     expect(socket.on).toHaveBeenCalledWith(CHANNEL_REMOVED_EVENT, expect.any(Function));
+    expect(socket.on).not.toHaveBeenCalledWith('connect', expect.any(Function));
+    expect(connectionMocks.registerCatchUp).toHaveBeenCalledTimes(1);
     emit(CHANNEL_REMOVED_EVENT, { channelIds: [LOST] });
     await vi.waitFor(() => {
       expect(queryClient.getQueryState(keys.lostFeed)).toBeUndefined();
@@ -176,13 +214,12 @@ describe('subscribeToChannelAccess', () => {
     queryClient.setQueryData(keys.keptDetail, { id: KEPT, type: 'PUBLIC' });
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
 
-    emit('connect');
-    await Promise.resolve();
+    await runRegisteredCatchUp();
     expect(queryClient.getQueryState(dm)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(group)?.isInvalidated).toBe(false);
 
     emit('disconnect');
-    emit('connect');
+    await runRegisteredCatchUp();
     await vi.waitFor(() => {
       expect(queryClient.getQueryState(dm)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(group)?.isInvalidated).toBe(true);
@@ -229,7 +266,7 @@ describe('subscribeToChannelAccess', () => {
 
     // The first load read the DM before the disconnect; its peer left meanwhile.
     emit('disconnect');
-    emit('connect');
+    const catchUp = runRegisteredCatchUp();
     await vi.waitFor(() => {
       expect(pending.answers).toHaveLength(2);
     });
@@ -242,6 +279,7 @@ describe('subscribeToChannelAccess', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(queryClient.getQueryData(dm)).toEqual({ active: false });
     expect(loaded.answers).toHaveLength(0);
+    await catchUp;
 
     unsubscribe();
     pending.stop();
@@ -261,7 +299,7 @@ describe('subscribeToChannelAccess', () => {
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
 
     emit('disconnect');
-    emit('connect');
+    const catchUp = runRegisteredCatchUp();
     await vi.waitFor(() => {
       expect(pending.answers).toHaveLength(2);
     });
@@ -278,6 +316,7 @@ describe('subscribeToChannelAccess', () => {
     expect(queryClient.getQueryState(getChannelGetByIdQueryKey('team', KEPT))?.isInvalidated).toBe(
       false,
     );
+    await catchUp;
 
     unsubscribe();
     pending.stop();
@@ -293,7 +332,7 @@ describe('subscribeToChannelAccess', () => {
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
 
     emit('disconnect');
-    emit('connect');
+    const catchUp = runRegisteredCatchUp();
     await vi.waitFor(() => {
       expect(pending.answers).toHaveLength(2);
     });
@@ -305,6 +344,7 @@ describe('subscribeToChannelAccess', () => {
     pending.answers[0]!([]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(queryClient.getQueryData(groups)).toEqual(fresh);
+    await catchUp;
 
     unsubscribe();
     pending.stop();
@@ -315,12 +355,11 @@ describe('subscribeToChannelAccess', () => {
     const { queryClient, keys } = seeded();
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
 
-    emit('connect');
-    await Promise.resolve();
+    await runRegisteredCatchUp();
     expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(false);
 
     emit('disconnect');
-    emit('connect');
+    await runRegisteredCatchUp();
     await vi.waitFor(() => {
       expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(true);
     });
