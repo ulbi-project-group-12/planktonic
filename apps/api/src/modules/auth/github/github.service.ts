@@ -38,6 +38,16 @@ const TICKET_TTL_MS = 120 * 1000;
 
 /** Where a login flow lands in the web app; the page reads the fragment after hydration. */
 const LOGIN_DONE_PATH = '/login/github';
+
+/**
+ * The login landing page with the flow's validated return address in the query, once the state
+ * proved this browser: if the GitHub sign-in fails there, "back to sign in" keeps the invitation.
+ * (The invite path is already in the access log of the invite page itself; the ticket and error
+ * stay in the fragment.)
+ */
+function loginDonePath(next: string | null): string {
+  return next ? `${LOGIN_DONE_PATH}?next=${encodeURIComponent(next)}` : LOGIN_DONE_PATH;
+}
 /** Where a linking flow lands; the settings screen reads the fragment. */
 const LINK_DONE_PATH = '/settings/linked-accounts';
 /** State is generated as 32 random bytes in unpadded base64url; reject anything else before key/cookie use. */
@@ -211,7 +221,7 @@ export class GithubOAuthService {
     if (!record || record.nonce !== nonceCookie) {
       return failure(LOGIN_DONE_PATH, 'auth.github_state_invalid');
     }
-    const donePath = record.mode === 'link' ? LINK_DONE_PATH : LOGIN_DONE_PATH;
+    const donePath = record.mode === 'link' ? LINK_DONE_PATH : loginDonePath(record.next);
 
     let token: string;
     let ghUser: { id: number; login: string; name: string | null };
@@ -351,7 +361,7 @@ export class GithubOAuthService {
             userAgent,
             locale,
           )
-        : await this.sessionIssuer.issue(data.userId, userAgent, locale);
+        : await this.sessionIssuer.issueIfActive(data.userId, userAgent, locale);
     // A ticket that named a concrete GitHub link dies with that link: unlinking or replacing it
     // after the callback must not leave a two-minute window in which the revoked identity can
     // still create a session. The conditional insert above is atomic with the link lookup.
@@ -406,15 +416,16 @@ export class GithubOAuthService {
    * `DELETE /api/auth/linked-accounts/github`. With configured mail, unlinking does not lock
    * the user out: GitHub-created accounts use only verified deliverable addresses (noreply-only
    * identities are refused), and such an address has the email-link sign-in (UL-458) even when
-   * the account has no password. With mail disabled, an account without a password would have no
-   * way back in, so the unlink is refused (409) until a password is set.
+   * the account has no password. Without real delivery (mail disabled, or the development `log`
+   * transport that sends nothing) an account without a password would have no way back in, so the
+   * unlink is refused (409) until a password is set.
    *
    * Sessions created through GitHub stay alive after the unlink: sessions do not record how they
    * were created, so they cannot be told apart from others. The settings' session list revokes them.
    */
   async unlinkGithub(userId: string): Promise<void> {
     const outcome = await this.repository.deleteLink(userId, {
-      mailSignInAvailable: this.mail.enabled,
+      mailSignInAvailable: this.mail.delivers,
     });
     if (outcome === 'not-linked') {
       throw apiError(404, 'auth.account_not_linked', { message: 'No GitHub account is linked' });
@@ -460,7 +471,7 @@ export class GithubOAuthService {
     nonce: string,
   ): Promise<CallbackResult> {
     const failure = (code: string): CallbackResult => ({
-      redirectUrl: `${this.appUrl()}${LOGIN_DONE_PATH}#error=${code}`,
+      redirectUrl: `${this.appUrl()}${loginDonePath(next)}#error=${code}`,
       cookies: [clearOauthNonceCookie(state, this.secure())],
     });
     /**
@@ -611,7 +622,7 @@ export class GithubOAuthService {
       ),
     );
     return {
-      redirectUrl: `${this.appUrl()}${LOGIN_DONE_PATH}#ticket=${ticket}`,
+      redirectUrl: `${this.appUrl()}${loginDonePath(next)}#ticket=${ticket}`,
       cookies: [this.refreshedNonceCookie(state, nonce)],
     };
   }

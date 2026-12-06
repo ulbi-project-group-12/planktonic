@@ -159,7 +159,10 @@ it('a session is written only while the ticket’s external account link is stil
 
   // A deliberate re-link of the same GitHub account is a new row: the ticket of the old link,
   // issued before the unlink, stays dead (CodeRabbit, PR #143).
-  await oauth.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+  const relinked = await oauth.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+  expect(relinked.outcome).toBe('created');
+  if (relinked.outcome !== 'created') throw new Error('expected a new link row');
+  expect(relinked.row.id).not.toBe(link.id);
   await expect(
     sessions.createIfExternalAccountCurrent(
       { ...sessionRow, id: crypto.randomUUID() },

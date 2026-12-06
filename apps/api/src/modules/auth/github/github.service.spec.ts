@@ -61,10 +61,10 @@ interface Harness {
     findTombstone: ReturnType<typeof vi.fn>;
   };
   sessionIssuer: {
-    issue: ReturnType<typeof vi.fn>;
+    issueIfActive: ReturnType<typeof vi.fn>;
     issueForExternalAccount: ReturnType<typeof vi.fn>;
   };
-  mail: { enabled: boolean };
+  mail: { delivers: boolean };
 }
 
 function harness(): Harness {
@@ -121,11 +121,11 @@ function harness(): Harness {
     sessionId: 'sid',
   };
   const sessionIssuer = {
-    issue: vi.fn(() => Promise.resolve(issued)),
+    issueIfActive: vi.fn(() => Promise.resolve(issued)),
     issueForExternalAccount: vi.fn(() => Promise.resolve(issued)),
   };
   const config = { get: (key: string) => (key === 'APP_PUBLIC_URL' ? undefined : undefined) };
-  const mail = { enabled: true };
+  const mail = { delivers: true };
   const limiter = { consume: vi.fn(() => Promise.resolve({ allowed: true, retryAfterMs: 0 })) };
   const service = new GithubOAuthService(
     client as unknown as GithubClient,
@@ -495,6 +495,20 @@ describe('handleCallback — upstream and email proof', () => {
     expect(result.redirectUrl).toBe(`${APP_URL}/login/github#error=auth.github_email_unverified`);
     expect(h.repository.autoLinkIfAbsent).not.toHaveBeenCalled();
     expect(h.repository.createUserWithLink).not.toHaveBeenCalled();
+  });
+
+  it('keeps the validated return address on the landing page of a failed sign-in', async () => {
+    const h = harness();
+    h.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'user-id', email: 'octocat@example.com', emailVerifiedAt: null },
+    ]);
+    const flow = await beginLogin(h, '/invite/abc');
+
+    const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
+
+    expect(result.redirectUrl).toBe(
+      `${APP_URL}/login/github?next=%2Finvite%2Fabc#error=auth.github_email_unverified`,
+    );
   });
 
   it('returns quietly to /login when the user declines on GitHub', async () => {
@@ -888,7 +902,7 @@ describe('completeLogin', () => {
       'UA',
       'en',
     );
-    expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+    expect(h.sessionIssuer.issueIfActive).not.toHaveBeenCalled();
   });
 
   it('binds the ticket to the exact link row of a known link and of an automatic link', async () => {
@@ -938,7 +952,7 @@ describe('completeLogin', () => {
       401,
       'auth.unauthorized',
     );
-    expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+    expect(h.sessionIssuer.issueIfActive).not.toHaveBeenCalled();
   });
 
   it('uses the verified-email basis when another deliberate GitHub link already exists', async () => {
@@ -951,8 +965,25 @@ describe('completeLogin', () => {
 
     await h.service.completeLogin(ticket, cookieFor(flow), 'UA', LOCALE, '127.0.0.1');
 
-    expect(h.sessionIssuer.issue).toHaveBeenCalledWith('user-id', 'UA', 'en');
+    expect(h.sessionIssuer.issueIfActive).toHaveBeenCalledWith('user-id', 'UA', 'en');
     expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
+  });
+
+  it('writes no session on the verified-email basis when the owner was deactivated meanwhile', async () => {
+    const h = harness();
+    h.repository.findActiveUsersByEmails.mockResolvedValue([
+      { id: 'user-id', email: 'octocat@example.com', emailVerifiedAt: new Date() },
+    ]);
+    h.repository.findActiveUserById.mockResolvedValue({ id: 'user-id' });
+    h.repository.autoLinkIfAbsent.mockResolvedValue({ outcome: 'already-linked' });
+    h.sessionIssuer.issueIfActive.mockResolvedValue(null);
+    const { ticket, flow } = await signinTicket(h);
+
+    await expectApiError(
+      h.service.completeLogin(ticket, cookieFor(flow), 'UA', LOCALE, '127.0.0.1'),
+      401,
+      'auth.unauthorized',
+    );
   });
 
   it('does not issue a session when the owner was deactivated after the callback', async () => {
@@ -966,7 +997,7 @@ describe('completeLogin', () => {
       'auth.unauthorized',
     );
     expect(h.repository.findActiveUserById).toHaveBeenCalledWith('new-user-id');
-    expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+    expect(h.sessionIssuer.issueIfActive).not.toHaveBeenCalled();
   });
 
   it('is single-use: a spent ticket is invalid', async () => {
@@ -1001,7 +1032,7 @@ describe('completeLogin', () => {
       400,
       'auth.github_ticket_invalid',
     );
-    expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+    expect(h.sessionIssuer.issueIfActive).not.toHaveBeenCalled();
     expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
   });
 
@@ -1015,7 +1046,7 @@ describe('completeLogin', () => {
       400,
       'auth.github_ticket_invalid',
     );
-    expect(h.sessionIssuer.issue).not.toHaveBeenCalled();
+    expect(h.sessionIssuer.issueIfActive).not.toHaveBeenCalled();
     expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
   });
 });
@@ -1104,7 +1135,7 @@ describe('completeLink and unlinking', () => {
 
   it('refuses with 409 an unlink that would lock out a passwordless account without mail', async () => {
     const h = harness();
-    h.mail.enabled = false;
+    h.mail.delivers = false;
     h.repository.deleteLink.mockResolvedValue('locked-out');
 
     await expectApiError(h.service.unlinkGithub('user-id'), 409, 'auth.github_unlink_locked_out');

@@ -173,7 +173,11 @@ const LOCAL_WEB_ORIGIN = 'http://localhost:3000';
 
 /** The origin letters link to, without a trailing slash. */
 export function appPublicUrl(env: Pick<Env, 'APP_PUBLIC_URL'>): string {
-  return (env.APP_PUBLIC_URL ?? LOCAL_WEB_ORIGIN).replace(/\/+$/, '');
+  // `ConfigService.get` falls back to the raw process.env value, so an unset variable passed by
+  // compose as `''` can arrive here even though the schema maps it to unset: blank means unset.
+  const configured = env.APP_PUBLIC_URL?.trim();
+  if (!configured) return LOCAL_WEB_ORIGIN;
+  return configured.replace(/\/+$/, '');
 }
 
 // One shared secret would let a 7-day refresh token pass as an access token and the reverse.

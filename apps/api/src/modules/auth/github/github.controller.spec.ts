@@ -28,7 +28,7 @@ function setup(publicUrl: string | undefined, env: Record<string, string> = {}) 
     } as ConfigService<Env, true>,
   );
   const response = { setHeader: vi.fn(), redirect: vi.fn() };
-  return { controller, startLink, response };
+  return { controller, startLink, startLogin, response };
 }
 
 describe('GithubController.startLink canonical host protection', () => {
@@ -170,5 +170,37 @@ describe('GithubController.startLink canonical host protection', () => {
     );
 
     expect(startLink).toHaveBeenCalledOnce();
+  });
+});
+
+describe('GithubController.start', () => {
+  it('starts on any host when APP_PUBLIC_URL arrives blank, instead of a 500', async () => {
+    const { controller, startLogin, response } = setup('');
+
+    await controller.start(
+      undefined,
+      '10.0.0.1',
+      { headers: { host: 'app.example.com' } },
+      response,
+    );
+
+    expect(startLogin).toHaveBeenCalledOnce();
+    expect(response.redirect).toHaveBeenCalledWith(
+      302,
+      expect.stringContaining('https://github.com/login/oauth/authorize'),
+    );
+  });
+
+  it('gives a new account the language chosen in the web app, not the browser default', async () => {
+    const { controller, startLogin, response } = setup(undefined);
+
+    await controller.start(
+      undefined,
+      '127.0.0.1',
+      { headers: { host: 'localhost:3000', cookie: 'locale=ru', 'accept-language': 'en-US' } },
+      response,
+    );
+
+    expect(startLogin).toHaveBeenCalledWith(null, 'ru', '127.0.0.1');
   });
 });

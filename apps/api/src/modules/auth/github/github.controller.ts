@@ -31,7 +31,7 @@ import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
 import { ConfigService } from '@nestjs/config';
-import { requestLocale } from '../../../core/i18n/request-locale.js';
+import { navigationLocale, requestLocale } from '../../../core/i18n/request-locale.js';
 import { RequireAccess } from '../../../core/access/access.decorator.js';
 import { Public } from '../decorators/public.decorator.js';
 import { CurrentUser } from '../decorators/current-user.decorator.js';
@@ -122,8 +122,8 @@ export class GithubController {
    * missing Host header is left to the platform/proxy rather than rejected here.
    */
   private isCanonicalHost(request: HeaderRequest, ip: string): boolean {
-    const APP_PUBLIC_URL = this.config.get('APP_PUBLIC_URL', { infer: true });
-    if (APP_PUBLIC_URL === undefined) return true;
+    // Blank counts as unset: compose passes an unset variable as '' (see appPublicUrl).
+    if (!this.config.get('APP_PUBLIC_URL', { infer: true })?.trim()) return true;
     const requestHost = this.requestHost(request, ip);
     if (requestHost === undefined) return true;
     const requestName = hostnameOf(requestHost);
@@ -180,7 +180,9 @@ export class GithubController {
       response.redirect(302, `${this.appUrl()}/api/auth/github${query}`);
       return;
     }
-    const locale = requestLocale(request.headers['accept-language']);
+    // A plain navigation from the sign-in page: the interface language is in the switcher's
+    // cookie, not in Accept-Language. A new account keeps the language the person chose.
+    const locale = navigationLocale(request.headers.cookie, request.headers['accept-language']);
     const safeNext = safeNextPath(nextValue);
     let flow;
     try {

@@ -73,7 +73,7 @@ const repository = {
 
 const findActiveSession = vi.fn();
 /** Whether this deployment can send email-link sign-ins: the unlink lock-out rule reads it. */
-const mail = { enabled: true };
+const mail = { enabled: true, delivers: true };
 
 function signAccess(sub: string = userId): string {
   return jwt.sign({ sub, sid: sessionId }, { algorithm: 'HS256', expiresIn: '15m' });
@@ -114,6 +114,7 @@ beforeAll(async () => {
     .overrideProvider(SessionRepository)
     .useValue({
       create: vi.fn(() => Promise.resolve(true)),
+      createIfUserActive: vi.fn(() => Promise.resolve(true)),
       createIfExternalAccountCurrent: vi.fn(() => Promise.resolve(true)),
       findActiveByIdWithUser: findActiveSession,
     })
@@ -134,6 +135,7 @@ beforeAll(async () => {
 beforeEach(() => {
   redis.data.clear();
   mail.enabled = true;
+  mail.delivers = true;
   client.exchangeCode.mockReset().mockResolvedValue('gho_token');
   client.fetchUser.mockReset().mockResolvedValue(GH_USER);
   client.fetchEmails.mockReset().mockResolvedValue(VERIFIED_EMAILS);
@@ -309,7 +311,9 @@ describe('the full circle of a new user', () => {
     const location = callback.headers.get('location') ?? '';
     const ticket = /#ticket=(.{43})$/.exec(location)?.[1];
     expect(ticket).toBeTruthy();
-    expect(location.startsWith('http://localhost:3000/login/github#ticket=')).toBe(true);
+    expect(
+      location.startsWith('http://localhost:3000/login/github?next=%2Finvite%2Fabc#ticket='),
+    ).toBe(true);
     // The nonce cookie survives the callback: the completion still proves the browser with it.
     expect(callback.headers.get('set-cookie') ?? '').not.toContain('Max-Age=0');
 
@@ -519,7 +523,7 @@ describe('the linking endpoints', () => {
   });
 
   it('refuses with 409 an unlink that would leave a passwordless account no way in', async () => {
-    mail.enabled = false;
+    mail.delivers = false;
     repository.deleteLink.mockResolvedValue('locked-out');
 
     const unlink = await fetch(`${baseUrl}/api/auth/linked-accounts/github`, {

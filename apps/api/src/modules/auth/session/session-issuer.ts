@@ -52,6 +52,20 @@ export class SessionIssuer {
   }
 
   /**
+   * A session written only while the account is active (SessionRepository.createIfUserActive);
+   * `null` when it was deactivated after the caller checked it.
+   */
+  async issueIfActive(
+    userId: string,
+    userAgent?: string,
+    fillLocale?: Locale,
+  ): Promise<IssuedSession | null> {
+    const { row, ...session } = await this.prepare(userId, userAgent);
+    const created = await this.sessionRepository.createIfUserActive(row, fillLocale);
+    return created ? session : null;
+  }
+
+  /**
    * A password login's session: written only if the account still has `verifiedPasswordHash`
    * (see SessionRepository.createIfPasswordUnchanged). `null` when the password changed — or was
    * dropped by the first email-link sign-in (UL-468) — after it was verified.

@@ -77,6 +77,28 @@ export class SessionRepository {
   }
 
   /**
+   * Inserts a session only while the account is active, read under the user-row lock: a
+   * deactivation that commits between the caller's check and this insert leaves no session row.
+   * Returns false, and writes nothing, for a deactivated or missing account.
+   */
+  async createIfUserActive(data: CreateSessionData, fillLocale?: Locale): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const [user] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users
+        WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
+      if (!user) return false;
+      if (fillLocale) {
+        await tx.user.updateMany({
+          where: { id: data.userId, locale: null },
+          data: { locale: fillLocale },
+        });
+      }
+      await tx.session.create({ data });
+      return true;
+    });
+  }
+
+  /**
    * Inserts a password login's session only if the account still has the password hash that was
    * verified, read under the user-row lock. The first email-link sign-in into a never-confirmed
    * account (claimEmailOwnership) replaces the hash and revokes every session under the same lock,
