@@ -126,6 +126,16 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
               ) : null}
             </div>
           ) : null}
+          {isGroup ? (
+            <div className="ml-auto flex flex-wrap justify-end gap-2">
+              <ChannelLeaveDialog
+                key={`leave-${channelId}`}
+                workspaceSlug={workspaceSlug}
+                channelId={channelId}
+                kind="group"
+              />
+            </div>
+          ) : null}
           {isArchived ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted">
               <Archive className="size-3.5" aria-hidden />

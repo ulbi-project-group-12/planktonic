@@ -28,6 +28,7 @@ import { ChannelsRepository } from '../../src/modules/channels/channels.reposito
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { PrismaService } from '../../src/core/prisma/prisma.service.js';
+import { AccessService } from '../../src/core/access/access.service.js';
 import { RealtimeService } from '../../src/modules/realtime/realtime.service.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
@@ -234,6 +235,148 @@ describe('workspace group creation (UL-182)', () => {
         where: { workspaceId: workspace.id, type: ChannelType.GROUP },
       }),
     ).toBe(0);
+  });
+});
+
+describe('leaving a group conversation (UL-475)', () => {
+  const groups = '/workspaces/team/group-conversations';
+  const leave = (userId: string | null, channelId: string, slug = 'team') =>
+    api(userId, `${byId(channelId, slug)}/leave`, { method: 'POST' });
+
+  async function createGroup(userIds: string[]) {
+    const response = await api(DEFAULT_AUTHOR_ID, groups, { body: { userIds } });
+    expect(response.status).toBe(201);
+    return CreateGroupConversationResponseSchema.parse(await response.json()).channelId;
+  }
+
+  async function participantsSeenBy(userId: string, channelId: string) {
+    const details = await api(userId, byId(channelId));
+    expect(details.status).toBe(200);
+    const { groupParticipants } = ChannelDetailsResponseSchema.parse(await details.json());
+    const list = await api(userId, groups);
+    expect(list.status).toBe(200);
+    const [group] = ListGroupConversationsResponseSchema.parse(await list.json());
+    expect(group?.channelId).toBe(channelId);
+    const fromList = group?.participants.map((participant) => participant.userId).sort();
+    expect(groupParticipants?.map((participant) => participant.userId).sort()).toEqual(fromList);
+    return fromList;
+  }
+
+  it('removes the leaver from the group while the others keep it and its history', async () => {
+    const { member, wsMember } = await setupProject();
+    const channelId = await createGroup([member.id, wsMember.id]);
+    const messagePath = `/channels/${channelId}/messages`;
+    const message = () => ({ clientMsgId: randomUUIDv7(), body: 'Hello' });
+    expect((await api(member.id, messagePath, { body: message() })).status).toBe(201);
+
+    const realtime = stand.apps[0]!.get(RealtimeService);
+    const publish = vi.spyOn(realtime, 'publish');
+    const publishToChannel = vi.spyOn(realtime, 'publishToChannel');
+    try {
+      expect((await leave(member.id, channelId)).status).toBe(204);
+      expect(publish.mock.calls).toEqual([
+        [`user:${member.id}`, 'channel:removed', { channelIds: [channelId] }],
+      ]);
+      expect(publishToChannel.mock.calls).toEqual([
+        [channelId, 'direct-messages:changed', { workspaceSlug: 'team', channelId }],
+      ]);
+    } finally {
+      publish.mockRestore();
+      publishToChannel.mockRestore();
+    }
+
+    // The readers `publishToChannel` reads after the commit: every live session of the others,
+    // none of the leaver's (each request above signed in with a session of its own).
+    const sessionsOf = async (userId: string) =>
+      (await stand.prisma.session.findMany({ where: { userId }, select: { id: true } })).map(
+        ({ id }) => id,
+      );
+    const readers = await stand.apps[0]!.get(AccessService).listReaderSessionIds(channelId);
+    const leaverSessions = await sessionsOf(member.id);
+    expect(leaverSessions.length).toBeGreaterThan(0);
+    expect(readers.filter((id) => leaverSessions.includes(id))).toEqual([]);
+    const otherSessions = [
+      ...(await sessionsOf(DEFAULT_AUTHOR_ID)),
+      ...(await sessionsOf(wsMember.id)),
+    ];
+    expect(otherSessions.length).toBeGreaterThan(0);
+    expect([...readers].sort()).toEqual(otherSessions.sort());
+
+    // The leaver no longer sees, reads or writes the group, and cannot leave it twice.
+    const leaverList = await api(member.id, groups);
+    expect(leaverList.status).toBe(200);
+    expect(await leaverList.json()).toEqual([]);
+    expect((await api(member.id, byId(channelId))).status).toBe(404);
+    expect((await api(member.id, messagePath)).status).toBe(404);
+    expect((await api(member.id, messagePath, { body: message() })).status).toBe(404);
+    const again = await leave(member.id, channelId);
+    expect(again.status).toBe(404);
+    expect(await again.json()).toMatchObject({ code: 'channel.not_found' });
+
+    // The others go on with the updated participant list and the history.
+    await expect(participantsSeenBy(DEFAULT_AUTHOR_ID, channelId)).resolves.toEqual([wsMember.id]);
+    await expect(participantsSeenBy(wsMember.id, channelId)).resolves.toEqual([DEFAULT_AUTHOR_ID]);
+    const feed = await api(wsMember.id, messagePath);
+    expect(feed.status).toBe(200);
+    expect(await feed.json()).toMatchObject({ messages: [{ body: 'Hello' }] });
+    expect((await api(DEFAULT_AUTHOR_ID, messagePath, { body: message() })).status).toBe(201);
+  });
+
+  it('answers 404 to non-participants, other workspaces and removed workspace members', async () => {
+    const { member, wsMember, wsAdmin, outsider } = await setupProject();
+    const channelId = await createGroup([member.id, wsMember.id]);
+    // A real second workspace the participant belongs to: its slug must not reach this group.
+    await stand.prisma.workspace.create({
+      data: {
+        slug: 'other-team',
+        name: 'Other team',
+        members: { create: [{ userId: member.id, role: WsRole.OWNER }] },
+      },
+    });
+
+    expect((await leave(null, channelId)).status).toBe(401);
+    for (const response of [
+      await leave(wsAdmin.id, channelId),
+      await leave(outsider.id, channelId),
+      await leave(member.id, channelId, 'other-team'),
+      await leave(member.id, randomUUIDv7()),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: 'channel.not_found' });
+    }
+
+    // Removed from the workspace, a participant has no access to the group (ADR-0002 §5), so
+    // there is nothing to leave; their membership stays for a rejoin.
+    expect(
+      (await api(DEFAULT_AUTHOR_ID, `/workspaces/team/members/${member.id}`, { method: 'DELETE' }))
+        .status,
+    ).toBe(204);
+    expect((await leave(member.id, channelId)).status).toBe(404);
+    expect(
+      (
+        await stand.prisma.channelMember.findMany({
+          where: { channelId },
+          select: { userId: true },
+        })
+      )
+        .map(({ userId }) => userId)
+        .sort(),
+    ).toEqual([DEFAULT_AUTHOR_ID, member.id, wsMember.id].sort());
+  });
+
+  it('keeps the group and its history when the last participant leaves', async () => {
+    const { member, wsMember } = await setupProject();
+    const channelId = await createGroup([member.id, wsMember.id]);
+    for (const userId of [member.id, wsMember.id, DEFAULT_AUTHOR_ID]) {
+      expect((await leave(userId, channelId)).status).toBe(204);
+    }
+    expect(await stand.prisma.channelMember.count({ where: { channelId } })).toBe(0);
+    await expect(
+      stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } }),
+    ).resolves.toMatchObject({ type: ChannelType.GROUP, archivedAt: null });
+    for (const userId of [member.id, wsMember.id, DEFAULT_AUTHOR_ID]) {
+      expect((await api(userId, byId(channelId))).status).toBe(404);
+    }
   });
 });
 

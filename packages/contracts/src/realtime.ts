@@ -125,6 +125,7 @@ export type MessageNewEvent = z.infer<typeof MessageNewEvent>;
  * or from the workspace), sent to `user:{id}` after the change commits (ADR-0006). The client
  * drops their cached feeds and refetches the channel lists and the open channel, which then answers
  * 404. Delivery is at most once and only tidies the UI: access itself is enforced by the server.
+ * Leaving a private channel or a group conversation (UL-475) sends it to the leaver too.
  */
 export const ChannelRemovedEvent = z.object({
   channelIds: z.array(z.uuid()).min(1),
@@ -140,6 +141,8 @@ export type ChannelRemovedEvent = z.infer<typeof ChannelRemovedEvent>;
  * refetches that workspace's direct-message list and the DM itself (its peer and whether it
  * accepts messages). Like every event it is at most once; the client also refetches the list on
  * every connect, and an open DM after a reconnect.
+ * Groups use it too: on creation (UL-182) and when a participant leaves (UL-475), it reaches the
+ * remaining participants, whose group list and open group refetch their participants and title.
  */
 export const DirectMessagesChangedEvent = z.object({
   workspaceSlug: WorkspaceSlug,

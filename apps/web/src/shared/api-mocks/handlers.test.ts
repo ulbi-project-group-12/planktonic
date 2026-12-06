@@ -1213,6 +1213,61 @@ it('lists and opens only the groups the mock user is in, like the api', async ()
   }
 });
 
+it('lets the mock user leave a group, which then disappears from their list', async () => {
+  await postWorkspace({ name: 'Leave Team', slug: 'leave-team' });
+  const maria = '019a8f00-0000-7000-8000-000000000201';
+  const dmitry = '019a8f00-0000-7000-8000-000000000202';
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/leave-team/group-conversations',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userIds: [maria, dmitry] }),
+    },
+  );
+  const { channelId } = (await created.json()) as { channelId: string };
+  const leave = () =>
+    fetch(`http://api.example.invalid/api/workspaces/leave-team/channels/${channelId}/leave`, {
+      method: 'POST',
+    });
+
+  expect((await leave()).status).toBe(204);
+  const list = await fetch(
+    'http://api.example.invalid/api/workspaces/leave-team/group-conversations',
+  );
+  expect(await list.json()).toEqual([]);
+  const details = await fetch(
+    `http://api.example.invalid/api/workspaces/leave-team/channels/${channelId}`,
+  );
+  expect(details.status).toBe(404);
+  expect((await leave()).status).toBe(404);
+});
+
+it('lets the mock user leave a private channel once, like the api, but not a public one', async () => {
+  await postWorkspace({ name: 'Leave Private Team', slug: 'leave-private-team' });
+  await postProject('leave-private-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/leave-private-team';
+  const create = async (type: 'PUBLIC' | 'PRIVATE') => {
+    const created = await fetch(`${base}/projects/WEB/channels`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: `leave-${type.toLowerCase()}`, type }),
+    });
+    return ChannelResponseSchema.parse(await created.json());
+  };
+  const leave = (channelId: string) =>
+    fetch(`${base}/channels/${channelId}/leave`, { method: 'POST' });
+  const secret = await create('PRIVATE');
+  const general = await create('PUBLIC');
+
+  expect((await leave(secret.id)).status).toBe(204);
+  // The only member left: nobody takes the admin role over, so the channel is archived.
+  const details = await fetch(`${base}/channels/${secret.id}`);
+  expect(ChannelResponseSchema.parse(await details.json()).archivedAt).not.toBeNull();
+  expect((await leave(secret.id)).status).toBe(404);
+  expect((await leave(general.id)).status).toBe(404);
+});
+
 it('lets channel managers delete others’ messages only in channels they can read (UL-478)', async () => {
   await postWorkspace({ name: 'Moderation Team', slug: 'moderation-team' });
   await postProject('moderation-team', { name: 'Web', key: 'WEB' });

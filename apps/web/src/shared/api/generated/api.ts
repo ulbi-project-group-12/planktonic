@@ -3905,7 +3905,7 @@ export const getChannelLeaveUrl = (slug: string, channelId: string) => {
 };
 
 /**
- * @summary Leave a private channel
+ * @summary Leave a private channel or a group conversation
  */
 export const channelLeave = async (
   slug: string,
@@ -3963,7 +3963,7 @@ export type ChannelLeaveMutationError = ErrorType<
 >;
 export type ChannelLeaveMutationVariables = { slug: string; channelId: string };
 
-/** @summary Leave a private channel */
+/** @summary Leave a private channel or a group conversation */
 export const useChannelLeave = <
   TError = ErrorType<ChannelLeave400 | ChannelLeave401 | ChannelLeave404>,
   TContext = unknown,

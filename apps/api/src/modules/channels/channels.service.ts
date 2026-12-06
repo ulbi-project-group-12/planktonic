@@ -329,6 +329,15 @@ export class ChannelsService {
     this.realtime.publish(userRoom(userId), CHANNEL_REMOVED_EVENT, {
       channelIds: [channelId.toLowerCase()],
     });
+    // A group's remaining participants refetch their group list and the open group, so its
+    // participants and title drop the leaver (UL-475). Read after the commit, the readers no
+    // longer include the leaver, who got `channel:removed` above.
+    if (left.type === 'GROUP') {
+      await this.realtime.publishToChannel(channelId.toLowerCase(), DIRECT_MESSAGES_CHANGED_EVENT, {
+        workspaceSlug: slug,
+        channelId: channelId.toLowerCase(),
+      });
+    }
     // The last admin left and the role went to the earliest member (ADR-0002 §6): their open tabs
     // refetch the channel and its roster, as after a promotion through `updateMemberRole`.
     if (left.successorId) {

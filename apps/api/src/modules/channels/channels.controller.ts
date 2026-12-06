@@ -343,8 +343,11 @@ export class ChannelsController {
   @Post('channels/:channelId/leave')
   @HttpCode(204)
   @RequireAccess({ kind: 'authenticated' })
-  @ApiOperation({ summary: 'Leave a private channel', operationId: 'Channel_leave' })
-  @ApiResponse({ status: 204, description: 'Private channel left' })
+  @ApiOperation({
+    summary: 'Leave a private channel or a group conversation',
+    operationId: 'Channel_leave',
+  })
+  @ApiResponse({ status: 204, description: 'Channel left' })
   @ApiZodResponse(400, 'Invalid workspace slug or channel id', ValidationErrorResponse)
   @ApiZodResponse(
     401,

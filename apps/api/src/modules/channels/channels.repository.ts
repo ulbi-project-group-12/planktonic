@@ -753,8 +753,38 @@ export class ChannelsRepository {
     });
   }
 
+  /**
+   * The GROUP `channelId` under `slug`, its row locked FOR UPDATE like a project channel's, so a
+   * leave serializes with the other membership changes of the same conversation.
+   */
+  private async lockGroupChannel(tx: Prisma.TransactionClient, slug: string, channelId: string) {
+    const [channel] = await tx.$queryRaw<{ workspaceId: string }[]>`
+      SELECT c.workspace_id AS "workspaceId"
+      FROM channels c JOIN workspaces w ON w.id = c.workspace_id
+      WHERE c.id = ${channelId}::uuid AND w.slug = ${slug} AND c.type = 'GROUP'
+      FOR UPDATE OF c
+    `;
+    return channel;
+  }
+
+  /**
+   * Leaves a PRIVATE channel, handing the admin role on (ADR-0002 §6), or a GROUP (UL-475). Every
+   * GROUP participant is a MEMBER, so there is no role to hand on, and a group has no project:
+   * the leaver must only be an active workspace member, as for reading it. The last participant
+   * to leave just leaves: the group and its history stay, readable by nobody. A leaver comes back
+   * only through a new GROUP.
+   */
   async leaveChannel(slug: string, channelId: string, userId: string) {
     return this.prisma.$transaction(async (tx) => {
+      const group = await this.lockGroupChannel(tx, slug, channelId);
+      if (group) {
+        const active = await this.lockActiveWorkspaceMembers(tx, group.workspaceId, [userId]);
+        if (active.length === 0) return 'channel_not_found';
+        const left = await tx.channelMember.deleteMany({ where: { channelId, userId } });
+        if (left.count === 0) return 'channel_not_found';
+        return { result: 'removed' as const, type: ChannelType.GROUP, successorId: undefined };
+      }
+
       const channel = await this.lockPrivateChannel(tx, slug, channelId);
       if (!channel) return 'channel_not_found';
 
@@ -770,7 +800,7 @@ export class ChannelsRepository {
             })
           : undefined;
 
-      return { result: 'removed' as const, successorId };
+      return { result: 'removed' as const, type: ChannelType.PRIVATE, successorId };
     });
   }
 
