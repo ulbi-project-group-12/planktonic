@@ -75,6 +75,12 @@ the form, reads it back from Mailpit (`signInLinkOf` / `signInCodeOf` in `suppor
 which poll the Mailpit API with an explicit 15 s timeout instead of sleeping) and signs in once by
 the link and once by the code.
 
+`tests/russian-locale.ru.spec.ts` runs in its own project, `chromium-ru`, whose browser asks for
+Russian (`locale: 'ru-RU'`): it signs up and in and walks workspace creation, the workspace, the
+workspace list and the profile with names from `apps/web/messages/ru`, then switches the language
+in the header and checks that the choice is saved in the profile, survives a reload and follows
+the account into a fresh browser (UL-467). Files named `*.ru.spec.ts` run only in that project.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to
@@ -90,7 +96,7 @@ and overrides the state with an empty one because its subject is the login form 
    expose accessible names.
    **Take names from the catalog, not from literals:** `t('auth.login.form.submit')` from
    `support/messages.ts` reads `apps/web/messages/en`, and the browser is pinned to `en-US` in
-   `playwright.config.ts`. A copy edit then never breaks a test, and no test hard-codes UI text.
+   `playwright.config.ts`. Russian tests (`*.ru.spec.ts`) use `translator('ru')` instead. A copy edit then never breaks a test, and no test hard-codes UI text.
 2. **Never sleep on a timer.** Do not use `waitForTimeout`. Wait for a URL, a network response,
    or the visibility of a concrete element. Timer sleeps make tests both slow and flaky.
 3. **Each test prepares its own data.** Use unique generated emails, names and slugs. Do not edit

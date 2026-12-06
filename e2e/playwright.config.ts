@@ -36,9 +36,21 @@ export default defineConfig({
       name: 'chromium',
       dependencies: ['setup'],
       testMatch: /\.spec\.ts/,
+      testIgnore: /\.ru\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         storageState: 'playwright/.auth/user.json',
+      },
+    },
+    {
+      // The Russian interface (UL-467): the browser asks for Russian, so a guest gets the
+      // `messages/ru` catalog; these tests read their names through `translator('ru')`. They
+      // register their own users, so they need neither the setup project nor its saved session.
+      name: 'chromium-ru',
+      testMatch: /\.ru\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        locale: 'ru-RU',
       },
     },
   ],

@@ -1,22 +1,23 @@
 import { readFileSync } from 'node:fs';
 
 /**
- * Accessible names come from the web app's English catalog (apps/web/messages/en), not from
+ * Accessible names come from the web app's catalogs (apps/web/messages/<locale>), not from
  * literals in the tests: a copy edit in the catalog changes the test's expectation with it, and
- * no test hard-codes UI text in either language. The browser is pinned to English in
- * playwright.config.ts, so the app renders this catalog.
+ * no test hard-codes UI text in either language. The default browser is pinned to English in
+ * playwright.config.ts, so ordinary tests use `t` (the English catalog); the `chromium-ru`
+ * project's tests use `translator('ru')` (UL-467).
  */
-const catalogDir = new URL('../../apps/web/messages/en/', import.meta.url);
-const namespaces = new Map<string, unknown>();
+export type Locale = 'en' | 'ru';
 
-function lookup(namespace: string, path: string[]): unknown {
-  if (!namespaces.has(namespace)) {
-    namespaces.set(
-      namespace,
-      JSON.parse(readFileSync(new URL(`${namespace}.json`, catalogDir), 'utf8')) as unknown,
-    );
+const catalogs = new Map<string, unknown>();
+
+function lookup(locale: Locale, namespace: string, path: string[]): unknown {
+  const id = `${locale}/${namespace}`;
+  if (!catalogs.has(id)) {
+    const file = new URL(`../../apps/web/messages/${id}.json`, import.meta.url);
+    catalogs.set(id, JSON.parse(readFileSync(file, 'utf8')) as unknown);
   }
-  let node = namespaces.get(namespace);
+  let node = catalogs.get(id);
   for (const segment of path) {
     node =
       typeof node === 'object' && node !== null
@@ -26,14 +27,30 @@ function lookup(namespace: string, path: string[]): unknown {
   return node;
 }
 
+export type Translate = (key: string, values?: Record<string, string>) => string;
+
 /**
- * The English text of `key` (`namespace.path.to.message`, as `useTranslations` sees it) with
+ * The text of `key` (`namespace.path.to.message`, as `useTranslations` sees it) in `locale`, with
  * simple `{name}` arguments filled in. ICU plurals and rich-text tags are not supported: use a
  * role or a regular expression for those.
  */
-export function t(key: string, values: Record<string, string> = {}): string {
-  const [namespace, ...path] = key.split('.');
-  const message = namespace === undefined ? undefined : lookup(namespace, path);
-  if (typeof message !== 'string') throw new Error(`No English message for ${key}`);
-  return message.replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
+export function translator(locale: Locale): Translate {
+  return (key, values = {}) => {
+    const [namespace, ...path] = key.split('.');
+    const message = namespace === undefined ? undefined : lookup(locale, namespace, path);
+    if (typeof message !== 'string') throw new Error(`No ${locale} message for ${key}`);
+    return message.replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
+  };
+}
+
+/** The English text of `key`; see `translator`. */
+export const t: Translate = translator('en');
+
+/**
+ * A language's own name, as the language switcher and the profile's language field show it
+ * (`localeName` in apps/web/src/shared/i18n/config.ts): `English`, `Русский` in every UI language.
+ */
+export function localeName(locale: Locale): string {
+  const name = new Intl.DisplayNames([locale], { type: 'language' }).of(locale) ?? locale;
+  return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
 }

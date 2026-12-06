@@ -1,11 +1,15 @@
 import { expect, type Page } from '@playwright/test';
-import { t } from './messages.js';
+import { t as english, type Translate } from './messages.js';
 import type { SeedUser } from './seed-users.js';
 
-/** Fills and submits the password sign-in form on `/login`. */
+/**
+ * Fills and submits the password sign-in form on `/login`. `t` is the catalog of the language the
+ * page is in: English by default, `translator('ru')` in the Russian project.
+ */
 export async function submitPasswordLogin(
   page: Page,
   credentials: { email: string; password: string },
+  t: Translate = english,
 ): Promise<void> {
   await page.getByLabel(t('auth.fields.email'), { exact: true }).fill(credentials.email);
   await page.getByLabel(t('auth.fields.password'), { exact: true }).fill(credentials.password);
@@ -13,7 +17,7 @@ export async function submitPasswordLogin(
 }
 
 /** The header's user menu button of a signed-in user. */
-export function userMenu(page: Page, name: string) {
+export function userMenu(page: Page, name: string, t: Translate = english) {
   return page.getByRole('button', { name: t('layout.header.userMenu.label', { name }) });
 }
 
