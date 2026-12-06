@@ -182,24 +182,23 @@ export class MessagesService {
   }
 
   /**
-   * Soft-deletes one of the caller's own messages (UL-196), or, for a workspace `OWNER`/`ADMIN`,
-   * anyone's message in a channel they can read (UL-478; the tombstone then has
-   * `deletedByModerator: true`). Missing/inaccessible channel or message is `404` (admin rights do
-   * not widen reading); archived/read-only channel or someone else's message without the admin role
-   * is `403 message.delete_forbidden`.
+   * Soft-deletes one of the caller's own messages (UL-196), or, for a moderator (the channel's
+   * managers, or a workspace `OWNER`/`ADMIN` in a DM or group; ADR-0002 §7), anyone's message in a
+   * channel they can read (UL-478; the tombstone then has `deletedByModerator: true`).
+   * Missing/inaccessible channel or message is `404` (admin rights do not widen reading); an
+   * archived channel or someone else's message without a moderator role is
+   * `403 message.delete_forbidden`. A `DM` whose peer left still allows deleting (ADR-0002 §7).
+   * Read access lost after `assertCanRead` is caught by the locked re-check in the repository.
    */
   async delete(channelId: string, messageId: string, userId: string): Promise<MessageResponse> {
     const user = { id: userId };
     const channel = await this.access.assertCanRead(user, channelId);
-    if (!(await this.access.can(user, 'channel.message.send', { channel }))) {
-      if (!(await this.access.can(user, 'channel.read', { channel }))) {
-        throw apiError(404, 'message.not_found');
-      }
+    if (channel.archivedAt !== null) {
       throw apiError(403, 'message.delete_forbidden');
     }
     const result = await this.repository.delete(channelId, messageId, userId, {
       canRead: (facts) => this.access.canReadChannelFacts(facts),
-      canSend: (facts) => this.access.canSendMessageFacts(facts),
+      canDelete: (facts) => this.access.canDeleteMessageFacts(facts),
       canModerate: (facts) => this.access.canModerateMessageFacts(facts),
     });
     if (result === 'not_found') throw apiError(404, 'message.not_found');

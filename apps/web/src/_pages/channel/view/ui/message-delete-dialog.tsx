@@ -10,8 +10,9 @@ interface MessageDeleteDialogProps {
   channelId: string;
   message: MessageResponse | null;
   /**
-   * Set when the message belongs to someone else, so the caller deletes it as a workspace admin
-   * (UL-478): the dialog then names the author and warns that everyone sees "deleted by admin".
+   * Set when the message belongs to someone else, so the caller deletes it as a channel manager
+   * or workspace admin (UL-478): the dialog then names the author and warns that everyone sees
+   * "deleted by admin".
    */
   foreignAuthorName?: string;
   onClose: () => void;

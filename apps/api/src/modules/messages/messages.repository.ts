@@ -48,10 +48,13 @@ export interface UpdateMessageAccess {
 }
 
 /**
- * A delete also asks whether the caller may remove someone else's message (UL-478): a workspace
- * `OWNER`/`ADMIN` in a channel they can write to. Decided on the same locked facts.
+ * The access decisions a delete takes on the facts read under row locks: `canDelete` (readable and
+ * not archived; a `DM` with a departed peer still allows it, unlike `canSend`) and `canModerate`,
+ * whether the caller may remove someone else's message (UL-478, ADR-0002 §7).
  */
-export interface DeleteMessageAccess extends UpdateMessageAccess {
+export interface DeleteMessageAccess {
+  canRead: (facts: MessageSendFacts) => boolean;
+  canDelete: (facts: MessageSendFacts) => boolean;
   canModerate: (facts: MessageSendFacts) => boolean;
 }
 
@@ -391,11 +394,11 @@ export class MessagesRepository {
       if (facts === null || !access.canRead(facts)) {
         return 'not_found';
       }
-      if (!access.canSend(facts)) {
+      if (!access.canDelete(facts)) {
         return 'forbidden';
       }
       const caller = userId.toLowerCase();
-      const moderator = access.canModerate(facts);
+      const moderator = access.canModerate(await this.withPublicChannelRole(tx, facts, userId));
       const { count } = await tx.message.updateMany({
         where: {
           id: messageId,
@@ -426,6 +429,25 @@ export class MessagesRepository {
       if (!moderator && current.authorId !== caller) return 'forbidden';
       return current;
     });
+  }
+
+  /**
+   * Reading a `PUBLIC` channel ignores `channel_members`, so `readSendFacts` skips it; managing it
+   * does not (a channel `ADMIN` moderates it, ADR-0002 §5 and §7). Adds that role, under the same
+   * row lock as the other memberships.
+   */
+  private async withPublicChannelRole(
+    tx: Prisma.TransactionClient,
+    facts: MessageSendFacts,
+    userId: string,
+  ): Promise<MessageSendFacts> {
+    if (facts.channel.type !== 'PUBLIC' || facts.workspaceRole === null) return facts;
+    const rows = await tx.$queryRaw<ChannelRoleRow[]>`
+      SELECT role
+      FROM channel_members
+      WHERE user_id = ${userId}::uuid AND channel_id = ${facts.channel.id}::uuid
+      FOR SHARE`;
+    return { ...facts, channelRole: rows[0]?.role ?? null };
   }
 
   /** The author's message stored under this idempotency key, in any channel, or null. */

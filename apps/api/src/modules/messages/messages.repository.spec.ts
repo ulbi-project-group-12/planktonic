@@ -277,8 +277,8 @@ describe('MessagesRepository.update', () => {
 });
 
 describe('MessagesRepository.delete', () => {
-  const allowed = { canRead: () => true, canSend, canModerate: () => false };
-  const moderator = { canRead: () => true, canSend, canModerate: () => true };
+  const allowed = { canRead: () => true, canDelete: canSend, canModerate: () => false };
+  const moderator = { canRead: () => true, canDelete: canSend, canModerate: () => true };
   const ADMIN = '00000000-0000-7000-8000-000000000020';
   const deletedRow: MessageRow = {
     ...row,
@@ -377,7 +377,7 @@ describe('MessagesRepository.delete', () => {
     await expect(
       repository.delete(CHANNEL, row.id, AUTHOR, {
         canRead: () => true,
-        canSend: () => false,
+        canDelete: () => false,
         canModerate: () => false,
       }),
     ).resolves.toBe('forbidden');
@@ -443,9 +443,26 @@ describe('MessagesRepository.delete', () => {
       const { updateMany, repository } = captureUpdate(row);
 
       await expect(
-        repository.delete(CHANNEL, row.id, ADMIN, { ...moderator, canSend: () => false }),
+        repository.delete(CHANNEL, row.id, ADMIN, { ...moderator, canDelete: () => false }),
       ).resolves.toBe('forbidden');
       expect(updateMany).not.toHaveBeenCalled();
+    });
+
+    it("reads the caller's channel role of a PUBLIC channel for the moderation check", async () => {
+      const canModerate = vi.fn().mockReturnValue(true);
+      const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+      const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          $queryRaw: mockQueryRaw([...publicChannelFacts, [{ role: 'ADMIN' }]]),
+          message: { updateMany, findUnique: vi.fn().mockResolvedValue(deletedRow) },
+        }),
+      );
+      const repository = setup(vi.fn(), $transaction);
+
+      await repository.delete(CHANNEL, row.id, AUTHOR, { ...moderator, canModerate });
+      expect(canModerate).toHaveBeenCalledWith(
+        expect.objectContaining({ channelRole: 'ADMIN', workspaceRole: 'MEMBER' }),
+      );
     });
 
     it('still answers not_found for a message of another channel', async () => {

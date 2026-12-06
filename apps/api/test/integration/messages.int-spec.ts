@@ -786,7 +786,7 @@ describe('message soft-delete (UL-196)', () => {
   });
 });
 
-describe('admin deletes other members’ messages (UL-478)', () => {
+describe('channel managers delete other members’ messages (UL-478)', () => {
   async function setWorkspaceRole(channelId: string, userId: string, role: 'OWNER' | 'ADMIN') {
     const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
     await stand.prisma.workspaceMember.update({
@@ -877,6 +877,75 @@ describe('admin deletes other members’ messages (UL-478)', () => {
     expect(row.deletedById).toBe(otherAuthor);
   });
 
+  async function expectModerated(channelId: string, messageId: string) {
+    const response = await deleteMessage(stand.apps[0]!, channelId, messageId);
+    expect(response.status).toBe(200);
+    expect(MessageResponse.parse(await response.json())).toMatchObject({
+      body: '',
+      deletedByModerator: true,
+    });
+    const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: messageId } });
+    expect(row.deletedById).toBe(DEFAULT_AUTHOR_ID);
+  }
+
+  it("a channel admin of a private channel deletes another member's message (workspace member)", async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    await stand.prisma.channel.update({ where: { id: channelId }, data: { type: 'PRIVATE' } });
+    await stand.prisma.channelMember.createMany({
+      data: [
+        { channelId, userId: DEFAULT_AUTHOR_ID, role: 'ADMIN' },
+        { channelId, userId: otherAuthor, role: 'MEMBER' },
+      ],
+    });
+    const theirs = await postAs(channelId, otherAuthor, 'private spam');
+
+    await expectModerated(channelId, theirs.id);
+  });
+
+  it("a project admin deletes another member's message in a public channel of the project", async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    const { projectId } = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: channelId },
+    });
+    await stand.prisma.projectMember.update({
+      where: { projectId_userId: { projectId: projectId!, userId: DEFAULT_AUTHOR_ID } },
+      data: { role: 'ADMIN' },
+    });
+    const theirs = await postAs(channelId, otherAuthor, 'public spam');
+
+    await expectModerated(channelId, theirs.id);
+  });
+
+  it("a channel admin of a public channel deletes another member's message", async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    await stand.prisma.channelMember.create({
+      data: { channelId, userId: DEFAULT_AUTHOR_ID, role: 'ADMIN' },
+    });
+    const theirs = await postAs(channelId, otherAuthor, 'public spam');
+
+    await expectModerated(channelId, theirs.id);
+  });
+
+  it('a private channel member without any admin role still gets 403', async () => {
+    const channelId = await newChannel();
+    const otherAuthor = await createOtherAuthor(channelId);
+    await stand.prisma.channel.update({ where: { id: channelId }, data: { type: 'PRIVATE' } });
+    await stand.prisma.channelMember.createMany({
+      data: [
+        { channelId, userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' },
+        { channelId, userId: otherAuthor, role: 'ADMIN' },
+      ],
+    });
+    const theirs = await postAs(channelId, otherAuthor, 'private');
+
+    const denied = await deleteMessage(stand.apps[0]!, channelId, theirs.id);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'message.delete_forbidden' });
+  });
+
   it('an admin who cannot read a private channel gets 404 and the message stays', async () => {
     const channelId = await newChannel();
     const otherAuthor = await createOtherAuthor(channelId);
@@ -905,6 +974,47 @@ describe('admin deletes other members’ messages (UL-478)', () => {
     expect(denied.status).toBe(404);
     const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: theirs.id } });
     expect(row.deletedAt).toBeNull();
+  });
+
+  it("deletes in a DM whose peer was deactivated: the admin the peer's message, the author their own", async () => {
+    const publicChannelId = await newChannel();
+    const peer = await createOtherAuthor(publicChannelId);
+    const { workspaceId } = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: publicChannelId },
+    });
+    const dm = await stand.prisma.channel.create({
+      data: {
+        type: 'DM',
+        workspaceId,
+        createdById: DEFAULT_AUTHOR_ID,
+        dmKey: `${workspaceId}:${[DEFAULT_AUTHOR_ID, peer].sort().join(':')}`,
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' },
+            { userId: peer, role: 'MEMBER' },
+          ],
+        },
+      },
+    });
+    const theirs = await postAs(dm.id, peer, 'from the peer');
+    const mine = await postAs(dm.id, DEFAULT_AUTHOR_ID, 'mine');
+    await setWorkspaceRole(dm.id, DEFAULT_AUTHOR_ID, 'ADMIN');
+    await stand.prisma.user.update({ where: { id: peer }, data: { deactivatedAt: new Date() } });
+    // Sending is closed in such a DM (ADR-0002 §4); deleting is not (§7).
+    expect((await post(dm.id, 'more')).status).toBe(403);
+
+    const moderated = await deleteMessage(stand.apps[0]!, dm.id, theirs.id);
+    expect(moderated.status).toBe(200);
+    expect(MessageResponse.parse(await moderated.json())).toMatchObject({
+      body: '',
+      deletedByModerator: true,
+    });
+    const own = await deleteMessage(stand.apps[0]!, dm.id, mine.id);
+    expect(own.status).toBe(200);
+    expect(MessageResponse.parse(await own.json())).toMatchObject({
+      body: '',
+      deletedByModerator: false,
+    });
   });
 
   it('an admin cannot delete in an archived channel (403)', async () => {

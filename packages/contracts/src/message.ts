@@ -63,7 +63,7 @@ export const MessageResponse = z.object({
   /** ISO 8601 timestamp of soft deletion, or `null` while the message is active. */
   deletedAt: z.iso.datetime().nullable(),
   /**
-   * `true` when a workspace OWNER or ADMIN deleted someone else's message (UL-478): the client then
+   * `true` when a channel manager or workspace admin deleted someone else's message (UL-478, ADR-0002 §7): the client then
    * shows "deleted by admin" instead of "deleted". Always `false` for an active message and for a
    * message its author deleted. Who the moderator was is not exposed.
    */

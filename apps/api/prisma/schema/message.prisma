@@ -14,7 +14,7 @@ model Message {
   bodyText    String    @map("body_text")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
-  /// Who soft-deleted the message: the author, or a workspace OWNER/ADMIN moderating it (UL-478).
+  /// Who soft-deleted the message: the author, or a moderator (ADR-0002 §7, UL-478).
   /// Null while the message is active, and for tombstones made before UL-478 (all by their author).
   deletedById String?   @map("deleted_by") @db.Uuid
   deletedBy   User?     @relation("MessageDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)

@@ -2,7 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WsRole } from '../../generated/prisma/enums.js';
 import type { AccessRepository } from './access.repository.js';
-import { AccessService, type Permission } from './access.service.js';
+import { AccessService, type MessageSendFacts, type Permission } from './access.service.js';
 
 const { OWNER, ADMIN, MEMBER } = WsRole;
 const user = { id: 'actor' };
@@ -365,39 +365,65 @@ describe('AccessService', () => {
     expect(repository.findWorkspaceRole).not.toHaveBeenCalled();
   });
 
-  it('lets only a workspace OWNER/ADMIN who can write to the channel moderate messages (UL-478)', () => {
-    const facts = {
-      channel: { ...channel, type: 'PUBLIC' as const, archivedAt: null },
-      workspaceRole: ADMIN,
-      projectRole: 'MEMBER' as const,
+  it('lets the channel managers of §5 moderate messages in channels they can read (UL-478)', () => {
+    const facts: MessageSendFacts = {
+      channel: { ...channel, type: 'PUBLIC', archivedAt: null },
+      workspaceRole: MEMBER,
+      projectRole: 'MEMBER',
       channelRole: null,
     };
+    const moderate = (overrides: Partial<MessageSendFacts>) =>
+      service.canModerateMessageFacts({ ...facts, ...overrides });
 
-    expect(service.canModerateMessageFacts(facts)).toBe(true);
-    expect(service.canModerateMessageFacts({ ...facts, workspaceRole: OWNER })).toBe(true);
-    expect(service.canModerateMessageFacts({ ...facts, workspaceRole: MEMBER })).toBe(false);
-    // Project or channel admin rights alone do not moderate.
-    expect(
-      service.canModerateMessageFacts({
-        ...facts,
-        workspaceRole: MEMBER,
-        projectRole: 'ADMIN',
-        channelRole: 'ADMIN',
-      }),
-    ).toBe(false);
+    // PUBLIC: workspace OWNER/ADMIN, project ADMIN or channel ADMIN; a plain member does not.
+    expect(moderate({})).toBe(false);
+    expect(moderate({ workspaceRole: ADMIN })).toBe(true);
+    expect(moderate({ workspaceRole: OWNER })).toBe(true);
+    expect(moderate({ projectRole: 'ADMIN' })).toBe(true);
+    expect(moderate({ channelRole: 'ADMIN' })).toBe(true);
+    expect(moderate({ channelRole: 'MEMBER' })).toBe(false);
     // The admin role never widens reading: no project membership, no access.
-    expect(service.canModerateMessageFacts({ ...facts, projectRole: null })).toBe(false);
-    // A private channel needs direct membership.
-    expect(
-      service.canModerateMessageFacts({ ...facts, channel: { ...facts.channel, type: 'PRIVATE' } }),
-    ).toBe(false);
+    expect(moderate({ workspaceRole: OWNER, projectRole: null })).toBe(false);
+
+    // PRIVATE needs direct membership, whatever the admin role.
+    const privateChannel = { ...facts.channel, type: 'PRIVATE' as const };
+    expect(moderate({ channel: privateChannel, workspaceRole: OWNER })).toBe(false);
+    expect(moderate({ channel: privateChannel, workspaceRole: OWNER, channelRole: 'MEMBER' })).toBe(
+      true,
+    );
+    expect(moderate({ channel: privateChannel, channelRole: 'ADMIN' })).toBe(true);
+    expect(moderate({ channel: privateChannel, projectRole: 'ADMIN', channelRole: 'MEMBER' })).toBe(
+      true,
+    );
+    expect(moderate({ channel: privateChannel, channelRole: 'MEMBER' })).toBe(false);
+
     // An archived channel refuses every delete.
-    expect(
-      service.canModerateMessageFacts({
-        ...facts,
-        channel: { ...facts.channel, archivedAt: new Date('2026-12-01T00:00:00.000Z') },
-      }),
-    ).toBe(false);
+    const archived = { ...facts.channel, archivedAt: new Date('2026-12-01T00:00:00.000Z') };
+    expect(moderate({ channel: archived, workspaceRole: OWNER })).toBe(false);
+
+    // DM and GROUP: a workspace OWNER/ADMIN taking part; a DM whose peer left refuses sending,
+    // not deleting (ADR-0002 §7).
+    const departedPeerDm: MessageSendFacts = {
+      ...facts,
+      channel: { ...facts.channel, type: 'DM', projectId: null },
+      workspaceRole: ADMIN,
+      projectRole: null,
+      channelRole: 'MEMBER',
+      directMessagePeerActive: false,
+    };
+    expect(service.canSendMessageFacts(departedPeerDm)).toBe(false);
+    expect(service.canDeleteMessageFacts(departedPeerDm)).toBe(true);
+    expect(service.canModerateMessageFacts(departedPeerDm)).toBe(true);
+    expect(service.canModerateMessageFacts({ ...departedPeerDm, workspaceRole: MEMBER })).toBe(
+      false,
+    );
+    expect(service.canModerateMessageFacts({ ...departedPeerDm, channelRole: null })).toBe(false);
+    const group = {
+      ...departedPeerDm,
+      channel: { ...departedPeerDm.channel, type: 'GROUP' as const },
+    };
+    expect(service.canModerateMessageFacts(group)).toBe(true);
+    expect(service.canModerateMessageFacts({ ...group, workspaceRole: MEMBER })).toBe(false);
   });
 
   it.each([

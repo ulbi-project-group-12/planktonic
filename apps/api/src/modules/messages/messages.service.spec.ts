@@ -32,6 +32,7 @@ const can = vi.fn<AccessService['can']>();
 const canSendMessageFacts = vi.fn<AccessService['canSendMessageFacts']>();
 const canReadChannelFacts = vi.fn<AccessService['canReadChannelFacts']>();
 const canModerateMessageFacts = vi.fn<AccessService['canModerateMessageFacts']>();
+const canDeleteMessageFacts = vi.fn<AccessService['canDeleteMessageFacts']>();
 
 const readableChannel = {
   id: CHANNEL,
@@ -50,6 +51,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
   canSendMessageFacts.mockReset().mockReturnValue(true);
   canReadChannelFacts.mockReset().mockReturnValue(true);
   canModerateMessageFacts.mockReset().mockReturnValue(false);
+  canDeleteMessageFacts.mockReset().mockReturnValue(true);
   const moduleRef = await Test.createTestingModule({
     providers: [
       MessagesService,
@@ -66,6 +68,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
           canSendMessageFacts,
           canReadChannelFacts,
           canModerateMessageFacts,
+          canDeleteMessageFacts,
           ...access,
         },
       },
@@ -542,7 +545,7 @@ describe('MessagesService', () => {
         AUTHOR,
         expect.objectContaining({
           canRead: expect.any(Function) as unknown,
-          canSend: expect.any(Function) as unknown,
+          canDelete: expect.any(Function) as unknown,
           canModerate: expect.any(Function) as unknown,
         }),
       );
@@ -589,25 +592,24 @@ describe('MessagesService', () => {
       await service.delete(CHANNEL, row.id, AUTHOR);
       const checks = remove.mock.calls[0]?.[3] as {
         canRead: (facts: unknown) => boolean;
-        canSend: (facts: unknown) => boolean;
+        canDelete: (facts: unknown) => boolean;
         canModerate: (facts: unknown) => boolean;
       };
       checks.canRead({});
-      checks.canSend({});
+      checks.canDelete({});
       checks.canModerate({});
       expect(canReadChannelFacts).toHaveBeenCalled();
-      expect(canSendMessageFacts).toHaveBeenCalled();
+      expect(canDeleteMessageFacts).toHaveBeenCalled();
       expect(canModerateMessageFacts).toHaveBeenCalled();
     });
 
-    it('throws 403 delete_forbidden when the readable channel denies deleting', async () => {
+    it('throws 403 delete_forbidden in an archived channel', async () => {
       const remove = vi.fn();
-      const service = await setup(
-        { delete: remove },
-        {
-          can: vi.fn((_user, permission: string) => Promise.resolve(permission === 'channel.read')),
-        },
-      );
+      const service = await setup({ delete: remove });
+      assertCanRead.mockResolvedValue({
+        ...readableChannel,
+        archivedAt: new Date('2026-12-01T00:00:00.000Z'),
+      });
 
       await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toMatchObject({
         status: 403,
@@ -616,15 +618,11 @@ describe('MessagesService', () => {
       expect(remove).not.toHaveBeenCalled();
     });
 
-    it('throws 404 not_found when read access ends between assertCanRead and the send check', async () => {
-      const remove = vi.fn();
+    it('leaves sending rights (a DM with a departed peer) to the locked delete check', async () => {
+      const remove = vi.fn().mockResolvedValue(deletedRow);
       const service = await setup({ delete: remove }, { can: vi.fn().mockResolvedValue(false) });
 
-      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toMatchObject({
-        status: 404,
-        response: { code: 'message.not_found' },
-      });
-      expect(remove).not.toHaveBeenCalled();
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).resolves.toMatchObject({ body: '' });
     });
 
     it('throws 404 when the repository cannot find the message', async () => {

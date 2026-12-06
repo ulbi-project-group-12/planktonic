@@ -53,6 +53,13 @@ interface ChannelMessagesProps {
   onFocusComposer?: () => boolean;
   /** An archived channel is read-only: its messages offer no Edit or Delete. */
   isArchived?: boolean;
+  /**
+   * The api's `canManageChannel` for a `PUBLIC` or `PRIVATE` channel: whoever may manage it (channel,
+   * project or workspace admin, ADR-0002 §5) may also delete other people's messages (UL-478).
+   */
+  canManageChannel?: boolean;
+  /** A `DM` or `GROUP`: no channel admins, so a workspace OWNER/ADMIN taking part moderates it. */
+  isConversation?: boolean;
 }
 
 /** How close to the end (px) still counts as "reading the newest messages". */
@@ -123,6 +130,8 @@ export function ChannelMessages({
   sendCount = 0,
   onFocusComposer,
   isArchived = false,
+  canManageChannel = false,
+  isConversation = false,
 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
@@ -135,10 +144,12 @@ export function ChannelMessages({
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
-  // A workspace OWNER/ADMIN may also delete other people's messages in a channel they can read
-  // (UL-478, ADR-0002 §7). The server decides; this only offers the action.
+  // Who may delete other people's messages (UL-478, ADR-0002 §7): the channel's managers, or in a
+  // DM or group a workspace OWNER/ADMIN. The server decides; this only offers the action.
   const workspaceRole = useWorkspace(workspaceSlug).data?.role;
-  const canModerate = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
+  const canModerate = isConversation
+    ? workspaceRole === 'OWNER' || workspaceRole === 'ADMIN'
+    : canManageChannel;
   // The inline edit lives here, not in the editor: the virtual list unmounts rows scrolled out of
   // view and the feed may pass through its error state, and neither may lose the draft or the
   // outcome of a save. Switching channels leaves the draft behind.

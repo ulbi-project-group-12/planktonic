@@ -106,7 +106,7 @@ const MessageRow = memo(function MessageRow({
         </div>
         {isDeleted ? (
           <Typography as="p" size="body-s" color="text-muted" className="mt-0.5 italic">
-            {/* A workspace admin's removal is labelled as such for everyone (UL-478). */}
+            {/* A removal by someone other than the author is labelled as such for everyone (UL-478). */}
             {t(message.deletedByModerator ? 'deletedByAdmin' : 'deleted')}
           </Typography>
         ) : (

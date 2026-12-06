@@ -150,7 +150,7 @@ erDiagram
         text body_text "для поиска"
         int version
         timestamptz deleted_at
-        uuid deleted_by FK "кто удалил: автор или WS OWNER/ADMIN (UL-478, ADR-0002 §7)"
+        uuid deleted_by FK "кто удалил: автор или модератор (UL-478, ADR-0002 §7)"
     }
 ```
 
