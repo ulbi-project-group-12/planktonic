@@ -1134,6 +1134,37 @@ describe('ChannelView', () => {
     expect(input).toHaveFocus();
   });
 
+  it('moves focus to the feed when the composer cannot take it after a Delete', async () => {
+    const channel = await postChannel({ name: 'delete-focus-fallback' });
+    // A confirmed message keeps the feed (and its focusable list) mounted after the Delete.
+    await postMessage(channel.id, 'already here');
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json(
+          { statusCode: 403, code: 'message.send_forbidden', message: 'Forbidden' },
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'Rejected');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    const deleteButton = await within(list).findByRole('button', { name: 'Delete' });
+
+    // The channel got archived meanwhile: the composer is disabled and cannot take focus.
+    (input as HTMLTextAreaElement).disabled = true;
+    await user.click(deleteButton);
+
+    await waitFor(() => {
+      expect(within(list).queryByText('Rejected')).not.toBeInTheDocument();
+    });
+    expect(list).toHaveFocus();
+  });
+
   it('offers no Cancel on an in-flight send: the server may already have stored it', async () => {
     const channel = await postChannel({ name: 'no-cancel' });
     let releasePost = () => {};

@@ -171,4 +171,38 @@ describe('pending channel sends', () => {
     expect(second).toBe(false);
     expect(result.current).toEqual([ROW]);
   });
+
+  it('keeps an unknown outcome for the whole send when a later retry fails offline', () => {
+    const { result } = renderHook(() => usePendingChannelSends(CHANNEL_A));
+    act(() => {
+      addPendingChannelSend(CHANNEL_A, ROW);
+      failPendingChannelSend(CHANNEL_A, 'id-a', {
+        retryable: true,
+        reason: 'timeout',
+        outcomeUnknown: true,
+      });
+      retryPendingChannelSend(CHANNEL_A, 'id-a');
+      // The retry's own onMutate re-adds the row without the flag.
+      addPendingChannelSend(CHANNEL_A, ROW);
+      failPendingChannelSend(CHANNEL_A, 'id-a', { retryable: true, reason: 'offline' });
+    });
+
+    const row = result.current[0];
+    expect(row?.status === 'failed' && row.failure).toEqual({
+      retryable: true,
+      reason: 'offline',
+      outcomeUnknown: true,
+    });
+  });
+
+  it('keeps a first offline failure deletable', () => {
+    const { result } = renderHook(() => usePendingChannelSends(CHANNEL_A));
+    act(() => {
+      addPendingChannelSend(CHANNEL_A, ROW);
+      failPendingChannelSend(CHANNEL_A, 'id-a', { retryable: true, reason: 'offline' });
+    });
+
+    const row = result.current[0];
+    expect(row?.status === 'failed' && row.failure.outcomeUnknown).toBeUndefined();
+  });
 });

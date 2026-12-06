@@ -83,7 +83,11 @@ export function addPendingChannelSend(channelId: string, row: OutgoingMessage): 
     const next = [...existing];
     const old = existing[index];
     if (!old) return state;
-    next[index] = { ...row, createdAt: old.createdAt };
+    next[index] = {
+      ...row,
+      createdAt: old.createdAt,
+      ...(old.uncertain || row.uncertain ? { uncertain: true } : {}),
+    };
     return { pendingSends: { ...state.pendingSends, [channelId]: next } };
   });
 }
@@ -121,7 +125,14 @@ export function failPendingChannelSend(
     const next = [...existing];
     const row = next[index];
     if (!row) return state;
-    next[index] = { ...row, status: 'failed', failure };
+    // Once any attempt of this send had an unknown outcome, later failures keep it unknown.
+    const uncertain = row.uncertain === true || failure.outcomeUnknown === true;
+    next[index] = {
+      ...row,
+      status: 'failed',
+      failure: uncertain ? { ...failure, outcomeUnknown: true } : failure,
+      ...(uncertain ? { uncertain: true } : {}),
+    };
     return { pendingSends: { ...state.pendingSends, [channelId]: next } };
   });
 }
@@ -145,6 +156,7 @@ export function retryPendingChannelSend(channelId: string, clientMsgId: string):
       body: row.body,
       createdAt: row.createdAt,
       status: 'pending',
+      ...(row.uncertain || row.failure.outcomeUnknown ? { uncertain: true } : {}),
     };
     return { pendingSends: { ...state.pendingSends, [channelId]: next } };
   });

@@ -89,17 +89,28 @@ async function findStoredSend(
   clientMsgId: string,
   currentUserId: string | undefined,
 ): Promise<MessageResponse | undefined> {
+  // Without a known author a foreign message reusing the key could pass for this send: the row
+  // stays failed with Retry instead (the API deduplicates by author and key).
+  if (currentUserId === undefined) return undefined;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => {
-    controller.abort();
-  }, SEND_CHECK_TIMEOUT_MS);
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  // The bound covers the whole check, including a token refresh after a 401, which the request
+  // signal cannot cancel.
+  const timeout = new Promise<undefined>((resolve) => {
+    timeoutId = setTimeout(() => {
+      controller.abort();
+      resolve(undefined);
+    }, SEND_CHECK_TIMEOUT_MS);
+  });
   try {
-    const page = await messagesList(channelId, historyParams, { signal: controller.signal });
+    const page = await Promise.race([
+      messagesList(channelId, historyParams, { signal: controller.signal }),
+      timeout,
+    ]);
+    if (!page) return undefined;
     const key = keyOf(clientMsgId);
     return page.messages.find(
-      (message) =>
-        keyOf(message.clientMsgId) === key &&
-        (currentUserId === undefined || message.authorId === currentUserId),
+      (message) => keyOf(message.clientMsgId) === key && message.authorId === currentUserId,
     );
   } catch {
     return undefined;
@@ -339,7 +350,12 @@ function applyMessage(
       if (!current || !newestPage) return current;
       return {
         ...current,
-        pages: [insertMessage(newestPage, message, keepBoundary), ...current.pages.slice(1)],
+        // An own confirmation is never trimmed off a full newest page (its ACK may arrive after
+        // fifty newer messages): the row leaves only once its canonical copy is reachable.
+        pages: [
+          insertMessage(newestPage, message, keepBoundary || ownSend),
+          ...current.pages.slice(1),
+        ],
       };
     });
     const committed = isExactMessageInCache(queryClient, queryKey, message);

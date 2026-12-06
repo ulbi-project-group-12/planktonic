@@ -162,7 +162,10 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
         channelId={channelId}
         sendCount={sendCount}
         onFocusComposer={() => {
-          composerInputRef.current?.focus();
+          const input = composerInputRef.current;
+          if (!input || input.disabled) return false;
+          input.focus();
+          return document.activeElement === input;
         }}
       />
       {isDirectMessage && peer?.active !== true ? (

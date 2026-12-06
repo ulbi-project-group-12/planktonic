@@ -39,6 +39,11 @@ export type OutgoingMessage =
       readonly body: string;
       readonly createdAt: number;
       readonly status: 'pending';
+      /**
+       * An earlier attempt of this logical send ended with an unknown outcome: the server may
+       * already hold the message, so a later failure must not make the row deletable again.
+       */
+      readonly uncertain?: boolean;
     }
   | {
       readonly clientMsgId: string;
@@ -46,6 +51,7 @@ export type OutgoingMessage =
       readonly createdAt: number;
       readonly status: 'failed';
       readonly failure: OutgoingMessageFailure;
+      readonly uncertain?: boolean;
     };
 
 /** The match key for a `clientMsgId`. The server stores it lower-cased (UL-126). */

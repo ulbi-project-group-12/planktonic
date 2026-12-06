@@ -45,9 +45,10 @@ interface ChannelMessagesProps {
   sendCount?: number;
   /**
    * Moves focus to the composer. Called after Retry or Hide/Delete of a failed row, whose buttons
-   * disappear with the click, so keyboard focus is not dropped to the document body.
+   * disappear with the click, so keyboard focus is not dropped to the document body. Returns
+   * whether it could (the composer may be disabled or not mounted); otherwise the feed takes focus.
    */
-  onFocusComposer?: () => void;
+  onFocusComposer?: () => boolean;
 }
 
 /** How close to the end (px) still counts as "reading the newest messages". */
@@ -325,11 +326,7 @@ export function ChannelMessages({
 
   // The clicked row button is about to disappear (the row turns pending or leaves the feed).
   const focusComposer = () => {
-    if (onFocusComposer) {
-      onFocusComposer();
-    } else {
-      scrollerRef.current?.focus();
-    }
+    if (!onFocusComposer?.()) scrollerRef.current?.focus();
   };
 
   const scrollToNewest = () => {
@@ -352,6 +349,11 @@ export function ChannelMessages({
     seenSendCountRef.current = sendCount;
     const previousNewest = seenNewestRef.current;
     seenNewestRef.current = newestId;
+    // A send follows to the new row even when no confirmed message exists yet.
+    if (justSent && newestId === undefined) {
+      scrollToNewest();
+      return;
+    }
     // Virtuoso positions the first page itself after measuring the initial rows.
     if (newestId === undefined || previousNewest === undefined) return;
     if (atBottomRef.current || justSent) {

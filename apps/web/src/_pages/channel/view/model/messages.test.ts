@@ -269,7 +269,7 @@ describe('applyMessageNewEvent', () => {
     expect(queryClient.getQueryData(queryKey())).toBeUndefined();
   });
 
-  it('does not confirm an own live message dropped from a full single newest page', () => {
+  it('keeps an own late confirmation on a full single newest page and confirms the row', () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(
       queryKey(),
@@ -287,18 +287,37 @@ describe('applyMessageNewEvent', () => {
       });
     });
     const probe = pendingSendsProbe();
-    const confirm = vi.spyOn(composerDrafts, 'confirmPendingChannelSend');
 
     act(() => {
       applyMessageNewEvent(queryClient, CHANNEL, { message: msg(1) }, AUTHOR);
     });
 
-    // The canonical seq=1 was truncated from the full page; the pending row must survive and the
-    // feed must reset so the canonical copy can be loaded and confirmed safely (UL-193).
-    expect(probe.result.current).toHaveLength(1);
-    expect(queryClient.getQueryData(queryKey())).toBeUndefined();
-    expect(confirm).not.toHaveBeenCalled();
-    confirm.mockRestore();
+    // The own seq=1 arrived after fifty newer messages: it is not trimmed off the full page (a
+    // reset would load only seq 2..51 and leave the row "Sending" forever), so the row confirms.
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]?.seq).toBe('1');
+    expect(page?.messages).toHaveLength(CHANNEL_MESSAGES_LIMIT + 1);
+    expect(page?.hasMore).toBe(true);
+    expect(probe.result.current).toHaveLength(0);
+  });
+
+  it('still trims a foreign old message off a full single newest page', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({
+        messages: Array.from({ length: CHANNEL_MESSAGES_LIMIT }, (_, index) => msg(index + 2)),
+        hasMore: false,
+      }),
+    );
+
+    act(() => {
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(1) }, OTHER_AUTHOR);
+    });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toHaveLength(CHANNEL_MESSAGES_LIMIT);
+    expect(page?.messages[0]?.seq).toBe('2');
   });
 
   it('ignores other channels and invalid payloads', () => {
@@ -1128,20 +1147,54 @@ describe('useSendMessage', () => {
         HttpResponse.json({ messages: [msg(1), msg(2)], hasMore: false }),
       ),
     );
+    vi.mocked(useAuthMe).mockImplementation(
+      () => ({ data: { id: AUTHOR } }) as unknown as ReturnType<typeof useAuthMe>,
+    );
+    try {
+      renderWithApi(createElement(SendProbe), { queryClient });
+      const probe = pendingSendsProbe();
+
+      const answer = await send?.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+      });
+
+      expect(answer?.id).toBe(msg(2).id);
+      await waitFor(() => {
+        expect(probe.result.current).toHaveLength(0);
+      });
+      const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+      expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+    } finally {
+      vi.mocked(useAuthMe).mockImplementation(
+        () => ({ data: undefined }) as unknown as ReturnType<typeof useAuthMe>,
+      );
+    }
+  });
+
+  it('does not take a stored message for this send while the current user is unknown', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const reads = vi.fn(() => HttpResponse.json({ messages: [msg(1), msg(2)], hasMore: false }));
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () => HttpResponse.error()),
+      http.get(`*/api/channels/${CHANNEL}/messages`, reads),
+    );
     renderWithApi(createElement(SendProbe), { queryClient });
     const probe = pendingSendsProbe();
 
-    const answer = await send?.mutateAsync({
-      channelId: CHANNEL,
-      data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
-    });
+    await send
+      ?.mutateAsync({
+        channelId: CHANNEL,
+        data: { clientMsgId: msg(2).clientMsgId, body: msg(2).body },
+      })
+      .catch(() => undefined);
 
-    expect(answer?.id).toBe(msg(2).id);
+    // Without a known author a key match proves nothing: the row stays failed with Retry.
     await waitFor(() => {
-      expect(probe.result.current).toHaveLength(0);
+      expect(probe.result.current[0]?.status).toBe('failed');
     });
-    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
-    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+    expect(reads).not.toHaveBeenCalled();
   });
 
   it('marks a lost answer failed with an unknown outcome when the newest page lacks it', async () => {
@@ -1199,6 +1252,9 @@ describe('useSendMessage', () => {
       // A slow network: the answer never comes.
       return new Promise<never>(() => undefined);
     });
+    vi.mocked(useAuthMe).mockImplementation(
+      () => ({ data: { id: AUTHOR } }) as unknown as ReturnType<typeof useAuthMe>,
+    );
     try {
       renderWithApi(createElement(SendProbe), { queryClient });
       const probe = pendingSendsProbe();
@@ -1231,6 +1287,9 @@ describe('useSendMessage', () => {
       await promise;
     } finally {
       vi.useRealTimers();
+      vi.mocked(useAuthMe).mockImplementation(
+        () => ({ data: undefined }) as unknown as ReturnType<typeof useAuthMe>,
+      );
     }
   });
 
@@ -1393,7 +1452,7 @@ describe('useSendMessage', () => {
     expect(probe.result.current).toHaveLength(1);
   });
 
-  it('does not confirm from a foreign cached message with the same clientMsgId', async () => {
+  it('confirms from the exact own copy, not a foreign cached message with the same clientMsgId', async () => {
     const queryClient = createQueryClient({ retry: false });
     // A full newest page where someone else's message at the edge reused our pending key.
     const reusedKey = msg(1).clientMsgId;
@@ -1432,9 +1491,13 @@ describe('useSendMessage', () => {
       data: { clientMsgId: reusedKey, body: 'own' },
     });
 
-    // The exact own canonical was truncated from the full page, and the foreign message with the
-    // same clientMsgId must not confirm the pending row (UL-193).
-    expect(probe.result.current).toHaveLength(1);
+    // The own canonical is kept on the full page (not trimmed), so the row confirms from the
+    // exact own copy, never from the foreign message under the same key (UL-193).
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(
+      page?.messages.some((message) => message.id === msg(1).id && message.authorId === AUTHOR),
+    ).toBe(true);
+    expect(probe.result.current).toHaveLength(0);
   });
 });
 
