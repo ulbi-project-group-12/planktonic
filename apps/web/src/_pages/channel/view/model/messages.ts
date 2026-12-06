@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import {
+  catchUp,
   isSeqGap,
   isStaleCopy,
   MESSAGE_NEW_EVENT,
@@ -296,6 +297,50 @@ function preserveLiveTail(
       ...history,
     ],
   };
+}
+
+/**
+ * Brings one channel's cached feed up to date after a reconnect or a seq gap (STACK §4.4).
+ * The request is seq-based so a hole older than the newest page can still be filled. Appended
+ * messages go through `mergeMessages`: a live copy that arrived meanwhile is the same row, not
+ * a duplicate. A reset drops the loaded window and lets the active query load the latest page.
+ */
+export async function catchUpChannelMessages(
+  queryClient: QueryClient,
+  channelId: string,
+): Promise<void> {
+  const queryKey = messagesQueryKey(channelId);
+  const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+  const confirmed = data?.pages.toReversed().flatMap((page) => page.messages) ?? [];
+  const result = await catchUp(confirmed, (query) => messagesList(channelId, query));
+
+  if (result.kind === 'reset') {
+    await queryClient.resetQueries({ queryKey, exact: true });
+    return;
+  }
+
+  if (result.messages.length > 0) {
+    queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
+      if (!current) return current;
+      const [live, ...history] = current.pages;
+      if (!live) return current;
+      const keepBoundary = history.length > 0;
+      const merged = mergeMessages(live.messages, result.messages);
+      return boundLivePage({
+        ...current,
+        pages: [
+          {
+            ...live,
+            messages: keepBoundary ? [...merged] : merged.slice(-CHANNEL_MESSAGES_LIMIT),
+            hasMore: live.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
+          },
+          ...history,
+        ],
+      });
+    });
+  }
+
+  await queryClient.invalidateQueries({ queryKey });
 }
 
 export function returnToLatestMessages(queryClient: QueryClient, channelId: string): void {

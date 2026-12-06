@@ -7,6 +7,7 @@ import { createElement } from 'react';
 import { MESSAGE_NEW_EVENT, type MessageResponse } from '@app/contracts';
 import {
   applyMessageNewEvent,
+  catchUpChannelMessages,
   CHANNEL_MESSAGES_LIMIT,
   CHANNEL_MESSAGES_MAX_PAGES,
   removeOutgoingMessage,
@@ -1783,6 +1784,97 @@ describe('useEditMessage', () => {
     await waitFor(() => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
     });
+  });
+});
+
+describe('catchUpChannelMessages', () => {
+  it('loads messages after the synced seq and merges them once in order', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [msg(1), msg(2), msg(4)], hasMore: false }),
+    );
+    const requested: string[] = [];
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const url = new URL(request.url);
+        requested.push(url.search);
+        if (url.searchParams.get('afterSeq') === '2') {
+          return HttpResponse.json({ messages: [msg(3), msg(4)], hasMore: false });
+        }
+        return HttpResponse.json({
+          messages: [msg(1), msg(2), msg(3), msg(4)],
+          hasMore: false,
+        });
+      }),
+    );
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    expect(
+      requested.some((query) => {
+        const params = new URLSearchParams(query);
+        return params.get('afterSeq') === '2' && params.get('limit') === '100';
+      }),
+    ).toBe(true);
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3', '4']);
+  });
+
+  it('resets to the newest page when the catch-up page has more', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    let stored = [msg(1), msg(2)];
+    const requested: string[] = [];
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const url = new URL(request.url);
+        requested.push(url.search);
+        const limit = Number(url.searchParams.get('limit') ?? '100');
+        const afterSeq = url.searchParams.get('afterSeq');
+        const rows =
+          afterSeq === null
+            ? stored
+            : stored.filter((message) => BigInt(message.seq) > BigInt(afterSeq));
+        const page = afterSeq === null ? rows.slice(-limit) : rows.slice(0, limit);
+        return HttpResponse.json({ messages: page, hasMore: rows.length > limit });
+      }),
+    );
+
+    let feed: ReturnType<typeof useChannelMessages> | undefined;
+    renderWithApi(
+      createElement(MessagesProbe, {
+        observe: (result: ReturnType<typeof useChannelMessages>) => {
+          feed = { ...result };
+        },
+      }),
+      { queryClient },
+    );
+    await waitFor(() => {
+      expect(feed?.data?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+    });
+
+    stored = [...stored, ...Array.from({ length: 248 }, (_, index) => msg(index + 3))];
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    await waitFor(() => {
+      expect(feed?.data?.messages.at(-1)?.seq).toBe('250');
+    });
+    const seqs = feed?.data?.messages.map((message) => message.seq) ?? [];
+    expect(Number(seqs[0])).toBeGreaterThanOrEqual(151);
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(
+      requested.some((query) => {
+        const params = new URLSearchParams(query);
+        return params.get('afterSeq') === '2' && params.get('limit') === '100';
+      }),
+    ).toBe(true);
+    expect(
+      requested.some((query) => {
+        const params = new URLSearchParams(query);
+        return params.get('afterSeq') === null;
+      }),
+    ).toBe(true);
   });
 });
 
