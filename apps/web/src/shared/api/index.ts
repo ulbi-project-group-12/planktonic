@@ -2,6 +2,7 @@ export {
   type CatchUpTask,
   getConnectionState,
   registerCatchUp,
+  runCatchUp,
   syncWith,
   useConnectionStore,
   type ConnectionState,

@@ -34,12 +34,6 @@ describe('AppHeader', () => {
     expect(screen.getByText(PRODUCT_DISPLAY_NAME)).toBeInTheDocument();
   });
 
-  it('shows the connection state on every page of the shell', () => {
-    renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
-    // No socket in this test, so the store is in its initial state.
-    expect(screen.getByRole('status')).toHaveTextContent('Соединение: нет связи');
-  });
-
   it('shows a skeleton while the user is loading', () => {
     renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
     expect(screen.getByLabelText(/Загрузка меню пользователя/)).toBeInTheDocument();

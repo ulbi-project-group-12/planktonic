@@ -6,7 +6,7 @@ import { CreateWorkspaceForm } from './create-workspace-form';
  */
 export function WorkspaceCreatePage() {
   return (
-    <main className="mx-auto flex min-h-[calc(100svh-4rem)] w-full max-w-md flex-col justify-center gap-8 p-8">
+    <main className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center gap-8 p-8">
       <CreateWorkspaceForm />
     </main>
   );

@@ -89,13 +89,23 @@
     }
   },
   "connection": {
-    "status": "Connection: {state}",
-    "states": {
-      "connecting": "connecting…",
-      "connected": "connected",
-      "syncing": "catching up…",
-      "reconnecting": "reconnecting…",
-      "offline": "offline"
+    "banner": {
+      "connecting": {
+        "title": "Connecting…",
+        "description": "Establishing a realtime connection."
+      },
+      "syncing": {
+        "title": "Syncing…",
+        "description": "Catching up on messages you missed."
+      },
+      "reconnecting": {
+        "title": "Reconnecting…",
+        "description": "Messages may be delayed while the connection is down."
+      },
+      "offline": {
+        "title": "You are offline",
+        "description": "Check your network connection. We will keep trying."
+      }
     }
   },
   "prototype": {

@@ -7,6 +7,7 @@ import { createElement } from 'react';
 import { MESSAGE_NEW_EVENT, type MessageResponse } from '@app/contracts';
 import {
   applyMessageNewEvent,
+  catchUpChannelMessages,
   CHANNEL_MESSAGES_LIMIT,
   CHANNEL_MESSAGES_MAX_PAGES,
   removeOutgoingMessage,
@@ -36,6 +37,21 @@ import {
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 
+const connectionMocks = vi.hoisted(() => {
+  const tasks = new Set<() => Promise<void>>();
+  return {
+    tasks,
+    registerCatchUp: vi.fn((task: () => Promise<void>) => {
+      tasks.add(task);
+      return () => {
+        tasks.delete(task);
+      };
+    }),
+    syncWith: vi.fn<(task: () => Promise<void>) => Promise<void>>(() => Promise.resolve()),
+    runCatchUp: vi.fn<(task: () => Promise<void>) => Promise<void>>(() => Promise.resolve()),
+  };
+});
+
 vi.mock('@/shared/api', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/shared/api')>();
   return {
@@ -44,12 +60,19 @@ vi.mock('@/shared/api', async (importOriginal) => {
     useAuthMe: vi.fn(
       () => ({ data: undefined }) as unknown as ReturnType<typeof original.useAuthMe>,
     ),
+    registerCatchUp: connectionMocks.registerCatchUp,
+    syncWith: connectionMocks.syncWith,
+    runCatchUp: connectionMocks.runCatchUp,
   };
 });
 
 // Outgoing rows live in the module-level composer store: every test starts from a clean one.
 beforeEach(() => {
   resetComposerDrafts();
+  connectionMocks.tasks.clear();
+  connectionMocks.registerCatchUp.mockClear();
+  connectionMocks.syncWith.mockClear();
+  connectionMocks.runCatchUp.mockClear();
 });
 
 /** Reads the backed-up outgoing rows of one channel through the same hook the feed uses. */
@@ -88,9 +111,10 @@ function feedData(page: MessagesList200): InfiniteData<MessagesList200, null> {
   return { pages: [page], pageParams: [null] };
 }
 
-function fakeSocket() {
+function fakeSocket(connected = false) {
   const listeners = new Map<string, Set<(payload?: unknown) => void>>();
   const socket = {
+    connected,
     on: vi.fn((event: string, listener: (payload?: unknown) => void) => {
       const set = listeners.get(event) ?? new Set();
       set.add(listener);
@@ -101,7 +125,7 @@ function fakeSocket() {
       listeners.get(event)?.delete(listener);
       return socket;
     }),
-  } as unknown as Pick<AppSocket, 'on' | 'off'>;
+  } as unknown as Pick<AppSocket, 'on' | 'off' | 'connected'>;
   const emit = (event: string, payload?: unknown) => {
     for (const listener of [...(listeners.get(event) ?? [])]) listener(payload);
   };
@@ -341,15 +365,27 @@ describe('applyMessageNewEvent', () => {
     warn.mockRestore();
   });
 
-  it('refetches when a live seq shows that an event was lost', async () => {
+  it('catches up when a live seq shows that an event was lost', async () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const afterSeq = new URL(request.url).searchParams.get('afterSeq');
+        if (afterSeq === '1') {
+          return HttpResponse.json({ messages: [msg(2), msg(3)], hasMore: false });
+        }
+        return HttpResponse.json({ messages: [msg(1), msg(2), msg(3)], hasMore: false });
+      }),
+    );
 
     applyMessageNewEvent(queryClient, CHANNEL, { message: msg(3) }, AUTHOR);
 
-    await waitFor(() => {
-      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
-    });
+    expect(connectionMocks.syncWith).toHaveBeenCalledTimes(1);
+    const task = connectionMocks.syncWith.mock.calls[0]?.[0];
+    await task?.();
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3']);
   });
 });
 
@@ -511,7 +547,7 @@ describe('useChannelMessages', () => {
     expect(feed?.data?.offset).toBe(-2);
   });
 
-  it('rebuilds history when the latest page starts beyond the contiguous live range', async () => {
+  it('fills a live seq gap without dropping the loaded history', async () => {
     const queryClient = createQueryClient({ retry: false });
     const range = (start: number, end: number) =>
       Array.from({ length: end - start + 1 }, (_, index) => msg(start + index));
@@ -523,10 +559,20 @@ describe('useChannelMessages', () => {
       pageParams: [null, { beforeSeq: '101', endOffset: 0 }],
     });
     const reads = vi.fn();
+    const requested: string[] = [];
     server.use(
       http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
-        const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+        const url = new URL(request.url);
+        requested.push(url.search);
+        const beforeSeq = url.searchParams.get('beforeSeq');
+        const afterSeq = url.searchParams.get('afterSeq');
         reads(beforeSeq);
+        if (afterSeq !== null) {
+          return HttpResponse.json({
+            messages: range(Number(afterSeq) + 1, 202),
+            hasMore: false,
+          });
+        }
         const end = beforeSeq === null ? 202 : Number(beforeSeq) - 1;
         return HttpResponse.json({ messages: range(end - 49, end), hasMore: true });
       }),
@@ -537,11 +583,37 @@ describe('useChannelMessages', () => {
       applyMessageNewEvent(queryClient, CHANNEL, { message: msg(202) }, AUTHOR);
     });
 
+    expect(connectionMocks.syncWith).toHaveBeenCalledTimes(1);
+    const task = connectionMocks.syncWith.mock.calls[0]?.[0];
+    expect(task).toBeDefined();
+    await task?.();
+
     await waitFor(() => {
       const feed = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
-      expect(feed?.pages.toReversed().flatMap((page) => page.messages)).toEqual(range(103, 202));
+      const seqs =
+        feed?.pages
+          .toReversed()
+          .flatMap((page) => page.messages)
+          .map((message) => Number(message.seq)) ?? [];
+      expect(seqs).toContain(151);
+      expect(seqs).toContain(202);
     });
-    expect(reads).toHaveBeenLastCalledWith('153');
+
+    const feed = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+    const seqs =
+      feed?.pages
+        .toReversed()
+        .flatMap((page) => page.messages)
+        .map((message) => Number(message.seq)) ?? [];
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(seqs).toEqual(expect.arrayContaining([51, 100, 151, 152, 202]));
+    expect(
+      requested.some((query) => {
+        const params = new URLSearchParams(query);
+        return params.get('afterSeq') === '150' && params.get('limit') === '100';
+      }),
+    ).toBe(true);
 
     const readCount = reads.mock.calls.length;
     act(() => {
@@ -549,6 +621,7 @@ describe('useChannelMessages', () => {
     });
     expect(queryClient.getQueryState(queryKey())?.fetchStatus).toBe('idle');
     expect(reads).toHaveBeenCalledTimes(readCount);
+    expect(connectionMocks.syncWith).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a tombstone in an older page when a multi-page refetch reads the stale row', async () => {
@@ -999,14 +1072,12 @@ describe('useSendMessage', () => {
     expect(reads).not.toHaveBeenCalled();
   });
 
-  it('reads the page again when its own seq shows a message it never got', async () => {
+  it('starts a catch-up when its own seq shows a message it never got', async () => {
     const { queryClient } = await sendAnswered(msg(3), [msg(1)]);
 
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages.map((message) => message.seq)).toEqual(['1', '3']);
-    await waitFor(() => {
-      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
-    });
+    expect(connectionMocks.syncWith).toHaveBeenCalledTimes(1);
   });
 
   it('creates an optimistic pending row before the POST resolves', async () => {
@@ -1786,6 +1857,304 @@ describe('useEditMessage', () => {
   });
 });
 
+describe('catchUpChannelMessages', () => {
+  it('loads messages after the synced seq and merges them once in order', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [msg(1), msg(2), msg(4)], hasMore: false }),
+    );
+    const requested: string[] = [];
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const url = new URL(request.url);
+        requested.push(url.search);
+        if (url.searchParams.get('afterSeq') === '2') {
+          return HttpResponse.json({ messages: [msg(3), msg(4)], hasMore: false });
+        }
+        return HttpResponse.json({
+          messages: [msg(1), msg(2), msg(3), msg(4)],
+          hasMore: false,
+        });
+      }),
+    );
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    expect(
+      requested.some((query) => {
+        const params = new URLSearchParams(query);
+        return params.get('afterSeq') === '2' && params.get('limit') === '100';
+      }),
+    ).toBe(true);
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3', '4']);
+  });
+
+  it('resets to the newest page when the catch-up page has more', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    let stored = [msg(1), msg(2)];
+    const requested: string[] = [];
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const url = new URL(request.url);
+        requested.push(url.search);
+        const limit = Number(url.searchParams.get('limit') ?? '100');
+        const afterSeq = url.searchParams.get('afterSeq');
+        const rows =
+          afterSeq === null
+            ? stored
+            : stored.filter((message) => BigInt(message.seq) > BigInt(afterSeq));
+        const page = afterSeq === null ? rows.slice(-limit) : rows.slice(0, limit);
+        return HttpResponse.json({ messages: page, hasMore: rows.length > limit });
+      }),
+    );
+
+    let feed: ReturnType<typeof useChannelMessages> | undefined;
+    renderWithApi(
+      createElement(MessagesProbe, {
+        observe: (result: ReturnType<typeof useChannelMessages>) => {
+          feed = { ...result };
+        },
+      }),
+      { queryClient },
+    );
+    await waitFor(() => {
+      expect(feed?.data?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+    });
+
+    stored = [...stored, ...Array.from({ length: 248 }, (_, index) => msg(index + 3))];
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    await waitFor(() => {
+      expect(feed?.data?.messages.at(-1)?.seq).toBe('250');
+    });
+    const seqs = feed?.data?.messages.map((message) => message.seq) ?? [];
+    expect(Number(seqs[0])).toBeGreaterThanOrEqual(151);
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(
+      requested.some((query) => {
+        const params = new URLSearchParams(query);
+        return params.get('afterSeq') === '2' && params.get('limit') === '100';
+      }),
+    ).toBe(true);
+    expect(
+      requested.some((query) => {
+        const params = new URLSearchParams(query);
+        return params.get('afterSeq') === null;
+      }),
+    ).toBe(true);
+  });
+});
+
+describe('catchUpChannelMessages: first load, history mode, pages (UL-186 review)', () => {
+  type Feed = InfiniteData<
+    MessagesList200 & { offset?: number },
+    { beforeSeq: string; endOffset: number } | null
+  >;
+
+  /** A first load whose first answer is held (and stale), every later one answered at once. */
+  function heldFirstLoad() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reads = 0;
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, async () => {
+        reads += 1;
+        if (reads === 1) {
+          await gate;
+          return HttpResponse.json({ messages: [msg(1)], hasMore: false });
+        }
+        return HttpResponse.json({ messages: [msg(1), msg(2)], hasMore: false });
+      }),
+    );
+    return { release, reads: () => reads };
+  }
+
+  it('a reconnect cancels a first load in flight and reads again', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const first = heldFirstLoad();
+    let feed: ReturnType<typeof useChannelMessages> | undefined;
+    renderWithApi(
+      createElement(MessagesProbe, {
+        observe: (result: ReturnType<typeof useChannelMessages>) => {
+          feed = { ...result };
+        },
+      }),
+      { queryClient },
+    );
+    await waitFor(() => {
+      expect(first.reads()).toBe(1);
+    });
+
+    const done = catchUpChannelMessages(queryClient, CHANNEL);
+    first.release();
+    await done;
+
+    await waitFor(() => {
+      expect(feed?.data?.messages.map((message) => message.seq)).toEqual(['1', '2']);
+    });
+    expect(first.reads()).toBe(2);
+  });
+
+  it('opening a channel on a live connection joins a first load in flight', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const first = heldFirstLoad();
+    renderWithApi(createElement(MessagesProbe), { queryClient });
+    await waitFor(() => {
+      expect(first.reads()).toBe(1);
+    });
+
+    const done = catchUpChannelMessages(queryClient, CHANNEL, 'join');
+    first.release();
+    await done;
+
+    expect(first.reads()).toBe(1);
+    expect(
+      queryClient.getQueryData<Feed>(queryKey())?.pages[0]?.messages.map((message) => message.seq),
+    ).toEqual(['1']);
+  });
+
+  it('leaves a reader in history mode alone', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const history: Feed = {
+      pages: [{ messages: [msg(1), msg(2)], hasMore: true }],
+      pageParams: [{ beforeSeq: '3', endOffset: 0 }],
+    };
+    queryClient.setQueryData(queryKey(), history);
+    const reads = vi.fn(() => HttpResponse.json({ messages: [msg(3)], hasMore: false }));
+    server.use(http.get(`*/api/channels/${CHANNEL}/messages`, reads));
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    expect(reads).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(queryKey())).toEqual(history);
+    expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(false);
+  });
+
+  it.each([
+    ['an append', false],
+    ['a reset', true],
+  ])('does not touch the window when history mode starts during %s', async (_kind, behind) => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1), msg(2)], hasMore: false }));
+    const history: Feed = {
+      pages: [{ messages: [msg(1)], hasMore: true }],
+      pageParams: [{ beforeSeq: '2', endOffset: 0 }],
+    };
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const afterSeq = new URL(request.url).searchParams.get('afterSeq');
+        if (afterSeq !== null) {
+          // The reader scrolls into history while the request runs.
+          queryClient.setQueryData(queryKey(), history);
+        }
+        return HttpResponse.json({ messages: [msg(3), msg(4)], hasMore: behind });
+      }),
+    );
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    expect(queryClient.getQueryData(queryKey())).toEqual(history);
+    expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(false);
+  });
+
+  it('drops a late answer that live events pushed below the whole window', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const seqRange = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, index) => msg(from + index));
+    queryClient.setQueryData<Feed>(queryKey(), {
+      pages: [
+        { messages: seqRange(3, 52), hasMore: true, offset: 2 },
+        { messages: seqRange(1, 2), hasMore: false, offset: 0 },
+      ],
+      pageParams: [null, { beforeSeq: '3', endOffset: 2 }],
+    });
+    // Events 55-654 arrived while the request ran: the window is now 155-654.
+    const pages = Array.from({ length: 10 }, (_, index) => {
+      const to = 654 - index * 50;
+      return { messages: seqRange(to - 49, to), hasMore: true, offset: to - 49 };
+    });
+    const moved: Feed = {
+      pages,
+      pageParams: [
+        null,
+        ...pages.slice(0, -1).map((page) => ({
+          beforeSeq: page.messages[0]!.seq,
+          endOffset: page.offset,
+        })),
+      ],
+    };
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        if (new URL(request.url).searchParams.get('afterSeq') === '52') {
+          queryClient.setQueryData(queryKey(), moved);
+          return HttpResponse.json({ messages: [msg(53), msg(54)], hasMore: false });
+        }
+        return new Promise<never>(() => undefined);
+      }),
+    );
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    const data = queryClient.getQueryData<Feed>(queryKey());
+    const seqs = data?.pages
+      .toReversed()
+      .flatMap((page) => page.messages)
+      .map((message) => Number(message.seq));
+    expect(seqs).toEqual(Array.from({ length: 500 }, (_, index) => 155 + index));
+    expect(data).toEqual(moved);
+  });
+
+  it('dedups against every page after live events split the live page meanwhile', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const before: Feed = {
+      pages: [
+        { messages: [msg(4), msg(5, { version: 3, body: 'edited' })], hasMore: true, offset: 2 },
+        { messages: [msg(1), msg(2)], hasMore: false, offset: 0 },
+      ],
+      pageParams: [null, { beforeSeq: '4', endOffset: 2 }],
+    };
+    queryClient.setQueryData(queryKey(), before);
+    const split: Feed = {
+      pages: [
+        { messages: [msg(6)], hasMore: true, offset: 4 },
+        { messages: [msg(4), msg(5, { version: 3, body: 'edited' })], hasMore: true, offset: 2 },
+        { messages: [msg(1), msg(2)], hasMore: false, offset: 0 },
+      ],
+      pageParams: [null, { beforeSeq: '6', endOffset: 4 }, { beforeSeq: '4', endOffset: 2 }],
+    };
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const afterSeq = new URL(request.url).searchParams.get('afterSeq');
+        if (afterSeq === '2') {
+          queryClient.setQueryData(queryKey(), split);
+          return HttpResponse.json({
+            messages: [msg(3), msg(4, { version: 2, body: 'v2' }), msg(5), msg(6)],
+            hasMore: false,
+          });
+        }
+        // The refetch after the merge: keep the server out of the picture.
+        return new Promise<never>(() => undefined);
+      }),
+    );
+
+    await catchUpChannelMessages(queryClient, CHANNEL);
+
+    const data = queryClient.getQueryData<Feed>(queryKey());
+    const pageSeqs = data?.pages.map((page) => page.messages.map((message) => message.seq));
+    expect(pageSeqs).toEqual([['6'], ['4', '5'], ['1', '2', '3']]);
+    expect(data?.pageParams).toEqual(split.pageParams);
+    const all = data?.pages.flatMap((page) => page.messages) ?? [];
+    expect(all.find((message) => message.seq === '4')?.version).toBe(2);
+    // The cached copy of 5 is newer than the one the catch-up read.
+    expect(all.find((message) => message.seq === '5')?.body).toBe('edited');
+  });
+});
+
 describe('subscribeToChannelMessages', () => {
   it('subscribes once, handles the event, and removes only its own listeners', () => {
     const queryClient = createQueryClient({ retry: false });
@@ -1817,28 +2186,62 @@ describe('subscribeToChannelMessages', () => {
     unsubscribe();
   });
 
-  it('refetches the page on every connect while subscribed, the first one included', async () => {
+  it('the registered catch-up fills missed messages after a reconnect', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [msg(1), msg(2), msg(4)], hasMore: false }),
+    );
+    const requested: string[] = [];
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const url = new URL(request.url);
+        requested.push(url.search);
+        if (url.searchParams.get('afterSeq') === '2') {
+          return HttpResponse.json({ messages: [msg(3), msg(4)], hasMore: false });
+        }
+        return HttpResponse.json({
+          messages: [msg(1), msg(2), msg(3), msg(4)],
+          hasMore: false,
+        });
+      }),
+    );
+    const { socket } = fakeSocket();
+
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+    const task = [...connectionMocks.tasks][0];
+
+    expect(task).toBeDefined();
+    await task?.();
+
+    expect(
+      requested.some((query) => {
+        const params = new URLSearchParams(query);
+        return params.get('afterSeq') === '2' && params.get('limit') === '100';
+      }),
+    ).toBe(true);
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3', '4']);
+    unsubscribe();
+  });
+
+  it('registers one catch-up while subscribed and starts it quietly on a connected socket', () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
-    const { socket, emit } = fakeSocket();
+    const { socket } = fakeSocket(true);
+
     const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
-    // Subscribing reads the page again (see the next test); start from a valid page.
-    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
 
-    // The first connect after the page loaded: a message saved before the socket joined the
-    // channel room never comes as an event.
-    emit('connect');
-    await waitFor(() => {
-      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
-    });
+    expect(connectionMocks.registerCatchUp).toHaveBeenCalledTimes(1);
+    expect(connectionMocks.tasks.size).toBe(1);
+    // Opening a channel is not a reconnect: no `syncWith`, so no syncing banner.
+    expect(connectionMocks.runCatchUp).toHaveBeenCalledTimes(1);
+    expect(connectionMocks.syncWith).not.toHaveBeenCalled();
+    expect(socket.on).not.toHaveBeenCalledWith('connect', expect.any(Function));
 
-    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
-    emit('disconnect');
-    emit('connect');
-    await waitFor(() => {
-      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
-    });
     unsubscribe();
+
+    expect(connectionMocks.tasks.size).toBe(0);
   });
 });
 

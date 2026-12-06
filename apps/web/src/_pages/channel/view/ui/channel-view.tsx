@@ -20,10 +20,9 @@ interface ChannelViewProps {
   channelId: string;
 }
 
-const columnClass =
-  'mx-auto flex min-h-[calc(100svh-4rem)] w-full max-w-2xl flex-col justify-center gap-4 p-8';
+const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
 const chatColumnClass =
-  'mx-auto flex h-[calc(100svh-4rem)] w-full max-w-3xl flex-col gap-3 px-4 py-4 desktop-s:px-8';
+  'mx-auto flex h-full w-full max-w-3xl flex-col gap-3 px-4 py-4 desktop-s:px-8';
 
 /**
  * Channel page (UL-178/UL-180/UL-183/UL-192): the channel header, its newest messages, the

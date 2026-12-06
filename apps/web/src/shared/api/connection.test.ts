@@ -5,10 +5,12 @@ import {
   applyConnectionEvent,
   bindConnectionListeners,
   getConnectionState,
+  isSessionStarting,
   nextConnectionState,
   refusalOf,
   registerCatchUp,
   resetConnectionStore,
+  runCatchUp,
   syncWith,
   useConnectionStore,
   type ConnectionEvent,
@@ -315,7 +317,7 @@ describe('connection store + lifecycle listeners', () => {
 
   it('exposes no way to write the store from a reader', () => {
     const { result } = renderHook(() => useConnectionStore((s) => s));
-    expect(Object.keys(result.current)).toEqual(['state']);
+    expect(Object.keys(result.current)).toEqual(['state', 'sessionStarting']);
   });
 });
 
@@ -459,5 +461,77 @@ describe('catch-up and syncing (UL-130)', () => {
       await done;
       expect(getConnectionState()).toBe(state);
     }
+  });
+  it('runCatchUp on a live connection keeps it connected while the task runs', async () => {
+    const { socket, asSocket } = fakeSocket();
+    unbind = bindConnectionListeners(asSocket);
+    socket.fire('connect');
+    const held = deferred();
+
+    const done = runCatchUp(() => held.promise);
+    expect(getConnectionState()).toBe('connected');
+    held.resolve();
+    await done;
+    expect(getConnectionState()).toBe('connected');
+  });
+
+  it('a running runCatchUp keeps a reconnect in syncing until it settles too', async () => {
+    const { socket, asSocket } = fakeSocket();
+    unbind = bindConnectionListeners(asSocket);
+    socket.fire('connect');
+    const quiet = deferred();
+    const quietDone = runCatchUp(() => quiet.promise);
+
+    socket.fire('disconnect', 'transport close');
+    const off = registerCatchUp(() => Promise.resolve());
+    socket.fire('connect');
+    expect(getConnectionState()).toBe('syncing');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getConnectionState()).toBe('syncing');
+
+    quiet.resolve();
+    await quietDone;
+    expect(getConnectionState()).toBe('connected');
+    off();
+  });
+  it('marks the syncing of the first connect as the session start, not that of a reconnect', async () => {
+    const { socket, asSocket } = fakeSocket();
+    unbind = bindConnectionListeners(asSocket);
+    const off = registerCatchUp(() => Promise.resolve());
+    expect(isSessionStarting()).toBe(false);
+
+    applyConnectionEvent({ type: 'open' });
+    expect(isSessionStarting()).toBe(true);
+    socket.fire('connect');
+    expect(getConnectionState()).toBe('syncing');
+    expect(isSessionStarting()).toBe(true);
+    await vi.waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    expect(isSessionStarting()).toBe(false);
+
+    socket.fire('disconnect', 'transport close');
+    socket.fire('connect');
+    expect(getConnectionState()).toBe('syncing');
+    expect(isSessionStarting()).toBe(false);
+    await vi.waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    off();
+  });
+
+  it('ends the session start when the first connect is lost before it synced', () => {
+    const { socket, asSocket } = fakeSocket();
+    unbind = bindConnectionListeners(asSocket);
+    const off = registerCatchUp(() => new Promise(() => undefined));
+    applyConnectionEvent({ type: 'open' });
+    socket.fire('connect');
+    socket.fire('disconnect', 'transport close');
+    socket.fire('connect');
+
+    expect(getConnectionState()).toBe('syncing');
+    expect(isSessionStarting()).toBe(false);
+    off();
   });
 });

@@ -1,0 +1,186 @@
+import type { InfiniteData } from '@tanstack/react-query';
+import { act, screen, waitFor } from '@testing-library/react';
+import { HttpResponse, http } from 'msw';
+import { io } from 'socket.io-client';
+import { describe, expect, it, vi } from 'vitest';
+import { MESSAGE_NEW_EVENT, type MessageResponse } from '@app/contracts';
+import { subscribeToChannelAccess } from '@/entities/channel';
+import { ConnectionBanner } from '@/features/connection-status';
+import {
+  createQueryClient,
+  getChannelListQueryKey,
+  getConnectionState,
+  getSocket,
+  type MessagesList200,
+} from '@/shared/api';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithIntl } from '@/shared/lib/testing';
+import { messagesQueryKey, subscribeToChannelMessages } from './messages';
+
+vi.mock('socket.io-client', () => ({ io: vi.fn() }));
+
+const CHANNEL = '00000000-0000-7000-8000-000000000101';
+const AUTHOR = '00000000-0000-7000-8000-000000000102';
+
+function msg(seq: number): MessageResponse {
+  const n = String(seq).padStart(12, '0');
+  return {
+    id: `11000000-0000-7000-8000-${n}`,
+    seq: String(seq),
+    channelId: CHANNEL,
+    authorId: AUTHOR,
+    clientMsgId: `21000000-0000-7000-8000-${n}`,
+    body: `message ${String(seq)}`,
+    createdAt: '2026-11-18T10:00:00.000Z',
+    version: 1,
+    editedAt: null,
+    deletedAt: null,
+    deletedByModerator: false,
+  };
+}
+
+type Handler = (...args: unknown[]) => void;
+
+function emitter() {
+  const listeners = new Map<string, Set<Handler>>();
+  return {
+    on(event: string, listener: Handler) {
+      const set = listeners.get(event) ?? new Set<Handler>();
+      set.add(listener);
+      listeners.set(event, set);
+    },
+    off(event: string, listener: Handler) {
+      listeners.get(event)?.delete(listener);
+    },
+    emit(event: string, ...args: unknown[]) {
+      for (const listener of [...(listeners.get(event) ?? [])]) listener(...args);
+    },
+  };
+}
+
+/** The slice of a socket.io-client socket this scenario uses, with manual network control. */
+function fakeSocket() {
+  const base = emitter();
+  const fake = {
+    ...base,
+    io: emitter(),
+    connected: false,
+    active: false,
+    connect: vi.fn(() => {
+      fake.active = true;
+    }),
+    disconnect: vi.fn(() => {
+      fake.connected = false;
+      fake.active = false;
+    }),
+    accept() {
+      fake.connected = true;
+      base.emit('connect');
+    },
+    drop() {
+      fake.connected = false;
+      base.emit('disconnect', 'transport close');
+    },
+    message(message: MessageResponse) {
+      base.emit(MESSAGE_NEW_EVENT, { message });
+    },
+  };
+  return fake;
+}
+
+function feedData(messages: MessageResponse[]): InfiniteData<MessagesList200, null> {
+  return { pages: [{ messages, hasMore: false }], pageParams: [null] };
+}
+
+describe('reconnect catch-up integration (UL-186)', () => {
+  it('shows reconnecting then syncing, fills the offline gap in order and hides the banner', async () => {
+    const stored = [msg(1), msg(2)];
+    let gate: Promise<void> = Promise.resolve();
+    const holdCatchUp = () => {
+      let release!: () => void;
+      gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
+    };
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, async ({ request }) => {
+        const url = new URL(request.url);
+        const afterSeq = url.searchParams.get('afterSeq');
+        if (afterSeq !== null) {
+          await gate;
+          return HttpResponse.json({
+            messages: stored.filter((message) => BigInt(message.seq) > BigInt(afterSeq)),
+            hasMore: false,
+          });
+        }
+        return HttpResponse.json({ messages: stored.slice(-50), hasMore: false });
+      }),
+    );
+
+    const transport = fakeSocket();
+    vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+    const socket = getSocket();
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(messagesQueryKey(CHANNEL), feedData([...stored]));
+    const channelListKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData(channelListKey, []);
+    renderWithIntl(<ConnectionBanner />);
+    const unsubscribeAccess = subscribeToChannelAccess(queryClient, socket);
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+
+    act(() => {
+      transport.accept();
+    });
+    await waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(queryClient.getQueryState(channelListKey)?.isInvalidated).toBe(false);
+
+    act(() => {
+      transport.drop();
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Reconnecting…');
+
+    stored.push(msg(3), msg(4));
+    const releaseCatchUp = holdCatchUp();
+    act(() => {
+      transport.accept();
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Syncing…');
+
+    act(() => {
+      transport.message(msg(3));
+    });
+    await act(async () => {
+      releaseCatchUp();
+      await gate;
+    });
+
+    await waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(messagesQueryKey(CHANNEL))
+      ?.pages[0];
+    const seqs = page?.messages.map((message) => message.seq) ?? [];
+    expect(seqs).toEqual(['1', '2', '3', '4']);
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(queryClient.getQueryState(channelListKey)?.isInvalidated).toBe(true);
+
+    // Opening a channel again on the live connection is not a reconnect: no syncing banner.
+    unsubscribe();
+    const reopened = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+    expect(getConnectionState()).toBe('connected');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    await waitFor(() => {
+      expect(queryClient.getQueryState(messagesQueryKey(CHANNEL))?.isInvalidated).toBe(true);
+    });
+    expect(getConnectionState()).toBe('connected');
+
+    reopened();
+    unsubscribeAccess();
+  });
+});

@@ -17,6 +17,21 @@ describe('Alert', () => {
     expect(document.querySelector('[data-slot="alert"] svg')).not.toBeNull();
   });
 
+  it('can be announced politely as a status instead of an alert', () => {
+    renderRu(<Alert role="status" title="Синхронизация…" />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Синхронизация…');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('has no live-region role when the caller owns the live region', () => {
+    renderRu(<Alert role={null} title="Синхронизация…" />);
+
+    expect(document.querySelector('[data-slot="alert"]')).not.toHaveAttribute('role');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('renders description and action', async () => {
     const onClick = vi.fn();
     renderRu(
