@@ -25,6 +25,7 @@ const message = {
   version: 1,
   editedAt: null,
   deletedAt: null,
+  deletedByModerator: false,
 };
 
 describe('MessageNewEvent', () => {

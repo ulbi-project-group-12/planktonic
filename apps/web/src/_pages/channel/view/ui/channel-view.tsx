@@ -162,6 +162,8 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
         channelId={channelId}
         sendCount={sendCount}
         isArchived={isArchived}
+        canManageChannel={channel.data.canManageChannel}
+        isConversation={isDirectMessage || isGroup}
         onFocusComposer={() => {
           const input = composerInputRef.current;
           if (!input || input.disabled) return false;

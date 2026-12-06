@@ -19,7 +19,9 @@ export function VirtualizationMessageRow({ message }: Readonly<{ message: Messag
         </Typography>
       </div>
       <Typography as="p" size="body-s" className="wrap-anywhere whitespace-pre-wrap">
-        {message.deletedAt === null ? message.body : t('deleted')}
+        {message.deletedAt === null
+          ? message.body
+          : t(message.deletedByModerator ? 'deletedByAdmin' : 'deleted')}
       </Typography>
     </div>
   );

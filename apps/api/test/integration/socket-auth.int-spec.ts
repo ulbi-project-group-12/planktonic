@@ -158,6 +158,7 @@ function eventFor(room: string): MessageNewEvent {
       version: 1,
       editedAt: null,
       deletedAt: null,
+      deletedByModerator: false,
     },
   };
 }

@@ -9,6 +9,12 @@ import { useDeleteMessage } from '../model/messages';
 interface MessageDeleteDialogProps {
   channelId: string;
   message: MessageResponse | null;
+  /**
+   * Set when the message belongs to someone else, so the caller deletes it as a channel manager
+   * or workspace admin (UL-478): the dialog then names the author and warns that everyone sees
+   * "deleted by admin".
+   */
+  foreignAuthorName?: string;
   onClose: () => void;
   onDeleted?: (message: MessageResponse) => void;
 }
@@ -16,6 +22,7 @@ interface MessageDeleteDialogProps {
 export function MessageDeleteDialog({
   channelId,
   message,
+  foreignAuthorName,
   onClose,
   onDeleted,
 }: MessageDeleteDialogProps) {
@@ -52,7 +59,7 @@ export function MessageDeleteDialog({
     <Modal
       isShown={message !== null}
       onClose={handleClose}
-      title={t('title')}
+      title={foreignAuthorName === undefined ? t('title') : t('othersTitle')}
       primaryAction={{
         label: remove.isPending ? t('pending') : t('confirm'),
         palette: 'danger',
@@ -69,7 +76,11 @@ export function MessageDeleteDialog({
       }}
     >
       <div className="flex flex-col gap-3" aria-busy={remove.isPending}>
-        <Typography as="p">{t('description')}</Typography>
+        <Typography as="p">
+          {foreignAuthorName === undefined
+            ? t('description')
+            : t('othersDescription', { author: foreignAuthorName })}
+        </Typography>
         {/* Only this message's failure: the dialog stays mounted across messages and channels. */}
         {remove.isError && remove.variables.messageId === message?.id ? (
           <Alert palette="danger" title={failure} />

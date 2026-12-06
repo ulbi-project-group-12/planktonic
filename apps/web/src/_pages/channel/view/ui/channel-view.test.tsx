@@ -2453,12 +2453,17 @@ describe('ChannelView', () => {
       expect(await screen.findByText("Couldn't load messages.")).toBeInTheDocument();
     }
 
-    it('offers Edit on an own message and hides it on a message from someone else', async () => {
+    it('offers Edit on an own message and hides it on a message from someone else to a member', async () => {
+      // A plain workspace member: channel managers may also delete others' messages (UL-478).
+      ensureSessionHandlers();
+      sessionStore.setState({ accessToken: 'msw-member-token' });
       const channel = await postChannel({ name: 'own-edit' });
       await createOwnMessage(channel.id, 'mine');
       // Seed a message from another author by reloading the mock state from localStorage.
       const messagesKey = 'api-mocks.messages';
       const before = localStorage.getItem(messagesKey);
+      const rostersKey = 'api-mocks.channel-rosters';
+      const rostersBefore = localStorage.getItem(rostersKey);
       let seededOther: { id: string; body: string; authorId: string } | undefined;
       try {
         const map = new Map<string, unknown>(JSON.parse(before ?? '[]') as [string, unknown][]);
@@ -2476,6 +2481,13 @@ describe('ChannelView', () => {
           list.push(seededOther);
         }
         localStorage.setItem(messagesKey, JSON.stringify([...map.entries()]));
+        // A plain member of the channel too: its creator would be its admin (UL-478).
+        localStorage.setItem(
+          rostersKey,
+          JSON.stringify([
+            [channel.id, [{ userId: CURRENT_USER_ID, name: 'Ada', role: 'MEMBER' }]],
+          ]),
+        );
         server.resetHandlers(...createApiHandlers());
 
         renderWithApi(view(channel.id));
@@ -2491,6 +2503,8 @@ describe('ChannelView', () => {
       } finally {
         if (before === null) localStorage.removeItem(messagesKey);
         else localStorage.setItem(messagesKey, before);
+        if (rostersBefore === null) localStorage.removeItem(rostersKey);
+        else localStorage.setItem(rostersKey, rostersBefore);
         server.resetHandlers(...createApiHandlers());
       }
     });
@@ -2917,11 +2931,16 @@ describe('ChannelView', () => {
       );
       expect(screen.getByLabelText('Edit message')).toHaveValue('new');
     });
-    it('offers Delete on an own message and hides it on a message from someone else', async () => {
+    it('offers Delete on an own message and hides it on a message from someone else to a member', async () => {
+      // A plain workspace member: channel managers may also delete others' messages (UL-478).
+      ensureSessionHandlers();
+      sessionStore.setState({ accessToken: 'msw-member-token' });
       const channel = await postChannel({ name: 'own-delete' });
       await createOwnMessage(channel.id, 'mine');
       const messagesKey = 'api-mocks.messages';
       const before = localStorage.getItem(messagesKey);
+      const rostersKey = 'api-mocks.channel-rosters';
+      const rostersBefore = localStorage.getItem(rostersKey);
       let seededOther: { id: string; body: string; authorId: string } | undefined;
       try {
         const map = new Map<string, unknown>(JSON.parse(before ?? '[]') as [string, unknown][]);
@@ -2939,6 +2958,13 @@ describe('ChannelView', () => {
           list.push(seededOther);
         }
         localStorage.setItem(messagesKey, JSON.stringify([...map.entries()]));
+        // A plain member of the channel too: its creator would be its admin (UL-478).
+        localStorage.setItem(
+          rostersKey,
+          JSON.stringify([
+            [channel.id, [{ userId: CURRENT_USER_ID, name: 'Ada', role: 'MEMBER' }]],
+          ]),
+        );
         server.resetHandlers(...createApiHandlers());
 
         renderWithApi(view(channel.id));
@@ -2954,8 +2980,81 @@ describe('ChannelView', () => {
       } finally {
         if (before === null) localStorage.removeItem(messagesKey);
         else localStorage.setItem(messagesKey, before);
+        if (rostersBefore === null) localStorage.removeItem(rostersKey);
+        else localStorage.setItem(rostersKey, rostersBefore);
         server.resetHandlers(...createApiHandlers());
       }
+    });
+
+    it("lets a workspace admin delete someone else's message, labelled as deleted by admin", async () => {
+      // The mock user is the workspace OWNER unless signed in as the member.
+      const channel = await postChannel({ name: 'admin-delete' });
+      await createOwnMessage(channel.id, 'mine');
+      const messagesKey = 'api-mocks.messages';
+      const before = localStorage.getItem(messagesKey);
+      try {
+        const map = new Map<string, unknown>(JSON.parse(before ?? '[]') as [string, unknown][]);
+        const list =
+          (map.get(channel.id) as { id: string; authorId: string; body: string }[] | undefined) ??
+          [];
+        const own = list.find((item) => item.authorId === CURRENT_USER_ID)!;
+        list.push({
+          ...own,
+          id: uuidv7(),
+          authorId: '00000000-0000-7000-8000-000000000009',
+          body: 'spam from someone',
+        });
+        localStorage.setItem(messagesKey, JSON.stringify([...map.entries()]));
+        server.resetHandlers(...createApiHandlers());
+        const user = userEvent.setup();
+        const first = renderWithApi(view(channel.id));
+
+        const otherItem = (await screen.findByText('spam from someone')).closest('article')!;
+        await user.click(feedButton('Message actions', otherItem));
+        // Delete only: nobody edits someone else's message.
+        expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+
+        const dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByText("Delete member's message")).toBeInTheDocument();
+        expect(within(dialog).getByText(/This is Member's message/)).toBeInTheDocument();
+        await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+        await waitFor(() => {
+          expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        });
+        expect(screen.queryByText('spam from someone')).not.toBeInTheDocument();
+        const tombstone = (await screen.findByText('Message deleted by admin')).closest('article')!;
+        expect(queryFeedButton('Message actions', tombstone)).not.toBeInTheDocument();
+        expect(screen.getByText('mine')).toBeInTheDocument();
+
+        first.unmount();
+        renderWithApi(view(channel.id));
+        expect(await screen.findByText('Message deleted by admin')).toBeInTheDocument();
+        expect(screen.queryByText('Message deleted')).not.toBeInTheDocument();
+      } finally {
+        if (before === null) localStorage.removeItem(messagesKey);
+        else localStorage.setItem(messagesKey, before);
+        server.resetHandlers(...createApiHandlers());
+      }
+    });
+
+    it('keeps the plain confirmation for an own message of a workspace admin', async () => {
+      const channel = await postChannel({ name: 'admin-own-delete' });
+      await createOwnMessage(channel.id, 'my own');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('my own')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('Delete message')).toBeInTheDocument();
+      expect(within(dialog).queryByText(/not yours/)).not.toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+      expect(await screen.findByText('Message deleted')).toBeInTheDocument();
+      expect(screen.queryByText('Message deleted by admin')).not.toBeInTheDocument();
     });
 
     it('cancels deletion in the confirmation dialog without removing the message', async () => {

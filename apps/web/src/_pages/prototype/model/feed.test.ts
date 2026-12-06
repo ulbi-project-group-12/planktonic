@@ -29,6 +29,7 @@ function msg({ id, seq, body }: { id: number; seq: string; body?: string }): Mes
     version: 1,
     editedAt: null,
     deletedAt: null,
+    deletedByModerator: false,
   };
 }
 

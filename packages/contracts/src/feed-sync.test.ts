@@ -28,6 +28,7 @@ function msg(seq: number | string, body = `m${String(seq)}`): MessageResponse {
     version: 1,
     editedAt: null,
     deletedAt: null,
+    deletedByModerator: false,
   };
 }
 

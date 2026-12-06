@@ -28,6 +28,7 @@ function message(channelId: string, n: number, overrides: Partial<MessageRespons
     version: 1,
     editedAt: null,
     deletedAt: null,
+    deletedByModerator: false,
     ...overrides,
   } satisfies MessageResponse;
 }

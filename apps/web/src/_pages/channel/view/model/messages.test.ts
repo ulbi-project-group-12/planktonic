@@ -75,6 +75,7 @@ function msg(seq: number, overrides: Partial<MessageResponse> = {}): MessageResp
     version: 1,
     editedAt: null,
     deletedAt: null,
+    deletedByModerator: false,
     ...overrides,
   };
 }

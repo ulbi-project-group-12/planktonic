@@ -13,7 +13,7 @@ import { ArrowDown, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
-import { useWorkspaceMembers } from '@/entities/workspace';
+import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Skeleton, Spinner, Typography } from '@/shared/ui';
 import { useMessageEditing } from '../model/message-editing';
@@ -53,6 +53,13 @@ interface ChannelMessagesProps {
   onFocusComposer?: () => boolean;
   /** An archived channel is read-only: its messages offer no Edit or Delete. */
   isArchived?: boolean;
+  /**
+   * The api's `canManageChannel` for a `PUBLIC` or `PRIVATE` channel: whoever may manage it (channel,
+   * project or workspace admin, ADR-0002 §5) may also delete other people's messages (UL-478).
+   */
+  canManageChannel?: boolean;
+  /** A `DM` or `GROUP`: no channel admins, so a workspace OWNER/ADMIN taking part moderates it. */
+  isConversation?: boolean;
 }
 
 /** How close to the end (px) still counts as "reading the newest messages". */
@@ -123,6 +130,8 @@ export function ChannelMessages({
   sendCount = 0,
   onFocusComposer,
   isArchived = false,
+  canManageChannel = false,
+  isConversation = false,
 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
@@ -135,6 +144,12 @@ export function ChannelMessages({
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
+  // Who may delete other people's messages (UL-478, ADR-0002 §7): the channel's managers, or in a
+  // DM or group a workspace OWNER/ADMIN. The server decides; this only offers the action.
+  const workspaceRole = useWorkspace(workspaceSlug).data?.role;
+  const canModerate = isConversation
+    ? workspaceRole === 'OWNER' || workspaceRole === 'ADMIN'
+    : canManageChannel;
   // The inline edit lives here, not in the editor: the virtual list unmounts rows scrolled out of
   // view and the feed may pass through its error state, and neither may lose the draft or the
   // outcome of a save. Switching channels leaves the draft behind.
@@ -203,14 +218,14 @@ export function ChannelMessages({
         icon: <Trash2 className="size-3.5" />,
         danger: true,
         visible: ({ isOwnMessage, message }) =>
-          isOwnMessage && message.deletedAt == null && !isArchived,
+          (isOwnMessage || canModerate) && message.deletedAt == null && !isArchived,
         onSelect: ({ message }) => {
           const full = confirmedRef.current.find((item) => item.id === message.id);
           if (full) setDeletingMessage(full);
         },
       },
     ],
-    [t, editingId, isArchived],
+    [t, editingId, isArchived, canModerate],
   );
   const editedBadge = useMemo(
     () => (
@@ -649,6 +664,11 @@ export function ChannelMessages({
       <MessageDeleteDialog
         channelId={channelId}
         message={deletingMessage}
+        foreignAuthorName={
+          deletingMessage && deletingMessage.authorId !== currentUserId
+            ? (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
+            : undefined
+        }
         onClose={() => {
           setDeletingMessage(null);
         }}

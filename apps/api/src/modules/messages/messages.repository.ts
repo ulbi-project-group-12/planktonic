@@ -19,6 +19,7 @@ export interface MessageRow {
   createdAt: Date;
   editedAt: Date | null;
   deletedAt: Date | null;
+  deletedById: string | null;
   version: number;
 }
 
@@ -44,6 +45,17 @@ export type DeleteMessageRepositoryResult = MessageRow | 'not_found' | 'forbidde
 export interface UpdateMessageAccess {
   canRead: (facts: MessageSendFacts) => boolean;
   canSend: (facts: MessageSendFacts) => boolean;
+}
+
+/**
+ * The access decisions a delete takes on the facts read under row locks: `canDelete` (readable and
+ * not archived; a `DM` with a departed peer still allows it, unlike `canSend`) and `canModerate`,
+ * whether the caller may remove someone else's message (UL-478, ADR-0002 §7).
+ */
+export interface DeleteMessageAccess {
+  canRead: (facts: MessageSendFacts) => boolean;
+  canDelete: (facts: MessageSendFacts) => boolean;
+  canModerate: (facts: MessageSendFacts) => boolean;
 }
 
 /** Prisma's error code for a unique-constraint violation. */
@@ -365,34 +377,39 @@ export class MessagesRepository {
   }
 
   /**
-   * Soft-deletes one of the caller's own messages inside a transaction.
-   * Clears `body` and `bodyText`, sets `deletedAt` and increments `version`, keeping the row and
-   * `seq` intact.
-   * Idempotent: deleting an already deleted own message returns the existing tombstone row.
+   * Soft-deletes a message inside a transaction: the caller's own, or anyone's when the locked facts
+   * let the caller moderate the channel (UL-478). Clears `body` and `bodyText`, sets `deletedAt`,
+   * records the deleter in `deletedById` and increments `version`, keeping the row and `seq` intact.
+   * Idempotent: deleting an already deleted message the caller could delete returns the existing
+   * tombstone unchanged (its deleter is not overwritten).
    */
   async delete(
     channelId: string,
     messageId: string,
-    authorId: string,
-    access: UpdateMessageAccess,
+    userId: string,
+    access: DeleteMessageAccess,
   ): Promise<DeleteMessageRepositoryResult> {
     return this.prisma.$transaction(async (tx) => {
-      const facts = await this.readSendFacts(tx, channelId, authorId);
+      const facts = await this.readSendFacts(tx, channelId, userId);
       if (facts === null || !access.canRead(facts)) {
         return 'not_found';
       }
-      if (!access.canSend(facts)) {
+      if (!access.canDelete(facts)) {
         return 'forbidden';
       }
+      const caller = userId.toLowerCase();
+      const moderator = access.canModerate(await this.withPublicChannelRole(tx, facts, userId));
       const { count } = await tx.message.updateMany({
         where: {
           id: messageId,
           channelId,
-          authorId: authorId.toLowerCase(),
+          // A moderator may delete any message of the channel; anyone else only their own.
+          ...(moderator ? {} : { authorId: caller }),
           deletedAt: null,
         },
         data: {
           deletedAt: new Date(),
+          deletedById: caller,
           body: '',
           bodyText: '',
           // A tombstone is a newer state than the live row: clients keep the higher version, so a
@@ -409,9 +426,28 @@ export class MessagesRepository {
       }
       const current = await tx.message.findUnique({ where: { id: messageId } });
       if (current?.channelId !== channelId.toLowerCase()) return 'not_found';
-      if (current.authorId !== authorId.toLowerCase()) return 'forbidden';
+      if (!moderator && current.authorId !== caller) return 'forbidden';
       return current;
     });
+  }
+
+  /**
+   * Reading a `PUBLIC` channel ignores `channel_members`, so `readSendFacts` skips it; managing it
+   * does not (a channel `ADMIN` moderates it, ADR-0002 §5 and §7). Adds that role, under the same
+   * row lock as the other memberships.
+   */
+  private async withPublicChannelRole(
+    tx: Prisma.TransactionClient,
+    facts: MessageSendFacts,
+    userId: string,
+  ): Promise<MessageSendFacts> {
+    if (facts.channel.type !== 'PUBLIC' || facts.workspaceRole === null) return facts;
+    const rows = await tx.$queryRaw<ChannelRoleRow[]>`
+      SELECT role
+      FROM channel_members
+      WHERE user_id = ${userId}::uuid AND channel_id = ${facts.channel.id}::uuid
+      FOR SHARE`;
+    return { ...facts, channelRole: rows[0]?.role ?? null };
   }
 
   /** The author's message stored under this idempotency key, in any channel, or null. */
