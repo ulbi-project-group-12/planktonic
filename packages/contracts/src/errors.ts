@@ -59,6 +59,24 @@ export const ERROR_MESSAGES = {
   'auth.email_verification_unavailable': 'Email confirmation is unavailable',
   'auth.email_not_verified': 'Confirm your email address to continue',
   'auth.session_not_found': 'Session not found',
+  'auth.github_unavailable': 'Sign-in with GitHub is unavailable',
+  'auth.github_state_invalid': 'This GitHub sign-in attempt is invalid or has expired',
+  'auth.github_upstream': 'GitHub answered with an error',
+  'auth.github_no_verified_email': 'The GitHub account has no verified primary email address',
+  'auth.github_no_deliverable_email':
+    'GitHub did not provide a verified email address that can receive mail',
+  'auth.github_cancelled': 'GitHub authorization was cancelled',
+  'auth.github_email_unverified': 'Confirm your email address before signing in with GitHub',
+  'auth.github_ticket_invalid': 'This GitHub sign-in attempt is invalid or has expired',
+  'auth.github_unlinked':
+    'This GitHub account was unlinked; sign in another way and link it again in the settings',
+  'auth.github_account_taken': 'This GitHub account is already linked to another user',
+  'auth.github_email_ambiguous':
+    'The GitHub email addresses match more than one account here; sign in another way and link GitHub in the settings',
+  'auth.github_unlink_locked_out':
+    'Unlinking GitHub would lock you out: set a password first, email sign-in is unavailable',
+  'auth.account_not_linked': 'No such linked account',
+  'auth.too_many_github_requests': 'Too many GitHub sign-in attempts',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 

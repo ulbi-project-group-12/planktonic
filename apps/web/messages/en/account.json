@@ -56,5 +56,44 @@
         "bodyOne": "“{device}” will be signed out. You can sign in on it again at any time."
       }
     }
+  },
+  "linkedAccounts": {
+    "title": "Linked accounts",
+    "subtitle": "External accounts you can sign in with",
+    "providerName": "GitHub",
+    "loading": "Loading linked accounts",
+    "loadFailed": "Couldn’t load linked accounts",
+    "linkFailed": "Couldn’t link the account",
+    "actionFailed": "The action failed",
+    "linkedAs": "@{login}",
+    "linkedAt": "linked {date}",
+    "notLinked": "Not linked",
+    "link": "Link account",
+    "unlink": "Unlink",
+    "unlinkLabel": "Unlink GitHub account @{login}",
+    "confirmLink": {
+      "title": "Link GitHub account @{login}?",
+      "titleUnknown": "Link this GitHub account?",
+      "body": "You will be able to sign in with it. The account stays linked until you unlink it here.",
+      "submit": "Link account"
+    },
+    "confirmUnlink": {
+      "title": "Unlink the GitHub account?",
+      "body": "You can link it again at any time. As long as email sign-in works on this server, you can also sign in with a link sent to your address — even without a password.",
+      "submit": "Unlink"
+    },
+    "errors": {
+      "unavailable": "Signing in with GitHub isn’t available on this server right now.",
+      "stateInvalid": "The linking was interrupted or has expired. Start it again.",
+      "upstream": "GitHub didn’t answer or refused the request. Try again in a moment.",
+      "noVerifiedEmail": "Your GitHub account’s primary email isn’t verified. Verify it in the GitHub settings, then try again.",
+      "accountTaken": "This GitHub account is already linked to another user.",
+      "tooMany": "Too many attempts. Try again a little later.",
+      "deactivated": "This account is deactivated.",
+      "noDeliverableEmail": "GitHub didn’t provide a verified email address that can receive mail. Make one of your verified addresses visible or add one in the GitHub settings, then try again.",
+      "cancelled": "GitHub linking was cancelled.",
+      "emailUnverified": "An account with this email already exists, but the address isn’t confirmed. Sign in with an email link first, then link GitHub.",
+      "unlinked": "This GitHub account was unlinked. Link it again explicitly if you want to use it."
+    }
   }
 }

@@ -22,6 +22,14 @@ export class MailService implements OnApplicationShutdown {
     return this.transport.name !== 'disabled';
   }
 
+  /**
+   * True only when a letter really reaches a mailbox (resend, smtp). The `log` transport of
+   * development and tests is "enabled" but delivers nothing, so nobody can sign in through it.
+   */
+  get delivers(): boolean {
+    return this.transport.name !== 'disabled' && this.transport.name !== 'log';
+  }
+
   /** Sends one letter. Resolves true when the transport accepted it; never throws. */
   async send(kind: string, message: MailMessage): Promise<boolean> {
     const started = Date.now();

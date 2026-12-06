@@ -34,4 +34,13 @@ describe('MailService', () => {
   it('is disabled with the disabled transport', () => {
     expect(new MailService(new DisabledMailTransport()).enabled).toBe(false);
   });
+
+  it('delivers only through a real transport, never through log or disabled', () => {
+    const named = (name: MailTransport['name']): MailTransport => ({ name, send: vi.fn() });
+    expect(new MailService(named('resend')).delivers).toBe(true);
+    expect(new MailService(named('smtp')).delivers).toBe(true);
+    expect(new MailService(named('log')).delivers).toBe(false);
+    expect(new MailService(named('log')).enabled).toBe(true);
+    expect(new MailService(new DisabledMailTransport()).delivers).toBe(false);
+  });
 });
