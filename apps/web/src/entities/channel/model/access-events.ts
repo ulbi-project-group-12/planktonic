@@ -3,18 +3,18 @@ import { useEffect } from 'react';
 import {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
+  CHANNEL_UPDATED_EVENT,
   ChannelChangedEvent,
   ChannelRemovedEvent,
+  ChannelUpdatedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
 } from '@app/contracts';
 import { useStore } from 'zustand';
 import {
   type AppSocket,
-  getChannelGetByIdQueryKey,
   getChannelListDirectMessagesQueryKey,
   getChannelListGroupConversationsQueryKey,
-  getChannelListMembersQueryKey,
   getSocket,
   registerCatchUp,
   runCatchUp,
@@ -24,10 +24,32 @@ import {
 const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
+const CHANNEL_MEMBERS_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/members$/;
 
 function firstKey(query: { queryKey: readonly unknown[] }): string {
   const [first] = query.queryKey;
   return typeof first === 'string' ? first : '';
+}
+
+/**
+ * Cancels, then invalidates, the queries of one channel whose key `pattern` matches: the workspace
+ * as sent, the channel uuid case-insensitively. A page opened with an upper-case uuid in its url
+ * caches its detail under that spelling, while the server sends ids in lower case. The explicit
+ * cancel keeps a request that read before the change from overwriting the fresh data.
+ */
+async function refetchChannelQueries(
+  queryClient: QueryClient,
+  pattern: RegExp,
+  workspaceSlug: string,
+  channelId: string,
+): Promise<void> {
+  const id = channelId.toLowerCase();
+  const predicate = (query: Query) => {
+    const match = pattern.exec(firstKey(query));
+    return match?.[1] === workspaceSlug && match[2]?.toLowerCase() === id;
+  };
+  await queryClient.cancelQueries({ predicate });
+  await queryClient.invalidateQueries({ predicate });
 }
 
 /**
@@ -69,61 +91,6 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
 }
 
 /**
- * A channel detail query of a conversation, a DM or a group (UL-182): its membership, and for a DM
- * its peer, decide whether the page shows the composer. A loaded detail says so by its `type`. A
- * first load still in flight has no data yet, so it counts as a conversation when the workspace's
- * cached DM or group list names that channel (the sidebar loads both lists).
- */
-function isConversationDetail(
-  queryClient: QueryClient,
-  query: { queryKey: readonly unknown[]; state: { data: unknown } },
-): boolean {
-  const match = CHANNEL_DETAIL_KEY.exec(firstKey(query));
-  if (!match) return false;
-  const [, slug = '', channelId = ''] = match;
-  const { data } = query.state;
-  if (data !== undefined) {
-    return (
-      typeof data === 'object' &&
-      data !== null &&
-      'type' in data &&
-      (data.type === 'DM' || data.type === 'GROUP')
-    );
-  }
-  const id = channelId.toLowerCase();
-  const names = (list: unknown) =>
-    Array.isArray(list) &&
-    list.some(
-      (entry: unknown) =>
-        typeof entry === 'object' &&
-        entry !== null &&
-        'channelId' in entry &&
-        typeof entry.channelId === 'string' &&
-        entry.channelId.toLowerCase() === id,
-    );
-  return (
-    names(queryClient.getQueryData(getChannelListDirectMessagesQueryKey(slug))) ||
-    names(queryClient.getQueryData(getChannelListGroupConversationsQueryKey(slug)))
-  );
-}
-
-/**
- * A channel detail whose first load is still in flight: no data yet, so its type is unknown.
- * It may be a DM or a group opened before the sidebar's lists arrived, whose answer was read before a
- * disconnect and a missed `direct-messages:changed`.
- */
-function isFirstDetailLoadInFlight(query: {
-  queryKey: readonly unknown[];
-  state: { data: unknown; fetchStatus: string };
-}): boolean {
-  return (
-    CHANNEL_DETAIL_KEY.test(firstKey(query)) &&
-    query.state.data === undefined &&
-    query.state.fetchStatus === 'fetching'
-  );
-}
-
-/**
  * `direct-messages:changed` (UL-181): a DM of this workspace was created, or its peer left the
  * workspace or came back. The workspace's DM list refetches, and so does that DM, whose peer
  * decides whether an open page shows the composer or the read-only notice. A request already in
@@ -146,7 +113,7 @@ export function applyDirectMessagesChanged(
   return Promise.all([
     refetch(getChannelListDirectMessagesQueryKey(workspaceSlug)),
     refetch(getChannelListGroupConversationsQueryKey(workspaceSlug)),
-    refetch(getChannelGetByIdQueryKey(workspaceSlug, channelId)),
+    refetchChannelQueries(queryClient, CHANNEL_DETAIL_KEY, workspaceSlug, channelId),
   ]).then(() => undefined);
 }
 
@@ -163,21 +130,65 @@ export function applyChannelChanged(queryClient: QueryClient, payload: unknown):
     return Promise.resolve();
   }
   const { workspaceSlug, channelId } = parsed.data;
-  const refetch = async (queryKey: readonly unknown[]) => {
-    await queryClient.cancelQueries({ queryKey });
-    await queryClient.invalidateQueries({ queryKey });
-  };
   return Promise.all([
-    refetch(getChannelGetByIdQueryKey(workspaceSlug, channelId)),
-    refetch(getChannelListMembersQueryKey(workspaceSlug, channelId)),
+    refetchChannelQueries(queryClient, CHANNEL_DETAIL_KEY, workspaceSlug, channelId),
+    refetchChannelQueries(queryClient, CHANNEL_MEMBERS_KEY, workspaceSlug, channelId),
   ]).then(() => undefined);
 }
 
 /**
- * Refetches the channel lists after a connect. After a disconnect project channel lists and
- * conversation details join them, because their change events may have been missed. The promise
- * settles when TanStack Query has finished the refetches the invalidation started, so the
- * connection's `syncing` state covers the whole catch-up.
+ * `channel:updated` (UL-465): a channel was renamed, described or archived by a committed
+ * `PATCH`. The channel refetches — its header, archive badge and `canManageChannel` follow — and
+ * so do the workspace's project channel lists, so the sidebar shows the new name or the archive
+ * mark. A request already in flight may have read before the change committed, so it is cancelled
+ * and sent again.
+ */
+export function applyChannelUpdated(queryClient: QueryClient, payload: unknown): Promise<void> {
+  const parsed = ChannelUpdatedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('channel:updated: ignored an invalid payload', parsed.error);
+    return Promise.resolve();
+  }
+  const { workspaceSlug, channelId } = parsed.data;
+  // WorkspaceSlug is lowercase alphanumeric and dashes: safe in a regexp.
+  const channelListKey = new RegExp(`^/api/workspaces/${workspaceSlug}/projects/[^/]+/channels$`);
+  return Promise.all([
+    refetchChannelQueries(queryClient, CHANNEL_DETAIL_KEY, workspaceSlug, channelId),
+    queryClient
+      .cancelQueries({ predicate: (query) => channelListKey.test(firstKey(query)) })
+      .then(() =>
+        queryClient.invalidateQueries({
+          predicate: (query) => channelListKey.test(firstKey(query)),
+        }),
+      ),
+  ]).then(() => undefined);
+}
+
+/**
+ * Refetches the detail of one channel wherever it is cached (UL-465): a 403
+ * `message.send_forbidden` says the channel changed under the open page — archived, or the
+ * caller's write right went away — so the composer and controls follow the fresh detail without
+ * waiting for an event. The channel id alone matches: the page that sent holds the only mounted
+ * detail of its channel, whichever workspace the slug names.
+ */
+export function invalidateChannelDetail(
+  queryClient: QueryClient,
+  channelId: string,
+): Promise<void> {
+  const id = channelId.toLowerCase();
+  return queryClient.invalidateQueries({
+    predicate: (query) => {
+      const match = CHANNEL_DETAIL_KEY.exec(firstKey(query));
+      return match?.[2]?.toLowerCase() === id;
+    },
+  });
+}
+
+/**
+ * Refetches the channel lists after a connect. After a disconnect project channel lists and every
+ * channel detail join them, because their change events may have been missed. The promise settles
+ * when TanStack Query has finished the refetches the invalidation started, so the connection's
+ * `syncing` state covers the whole catch-up.
  */
 function invalidateChannelAccessQueries(
   queryClient: QueryClient,
@@ -190,23 +201,17 @@ function invalidateChannelAccessQueries(
       .invalidateQueries({ predicate: (query) => isListKey(firstKey(query)) })
       .then(() => undefined);
   }
-  // Decided now, while the cached DM and group lists still name the conversations whose first
-  // load is in flight. Such a load may have read the conversation before the disconnect and a
-  // missed `direct-messages:changed` or `channel:removed`. A refetch would reuse an in-flight
-  // fetch that has no data yet (TanStack cancels only a fetch that has), so these are cancelled
-  // first, then fetched again. A first load that started before the lists were cached cannot be
-  // told apart from a channel's, so every channel detail still in its first load is re-run too,
-  // whatever its type. That is the trade-off: usually none or one such query is pending, and
-  // repeating a request that has not answered yet costs one GET. Loaded details of project
-  // channels (PUBLIC, PRIVATE) are left alone.
-  const conversations = queryClient.getQueryCache().findAll({
-    predicate: (query) =>
-      isConversationDetail(queryClient, query) || isFirstDetailLoadInFlight(query),
-  });
-  const isConversation = (query: object) => conversations.some((detail) => detail === query);
-  // The lists are cancelled too: a first list load that read before a missed event would
-  // otherwise absorb the refetch and land its stale answer (TanStack cancels only on data).
-  const isStale = (query: Query) => isListKey(firstKey(query)) || isConversation(query);
+  // A missed event may have touched any channel: `channel:removed` took access away,
+  // `channel:updated` renamed or archived one (UL-465), `direct-messages:changed` swapped a peer.
+  // Every channel list and every channel detail is therefore cancelled (an in-flight load may
+  // have read before the change committed, and TanStack cancels only a fetch that has no data yet)
+  // and invalidated. Only mounted queries — the open channel and the sidebar's lists — actually
+  // fetch now; cached details of closed channels are just marked stale and refetch when they
+  // open, so there is no mass refetch of every channel the user ever visited.
+  const isStale = (query: Query) => {
+    const key = firstKey(query);
+    return isListKey(key) || CHANNEL_DETAIL_KEY.test(key);
+  };
   return queryClient
     .cancelQueries({ predicate: isStale })
     .then(() => queryClient.invalidateQueries({ predicate: isStale }))
@@ -214,10 +219,10 @@ function invalidateChannelAccessQueries(
 }
 
 /**
- * Listens to `channel:removed`, `direct-messages:changed` and `channel:changed`. An event sent
- * while the socket was down is lost (at most once), so the first `connect` after a `disconnect`
- * catches up the channel lists, the DM and group details and any channel detail whose first load
- * is still in flight as well. The connection transport runs that catch-up and owns the `syncing`
+ * Listens to `channel:removed`, `direct-messages:changed`, `channel:changed` and
+ * `channel:updated`. An event sent while the socket was down is lost (at most once), so the first
+ * `connect` after a `disconnect` catches up the channel lists and every channel detail whose data
+ * may predate a missed event. The connection transport runs that catch-up and owns the `syncing`
  * state; an open channel the user lost refetches on its own when its feed reconnects.
  *
  * An event that arrives while a catch-up runs cancels the catch-up's in-flight refetch of the
@@ -252,6 +257,7 @@ export function subscribeToChannelAccess(
   const onRemoved = handle(applyChannelRemoved);
   const onDirectMessagesChanged = handle(applyDirectMessagesChanged);
   const onChannelChanged = handle(applyChannelChanged);
+  const onChannelUpdated = handle(applyChannelUpdated);
   const onDisconnect = () => {
     missedEvents = true;
   };
@@ -266,6 +272,7 @@ export function subscribeToChannelAccess(
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
   socket.on(CHANNEL_CHANGED_EVENT, onChannelChanged);
+  socket.on(CHANNEL_UPDATED_EVENT, onChannelUpdated);
   socket.on('disconnect', onDisconnect);
   if (socket.connected) void runCatchUp(catchUpTask);
 
@@ -274,6 +281,7 @@ export function subscribeToChannelAccess(
     socket.off(CHANNEL_REMOVED_EVENT, onRemoved);
     socket.off(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
     socket.off(CHANNEL_CHANGED_EVENT, onChannelChanged);
+    socket.off(CHANNEL_UPDATED_EVENT, onChannelUpdated);
     socket.off('disconnect', onDisconnect);
   };
 }

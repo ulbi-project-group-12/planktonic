@@ -104,6 +104,7 @@ export const MESSAGE_NEW_EVENT = 'message:new';
 export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
+export const CHANNEL_UPDATED_EVENT = 'channel:updated';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -165,6 +166,21 @@ export const ChannelChangedEvent = z.object({
 export type ChannelChangedEvent = z.infer<typeof ChannelChangedEvent>;
 
 /**
+ * `channel:updated`: a channel's name, description or archive state changed (UL-465: a
+ * `PATCH …/channels/:channelId` committed). Sent through `publishToChannel` after the commit, so
+ * it reaches the live sessions of everyone who may read the channel at that moment (ADR-0006) —
+ * unlike `channel:changed`, which goes to the one user whose role changed. The client refetches
+ * that channel and the workspace's channel lists, so the header, the sidebar and the composer
+ * (disabled once archived) follow without a reload. At most once and only a UI hint.
+ */
+export const ChannelUpdatedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  channelId: z.uuid(),
+});
+
+export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -173,6 +189,7 @@ export interface ServerToClientEvents {
   [CHANNEL_REMOVED_EVENT]: (event: ChannelRemovedEvent) => void;
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
+  [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

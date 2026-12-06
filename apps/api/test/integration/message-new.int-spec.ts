@@ -20,8 +20,10 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
+  CHANNEL_UPDATED_EVENT,
   ChannelChangedEvent,
   ChannelRemovedEvent,
+  ChannelUpdatedEvent,
   ChannelDetailsResponseSchema,
   ChannelResponseSchema,
   CreateInviteResponseSchema,
@@ -562,6 +564,43 @@ describe('message:new after commit, across instances', () => {
     );
     expect(promoted.status).toBe(204);
     expect(await changed).toEqual({ workspaceSlug: workspace.slug, channelId: channel.id });
+  });
+
+  it('tells a reader on the other instance that the channel was renamed and archived (UL-465)', async () => {
+    const team = await teamWithProject();
+    const channel = await createChannelOverHttp(team.workspace.slug, team.project.key, {
+      name: 'General',
+    });
+    const memberSocket = await stand.connect(apps[1]!, 'member', { as: team.member.id });
+    const updated = waitForEvent(memberSocket, CHANNEL_UPDATED_EVENT, {
+      parse: ChannelUpdatedEvent.parse,
+    });
+
+    const renamed = await request(
+      DEFAULT_AUTHOR_ID,
+      `/workspaces/${team.workspace.slug}/channels/${channel.id}`,
+      { method: 'PATCH', body: { name: 'Renamed' } },
+    );
+    expect(renamed.status).toBe(200);
+    expect(await updated).toEqual({
+      workspaceSlug: team.workspace.slug,
+      channelId: channel.id,
+    });
+
+    const archivedNotice = waitForEvent(memberSocket, CHANNEL_UPDATED_EVENT, {
+      parse: ChannelUpdatedEvent.parse,
+    });
+    const archived = await request(
+      DEFAULT_AUTHOR_ID,
+      `/workspaces/${team.workspace.slug}/channels/${channel.id}`,
+      { method: 'PATCH', body: { archived: true } },
+    );
+    expect(archived.status).toBe(200);
+    // An archived channel keeps its readers: the member still gets the event.
+    expect(await archivedNotice).toEqual({
+      workspaceSlug: team.workspace.slug,
+      channelId: channel.id,
+    });
   });
 
   it('tells a member who leaves a private channel and stops delivering its messages', async () => {

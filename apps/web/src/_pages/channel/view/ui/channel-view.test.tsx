@@ -6,7 +6,11 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { createApiHandlers } from '@/shared/api-mocks';
-import { CHANNEL_REMOVED_EVENT, DIRECT_MESSAGES_CHANGED_EVENT } from '@app/contracts';
+import {
+  CHANNEL_REMOVED_EVENT,
+  CHANNEL_UPDATED_EVENT,
+  DIRECT_MESSAGES_CHANGED_EVENT,
+} from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import {
   type AppSocket,
@@ -2303,6 +2307,83 @@ describe('ChannelView', () => {
 
     expect(await screen.findByText('Archived')).toBeInTheDocument();
     expect(screen.getByLabelText('Message')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it('follows a rename and an archive announced by channel:updated (UL-465)', async () => {
+    const channel = await postChannel({ name: 'live-update' });
+    let patched = false;
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/channels/${channel.id}`, () =>
+        HttpResponse.json({
+          id: channel.id,
+          name: patched ? 'renamed-live' : 'live-update',
+          description: patched ? 'New description' : '',
+          type: 'PUBLIC',
+          archivedAt: patched ? '2026-12-05T12:00:00.000Z' : null,
+          canManageChannel: false,
+        }),
+      ),
+    );
+    const listeners = new Map<string, (payload?: unknown) => void>();
+    const socket = {
+      on: (event: string, listener: (payload?: unknown) => void) => listeners.set(event, listener),
+      off: (event: string) => listeners.delete(event),
+    } as unknown as Pick<AppSocket, 'on' | 'off'>;
+    const { queryClient } = renderWithApi(view(channel.id));
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+    try {
+      expect(await screen.findByRole('heading', { name: 'live-update' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Message')).toBeEnabled();
+
+      // The channel was renamed, described and archived elsewhere: announced after the commit.
+      patched = true;
+      act(() => {
+        listeners.get(CHANNEL_UPDATED_EVENT)?.({ workspaceSlug: SLUG, channelId: channel.id });
+      });
+
+      expect(await screen.findByRole('heading', { name: 'renamed-live' })).toBeInTheDocument();
+      expect(await screen.findByText('New description')).toBeInTheDocument();
+      expect(await screen.findByText('Archived')).toBeInTheDocument();
+      expect(screen.getByLabelText('Message')).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('refetches the channel on 403 message.send_forbidden and disables the composer (UL-465)', async () => {
+    const channel = await postChannel({ name: 'send-forbidden' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json(
+          { statusCode: 403, code: 'message.send_forbidden', message: 'Forbidden' },
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+
+    const input = await screen.findByLabelText('Message');
+    expect(input).toBeEnabled();
+    await user.type(input, 'Too late');
+    // The channel was archived between the page load and this send — its channel:updated never
+    // arrived — so the api answers 403.
+    await fetch(`http://api.example.invalid/api/workspaces/${SLUG}/channels/${channel.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ archived: true }),
+    });
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    // The send is marked failed, and the refetched detail turns the composer off.
+    const list = await screen.findByRole('log', { name: 'Channel messages' });
+    await within(list).findByText('Too late');
+    await waitFor(() => {
+      expect(input).toBeDisabled();
+    });
+    expect(await screen.findByText('Archived')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 

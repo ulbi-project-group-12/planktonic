@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
+  CHANNEL_UPDATED_EVENT,
   DIRECT_MESSAGES_CHANGED_EVENT,
 } from '@app/contracts';
 import {
@@ -18,7 +19,9 @@ import {
 import {
   applyChannelChanged,
   applyChannelRemoved,
+  applyChannelUpdated,
   applyDirectMessagesChanged,
+  invalidateChannelDetail,
   subscribeToChannelAccess,
 } from './access-events';
 
@@ -186,6 +189,78 @@ describe('subscribeToChannelAccess', () => {
     expect(socket.off).toHaveBeenCalledWith(CHANNEL_CHANGED_EVENT, expect.any(Function));
   });
 
+  it('refetches that channel and its workspace channel lists on channel:updated (UL-465)', async () => {
+    const { socket, emit } = fakeSocket();
+    const { queryClient, keys } = seeded();
+    const otherList = getChannelListQueryKey('other-team', 'WEB');
+    const otherDetail = getChannelGetByIdQueryKey('other-team', LOST);
+    queryClient.setQueryData(otherList, { cached: true });
+    queryClient.setQueryData(otherDetail, { cached: true });
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit(CHANNEL_UPDATED_EVENT, { workspaceSlug: 'team', channelId: LOST });
+
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(keys.lostDetail)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(true);
+    });
+    // The roster and the feed stay: a rename or an archive changes neither.
+    expect(queryClient.getQueryState(keys.lostMembers)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.lostFeed)?.isInvalidated).toBe(false);
+    // Other workspaces and other channels keep their cache.
+    expect(queryClient.getQueryState(otherList)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(otherDetail)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.keptDetail)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.directMessages)?.isInvalidated).toBe(false);
+    unsubscribe();
+    expect(socket.off).toHaveBeenCalledWith(CHANNEL_UPDATED_EVENT, expect.any(Function));
+  });
+
+  it('refreshes a channel cached under an upper-case uuid from a lower-case event (UL-465)', async () => {
+    const { queryClient } = seeded();
+    // A page opened with an upper-case uuid in its url caches its detail and roster under it.
+    const upperDetail = getChannelGetByIdQueryKey('team', KEPT.toUpperCase());
+    const upperMembers = getChannelListMembersQueryKey('team', KEPT.toUpperCase());
+    const otherWorkspace = getChannelGetByIdQueryKey('other-team', KEPT.toUpperCase());
+    for (const key of [upperDetail, upperMembers, otherWorkspace]) {
+      queryClient.setQueryData(key, { cached: true });
+    }
+
+    await applyChannelUpdated(queryClient, { workspaceSlug: 'team', channelId: KEPT });
+    expect(queryClient.getQueryState(upperDetail)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(upperMembers)?.isInvalidated).toBe(false);
+
+    await applyChannelChanged(queryClient, { workspaceSlug: 'team', channelId: KEPT });
+    expect(queryClient.getQueryState(upperMembers)?.isInvalidated).toBe(true);
+    // The workspace still has to match.
+    expect(queryClient.getQueryState(otherWorkspace)?.isInvalidated).toBe(false);
+  });
+
+  it('ignores an invalid channel:updated payload', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { queryClient, keys } = seeded();
+
+    await applyChannelUpdated(queryClient, { channelId: LOST });
+
+    expect(queryClient.getQueryState(keys.lostDetail)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(false);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it('invalidates a channel detail by its id, whichever workspace cached it', async () => {
+    const { queryClient, keys } = seeded();
+    const otherDetail = getChannelGetByIdQueryKey('other-team', LOST);
+    queryClient.setQueryData(otherDetail, { cached: true });
+
+    await invalidateChannelDetail(queryClient, LOST.toUpperCase());
+
+    expect(queryClient.getQueryState(keys.lostDetail)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherDetail)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(keys.keptDetail)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(false);
+  });
+
   it('ignores an invalid channel:changed payload', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { queryClient, keys } = seeded();
@@ -208,7 +283,7 @@ describe('subscribeToChannelAccess', () => {
     warn.mockRestore();
   });
 
-  it('refetches a cached DM and group, but not other channels, on a reconnect', async () => {
+  it('refetches a cached DM, group and project channel details on a reconnect', async () => {
     const { socket, emit } = fakeSocket();
     const { queryClient, keys } = seeded();
     const dm = getChannelGetByIdQueryKey('team', DM);
@@ -221,6 +296,7 @@ describe('subscribeToChannelAccess', () => {
     await runRegisteredCatchUp();
     expect(queryClient.getQueryState(dm)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(group)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.keptDetail)?.isInvalidated).toBe(false);
 
     emit('disconnect');
     await runRegisteredCatchUp();
@@ -228,7 +304,9 @@ describe('subscribeToChannelAccess', () => {
       expect(queryClient.getQueryState(dm)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(group)?.isInvalidated).toBe(true);
     });
-    expect(queryClient.getQueryState(keys.keptDetail)?.isInvalidated).toBe(false);
+    // A missed channel:updated may have renamed or archived any channel (UL-465), so its detail
+    // is stale too — only mounted queries fetch now; this one is refetched when opened again.
+    expect(queryClient.getQueryState(keys.keptDetail)?.isInvalidated).toBe(true);
     unsubscribe();
   });
 
@@ -259,7 +337,7 @@ describe('subscribeToChannelAccess', () => {
       { channelId: DM.toUpperCase(), peer: { userId: KEPT, name: 'Мария', active: true } },
     ]);
     const pending = observeDetail(queryClient, dm);
-    // A loaded public channel: nothing about it can have been missed.
+    // A mounted public channel detail refetches too: a missed channel:updated may concern it.
     const loaded = observeDetail(queryClient, getChannelGetByIdQueryKey('team', KEPT), {
       id: KEPT,
       type: 'PUBLIC',
@@ -273,6 +351,7 @@ describe('subscribeToChannelAccess', () => {
     const catchUp = runRegisteredCatchUp();
     await vi.waitFor(() => {
       expect(pending.answers).toHaveLength(2);
+      expect(loaded.answers).toHaveLength(1);
     });
     // The fresh answer lands first, then the stale one: the cancelled load must not overwrite it.
     pending.answers[1]!({ active: false });
@@ -282,7 +361,9 @@ describe('subscribeToChannelAccess', () => {
     pending.answers[0]!({ active: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(queryClient.getQueryData(dm)).toEqual({ active: false });
-    expect(loaded.answers).toHaveLength(0);
+    // The catch-up settles only when every refetch it started has answered (UL-186) — the
+    // mounted public detail's fetch resolves like the page's own would.
+    loaded.answers[0]!({ id: KEPT, type: 'PUBLIC' });
     await catchUp;
 
     unsubscribe();
@@ -315,11 +396,12 @@ describe('subscribeToChannelAccess', () => {
     pending.answers[0]!({ type: 'DM', active: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(queryClient.getQueryData(dm)).toEqual({ type: 'DM', active: false });
-    // A loaded public channel detail is not refetched.
-    expect(loaded.answers).toHaveLength(0);
+    // A mounted public channel detail refetches as well: a missed channel:updated may concern it.
+    expect(loaded.answers).toHaveLength(1);
     expect(queryClient.getQueryState(getChannelGetByIdQueryKey('team', KEPT))?.isInvalidated).toBe(
-      false,
+      true,
     );
+    loaded.answers[0]!({ id: KEPT, type: 'PUBLIC' });
     await catchUp;
 
     unsubscribe();
