@@ -5,10 +5,14 @@ import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { useForm, type FieldError } from 'react-hook-form';
 import { TASK_DESCRIPTION_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from '@app/contracts';
-import { useCreateTask } from '@/entities/task';
+import {
+  taskFormSchema,
+  type TaskFormValues,
+  type TaskValidationKey,
+  useCreateTask,
+} from '@/entities/task';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input, Modal, Textarea } from '@/shared/ui';
-import { taskFormSchema, type TaskFormValues, type TaskValidationKey } from '../model/form-schema';
 
 interface CreateTaskDialogProps {
   workspaceSlug: string;

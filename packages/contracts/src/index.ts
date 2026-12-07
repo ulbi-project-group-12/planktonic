@@ -85,6 +85,8 @@ export {
   TaskKeyParamsSchema,
   type TaskResponse,
   TaskResponseSchema,
+  type TaskSourceMessage,
+  TaskSourceMessageSchema,
   type TaskStatus,
   TaskStatusSchema,
   TaskTitleSchema,

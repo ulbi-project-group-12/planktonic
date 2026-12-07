@@ -20,6 +20,8 @@ export type ChannelGetById200 = {
    */
   archivedAt: string | null;
   canManageChannel: boolean;
+  /** @nullable */
+  projectKey: string | null;
   directMessagePeer?: ChannelGetById200DirectMessagePeer;
   groupParticipants?: ChannelGetById200GroupParticipantsItem[];
 };

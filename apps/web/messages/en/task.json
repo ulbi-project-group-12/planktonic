@@ -56,5 +56,24 @@
     "inProgress": "In progress",
     "review": "Review",
     "done": "Done"
+  },
+  "fromMessage": {
+    "action": "Create task",
+    "title": "Task from message",
+    "project": "Project",
+    "projectPlaceholder": "Select a project",
+    "projectRequired": "Select a project for the task",
+    "noProjects": "There is no project in this workspace where you can create tasks.",
+    "loadingProjects": "Loading projects",
+    "failed": "Couldn’t create the task",
+    "created": "Task {key} created",
+    "openTask": "Open",
+    "projectsFailed": "Couldn’t load projects"
+  },
+  "source": {
+    "title": "Source message",
+    "open": "Open in channel",
+    "deleted": "The message was deleted.",
+    "noAccess": "You can’t read the channel of this message."
   }
 }

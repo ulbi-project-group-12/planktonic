@@ -21,6 +21,9 @@ model Message {
   editedAt    DateTime? @map("edited_at") @db.Timestamptz(3)
   version     Int       @default(1)
 
+  /// Tasks created from this message (UL-283).
+  sourceTasks   Task[]      @relation("TaskSourceMessage")
+
   // Also the index for reading a channel in `seq` order.
   @@unique([channelId, seq])
   // A retry with the same key hits this index and gets the stored message back (UL-126, ADR-0003).

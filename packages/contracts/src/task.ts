@@ -27,10 +27,15 @@ export const TaskDescriptionSchema = z
     params: { code: 'validation.null_character' },
   });
 
-/** Body of `POST /workspaces/:slug/projects/:key/tasks`. */
+/**
+ * Body of `POST /workspaces/:slug/projects/:key/tasks`. `sourceMessageId` links the task to the
+ * message it was created from (UL-283): the creator must be able to read that message's channel,
+ * and the server — not the client — decides what the link means.
+ */
 export const CreateTaskRequestSchema = z.object({
   title: TaskTitleSchema,
   description: TaskDescriptionSchema.default(''),
+  sourceMessageId: z.uuidv7().optional(),
 });
 
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
@@ -46,6 +51,28 @@ export type TaskStatus = z.infer<typeof TaskStatusSchema>;
  */
 export const TASK_KEY_PATTERN = /^[A-Z][A-Z0-9]{1,9}-[1-9]\d*$/;
 
+/**
+ * The source discussion of a task created from a message (UL-283), as the requesting user may
+ * see it. `authorName` and `preview` are `null` when the message is soft-deleted or the user's
+ * access to its channel ended after the task was created: the link target stays, the text does
+ * not leak. `deleted` tells the card which of the two placeholders to show.
+ */
+export const TaskSourceMessageSchema = z.object({
+  messageId: z.uuidv7(),
+  channelId: z.uuidv7(),
+  authorName: z.string().nullable(),
+  preview: z.string().nullable(),
+  deleted: z.boolean(),
+  /**
+   * Whether the requesting user may read the source channel right now. The card offers the
+   * channel link only when this is true: a deleted message still sits in a readable channel,
+   * but without access the link would land on a dead end.
+   */
+  channelReadable: z.boolean(),
+});
+
+export type TaskSourceMessage = z.infer<typeof TaskSourceMessageSchema>;
+
 export const TaskResponseSchema = z.object({
   id: z.uuidv7(),
   key: z.string().regex(TASK_KEY_PATTERN),
@@ -56,6 +83,11 @@ export const TaskResponseSchema = z.object({
   author: z.object({ id: z.uuid(), name: z.string() }),
   version: z.number().int().positive(),
   createdAt: z.iso.datetime(),
+  /**
+   * Resolved per requesting user, so only the single-task route fills it (`Task_getByKey`);
+   * the list leaves it out rather than pay one channel access check per row.
+   */
+  sourceMessage: TaskSourceMessageSchema.nullable().optional(),
 });
 
 export type TaskResponse = z.infer<typeof TaskResponseSchema>;

@@ -123,6 +123,12 @@ export type ListGroupConversationsResponse = z.infer<typeof ListGroupConversatio
 
 export const ChannelDetailsResponseSchema = ChannelResponseSchema.extend({
   canManageChannel: z.boolean(),
+  /**
+   * The key of the project this channel belongs to (UL-283), `null` for `DM` and `GROUP`, which
+   * live in the workspace outside any project. Lets the client prefill the project when a
+   * channel discussion turns into a task.
+   */
+  projectKey: z.string().nullable(),
   directMessagePeer: DirectMessagePeerSchema.optional(),
   /** For a `GROUP` (UL-182): the participants other than the caller, as the group list names them. */
   groupParticipants: z.array(DirectMessagePeerSchema).optional(),

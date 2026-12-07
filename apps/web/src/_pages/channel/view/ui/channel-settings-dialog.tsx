@@ -122,7 +122,6 @@ export function ChannelSettingsDialog({
       <Button
         type="button"
         variant="secondary"
-        size="s"
         onClick={() => {
           setIsOpen(true);
         }}

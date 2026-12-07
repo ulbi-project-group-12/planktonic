@@ -25,6 +25,21 @@ export function useTask(slug: string, key: string, taskKey: string) {
  * A created task joins the project list through invalidation (the create-channel convention):
  * the next fetch returns it in its server position.
  */
+/**
+ * Create a task in a project chosen at submit time (UL-283): unlike `useCreateTask`, the project
+ * is not fixed when the hook is created — the mutation variables carry it, and exactly that
+ * project's list is invalidated.
+ */
+export function useCreateTaskInProject(slug: string) {
+  const queryClient = useQueryClient();
+  return useTaskCreate({
+    mutation: {
+      onSuccess: (_task, variables) =>
+        queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, variables.key) }),
+    },
+  });
+}
+
 export function useCreateTask(slug: string, key: string) {
   const queryClient = useQueryClient();
   return useTaskCreate({
