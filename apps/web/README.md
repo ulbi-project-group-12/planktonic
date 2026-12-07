@@ -427,20 +427,26 @@ To see it: sign in and watch the header. DevTools → Network → Offline turns 
 (within the ping timeout if the socket was idle), then `offline` when the first retry fails; back
 online it returns to `connected`. Signing out closes the WebSocket.
 
-The open channel feed subscribes to `message:new` in `_pages/channel/view/model/messages.ts`
-(UL-185). The listener is the only one on that page and is removed on unmount; it validates the
-payload, ignores other channels, merges the message into the TanStack Query newest-page cache and
-deduplicates by `id` and author + `clientMsgId`. A skipped `seq` invalidates the page so a
-lost live event does not leave a hole until reload. The newest page is also read again whenever
-the feed opens (a cached page misses what arrived while the channel was closed, even within
-`staleTime`; a first load in flight is joined, not repeated) and on every `connect` while it is
-open (the first one covers a message saved before the socket joined its rooms, a later one the
-events lost while offline). A refetched page is merged with `resetFeed`, so a live message that
-arrived during the request is kept. Live delivery is at most once, and a dropped event that was
-the channel's last one leaves no `seq` gap to notice, so an open feed also refetches whenever its
-tab becomes visible or focused (`refetchOnWindowFocus: 'always'`, even within `staleTime`) and
-every 60 s while visible (`FEED_RECOVERY_INTERVAL_MS`; a hidden tab does not poll; ADR-0006
-amendment). The seq-based catch-up is UL-186.
+The open channel feed subscribes to `message:new`, `message:updated` and `message:deleted` in
+`_pages/channel/view/model/messages.ts` (UL-185, UL-460). The listener is the only one on that
+page and is removed on unmount; every payload is validated, events for other channels are ignored,
+and the matching cached row is replaced in place so order, `hasMore` and scroll position stay.
+`message:new` merges into the newest page and deduplicates by `id` and author + `clientMsgId`; a
+skipped `seq` invalidates the page so a lost live event does not leave a hole until reload. Edits
+and deletes carry the full server `MessageResponse` and update the cached row by `id` without a
+refetch; a tombstone is final and cannot be replaced by a live copy (`isStaleCopy`).
+
+The newest page is also read again whenever the feed opens (a cached page misses what arrived
+while the channel was closed, even within `staleTime`; a first load in flight is joined, not
+repeated) and on every `connect` while it is open (the first one covers a message saved before the
+socket joined its rooms, a later one the events lost while offline). A refetched page is merged
+with `resetFeed`, so a live message that arrived during the request is kept; the same merge keeps
+edits and deletes that were applied while the page was in flight. Live delivery is at most once,
+and a dropped event that was the channel's last one leaves no `seq` gap to notice, so an open feed
+also refetches whenever its tab becomes visible or focused (`refetchOnWindowFocus: 'always'`, even
+within `staleTime`) and every 60 s while visible (`FEED_RECOVERY_INTERVAL_MS`; a hidden tab does
+not poll; ADR-0006 amendment). The seq-based catch-up is UL-186; because edits and deletes do not
+change `seq`, the reconnect invalidation of active pages is what picks them up (UL-460).
 
 The sender's own `POST` 201 goes into the same cache by the same rule, so it shows at once and
 reads nothing more unless its `seq` sits above a gap (then the page is refetched). The feed follows

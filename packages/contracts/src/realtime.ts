@@ -101,6 +101,8 @@ export type ConnectionState = (typeof CONNECTION_STATES)[number];
 
 /** Socket event names the server emits (STACK §3.4). One place, so api and web never drift. */
 export const MESSAGE_NEW_EVENT = 'message:new';
+export const MESSAGE_UPDATED_EVENT = 'message:updated';
+export const MESSAGE_DELETED_EVENT = 'message:deleted';
 export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
@@ -120,6 +122,33 @@ export const MessageNewEvent = z.object({
 });
 
 export type MessageNewEvent = z.infer<typeof MessageNewEvent>;
+
+/**
+ * `message:updated`: one of the channel's messages was edited and committed. Like `message:new`,
+ * it is sent after the commit to the live sessions of the channel's readers, including the
+ * sender's other sockets. It carries the full `MessageResponse` the `PATCH` returns, with the new
+ * `body`, `editedAt` and incremented `version`, so the client replaces the cached row in place
+ * without a refetch (UL-195, UL-460).
+ */
+export const MessageUpdatedEvent = z.object({
+  message: MessageResponse,
+});
+
+export type MessageUpdatedEvent = z.infer<typeof MessageUpdatedEvent>;
+
+/**
+ * `message:deleted`: one of the channel's messages was soft-deleted and committed. Like
+ * `message:updated`, it is sent after the commit to the live sessions of the channel's readers,
+ * including the sender's other sockets. It carries the full tombstone `MessageResponse` the
+ * `DELETE` returns: `body` is empty, `deletedAt` is set, `version` is incremented and the original
+ * text is not present in the payload. The client replaces the cached row with this tombstone in
+ * place, keeping order and scroll position (UL-196, UL-460).
+ */
+export const MessageDeletedEvent = z.object({
+  message: MessageResponse,
+});
+
+export type MessageDeletedEvent = z.infer<typeof MessageDeletedEvent>;
 
 /**
  * `channel:removed`: the user lost read access to these channels (removed from a private channel
@@ -186,6 +215,8 @@ export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
  */
 export interface ServerToClientEvents {
   [MESSAGE_NEW_EVENT]: (event: MessageNewEvent) => void;
+  [MESSAGE_UPDATED_EVENT]: (event: MessageUpdatedEvent) => void;
+  [MESSAGE_DELETED_EVENT]: (event: MessageDeletedEvent) => void;
   [CHANNEL_REMOVED_EVENT]: (event: ChannelRemovedEvent) => void;
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;

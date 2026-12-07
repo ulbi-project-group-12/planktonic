@@ -8,8 +8,12 @@ import {
   CONNECTION_STATES,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
+  MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
+  MESSAGE_UPDATED_EVENT,
+  MessageDeletedEvent,
   MessageNewEvent,
+  MessageUpdatedEvent,
   SOCKET_CONNECT_ERROR_CODES,
   SOCKET_PATH,
   SocketConnectErrorData,
@@ -42,6 +46,56 @@ describe('MessageNewEvent', () => {
   it('rejects a message without its seq or clientMsgId', () => {
     for (const missing of [{ seq: undefined }, { clientMsgId: undefined }]) {
       expect(MessageNewEvent.safeParse({ message: { ...message, ...missing } }).success).toBe(
+        false,
+      );
+    }
+  });
+});
+
+describe('MessageUpdatedEvent', () => {
+  it('is named message:updated', () => {
+    expect(MESSAGE_UPDATED_EVENT).toBe('message:updated');
+  });
+
+  it('carries the full edited message, including the new version and editedAt', () => {
+    const updated = {
+      ...message,
+      body: 'edited hello',
+      version: 2,
+      editedAt: '2026-11-16T12:00:00.000Z',
+    };
+    expect(MessageUpdatedEvent.parse({ message: updated })).toEqual({ message: updated });
+  });
+
+  it('rejects a message without its seq or clientMsgId', () => {
+    for (const missing of [{ seq: undefined }, { clientMsgId: undefined }]) {
+      expect(MessageUpdatedEvent.safeParse({ message: { ...message, ...missing } }).success).toBe(
+        false,
+      );
+    }
+  });
+});
+
+describe('MessageDeletedEvent', () => {
+  it('is named message:deleted', () => {
+    expect(MESSAGE_DELETED_EVENT).toBe('message:deleted');
+  });
+
+  it('carries the full tombstone without the original body', () => {
+    const deleted = {
+      ...message,
+      body: '',
+      version: 2,
+      editedAt: null,
+      deletedAt: '2026-11-16T13:00:00.000Z',
+      deletedByModerator: false,
+    };
+    expect(MessageDeletedEvent.parse({ message: deleted })).toEqual({ message: deleted });
+  });
+
+  it('rejects a message without its seq or clientMsgId', () => {
+    for (const missing of [{ seq: undefined }, { clientMsgId: undefined }]) {
+      expect(MessageDeletedEvent.safeParse({ message: { ...message, ...missing } }).success).toBe(
         false,
       );
     }
