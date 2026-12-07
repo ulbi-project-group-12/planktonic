@@ -26,6 +26,11 @@ describe('Modal', () => {
     expect(screen.getByText('Тело модалки')).toBeInTheDocument();
   });
 
+  it('can center the title for wizard-like flows', () => {
+    renderRu(<Modal isShown title="Защитите аккаунт" titleAlign="center" />);
+    expect(screen.getByText('Защитите аккаунт')).toHaveClass('text-center');
+  });
+
   it('calls onClose on Escape', async () => {
     const onClose = vi.fn();
     renderRu(<Modal isShown title="Заголовок" onClose={onClose} />);

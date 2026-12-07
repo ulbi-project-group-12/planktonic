@@ -3,6 +3,7 @@ import { authMe } from './generated/api';
 import { apiFetch, setAccessTokenProvider, setRefreshHandler } from './http-client';
 import {
   clearSignedOutFlag,
+  completeTwoFactorSignIn,
   ensureSessionHandlers,
   refreshAccessToken,
   restoreSession,
@@ -46,6 +47,28 @@ it('passes the token from login to the next API request', async () => {
     expect.objectContaining({
       headers: new Headers({ Authorization: 'Bearer test-access-token' }),
     }),
+  );
+});
+
+it('rejects a wrong second-factor code without waiting on its own session lock', async () => {
+  // A token already in the store (e.g. restored on the landing page) is sent with the request.
+  ensureSessionHandlers();
+  sessionStore.setState({ accessToken: 'restored-token', restoreStatus: 'done' });
+  const fetcher = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(
+      Response.json(
+        { statusCode: 401, code: 'auth.two_factor_invalid', message: 'Invalid' },
+        { status: 401 },
+      ),
+    );
+
+  await expect(completeTwoFactorSignIn('ticket', '123456')).rejects.toMatchObject({
+    status: 401,
+  });
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+    '/api/auth/login/two-factor',
+    expect.objectContaining({ method: 'POST' }),
   );
 });
 

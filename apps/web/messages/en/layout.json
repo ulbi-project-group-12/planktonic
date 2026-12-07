@@ -21,7 +21,8 @@
       "profile": "Profile settings",
       "devices": "Devices",
       "linkedAccounts": "Linked accounts",
-      "signOut": "Sign out"
+      "signOut": "Sign out",
+      "security": "Security"
     }
   },
   "sidebar": {

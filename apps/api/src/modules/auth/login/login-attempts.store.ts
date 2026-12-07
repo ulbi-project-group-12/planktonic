@@ -82,7 +82,7 @@ function attemptKeys(email: string, ip: string): string[] {
 }
 
 type Admission = { id: string } | { retryAfterMs: number };
-export type AttemptOutcome = 'success' | 'failure' | 'cancelled';
+export type AttemptOutcome = 'success' | 'failure' | 'cancelled' | 'challenge';
 
 export class LoginAttemptsStore {
   constructor(private readonly redis: Pick<RedisClientType, 'eval'>) {}

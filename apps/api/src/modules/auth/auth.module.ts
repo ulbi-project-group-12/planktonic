@@ -31,6 +31,9 @@ import { RefreshService } from './refresh/refresh.service.js';
 import { SessionIssuer } from './session/session-issuer.js';
 import { SessionRepository } from './session/session.repository.js';
 import { SessionsController } from './session/sessions.controller.js';
+import { TwoFactorController } from './two-factor/two-factor.controller.js';
+import { TwoFactorRepository } from './two-factor/two-factor.repository.js';
+import { TwoFactorService } from './two-factor/two-factor.service.js';
 import { SessionsService } from './session/sessions.service.js';
 import { PasswordBreachService } from './register/password-breach.service.js';
 import { RegisterController } from './register/register.controller.js';
@@ -48,6 +51,7 @@ import { RegisterService } from './register/register.service.js';
     EmailLinkController,
     EmailVerificationController,
     SessionsController,
+    TwoFactorController,
     GithubController,
     LinkedAccountsController,
   ],
@@ -65,6 +69,8 @@ import { RegisterService } from './register/register.service.js';
     SessionRepository,
     SessionsService,
     SessionIssuer,
+    TwoFactorService,
+    TwoFactorRepository,
     EmailLinkService,
     EmailLinkRepository,
     EmailVerificationService,

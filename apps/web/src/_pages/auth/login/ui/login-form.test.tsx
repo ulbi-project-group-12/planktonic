@@ -518,4 +518,127 @@ describe('in English', () => {
     expect(banner).toHaveTextContent('Couldn’t sign in');
     expect(banner).toHaveTextContent('Wrong email or password');
   });
+
+  it('continues a password sign-in with the second factor', async () => {
+    let completed: unknown;
+    server.use(
+      http.post('*/api/auth/login', () =>
+        HttpResponse.json(
+          {
+            statusCode: 401,
+            code: 'auth.two_factor_required',
+            message: 'Two-factor authentication required',
+            error: 'Unauthorized',
+            twoFactorTicket: 'test-two-factor-ticket-with-enough-length',
+          },
+          { status: 401 },
+        ),
+      ),
+      http.post('*/api/auth/login/two-factor', async ({ request }) => {
+        completed = await request.json();
+        return HttpResponse.json({ accessToken: 'test-access-token' });
+      }),
+      http.get('*/api/workspaces', () =>
+        HttpResponse.json([{ id: 'ws-1', name: 'My team', slug: 'my-team' }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<LoginForm />, { locale: 'en' });
+
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await user.type(screen.getByLabelText('Password'), PASSWORD);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    const code = await screen.findByLabelText('Authentication code');
+    expect(screen.getByText(/Enter the 6-digit code/)).toBeVisible();
+    await user.type(code, '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/workspaces');
+    });
+    expect(completed).toEqual({
+      ticket: 'test-two-factor-ticket-with-enough-length',
+      code: '123456',
+    });
+    expect(sessionStore.getState().accessToken).toBe('test-access-token');
+  });
+
+  async function reachSecondStep(user: UserEvent): Promise<HTMLElement> {
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await user.type(screen.getByLabelText('Password'), PASSWORD);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    return screen.findByLabelText('Authentication code');
+  }
+
+  function twoFactorRequired() {
+    return http.post('*/api/auth/login', () =>
+      HttpResponse.json(
+        {
+          statusCode: 401,
+          code: 'auth.two_factor_required',
+          message: 'Two-factor authentication required',
+          error: 'Unauthorized',
+          twoFactorTicket: 'test-two-factor-ticket-with-enough-length',
+        },
+        { status: 401 },
+      ),
+    );
+  }
+
+  /** A second-step handler that answers 401 only when the test releases it. */
+  function heldTwoFactorRejection() {
+    const held = { release: () => {}, entered: Promise.resolve() };
+    let markEntered: () => void = () => {};
+    held.entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    const handler = http.post('*/api/auth/login/two-factor', async () => {
+      markEntered();
+      await new Promise<void>((resolve) => {
+        held.release = resolve;
+      });
+      return HttpResponse.json(
+        { statusCode: 401, code: 'auth.two_factor_invalid', message: 'Invalid' },
+        { status: 401 },
+      );
+    });
+    return { held, handler };
+  }
+
+  it('does not show a late 401 next to a second-factor code edited during the request', async () => {
+    const { held, handler } = heldTwoFactorRejection();
+    server.use(twoFactorRequired(), handler);
+    const user = userEvent.setup();
+    renderWithApi(<LoginForm />, { locale: 'en' });
+
+    const code = await reachSecondStep(user);
+    await user.type(code, '111111');
+    await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+    await held.entered;
+    await user.clear(code);
+    await user.type(code, '222222');
+    held.release();
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Verify and sign in' })).toBeEnabled();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps "Back to password" disabled until the second step answers', async () => {
+    const { held, handler } = heldTwoFactorRejection();
+    server.use(twoFactorRequired(), handler);
+    const user = userEvent.setup();
+    renderWithApi(<LoginForm />, { locale: 'en' });
+
+    await user.type(await reachSecondStep(user), '111111');
+    await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+    await held.entered;
+    expect(screen.getByRole('button', { name: 'Back to password' })).toBeDisabled();
+
+    held.release();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The authentication code is wrong');
+    expect(screen.getByRole('button', { name: 'Back to password' })).toBeEnabled();
+  });
 });

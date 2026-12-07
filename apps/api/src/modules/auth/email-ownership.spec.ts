@@ -11,8 +11,15 @@ const now = new Date('2026-12-03T12:00:00Z');
 function tx(verifiedRows: number) {
   const userUpdate = vi.fn().mockResolvedValue({ count: verifiedRows });
   const sessionUpdate = vi.fn().mockResolvedValue({ count: 2 });
-  const client = { user: { updateMany: userUpdate }, session: { updateMany: sessionUpdate } };
-  return { client: client as never, userUpdate, sessionUpdate };
+  const backupCodeDelete = vi.fn().mockResolvedValue({ count: 10 });
+  const challengeDelete = vi.fn().mockResolvedValue({ count: 1 });
+  const client = {
+    user: { updateMany: userUpdate },
+    session: { updateMany: sessionUpdate },
+    twoFactorBackupCode: { deleteMany: backupCodeDelete },
+    twoFactorLoginChallenge: { deleteMany: challengeDelete },
+  };
+  return { client: client as never, userUpdate, sessionUpdate, backupCodeDelete, challengeDelete };
 }
 
 describe('confirmRegisteredEmail (UL-468)', () => {
@@ -34,14 +41,22 @@ describe('confirmRegisteredEmail (UL-468)', () => {
 });
 
 describe('claimEmailOwnership', () => {
-  it('drops the password and revokes every session at the first proof', async () => {
-    const { client, userUpdate, sessionUpdate } = tx(1);
+  it('drops the password, two-factor state and every session at the first proof', async () => {
+    const { client, userUpdate, sessionUpdate, backupCodeDelete, challengeDelete } = tx(1);
 
     await expect(claimEmailOwnership(client, userId, now)).resolves.toBe(true);
     expect(userUpdate).toHaveBeenCalledExactlyOnceWith({
       where: { id: userId, emailVerifiedAt: null },
-      data: { emailVerifiedAt: now, passwordHash: UNUSABLE_PASSWORD_HASH },
+      data: {
+        emailVerifiedAt: now,
+        passwordHash: UNUSABLE_PASSWORD_HASH,
+        totpSecretEncrypted: null,
+        totpEnabledAt: null,
+        totpLastStep: null,
+      },
     });
+    expect(backupCodeDelete).toHaveBeenCalledExactlyOnceWith({ where: { userId } });
+    expect(challengeDelete).toHaveBeenCalledExactlyOnceWith({ where: { userId } });
     expect(sessionUpdate).toHaveBeenCalledExactlyOnceWith({
       where: { userId, revokedAt: null },
       data: { revokedAt: now },
@@ -49,9 +64,10 @@ describe('claimEmailOwnership', () => {
   });
 
   it('sweeps nothing for an address that was already verified', async () => {
-    const { client, sessionUpdate } = tx(0);
+    const { client, sessionUpdate, backupCodeDelete } = tx(0);
 
     await expect(claimEmailOwnership(client, userId, now)).resolves.toBe(false);
     expect(sessionUpdate).not.toHaveBeenCalled();
+    expect(backupCodeDelete).not.toHaveBeenCalled();
   });
 });

@@ -95,5 +95,93 @@
       "emailUnverified": "An account with this email already exists, but the address isn’t confirmed. Sign in with an email link first, then link GitHub.",
       "unlinked": "This GitHub account was unlinked. Link it again explicitly if you want to use it."
     }
+  },
+  "security": {
+    "title": "Security",
+    "subtitle": "Two-factor authentication and recovery access",
+    "loading": "Loading security settings",
+    "loadFailed": "Couldn’t load security settings",
+    "actionFailed": "The action failed",
+    "twoFactor": {
+      "title": "Two-factor authentication",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "enabledBody": "Password sign-in also asks for an authenticator or recovery code. {count, plural, one {# recovery code} other {# recovery codes}} left.",
+      "disabledBody": "After you enable it, password sign-in will also ask for a code from an authenticator app."
+    },
+    "setup": {
+      "scan": "Scan this QR code with an authenticator app, then enter the first 6-digit code it shows.",
+      "qrAlt": "QR code for an authenticator app",
+      "manual": "Or enter this key manually",
+      "code": "Authentication code",
+      "codeHint": "The 6 digits currently shown by the authenticator app",
+      "submit": "Confirm",
+      "secretWarning": "The QR code and this key are the secret itself. Do not share, upload or open them anywhere else."
+    },
+    "recovery": {
+      "onceTitle": "Save your recovery codes now",
+      "onceBody": "These codes are shown only once. Each works once; use one if the authenticator device is unavailable.",
+      "copy": "Copy codes",
+      "copied": "Copied",
+      "saved": "I saved the codes",
+      "download": "Download"
+    },
+    "actions": {
+      "enable": "Enable two-factor authentication",
+      "disable": "Disable",
+      "regenerate": "New recovery codes"
+    },
+    "confirm": {
+      "password": "Password",
+      "code": "Authentication code",
+      "codeHint": "Use the authenticator code or one recovery code",
+      "disableTitle": "Disable two-factor authentication?",
+      "disableBody": "Confirm with your password and a current authentication code. Password sign-in will no longer ask for the second factor.",
+      "disableSubmit": "Disable",
+      "regenerateTitle": "Generate new recovery codes?",
+      "regenerateBody": "Confirm with your password and a current authentication code. All old recovery codes will stop working.",
+      "regenerateSubmit": "Generate"
+    },
+    "wizard": {
+      "introTitle": "Protect your account",
+      "connectTitle": "Connect the authenticator",
+      "verifyTitle": "Check the connection",
+      "recoveryTitle": "Save recovery codes",
+      "introBody": "After you turn this on, password sign-in will also ask for a temporary code from an app on your device. Your other devices will be signed out.",
+      "appsTitle": "Use an app for one-time codes",
+      "appPasswords": "Passwords on iPhone",
+      "appsHint": "If you already use one of these apps, you do not need to install another one. Otherwise find one in App Store or Google Play.",
+      "haveApp": "I have an app",
+      "connectBody": "Add this account in your authenticator app.",
+      "scanHint": "In the app, choose Add account and scan this QR code.",
+      "mobileBody": "On this phone it is usually easier to copy the key and paste it into the app manually.",
+      "copyKey": "Copy key",
+      "copied": "Copied",
+      "openApp": "Open in app",
+      "openAppHint": "If nothing opened, copy the key and add the account manually — not every system recognizes this kind of link.",
+      "showQr": "Show QR for another device",
+      "hideQr": "Hide QR",
+      "showManual": "Enter the key manually",
+      "hideManual": "Hide the key",
+      "secretWarningTitle": "Keep this secret",
+      "continue": "Continue",
+      "back": "Back",
+      "verifyBody": "The app now shows a new 6-digit code every 30 seconds. Enter the current code to finish.",
+      "verifyHint": "The current 6 digits from the app",
+      "recoveryBody": "If the device with the app is unavailable, one of these codes will let you sign in. Each code works once. They are shown only now.",
+      "closeWarningTitle": "Save the codes first",
+      "closeWarningBody": "These codes will not be shown again. Close without saving only if you understand that you will need to generate new ones.",
+      "closeWithoutSaving": "Close without saving",
+      "appGoogle": "Google Authenticator",
+      "appMicrosoft": "Microsoft Authenticator",
+      "appManagers": "1Password / Bitwarden",
+      "steps": {
+        "intro": "Preparation",
+        "connect": "Connection",
+        "verify": "Verification",
+        "recovery": "Recovery"
+      },
+      "progress": "Step {step} of 4"
+    }
   }
 }

@@ -13,7 +13,11 @@ export const UNUSABLE_PASSWORD_HASH = '!';
  * Whoever registered the address may not be its owner (pre-hijacking): the owner never confirmed
  * that registration, yet now proves the mailbox by signing in. The password and sessions created
  * before this moment may be the registrant's, so they die in the same transaction that verifies
- * the address; the caller creates the owner's own session after the sweep. Once the address is
+ * the address; the caller creates the owner's own session after the sweep. Two-factor state
+ * (UL-161: enabled or pending TOTP secret, recovery codes, login challenges) is the registrant's
+ * too and goes with the password: otherwise the now passwordless account would keep a factor it
+ * can never disable (that needs the password), and a pending setup could still be confirmed.
+ * Email-link sign-in with a second factor is UL-483. Once the address is
  * verified this changes nothing: access created after that is the owner's own.
  * Returns true when this call was the first proof. The caller must hold the user row's lock.
  *
@@ -27,9 +31,17 @@ export async function claimEmailOwnership(
 ): Promise<boolean> {
   const firstProof = await tx.user.updateMany({
     where: { id: userId, emailVerifiedAt: null },
-    data: { emailVerifiedAt: now, passwordHash: UNUSABLE_PASSWORD_HASH },
+    data: {
+      emailVerifiedAt: now,
+      passwordHash: UNUSABLE_PASSWORD_HASH,
+      totpSecretEncrypted: null,
+      totpEnabledAt: null,
+      totpLastStep: null,
+    },
   });
   if (firstProof.count === 0) return false;
+  await tx.twoFactorBackupCode.deleteMany({ where: { userId } });
+  await tx.twoFactorLoginChallenge.deleteMany({ where: { userId } });
   await tx.session.updateMany({
     where: { userId, revokedAt: null },
     data: { revokedAt: now },

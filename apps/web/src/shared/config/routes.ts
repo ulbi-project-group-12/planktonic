@@ -80,6 +80,7 @@ export const routes = {
   // Account
   profileSettings: () => '/settings/profile',
   devicesSettings: () => '/settings/devices',
+  securitySettings: () => '/settings/security',
   linkedAccountsSettings: () => '/settings/linked-accounts',
   notificationSettings: () => '/settings/notifications',
   appearanceSettings: () => '/settings/appearance',
