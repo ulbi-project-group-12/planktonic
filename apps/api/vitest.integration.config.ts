@@ -35,6 +35,8 @@ export default defineConfig({
       REDIS_URL: required('REDIS_URL'),
       JWT_ACCESS_SECRET: 'integration-test-only-access-token-secret',
       JWT_REFRESH_SECRET: 'integration-test-only-refresh-token-secret',
+      // base64 of 'int-test-two-factor-key-32-bytes' (32 bytes).
+      TWO_FACTOR_ENCRYPTION_KEY: 'aW50LXRlc3QtdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=',
       // Letters go to the log transport, which the email-link spec intercepts, whatever mail
       // settings the shell exports.
       MAIL_TRANSPORT: 'log',

@@ -7,6 +7,7 @@ import {
   GithubCompleteResponseSchema,
   type LoginRequest,
   LoginResponseSchema,
+  LoginTwoFactorRequiredResponseSchema,
   LogoutResponseSchema,
   RefreshResponseSchema,
 } from '@app/contracts';
@@ -16,6 +17,7 @@ import { forgetProfileLocale } from '@/shared/i18n';
 import {
   authGithubComplete,
   authLogin,
+  authTwoFactorLogin,
   authVerifyEmailLink,
   getAuthLogoutUrl,
 } from './generated/api';
@@ -217,8 +219,32 @@ export function ensureSessionHandlers(): void {
   setRefreshHandler(refreshAccessToken);
 }
 
-export async function signIn(credentials: LoginRequest): Promise<void> {
-  await startSession(() => authLogin(credentials));
+export type PasswordSignInResult =
+  { kind: 'signed_in' } | { kind: 'two_factor_required'; ticket: string };
+
+/**
+ * Password sign-in either starts the session directly or stops at the api's second-factor
+ * challenge. The challenge is intentionally a 401: no access token exists yet, and the ticket
+ * only names the server-side row that may complete this one login.
+ */
+export async function signIn(credentials: LoginRequest): Promise<PasswordSignInResult> {
+  try {
+    await startSession(() => authLogin(credentials));
+    return { kind: 'signed_in' };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.safeParse(error.body);
+      if (challenge.success) {
+        return { kind: 'two_factor_required', ticket: challenge.data.twoFactorTicket };
+      }
+    }
+    throw error;
+  }
+}
+
+/** Completes the password login's second step and starts the session like any other sign-in. */
+export async function completeTwoFactorSignIn(ticket: string, code: string): Promise<void> {
+  await startSession(() => authTwoFactorLogin({ ticket, code }));
 }
 
 /**

@@ -11,6 +11,7 @@ import { LoginRepository } from './login.repository.js';
 import { SessionIssuer } from '../session/session-issuer.js';
 import { LoginService } from './login.service.js';
 import { SessionRepository } from '../session/session.repository.js';
+import { TwoFactorService } from '../two-factor/two-factor.service.js';
 
 const request = { email: 'ada@example.com', password: 'example-passphrase' };
 const accessSecret = 'test-only-access-token-signing-secret';
@@ -58,6 +59,7 @@ async function setup(
         provide: SessionRepository,
         useValue: { createIfPasswordUnchanged: createSession },
       },
+      { provide: TwoFactorService, useValue: { createLoginChallenge: vi.fn() } },
       { provide: JwtService, useValue: { signAsync } },
       { provide: ConfigService, useValue: { get: config.get } },
     ],
@@ -97,6 +99,7 @@ describe('LoginService.login', () => {
     findActiveByEmail.mockResolvedValue({
       id: '019a8f00-0000-7000-8000-000000000004',
       passwordHash: '!',
+      totpEnabledAt: null,
     });
 
     await expect(service.login(request, '127.0.0.1')).rejects.toBeInstanceOf(UnauthorizedException);
@@ -121,7 +124,7 @@ describe('LoginService.login', () => {
   it('creates a session and returns both tokens for valid credentials', async () => {
     const userId = '019a8f00-0000-7000-8000-000000000004';
     const { service, findActiveByEmail, createSession, signAsync } = await setup();
-    findActiveByEmail.mockResolvedValue({ id: userId, passwordHash });
+    findActiveByEmail.mockResolvedValue({ id: userId, passwordHash, totpEnabledAt: null });
     signAsync.mockImplementation((payload: { sub: string; sid: string }) =>
       Promise.resolve(`signed-${payload.sub}-${payload.sid}`),
     );
@@ -142,7 +145,7 @@ describe('LoginService.login', () => {
   it('gives an account without a saved language the one it signs in with (UL-451)', async () => {
     const userId = '019a8f00-0000-7000-8000-000000000004';
     const { service, findActiveByEmail, createSession, signAsync } = await setup();
-    findActiveByEmail.mockResolvedValue({ id: userId, passwordHash });
+    findActiveByEmail.mockResolvedValue({ id: userId, passwordHash, totpEnabledAt: null });
     signAsync.mockResolvedValue('signed-token');
 
     await service.login(request, '127.0.0.1', undefined, 'ru');
@@ -152,6 +155,7 @@ describe('LoginService.login', () => {
       expect.objectContaining({ userId }),
       passwordHash,
       'ru',
+      null,
     );
   });
 
@@ -160,6 +164,7 @@ describe('LoginService.login', () => {
     findActiveByEmail.mockResolvedValue({
       id: '019a8f00-0000-7000-8000-000000000004',
       passwordHash,
+      totpEnabledAt: null,
     });
     signAsync.mockResolvedValue('signed-token');
     // The first email-link sign-in replaced the hash between the check and the insert.
@@ -170,6 +175,7 @@ describe('LoginService.login', () => {
       expect.objectContaining({ userId: '019a8f00-0000-7000-8000-000000000004' }),
       passwordHash,
       'en',
+      null,
     );
   });
 
@@ -178,6 +184,7 @@ describe('LoginService.login', () => {
     findActiveByEmail.mockResolvedValue({
       id: '019a8f00-0000-7000-8000-000000000004',
       passwordHash,
+      totpEnabledAt: null,
     });
 
     await expect(
@@ -219,6 +226,7 @@ describe('LoginService browser detection', () => {
     findActiveByEmail.mockResolvedValue({
       id: '019a8f00-0000-7000-8000-000000000004',
       passwordHash,
+      totpEnabledAt: null,
     });
     signAsync.mockResolvedValue('signed-token');
 
@@ -228,6 +236,7 @@ describe('LoginService browser detection', () => {
       expect.objectContaining({ browser }),
       passwordHash,
       'en',
+      null,
     );
   });
 });

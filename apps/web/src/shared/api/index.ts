@@ -22,6 +22,7 @@ export {
 } from './http-client';
 export {
   clearSignedOutFlag,
+  completeTwoFactorSignIn,
   ensureSessionHandlers,
   refreshAccessToken,
   restoreSession,
@@ -31,6 +32,7 @@ export {
   signInWithEmailLink,
   signInWithGithub,
   type EmailLinkSignIn,
+  type PasswordSignInResult,
   signOut,
 } from './session';
 // Every generated hook, query key and options helper. A new operation needs no edit here.

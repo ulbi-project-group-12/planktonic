@@ -15,6 +15,12 @@ model User {
   /// Set at registration from the request's language; null for an account created before
   /// UL-451 until its next sign-in fills it.
   locale          String?
+  /// AES-GCM ciphertext of the TOTP shared secret, never the secret itself (UL-161).
+  totpSecretEncrypted String? @map("totp_secret_encrypted")
+  /// Null while setup is only pending; set when the first authenticator code is accepted.
+  totpEnabledAt      DateTime? @map("totp_enabled_at") @db.Timestamptz(3)
+  /// Newest accepted TOTP time step: one authenticator code cannot be reused in its step.
+  totpLastStep       BigInt?   @map("totp_last_step")
 
   messages               Message[]         @relation("MessageAuthor")
   deletedMessages        Message[]         @relation("MessageDeletedBy")
@@ -31,6 +37,8 @@ model User {
   channelMemberships     ChannelMember[]
   receivedChannelInvites ChannelInvite[]   @relation("ChannelInviteRecipient")
   createdChannelInvites  ChannelInvite[]   @relation("ChannelInviteCreator")
+  twoFactorBackupCodes     TwoFactorBackupCode[]
+  twoFactorLoginChallenges TwoFactorLoginChallenge[]
 
   @@map("users")
 }

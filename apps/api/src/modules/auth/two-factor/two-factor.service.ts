@@ -1,0 +1,330 @@
+import { HttpException, Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  DEFAULT_LOCALE,
+  errorMessage,
+  type Locale,
+  type TwoFactorLoginRequest,
+  type TwoFactorRateLimitResponse,
+  type TwoFactorSetupConfirmResponse,
+  type TwoFactorSetupStartResponse,
+  type TwoFactorStatusResponse,
+} from '@app/contracts';
+import { verify } from 'argon2';
+import { decodeTwoFactorKey, type Env } from '../../../core/config/env.js';
+import { apiError } from '../../../core/errors/api-error.js';
+import { productName } from '../../../core/mail/product-name.js';
+import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import { SessionSockets } from '../../../core/realtime/session-sockets.js';
+import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
+import type { AuthenticatedUser } from '../auth.request.js';
+import { LoginAttemptsConnection } from '../login/login-attempts.connection.js';
+import type { AttemptOutcome } from '../login/login-attempts.store.js';
+import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
+import { generateTotpSecret, matchTotpStep } from './totp.js';
+import {
+  backupCodeHash,
+  decryptTotpSecret,
+  encryptTotpSecret,
+  generateBackupCodes,
+  normalizeBackupCode,
+  randomTicket,
+} from './two-factor.secrets.js';
+import { TwoFactorRepository, type TwoFactorUser } from './two-factor.repository.js';
+
+const LOGIN_CHALLENGE_TTL_MS = 5 * 60_000;
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+/**
+ * Authenticated factor checks are attacks on a six-digit code too, not only the public login's
+ * second step. The daily ceiling keeps even patient distributed guessing negligible; the short
+ * ceiling stops a burst long before the roughly one-million-code space becomes meaningful.
+ */
+const SETUP_ATTEMPT_LIMITS = [
+  { limit: 5, windowMs: 15 * MINUTE_MS },
+  { limit: 10, windowMs: DAY_MS },
+] as const;
+const MANAGE_ATTEMPT_LIMITS = [
+  { limit: 5, windowMs: 15 * MINUTE_MS },
+  { limit: 20, windowMs: DAY_MS },
+] as const;
+
+function attemptBuckets(
+  scope: string,
+  userId: string,
+  limits: readonly { limit: number; windowMs: number }[],
+): RateLimitBucket[] {
+  return limits.map(({ limit, windowMs }) => ({
+    scope: `${scope}:${String(windowMs)}`,
+    subject: userId,
+    limit,
+    windowMs,
+  }));
+}
+
+/**
+ * A wrong password or code on an authenticated request is a 403, not a 401: the access token was
+ * accepted, only the re-authentication failed. Clients refresh the token on 401 and retry, which
+ * would send each wrong attempt twice and spend the attempt budget twice. The public sign-in step
+ * (`completeLogin`) has no access token and keeps 401.
+ */
+const WRONG_FACTOR_STATUS = 403;
+
+function tooManyTwoFactorAttempts(retryAfterMs: number): HttpException {
+  const body: TwoFactorRateLimitResponse = {
+    statusCode: 429,
+    code: 'auth.too_many_two_factor_attempts',
+    message: errorMessage('auth.too_many_two_factor_attempts'),
+    error: 'Too Many Requests',
+    retryAfterSeconds: Math.max(1, Math.ceil(retryAfterMs / 1000)),
+  };
+  return new HttpException(body, 429);
+}
+
+@Injectable()
+export class TwoFactorService {
+  constructor(
+    private readonly repository: TwoFactorRepository,
+    private readonly sessions: SessionIssuer,
+    private readonly attempts: LoginAttemptsConnection,
+    private readonly limiter: RateLimiter,
+    private readonly config: ConfigService<Env, true>,
+    // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
+    @Optional() private readonly sockets?: SessionSockets,
+  ) {}
+
+  private async consumeAttemptBudget(
+    scope: string,
+    userId: string,
+    limits: readonly { limit: number; windowMs: number }[],
+  ): Promise<void> {
+    const decision = await this.limiter.consume(attemptBuckets(scope, userId, limits));
+    if (!decision.allowed) throw tooManyTwoFactorAttempts(decision.retryAfterMs);
+  }
+
+  /** The 2FA master key (TWO_FACTOR_ENCRYPTION_KEY); the env schema has checked its shape. */
+  private encryptionKey(): Buffer {
+    const encoded = this.config.get('TWO_FACTOR_ENCRYPTION_KEY', { infer: true });
+    const key = encoded ? decodeTwoFactorKey(encoded) : null;
+    if (!key) {
+      throw apiError(503, 'service.unavailable', {
+        message: 'Two-factor authentication is unavailable',
+      });
+    }
+    return key;
+  }
+
+  status(user: AuthenticatedUser): Promise<TwoFactorStatusResponse> {
+    return this.repository.status(user.id);
+  }
+
+  /** Starts setup. The clear secret leaves the api only in this answer, for the QR/manual key. */
+  async startSetup(user: AuthenticatedUser): Promise<TwoFactorSetupStartResponse> {
+    const encryptionKey = this.encryptionKey();
+    const row = await this.requireUser(user.id);
+    if (!row.passwordHash.startsWith('$argon2id$')) {
+      throw apiError(409, 'auth.two_factor_password_required');
+    }
+    if (row.totpEnabledAt) throw apiError(409, 'auth.two_factor_already_enabled');
+
+    const secret = generateTotpSecret();
+    const saved = await this.repository.savePendingSecret(
+      user.id,
+      encryptTotpSecret(secret, encryptionKey),
+    );
+    if (!saved) throw apiError(409, 'auth.two_factor_already_enabled');
+    const issuer = await productName(this.config.get('PRODUCT_NAME', { infer: true }));
+    const label = encodeURIComponent(`${issuer}:${row.email}`);
+    const otpauthUrl =
+      `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}` +
+      '&algorithm=SHA1&digits=6&period=30';
+    return { secret, otpauthUrl };
+  }
+
+  async confirmSetup(
+    user: AuthenticatedUser,
+    code: string,
+    currentSessionId: string,
+  ): Promise<TwoFactorSetupConfirmResponse> {
+    const encryptionKey = this.encryptionKey();
+    const row = await this.requireUser(user.id);
+    if (row.totpEnabledAt) throw apiError(409, 'auth.two_factor_already_enabled');
+    if (!row.totpSecretEncrypted) throw apiError(409, 'auth.two_factor_setup_not_started');
+    await this.consumeAttemptBudget('two-factor:setup:user', user.id, SETUP_ATTEMPT_LIMITS);
+
+    const secret = decryptTotpSecret(row.totpSecretEncrypted, encryptionKey);
+    const step = matchTotpStep(secret, code);
+    if (step === null) throw apiError(WRONG_FACTOR_STATUS, 'auth.two_factor_invalid');
+
+    const recoveryCodes = generateBackupCodes();
+    const hashes = recoveryCodes.map((recoveryCode) =>
+      backupCodeHash(user.id, recoveryCode, encryptionKey),
+    );
+    const revokedSessionIds = await this.repository.enable(
+      user.id,
+      row.totpSecretEncrypted,
+      step,
+      hashes,
+      currentSessionId,
+    );
+    if (!revokedSessionIds) {
+      // The verified pending secret is gone: either another request enabled 2FA, or setup was
+      // restarted or cleared (for instance by the first email-link sign-in) meanwhile.
+      const current = await this.requireUser(user.id);
+      throw apiError(
+        409,
+        current.totpEnabledAt
+          ? 'auth.two_factor_already_enabled'
+          : 'auth.two_factor_setup_not_started',
+      );
+    }
+    for (const sessionId of revokedSessionIds) this.sockets?.disconnectSession(sessionId);
+    return { recoveryCodes };
+  }
+
+  async disable(user: AuthenticatedUser, password: string, code: string): Promise<void> {
+    const row = await this.requireEnabledUser(user.id);
+    await this.consumeAttemptBudget('two-factor:manage:user', user.id, MANAGE_ATTEMPT_LIMITS);
+    await this.requirePassword(row, password);
+    await this.requireSecondFactor(row, code);
+    // Bound to the verified setting: if it was replaced meanwhile, the new one stays enabled.
+    const disabled = await this.repository.disable(user.id, row.totpSecretEncrypted);
+    if (!disabled) throw apiError(409, 'auth.two_factor_not_enabled');
+  }
+
+  async regenerateRecoveryCodes(
+    user: AuthenticatedUser,
+    password: string,
+    code: string,
+  ): Promise<TwoFactorSetupConfirmResponse> {
+    const encryptionKey = this.encryptionKey();
+    const row = await this.requireEnabledUser(user.id);
+    await this.consumeAttemptBudget('two-factor:manage:user', user.id, MANAGE_ATTEMPT_LIMITS);
+    await this.requirePassword(row, password);
+    await this.requireSecondFactor(row, code);
+    const recoveryCodes = generateBackupCodes();
+    const replaced = await this.repository.replaceBackupCodes(
+      user.id,
+      row.totpSecretEncrypted,
+      recoveryCodes.map((recoveryCode) => backupCodeHash(user.id, recoveryCode, encryptionKey)),
+    );
+    if (!replaced) throw apiError(409, 'auth.two_factor_not_enabled');
+    return { recoveryCodes };
+  }
+
+  /** Creates the half-authenticated ticket after a password login has verified the password. */
+  async createLoginChallenge(userId: string, passwordHash: string): Promise<string> {
+    const ticket = randomTicket();
+    await this.repository.createLoginChallenge(
+      userId,
+      ticket,
+      passwordHash,
+      new Date(Date.now() + LOGIN_CHALLENGE_TTL_MS),
+    );
+    return ticket;
+  }
+
+  /**
+   * Completes a password login's second step. The ticket carries no authority by itself: it only
+   * names the database row where the already verified password hash waits for this one session.
+   */
+  async completeLogin(
+    { ticket, code }: TwoFactorLoginRequest,
+    ip: string,
+    userAgent?: string,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<IssuedSession> {
+    this.sessions.secrets();
+    const challenge = await this.repository.findLoginChallenge(ticket);
+    if (
+      !challenge ||
+      challenge.consumedAt ||
+      challenge.expiresAt <= new Date() ||
+      challenge.user.deactivatedAt
+    ) {
+      throw apiError(401, 'auth.two_factor_challenge_invalid');
+    }
+
+    const admission = await this.attempts.run((store) => store.begin(challenge.user.email, ip));
+    if ('retryAfterMs' in admission) {
+      throw new HttpException(
+        {
+          statusCode: 429,
+          code: 'auth.too_many_login_attempts',
+          message: 'Too many login attempts',
+          retryAfterSeconds: Math.ceil(admission.retryAfterMs / 1000),
+        },
+        429,
+      );
+    }
+
+    let outcome: AttemptOutcome = 'cancelled';
+    try {
+      const row = await this.requireEnabledUser(challenge.userId);
+      const valid = await this.verifySecondFactor(row, code);
+      if (!valid) {
+        outcome = 'failure';
+        throw apiError(401, 'auth.two_factor_invalid');
+      }
+      const consumed = await this.repository.consumeLoginChallenge(challenge.id);
+      if (!consumed) throw apiError(401, 'auth.two_factor_challenge_invalid');
+
+      const session = await this.sessions.issueForPassword(
+        challenge.userId,
+        challenge.passwordHash,
+        userAgent,
+        locale,
+        row.totpSecretEncrypted,
+      );
+      if (!session) throw apiError(401, 'auth.two_factor_challenge_invalid');
+      outcome = 'success';
+      return session;
+    } finally {
+      await this.attempts.run((store) =>
+        store.finish(challenge.user.email, ip, admission.id, outcome),
+      );
+    }
+  }
+
+  private async requireUser(userId: string): Promise<TwoFactorUser> {
+    const row = await this.repository.findUser(userId);
+    if (!row || row.deactivatedAt) throw apiError(401, 'auth.unauthorized');
+    return row;
+  }
+
+  private async requireEnabledUser(
+    userId: string,
+  ): Promise<TwoFactorUser & { totpSecretEncrypted: string }> {
+    const row = await this.requireUser(userId);
+    if (!row.totpEnabledAt || !row.totpSecretEncrypted) {
+      throw apiError(409, 'auth.two_factor_not_enabled');
+    }
+    return { ...row, totpSecretEncrypted: row.totpSecretEncrypted };
+  }
+
+  private async requirePassword(row: TwoFactorUser, password: string): Promise<void> {
+    if (!row.passwordHash.startsWith('$argon2id$') || !(await verify(row.passwordHash, password))) {
+      throw apiError(WRONG_FACTOR_STATUS, 'auth.invalid_credentials');
+    }
+  }
+
+  private async requireSecondFactor(row: TwoFactorUser, code: string): Promise<void> {
+    if (!(await this.verifySecondFactor(row, code))) {
+      throw apiError(WRONG_FACTOR_STATUS, 'auth.two_factor_invalid');
+    }
+  }
+
+  private async verifySecondFactor(row: TwoFactorUser, code: string): Promise<boolean> {
+    const encryptionKey = this.encryptionKey();
+    if (/^\d{6}$/u.test(code)) {
+      if (!row.totpSecretEncrypted) return false;
+      const step = matchTotpStep(decryptTotpSecret(row.totpSecretEncrypted, encryptionKey), code);
+      return step !== null && this.repository.acceptTotpStep(row.id, step);
+    }
+    return this.repository.consumeBackupCode(
+      row.id,
+      backupCodeHash(row.id, normalizeBackupCode(code), encryptionKey),
+    );
+  }
+}

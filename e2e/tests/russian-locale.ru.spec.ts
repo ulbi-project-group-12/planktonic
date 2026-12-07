@@ -173,3 +173,34 @@ test('the chosen language is saved in the profile and survives a reload', async 
     await fresh.close();
   }
 });
+
+test('the security enable action stays inside its card on a mobile viewport', async ({ page }) => {
+  const user = uniqueUser();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const registered = await page.request.post('/api/auth/register', {
+    data: { ...user, confirmPassword: user.password },
+    headers: { 'Accept-Language': 'ru-RU' },
+  });
+  expect(registered.status()).toBe(201);
+
+  await confirmRegistration(page, user.email);
+  await signInInRussian(page, user);
+  await page.goto('/settings/security');
+
+  const enable = page.getByRole('button', {
+    name: ru('account.security.actions.enable'),
+    exact: true,
+  });
+  const card = page.locator('section').filter({ has: enable });
+  await expect(enable).toBeVisible();
+  const enableBox = await enable.boundingBox();
+  const cardBox = await card.boundingBox();
+  if (!enableBox || !cardBox) throw new Error('security card geometry is unavailable');
+  expect(enableBox.x).toBeGreaterThanOrEqual(cardBox.x);
+  expect(enableBox.x + enableBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+
+  await enable.click();
+  await expect(
+    page.getByRole('dialog', { name: ru('account.security.wizard.introTitle') }),
+  ).toBeVisible();
+});

@@ -21,7 +21,8 @@
       "profile": "Настройки профиля",
       "devices": "Устройства",
       "linkedAccounts": "Связанные аккаунты",
-      "signOut": "Выйти"
+      "signOut": "Выйти",
+      "security": "Безопасность"
     }
   },
   "sidebar": {

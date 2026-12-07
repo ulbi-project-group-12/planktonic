@@ -24,6 +24,7 @@ describe('routes', () => {
   it('keeps account settings outside the workspace', () => {
     expect(routes.profileSettings()).toBe('/settings/profile');
     expect(routes.devicesSettings()).toBe('/settings/devices');
+    expect(routes.securitySettings()).toBe('/settings/security');
   });
 
   it('builds the invite address from the token', () => {
