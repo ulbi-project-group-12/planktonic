@@ -549,8 +549,12 @@ ${'x'.repeat(300)}`;
     const second = await fixture();
     // The author is a member of both workspaces, so `channel.read` passes: only the tenant
     // boundary itself makes this source invalid — the task must never link across workspaces.
+    // The channel is bound to the project of its workspace: a PUBLIC channel without one is
+    // unreadable by itself, and the 403 would come from `channel.read` instead of the tenant
+    // boundary this test pins.
     const { message } = await addChannelMessage({
       workspaceId: first.workspace.id,
+      projectId: first.project.id,
       type: 'PUBLIC',
       authorId: DEFAULT_AUTHOR_ID,
       memberIds: [DEFAULT_AUTHOR_ID],

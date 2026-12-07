@@ -13,7 +13,9 @@ export function stripMarkdown(text: string): string {
   const codeSpans: string[] = [];
   return (
     text
-      .replace(/`([^`]*)`/g, (_match, code: string) => {
+      // A code span opens with a run of N backticks and closes at the next run of exactly N:
+      // ``a`b`` keeps its inner single backtick as content, so match equal runs, not lone ticks.
+      .replace(/(`+)([\s\S]*?)\1(?!`)/g, (_match, _ticks: string, code: string) => {
         codeSpans.push(code);
         return `\uFFFF${String(codeSpans.length - 1)}\uFFFF`;
       })

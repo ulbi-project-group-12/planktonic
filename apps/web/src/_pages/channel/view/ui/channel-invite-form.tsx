@@ -96,7 +96,11 @@ export function ChannelInviteForm({
         <div className="min-w-0 flex-1">
           <Select
             id={selectId}
-            aria-label={t('selectRecipient')}
+            // A constant aria-label replaces the trigger's content in the accessible name,
+            // so a chosen recipient would never be announced. Include the name once chosen.
+            aria-label={
+              selected ? `${t('selectRecipient')}: ${selected.name}` : t('selectRecipient')
+            }
             options={candidates.map((candidate) => ({
               value: candidate.userId,
               label: candidate.name,

@@ -18,6 +18,13 @@ describe('stripMarkdown', () => {
     expect(stripMarkdown('use the `_init_` method')).toBe('use the _init_ method');
   });
 
+  it('reads code spans with multi-backtick delimiters as one span', () => {
+    // Markdown closes a span at a run of the same length: the single backtick inside
+    // ``a`b`` is content, not markup, and survives together with the rest of the code.
+    expect(stripMarkdown('``a`b``')).toBe('a`b');
+    expect(stripMarkdown('use ``x`y`` here')).toBe('use x`y here');
+  });
+
   it('keeps the text of links and drops image markup', () => {
     expect(stripMarkdown('see [the report](https://example.com) here')).toBe('see the report here');
     expect(stripMarkdown('![screenshot](https://example.com/x.png) broken')).toBe(

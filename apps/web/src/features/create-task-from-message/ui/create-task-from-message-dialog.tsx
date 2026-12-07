@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm, type FieldError } from 'react-hook-form';
 import { TASK_DESCRIPTION_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from '@app/contracts';
 import { useProjects } from '@/entities/project';
@@ -59,6 +59,16 @@ export function CreateTaskFromMessageDialog({
   const [opening, setOpening] = useState(0);
   const inFlightRef = useRef<number | null>(null);
   const [submittingOpening, setSubmittingOpening] = useState<number | null>(null);
+  // The dialog can die without close(): the channel switch resets taskSource and unmounts it.
+  // Without this cleanup the opening stays "current" for a request already in flight, and its
+  // late answer would run the stale close() — onClose nulls taskSource in the still-mounted
+  // ChannelMessages and shuts the dialog the user has opened in the other channel since.
+  useEffect(
+    () => () => {
+      openingRef.current += 1;
+    },
+    [],
+  );
 
   const writableProjects = (projects.data ?? []).filter((project) => project.canCreateChannel);
   const draft = taskDraftFromMessage(sourceMessage.body);
@@ -185,6 +195,9 @@ export function CreateTaskFromMessageDialog({
             value={projectKey ? [projectKey] : []}
             onValueChange={(value) => {
               setValue('projectKey', value[0] ?? '', { shouldValidate: true });
+              // A server refusal (task.write_forbidden) belongs to the project it came from:
+              // once the user picks another one, the stale alert answers a question nobody asked.
+              setSubmitError(undefined);
             }}
             placeholder={
               projects.isPending

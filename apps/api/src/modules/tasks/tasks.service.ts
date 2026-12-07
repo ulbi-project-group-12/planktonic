@@ -143,6 +143,12 @@ export class TasksService {
     ) {
       throw apiError(403, 'task.write_forbidden');
     }
+    // The card link in the toast opens the detail GET right away, but the create answer itself
+    // already carries the source block, so a cached response renders the same card (UL-283).
+    // The block is built BEFORE the row is committed, from the same read the validation below
+    // already makes: a read after the commit could fail and turn a created task into a 500
+    // without its key, and the retried submit would then create a duplicate.
+    let sourceMessage: TaskSourceMessage | undefined;
     if (input.sourceMessageId !== undefined) {
       // The ticket pins 403 for both halves: no right in the project (above) and no right to
       // read the source message. An unknown id and a message in a channel the creator cannot
@@ -157,6 +163,16 @@ export class TasksService {
         message.channel.workspaceId === workspace.id &&
         (await this.access.can(user, 'channel.read', { channelId: message.channelId }));
       if (!readable) throw apiError(403, 'task.source_message_forbidden');
+      // Past the gate the message is known, readable and not deleted, so the block of the
+      // create answer is deterministic: full text, real author, live channel link.
+      sourceMessage = {
+        messageId: message.id,
+        channelId: message.channelId,
+        authorName: message.author.name,
+        preview: Array.from(message.bodyText).slice(0, SOURCE_PREVIEW_LENGTH).join(''),
+        deleted: false,
+        channelReadable: true,
+      };
     }
     const task = await this.repository.createTask(
       workspace.id,
@@ -167,13 +183,10 @@ export class TasksService {
     );
     if (task === undefined) throw apiError(404, 'project.not_found');
     if (task === 'forbidden') throw apiError(403, 'task.write_forbidden');
-    // The card link in the toast opens the detail GET right away, but the create answer itself
-    // already carries the source block, so a cached response renders the same card (UL-283).
     // Without a linked message the key stays out of the answer entirely, as in the task list.
-    if (input.sourceMessageId === undefined) {
+    if (sourceMessage === undefined) {
       return TaskResponseSchema.parse(toResponse(task));
     }
-    const sourceMessage = await this.resolveSourceMessage(input.sourceMessageId, user);
     return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage });
   }
 }
