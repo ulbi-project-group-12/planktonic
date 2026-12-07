@@ -45,6 +45,7 @@ import {
   hasPendingChannelSend,
   removePendingChannelSend,
 } from './composer-drafts';
+import { getNewMessagesStore } from './new-messages';
 import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
 
 /** Number of messages requested for one page. */
@@ -67,6 +68,7 @@ type ChannelMessagesPage = MessagesList200 & { offset?: number };
 interface HistoryCursor {
   beforeSeq: string;
   endOffset: number;
+  limit?: number;
 }
 type ChannelMessagesData = InfiniteData<ChannelMessagesPage, HistoryCursor | null>;
 
@@ -374,14 +376,66 @@ function mergeIntoPages(
  */
 export type FirstLoadPolicy = 'restart' | 'join';
 
+function preserveHistoryWindow(queryClient: QueryClient, channelId: string): boolean {
+  if (!getNewMessagesStore(queryClient, channelId).getState().isReadingHistory) return false;
+  const queryKey = messagesQueryKey(channelId);
+  const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+  const page = data?.pages[0];
+  const newest = page?.messages.at(-1);
+  if (!data || !page || !newest) return false;
+  if (isViewingHistory(data)) return true;
+
+  // Give the open live page an upper boundary so a later refetch reads the same rows.
+  const cursor = {
+    beforeSeq: (BigInt(newest.seq) + 1n).toString(),
+    endOffset: (page.offset ?? 0) + page.messages.length,
+    limit: page.messages.length,
+  };
+  queryClient.setQueryData<ChannelMessagesData>(queryKey, {
+    ...data,
+    pageParams: [cursor, ...data.pageParams.slice(1)],
+  });
+  return true;
+}
+
+async function catchUpHistoryCount(
+  queryClient: QueryClient,
+  channelId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const store = getNewMessagesStore(queryClient, channelId);
+  const { latestSeq } = store.getState();
+  if (latestSeq === undefined) return;
+
+  const queryKey = messagesQueryKey(channelId);
+  let afterSeq = latestSeq.toString();
+  for (;;) {
+    const page = await messagesList(
+      channelId,
+      { afterSeq, limit: String(CHANNEL_MESSAGES_LIMIT) },
+      { signal },
+    );
+    if (
+      signal?.aborted ||
+      store.getState().latestSeq !== latestSeq ||
+      !isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))
+    ) {
+      return;
+    }
+
+    store.getState().addHistoryMessages(page.messages);
+    const nextSeq = maxSeq(page.messages);
+    if (!page.hasMore || nextSeq === null || BigInt(nextSeq) <= BigInt(afterSeq)) return;
+    afterSeq = nextSeq;
+  }
+}
+
 /**
  * Brings one channel's cached feed up to date after a reconnect or a seq gap (STACK §4.4).
  * The request is seq-based so a hole older than the newest page can still be filled. Messages go
  * into the cached pages through `mergeIntoPages`: a copy that arrived meanwhile, on any page, is
- * the same row, not a duplicate. A reset drops the loaded window and lets the active query load
- * the latest page. While the reader is in history mode (the live page was evicted) nothing is
- * touched, before or after the request: the window stays theirs, and returning to the latest
- * messages reads the newest page anyway.
+ * the same row, not a duplicate. After a large gap, a reader at the end reloads the latest page.
+ * A reader who scrolled up keeps the open rows and sees the missed messages counted in the pill.
  */
 export async function catchUpChannelMessages(
   queryClient: QueryClient,
@@ -401,21 +455,45 @@ export async function catchUpChannelMessages(
     await queryClient.invalidateQueries({ queryKey });
     return;
   }
-  if (isViewingHistory(data)) return;
+  if (isViewingHistory(data)) {
+    await catchUpHistoryCount(queryClient, channelId);
+    return;
+  }
   const confirmed = data.pages.toReversed().flatMap((page) => page.messages);
   const result = await catchUp(confirmed, (query) => messagesList(channelId, query));
   // The reader may have scrolled into history while the request ran.
-  if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
+  if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
+    await catchUpHistoryCount(queryClient, channelId);
+    return;
+  }
 
   if (result.kind === 'reset') {
+    if (preserveHistoryWindow(queryClient, channelId)) {
+      await catchUpHistoryCount(queryClient, channelId);
+      return;
+    }
+
     await queryClient.resetQueries({ queryKey, exact: true });
     return;
   }
 
   if (result.messages.length > 0) {
-    queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
-      current && !isViewingHistory(current) ? mergeIntoPages(current, result.messages) : current,
-    );
+    const current = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+    if (current) {
+      const merged = mergeIntoPages(current, result.messages);
+      const firstKnown = current.pages.at(-1)?.messages[0];
+      const firstMerged = merged.pages.at(-1)?.messages[0];
+      if (
+        firstKnown &&
+        firstMerged &&
+        BigInt(firstMerged.seq) > BigInt(firstKnown.seq) &&
+        preserveHistoryWindow(queryClient, channelId)
+      ) {
+        await catchUpHistoryCount(queryClient, channelId);
+        return;
+      }
+      queryClient.setQueryData<ChannelMessagesData>(queryKey, merged);
+    }
   }
 
   await queryClient.invalidateQueries({ queryKey });
@@ -507,19 +585,34 @@ function applyMessage(
   const belowBoundary = keepBoundary && oldest && BigInt(message.seq) < BigInt(oldest.seq);
 
   if (!belowBoundary) {
-    queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
-      const newestPage = current?.pages[0];
-      if (!current || !newestPage) return current;
-      return {
-        ...current,
-        // An own confirmation is never trimmed off a full newest page (its ACK may arrive after
-        // fifty newer messages): the row leaves only once its canonical copy is reachable.
-        pages: [
-          insertMessage(newestPage, message, keepBoundary || ownSend),
-          ...current.pages.slice(1),
-        ],
-      };
-    });
+    const updated = {
+      ...data,
+      // An own confirmation is never trimmed off a full newest page (its ACK may arrive after
+      // fifty newer messages): the row leaves only once its canonical copy is reachable.
+      pages: [insertMessage(page, message, keepBoundary || ownSend), ...data.pages.slice(1)],
+    };
+    if (!loadingHistory && message.authorId !== currentUserId) {
+      const { isReadingHistory, addHistoryMessages } = getNewMessagesStore(
+        queryClient,
+        channelId,
+      ).getState();
+      if (isReadingHistory) {
+        const firstKnown = data.pages.at(-1)?.messages[0];
+        const firstUpdated = boundLivePage(updated).pages.at(-1)?.messages[0];
+        if (
+          firstKnown &&
+          firstUpdated &&
+          BigInt(firstUpdated.seq) > BigInt(firstKnown.seq) &&
+          preserveHistoryWindow(queryClient, channelId)
+        ) {
+          addHistoryMessages([message]);
+          if (gap) syncChannelCatchUp(queryClient, channelId);
+          return false;
+        }
+      }
+    }
+
+    queryClient.setQueryData<ChannelMessagesData>(queryKey, updated);
     const committed = isExactMessageInCache(queryClient, queryKey, message);
     if (committed && message.authorId === currentUserId) {
       confirmPendingChannelSend(channelId, message.clientMsgId);
@@ -558,6 +651,20 @@ export function applyMessageNewEvent(
   }
   const { message } = parsed.data;
   if (message.channelId !== channelId) return;
+  if (
+    isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(channelId)))
+  ) {
+    const store = getNewMessagesStore(queryClient, channelId);
+    const { latestSeq, addHistoryMessages } = store.getState();
+    if (latestSeq !== undefined && BigInt(message.seq) > latestSeq) {
+      if (message.authorId === currentUserId) {
+        store.getState().clear();
+        returnToLatestMessages(queryClient, channelId);
+        return;
+      }
+      addHistoryMessages([message]);
+    }
+  }
   applyMessage(queryClient, channelId, message, currentUserId);
 }
 
@@ -634,6 +741,9 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
       }
       const current = previous as ChannelMessagesData | undefined;
       const incoming = next as ChannelMessagesData;
+      if (current && isViewingHistory(current) && !isViewingHistory(incoming)) {
+        return current;
+      }
       const oldest = incoming.pages.at(-1);
       const cursor = incoming.pageParams.at(-1);
       const expectedCursor = current && readOlderCursor(current);
@@ -668,7 +778,10 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
       if (pageParam !== null) {
         const page = await messagesList(
           channelId,
-          { ...historyParams, beforeSeq: pageParam.beforeSeq },
+          {
+            beforeSeq: pageParam.beforeSeq,
+            limit: String(pageParam.limit ?? CHANNEL_MESSAGES_LIMIT),
+          },
           { signal },
         );
         return { ...page, offset: pageParam.endOffset - page.messages.length };
@@ -676,7 +789,22 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
 
       const page = await messagesList(channelId, historyParams, { signal });
       const current = queryClient.getQueryData<ChannelMessagesData>(queryKey);
-      return mergeRefetchedPage(current?.pages[0], page, (current?.pages.length ?? 0) > 1);
+      const currentPage = current?.pages[0];
+      const merged = mergeRefetchedPage(currentPage, page, (current?.pages.length ?? 0) > 1);
+      const firstKnown = currentPage?.messages[0];
+      const firstMerged = merged.messages[0];
+      if (
+        !signal.aborted &&
+        currentPage &&
+        firstKnown &&
+        firstMerged &&
+        BigInt(firstMerged.seq) > BigInt(firstKnown.seq) &&
+        preserveHistoryWindow(queryClient, channelId)
+      ) {
+        await catchUpHistoryCount(queryClient, channelId, signal);
+        return currentPage;
+      }
+      return merged;
     },
   });
 

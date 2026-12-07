@@ -19,6 +19,8 @@ import {
   sessionStore,
 } from '@/shared/api';
 import {
+  applyMessageNewEvent,
+  catchUpChannelMessages,
   CHANNEL_MESSAGES_LIMIT,
   FEED_RECOVERY_INTERVAL_MS,
   messagesQueryKey,
@@ -1360,6 +1362,168 @@ describe('ChannelView', () => {
     );
   }
 
+  it('counts a live message while the newest page is outside the history window', async () => {
+    const channel = await postChannel({ name: 'live-message-in-history' });
+    serveGeneratedHistory(channel.id, 600);
+    const restore = layOutFeed();
+    try {
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('history 600');
+      await enterHistoryView(channel.id, feed, queryClient);
+      fireEvent.wheel(feed);
+      feed.scrollTop = 180;
+      fireEvent.scroll(feed);
+
+      serveGeneratedHistory(channel.id, 601);
+      const incoming = {
+        ...historyMessage(channel.id, 601),
+        authorId: PEER_ID,
+        deletedAt: null,
+        deletedByModerator: false,
+      };
+      act(() => {
+        applyMessageNewEvent(queryClient, channel.id, { message: incoming }, CURRENT_USER_ID);
+      });
+
+      expect(feed.scrollTop).toBe(180);
+      expect(within(feed).queryByText('history 601')).not.toBeInTheDocument();
+      const pill = await screen.findByRole('button', { name: '1 new message' });
+      act(() => {
+        applyMessageNewEvent(queryClient, channel.id, { message: incoming }, CURRENT_USER_ID);
+      });
+      expect(pill).toHaveAccessibleName('1 new message');
+      await user.click(pill);
+      const latestFeed = await screen.findByRole('log', { name: 'Channel messages' });
+      expect(await within(latestFeed).findByText('history 601')).toBeInTheDocument();
+      expect(pill).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  }, 20_000);
+
+  it('counts a missed message on reconnect without replacing the open history window', async () => {
+    const channel = await postChannel({ name: 'reconnect-in-history' });
+    serveGeneratedHistory(channel.id, 600);
+    const restore = layOutFeed();
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('history 600');
+      await enterHistoryView(channel.id, feed, queryClient);
+      fireEvent.wheel(feed);
+      feed.scrollTop = 180;
+      fireEvent.scroll(feed);
+      const queryKey = messagesQueryKey(channel.id);
+      const historyWindow = queryClient.getQueryData(queryKey);
+      const missed = { ...historyMessage(channel.id, 601), authorId: PEER_ID };
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+          if (new URL(request.url).searchParams.get('afterSeq') === '600') {
+            return HttpResponse.json({ messages: [missed], hasMore: false });
+          }
+        }),
+      );
+
+      await act(async () => {
+        await catchUpChannelMessages(queryClient, channel.id);
+      });
+
+      expect(queryClient.getQueryData(queryKey)).toBe(historyWindow);
+      expect(feed.scrollTop).toBe(180);
+      expect(within(feed).queryByText('history 601')).not.toBeInTheDocument();
+      const pill = await screen.findByRole('button', { name: '1 new message' });
+      expect(pill).toBeVisible();
+
+      await act(async () => {
+        await catchUpChannelMessages(queryClient, channel.id);
+      });
+      expect(pill).toHaveAccessibleName('1 new message');
+      expect(queryClient.getQueryData(queryKey)).toBe(historyWindow);
+    } finally {
+      restore();
+    }
+  }, 20_000);
+
+  it.each([
+    { refresh: 'reconnect', missedCount: 105 },
+    { refresh: 'reconnect', missedCount: 40 },
+    { refresh: 'background-refetch', missedCount: 105 },
+    { refresh: 'background-refetch', missedCount: 40 },
+  ])(
+    'keeps the reader in place when $refresh finds $missedCount missed messages',
+    async ({ refresh, missedCount }) => {
+      const channel = await postChannel({ name: `history-${refresh}-${String(missedCount)}` });
+      serveGeneratedHistory(channel.id, 20);
+      const restore = layOutFeed();
+      try {
+        const user = userEvent.setup();
+        const { queryClient } = renderWithApi(view(channel.id));
+        const feed = await screen.findByRole('log', { name: 'Channel messages' });
+        await within(feed).findByText('history 20');
+        feed.scrollTop = 180;
+        fireEvent.scroll(feed);
+        const readingMessage = await within(feed).findByText('history 4');
+
+        const history = Array.from({ length: 20 }, (_, index) =>
+          historyMessage(channel.id, index + 1),
+        );
+        const missed = Array.from({ length: missedCount }, (_, index) => ({
+          ...historyMessage(channel.id, index + 21),
+          authorId: PEER_ID,
+        }));
+        const stored = [...history, ...missed];
+        server.use(
+          http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+            const params = new URL(request.url).searchParams;
+            if (params.has('beforeSeq')) return;
+            const limit = Number(params.get('limit') ?? CHANNEL_MESSAGES_LIMIT);
+            const afterSeq = params.get('afterSeq');
+            const matching =
+              afterSeq === null
+                ? stored
+                : stored.filter(({ seq }) => Number(seq) > Number(afterSeq));
+            return HttpResponse.json({
+              messages: afterSeq === null ? matching.slice(-limit) : matching.slice(0, limit),
+              hasMore: matching.length > limit,
+            });
+          }),
+        );
+
+        const queryKey = messagesQueryKey(channel.id);
+        await act(async () => {
+          if (refresh === 'reconnect') {
+            await catchUpChannelMessages(queryClient, channel.id);
+          } else {
+            await queryClient.refetchQueries({ queryKey });
+          }
+        });
+
+        expect(screen.getByRole('log', { name: 'Channel messages' })).toBe(feed);
+        expect(readingMessage).toBeInTheDocument();
+        expect(feed.scrollTop).toBe(180);
+        const pillLabel = `${String(missedCount)} new messages`;
+        const pill = await screen.findByRole('button', { name: pillLabel });
+        await act(async () => {
+          await queryClient.refetchQueries({ queryKey });
+        });
+        expect(readingMessage).toBeInTheDocument();
+        expect(feed.scrollTop).toBe(180);
+        expect(pill).toHaveAccessibleName(pillLabel);
+
+        await user.click(pill);
+        const latestFeed = await screen.findByRole('log', { name: 'Channel messages' });
+        expect(
+          await within(latestFeed).findByText(`history ${String(20 + missedCount)}`),
+        ).toBeInTheDocument();
+        expect(pill).not.toBeInTheDocument();
+      } finally {
+        restore();
+      }
+    },
+  );
+
   it(
     'shows a failed 5xx send from the history view at the newest end',
     { timeout: 4 * HISTORY_WAIT_MS },
@@ -1882,9 +2046,23 @@ describe('ChannelView', () => {
     }
   });
 
-  it('scrolls to a sent message also when the fifty-row page is already full', async () => {
+  it('scrolls from history to an optimistic send before the server replies', async () => {
     const channel = await postChannel({ name: 'full-page' });
     for (let i = 1; i <= 50; i += 1) await postMessage(channel.id, `old ${String(i)}`);
+    const { promise: postHeld, resolve: releasePost } = Promise.withResolvers<undefined>();
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+        await postHeld;
+        const { clientMsgId, body } = (await request.json()) as {
+          clientMsgId: string;
+          body: string;
+        };
+        return HttpResponse.json(
+          { ...historyMessage(channel.id, 51), clientMsgId, body },
+          { status: 201 },
+        );
+      }),
+    );
     const restore = layOutFeed();
     try {
       const user = userEvent.setup();
@@ -1901,9 +2079,17 @@ describe('ChannelView', () => {
       await user.type(screen.getByLabelText('Message'), 'newest');
       await user.click(screen.getByRole('button', { name: 'Send' }));
 
-      expect(await within(list).findByText('newest')).toBeInTheDocument();
+      const optimisticMessage = await within(list).findByText('newest');
+      expect(optimisticMessage.closest('article')).toHaveTextContent(/Sending/);
       expect(within(list).queryByText('old 2')).not.toBeInTheDocument();
+      releasePost(undefined);
+      await waitFor(() => {
+        expect(within(list).getByText('newest').closest('article')).not.toHaveTextContent(
+          /Sending/,
+        );
+      });
     } finally {
+      releasePost(undefined);
       restore();
     }
   });
@@ -1933,49 +2119,201 @@ describe('ChannelView', () => {
     };
   }
 
-  it('follows a new message from someone else while the reader is at the end', async () => {
-    const channel = await postChannel({ name: 'follow' });
-    await postMessage(channel.id, 'first');
+  it.each([
+    { distance: 48, follows: true },
+    { distance: 49, follows: false },
+  ])('handles an incoming message at $distance px from the end', async ({ distance, follows }) => {
+    const channel = await postChannel({ name: `follow-threshold-${String(distance)}` });
+    serveGeneratedHistory(channel.id, 20);
     const restore = layOutFeed();
     try {
       const { queryClient } = renderWithApi(view(channel.id));
       const list = await screen.findByRole('log', { name: 'Channel messages' });
-      // At the end of a 1000 px feed in a 300 px window.
-      list.scrollTop = 700;
+      await within(list).findByText('history 20');
+      const readingOffset = list.scrollHeight - list.clientHeight - distance;
+      list.scrollTop = readingOffset;
       fireEvent.scroll(list);
 
-      await postMessage(channel.id, 'from someone else');
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, () =>
+          HttpResponse.json({
+            messages: [
+              ...Array.from({ length: 20 }, (_, index) => historyMessage(channel.id, index + 1)),
+              { ...historyMessage(channel.id, 21), authorId: PEER_ID },
+            ],
+            hasMore: false,
+          }),
+        ),
+      );
       await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
 
-      expect(await within(list).findByText('from someone else')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
+      if (follows) {
+        // VirtuosoMockContext moves the rendered window without writing DOM scrollTop.
+        expect(await within(list).findByText('history 21')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '1 new message' })).not.toBeInTheDocument();
+      } else {
+        expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+        expect(list.scrollTop).toBe(readingOffset);
+        expect(within(list).queryByText('history 21')).not.toBeInTheDocument();
+      }
     } finally {
       restore();
     }
   });
 
-  it('keeps the place of a reader scrolled up and offers to jump to new messages', async () => {
+  it('keeps the reader in place and shows a count when someone else sends a message', async () => {
     const channel = await postChannel({ name: 'reading-history' });
-    for (let i = 1; i <= 20; i += 1) await postMessage(channel.id, `old ${String(i)}`);
+    const history = Array.from({ length: 20 }, (_, index) => historyMessage(channel.id, index + 1));
+    serveGeneratedHistory(channel.id, 20);
     const restore = layOutFeed();
     try {
       const user = userEvent.setup();
       const { queryClient } = renderWithApi(view(channel.id));
       const list = await screen.findByRole('log', { name: 'Channel messages' });
-      await within(list).findByText('old 20');
+      await within(list).findByText('history 20');
       list.scrollTop = 100;
       fireEvent.scroll(list);
-      expect(await within(list).findByText('old 3')).toBeInTheDocument();
+      expect(await within(list).findByText('history 3')).toBeInTheDocument();
 
-      await postMessage(channel.id, 'arrived while reading');
+      const incoming = {
+        ...historyMessage(channel.id, 21),
+        authorId: PEER_ID,
+        body: 'arrived while reading',
+      };
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, () =>
+          HttpResponse.json({ messages: [...history, incoming], hasMore: false }),
+        ),
+      );
       await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
 
-      const newer = await screen.findByRole('button', { name: 'New messages' });
+      expect(list.scrollTop).toBe(100);
       expect(within(list).queryByText('arrived while reading')).not.toBeInTheDocument();
-      expect(within(list).getByText('old 3')).toBeInTheDocument();
+      expect(within(list).getByText('history 3')).toBeInTheDocument();
+      const newer = await screen.findByRole('button', { name: '1 new message' });
       await user.click(newer);
       expect(await within(list).findByText('arrived while reading')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
+      expect(newer).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it('counts a batch of new messages once and preserves the reading position on refetch', async () => {
+    const channel = await postChannel({ name: 'new-message-batch' });
+    const history = Array.from({ length: 20 }, (_, index) => historyMessage(channel.id, index + 1));
+    const incoming = [21, 22].map((seq) => ({
+      ...historyMessage(channel.id, seq),
+      authorId: PEER_ID,
+    }));
+    serveGeneratedHistory(channel.id, 20);
+    const restore = layOutFeed();
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const list = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(list).findByText('history 20');
+      list.scrollTop = 100;
+      fireEvent.scroll(list);
+      await within(list).findByText('history 3');
+
+      let thirdMessageBody = 'history 3';
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, () =>
+          HttpResponse.json({
+            messages: [
+              ...history.map((message) =>
+                message.seq === '3' ? { ...message, body: thirdMessageBody } : message,
+              ),
+              ...incoming,
+            ],
+            hasMore: false,
+          }),
+        ),
+      );
+      const queryKey = messagesQueryKey(channel.id);
+      await queryClient.refetchQueries({ queryKey });
+      expect(await screen.findByRole('button', { name: '2 new messages' })).toBeVisible();
+      expect(list.scrollTop).toBe(100);
+
+      // The visible edit shows that the second response reached the feed.
+      thirdMessageBody = 'history 3 edited';
+      await queryClient.refetchQueries({ queryKey });
+      expect(await within(list).findByText('history 3 edited')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '2 new messages' })).toBeVisible();
+      expect(list.scrollTop).toBe(100);
+    } finally {
+      restore();
+    }
+  });
+
+  it('preserves the oldest open message when a live message arrives on a full page', async () => {
+    const channel = await postChannel({ name: 'live-message-on-full-page' });
+    serveGeneratedHistory(channel.id, 50);
+    const restore = layOutFeed();
+    try {
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('history 50');
+      feed.scrollTop = 0;
+      fireEvent.scroll(feed);
+      const readingMessage = await within(feed).findByText('history 1');
+      const incoming = {
+        ...historyMessage(channel.id, 51),
+        authorId: PEER_ID,
+        deletedAt: null,
+        deletedByModerator: false,
+      };
+
+      serveGeneratedHistory(channel.id, 51);
+      act(() => {
+        applyMessageNewEvent(queryClient, channel.id, { message: incoming }, CURRENT_USER_ID);
+      });
+
+      const pill = await screen.findByRole('button', { name: '1 new message' });
+      expect(pill).toBeVisible();
+      expect(readingMessage).toBeInTheDocument();
+      expect(feed.scrollTop).toBe(0);
+
+      await user.click(pill);
+      const latestFeed = await screen.findByRole('log', { name: 'Channel messages' });
+      expect(await within(latestFeed).findByText('history 51')).toBeInTheDocument();
+      expect(pill).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it('counts a missing message received after a newer one', async () => {
+    const channel = await postChannel({ name: 'out-of-order-messages' });
+    const history = Array.from({ length: 20 }, (_, index) => historyMessage(channel.id, index + 1));
+    const late = { ...historyMessage(channel.id, 21), authorId: PEER_ID };
+    const newest = { ...historyMessage(channel.id, 22), authorId: PEER_ID };
+    serveGeneratedHistory(channel.id, 20);
+    const restore = layOutFeed();
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('history 20');
+      feed.scrollTop = 100;
+      fireEvent.scroll(feed);
+      await within(feed).findByText('history 3');
+
+      let messages = [...history, newest];
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, () =>
+          HttpResponse.json({ messages, hasMore: false }),
+        ),
+      );
+      const queryKey = messagesQueryKey(channel.id);
+      await queryClient.refetchQueries({ queryKey });
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+
+      messages = [...history, late, newest];
+      await queryClient.refetchQueries({ queryKey });
+      expect(feed.scrollTop).toBe(100);
+      expect(within(feed).getByText('history 3')).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: '2 new messages' })).toBeVisible();
     } finally {
       restore();
     }
@@ -1983,22 +2321,33 @@ describe('ChannelView', () => {
 
   it('hides the new messages button once the reader scrolls to the end', async () => {
     const channel = await postChannel({ name: 'scroll-down' });
-    await postMessage(channel.id, 'old');
+    serveGeneratedHistory(channel.id, 20);
     const restore = layOutFeed();
     try {
       const { queryClient } = renderWithApi(view(channel.id));
       const list = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(list).findByText('history 20');
       list.scrollTop = 0;
       fireEvent.scroll(list);
-      await postMessage(channel.id, 'new');
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, () =>
+          HttpResponse.json({
+            messages: Array.from({ length: 21 }, (_, index) => ({
+              ...historyMessage(channel.id, index + 1),
+              authorId: PEER_ID,
+            })),
+            hasMore: false,
+          }),
+        ),
+      );
       await queryClient.refetchQueries({ queryKey: messagesQueryKey(channel.id) });
-      expect(await screen.findByRole('button', { name: 'New messages' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeInTheDocument();
 
       list.scrollTop = 690;
       fireEvent.scroll(list);
 
       await waitFor(() => {
-        expect(screen.queryByRole('button', { name: 'New messages' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: '1 new message' })).not.toBeInTheDocument();
       });
     } finally {
       restore();

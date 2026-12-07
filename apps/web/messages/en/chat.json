@@ -12,7 +12,7 @@
     "emptyHint": "Write the first message below.",
     "unknownAuthor": "Member",
     "backToLatest": "Back to latest messages",
-    "newMessages": "New messages",
+    "newMessages": "{count, plural, one {# new message} other {# new messages}}",
     "messageActions": "Message actions",
     "editAction": "Edit",
     "edited": "edited",
