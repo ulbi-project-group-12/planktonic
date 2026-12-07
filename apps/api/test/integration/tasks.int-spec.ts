@@ -566,6 +566,11 @@ ${'x'.repeat(300)}`;
     expect((await response.json()) as { code?: string }).toMatchObject({
       code: 'task.source_message_forbidden',
     });
+    expect(await stand.prisma.task.count()).toBe(0);
+
+    // The control: the same author takes the same message as a source in its own workspace, so
+    // every gate except the tenant boundary passes and the 403 above can only come from it.
+    expect((await createTaskFrom(first.workspace.slug, 'Home task', message.id)).status).toBe(201);
   });
 
   it('answers the same 403 for an unknown source message id', async () => {
