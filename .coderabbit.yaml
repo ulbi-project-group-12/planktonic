@@ -15,6 +15,10 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
+    # Review limits are per PR author per hour, and every push to an open PR spends one.
+    # Review only when a PR opens; after fixes, ask for the next pass with
+    # `@coderabbitai review` once all fixes are pushed (one push = one review).
+    auto_incremental_review: false
   path_filters:
     - '!pnpm-lock.yaml'
     - '!**/generated/**'
