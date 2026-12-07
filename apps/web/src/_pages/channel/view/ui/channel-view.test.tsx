@@ -386,7 +386,8 @@ describe('ChannelView', () => {
     expect(await pending.findByText('Ожидающих приглашений нет.')).toBeInTheDocument();
     const inviteButton = await dialog.findByRole('button', { name: 'Пригласить' });
     expect(inviteButton).toBeDisabled();
-    await user.selectOptions(dialog.getByLabelText('Кого пригласить'), recipientId);
+    await user.click(dialog.getByRole('button', { name: 'Кого пригласить' }));
+    await user.click(await screen.findByRole('option', { name: 'Борис' }));
     await user.click(inviteButton);
 
     expect(await dialog.findByText(/Приглашение создано/)).toBeInTheDocument();
@@ -497,7 +498,8 @@ describe('ChannelView', () => {
     renderWithApi(view(channel.id));
     await user.click(await screen.findByRole('button', { name: 'Members' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
-    await user.selectOptions(await dialog.findByLabelText('Invite someone'), recipient.userId);
+    await user.click(dialog.getByRole('button', { name: 'Invite someone' }));
+    await user.click(await screen.findByRole('option', { name: recipient.name }));
     await user.click(dialog.getByRole('button', { name: 'Invite' }));
 
     expect(
@@ -536,7 +538,8 @@ describe('ChannelView', () => {
     renderWithApi(view(channel.id));
     await user.click(await screen.findByRole('button', { name: 'Members' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Channel members' }));
-    await user.selectOptions(await dialog.findByLabelText('Invite someone'), recipient.userId);
+    await user.click(dialog.getByRole('button', { name: 'Invite someone' }));
+    await user.click(await screen.findByRole('option', { name: recipient.name }));
     await user.click(dialog.getByRole('button', { name: 'Invite' }));
 
     expect(

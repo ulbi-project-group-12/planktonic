@@ -12,7 +12,7 @@ import {
 } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { copyTextToClipboard } from '@/shared/lib';
-import { Alert, Button, Input, Typography } from '@/shared/ui';
+import { Alert, Button, Input, Select, Typography } from '@/shared/ui';
 
 interface ChannelInviteFormProps {
   workspaceSlug: string;
@@ -92,24 +92,24 @@ export function ChannelInviteForm({
       }}
     >
       <label htmlFor={selectId}>{t('selectRecipient')}</label>
-      <div className="flex flex-wrap gap-2">
-        <select
-          id={selectId}
-          className="min-w-0 flex-1 rounded-xl border border-line-input bg-surface px-3 py-2 focus-visible:ring-3 focus-visible:ring-brand-ring"
-          value={selected?.userId ?? ''}
-          disabled={invite.isPending}
-          onChange={(event) => {
-            setRecipientId(event.currentTarget.value);
-            invite.reset();
-          }}
-        >
-          <option value="">{t('selectProjectMember')}</option>
-          {candidates.map((candidate) => (
-            <option key={candidate.userId} value={candidate.userId}>
-              {candidate.name}
-            </option>
-          ))}
-        </select>
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <Select
+            id={selectId}
+            aria-label={t('selectRecipient')}
+            options={candidates.map((candidate) => ({
+              value: candidate.userId,
+              label: candidate.name,
+            }))}
+            value={recipientId === '' ? [] : [recipientId]}
+            onValueChange={(value) => {
+              setRecipientId(value[0] ?? '');
+              invite.reset();
+            }}
+            placeholder={t('selectProjectMember')}
+            disabled={invite.isPending}
+          />
+        </div>
         <Button type="submit" disabled={!selected} loading={invite.isPending}>
           {t('invite')}
         </Button>
