@@ -511,6 +511,66 @@ describe('MessagesService', () => {
       await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
         NotFoundException,
       );
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('publishes message:updated to the channel readers after the repository resolves', async () => {
+      let committed = false;
+      const update = vi.fn(async () => {
+        await Promise.resolve();
+        committed = true;
+        return updatedRow;
+      });
+      const service = await setup({ update });
+      let committedAtPublish: boolean | undefined;
+      publish.mockImplementation(() => {
+        committedAtPublish = committed;
+        return Promise.resolve();
+      });
+
+      const message = await service.update(CHANNEL, row.id, AUTHOR, 'edited', 1);
+
+      expect(committedAtPublish).toBe(true);
+      expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:updated', { message });
+    });
+
+    it('publishes nothing when the repository cannot find the message', async () => {
+      const update = vi.fn().mockResolvedValue('not_found');
+      const service = await setup({ update });
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('publishes nothing when the message belongs to someone else', async () => {
+      const update = vi.fn().mockResolvedValue('forbidden');
+      const service = await setup({ update });
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('publishes nothing when the version is stale', async () => {
+      const update = vi.fn().mockResolvedValue('conflict');
+      const service = await setup({ update });
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('routes the update event by the stored channel id when the path spells the uuid in upper case', async () => {
+      const update = vi.fn().mockResolvedValue(updatedRow);
+      const service = await setup({ update });
+
+      const message = await service.update(CHANNEL.toUpperCase(), row.id, AUTHOR, 'edited', 1);
+
+      expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:updated', { message });
     });
   });
 
@@ -653,6 +713,76 @@ describe('MessagesService', () => {
       await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toBeInstanceOf(
         NotFoundException,
       );
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('publishes message:deleted to the channel readers after the repository resolves', async () => {
+      let committed = false;
+      const remove = vi.fn(async () => {
+        await Promise.resolve();
+        committed = true;
+        return deletedRow;
+      });
+      const service = await setup({ delete: remove });
+      let committedAtPublish: boolean | undefined;
+      publish.mockImplementation(() => {
+        committedAtPublish = committed;
+        return Promise.resolve();
+      });
+
+      const message = await service.delete(CHANNEL, row.id, AUTHOR);
+
+      expect(committedAtPublish).toBe(true);
+      expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:deleted', { message });
+    });
+
+    it('publishes a tombstone with empty body, deletedAt, increased version and correct moderator flag', async () => {
+      const remove = vi.fn().mockResolvedValue({
+        ...deletedRow,
+        version: 3,
+        deletedById: OTHER,
+      });
+      const service = await setup({ delete: remove });
+
+      const message = await service.delete(CHANNEL, row.id, OTHER);
+
+      expect(message).toMatchObject({
+        body: '',
+        version: 3,
+        deletedAt: '2026-11-16T13:00:00.000Z',
+        deletedByModerator: true,
+      });
+      expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:deleted', { message });
+    });
+
+    it('publishes nothing when the repository cannot find the message', async () => {
+      const remove = vi.fn().mockResolvedValue('not_found');
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('publishes nothing when the message belongs to someone else', async () => {
+      const remove = vi.fn().mockResolvedValue('forbidden');
+      const service = await setup({ delete: remove });
+
+      await expect(service.delete(CHANNEL, row.id, AUTHOR)).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'message.delete_forbidden' },
+      });
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('routes the delete event by the stored channel id when the path spells the uuid in upper case', async () => {
+      const remove = vi.fn().mockResolvedValue(deletedRow);
+      const service = await setup({ delete: remove });
+
+      const message = await service.delete(CHANNEL.toUpperCase(), row.id, AUTHOR);
+
+      expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:deleted', { message });
     });
   });
 });
