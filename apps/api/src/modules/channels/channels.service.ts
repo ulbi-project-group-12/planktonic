@@ -361,6 +361,8 @@ export class ChannelsService {
       throw apiError(404, 'channel.not_found');
     }
     const canManageChannel = await this.access.can({ id: userId }, 'channel.manage', { channel });
+    const projectKey =
+      channel.projectId === null ? null : await this.repository.findProjectKey(channel.projectId);
     const directMessagePeer =
       channel.type === 'DM'
         ? await this.repository.findDirectMessagePeer(workspace.id, channel.id, userId)
@@ -372,6 +374,7 @@ export class ChannelsService {
     return ChannelDetailsResponseSchema.parse({
       ...toResponse(channel),
       canManageChannel,
+      projectKey,
       ...(directMessagePeer ? { directMessagePeer } : {}),
       ...(groupParticipants ? { groupParticipants } : {}),
     });

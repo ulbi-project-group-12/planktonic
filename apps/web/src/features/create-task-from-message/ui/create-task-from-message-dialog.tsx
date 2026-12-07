@@ -1,0 +1,209 @@
+'use client';
+
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { useRef, useState } from 'react';
+import { useForm, type FieldError } from 'react-hook-form';
+import { TASK_DESCRIPTION_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from '@app/contracts';
+import { useProjects } from '@/entities/project';
+import { useCreateTaskInProject } from '@/entities/task';
+import { isApiError, useApiErrorText } from '@/shared/api';
+import { routes } from '@/shared/config';
+import { Alert, Button, Field, Input, Modal, Select, Textarea } from '@/shared/ui';
+import { toast } from '@/shared/ui/toast';
+import {
+  taskFromMessageFormSchema,
+  type TaskFromMessageFormValues,
+  type TaskFromMessageValidationKey,
+} from '../model/form-schema';
+import { taskDraftFromMessage } from '../model/source-text';
+
+interface CreateTaskFromMessageDialogProps {
+  workspaceSlug: string;
+  /** The message the task is created from; its text prefills the form. */
+  sourceMessage: { id: string; body: string };
+  /**
+   * The key of the channel's project, `null` for a DM or a group: the selector then opens
+   * without a prefill and the project is one more deliberate choice.
+   */
+  channelProjectKey: string | null;
+  isShown: boolean;
+  onClose: () => void;
+}
+
+/**
+ * The «create task from message» window (UL-283). The project selector is limited to projects
+ * where the user may create tasks (`canCreateChannel` marks project membership, the same
+ * population `project.task.write` accepts), so a submitted project never turns into a 403 on
+ * purpose; a membership change after the page loaded still surfaces as the server error.
+ * The reader stays in the channel: success is a toast with the task link, not a navigation.
+ */
+export function CreateTaskFromMessageDialog({
+  workspaceSlug,
+  sourceMessage,
+  channelProjectKey,
+  isShown,
+  onClose,
+}: CreateTaskFromMessageDialogProps) {
+  const t = useTranslations('task');
+  const tCommon = useTranslations('common');
+  const errorText = useApiErrorText();
+  const router = useRouter();
+  const projects = useProjects(workspaceSlug);
+  const createTask = useCreateTaskInProject(workspaceSlug);
+  const [submitError, setSubmitError] = useState<string>();
+  // Every close starts a new opening of the dialog. A request belongs to the opening that sent
+  // it: once that opening is closed, its late answer must not close or annotate the next one.
+  const openingRef = useRef(0);
+  const [opening, setOpening] = useState(0);
+  const inFlightRef = useRef<number | null>(null);
+  const [submittingOpening, setSubmittingOpening] = useState<number | null>(null);
+
+  const writableProjects = (projects.data ?? []).filter((project) => project.canCreateChannel);
+  const draft = taskDraftFromMessage(sourceMessage.body);
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setValue,
+    watch,
+    formState: { errors },
+  } = useForm<TaskFromMessageFormValues>({
+    resolver: zodResolver(taskFromMessageFormSchema),
+    defaultValues: {
+      title: draft.title,
+      description: draft.description,
+      projectKey: channelProjectKey ?? '',
+    },
+  });
+  const projectKey = watch('projectKey');
+
+  const close = () => {
+    openingRef.current += 1;
+    setOpening(openingRef.current);
+    const fresh = taskDraftFromMessage(sourceMessage.body);
+    reset({
+      title: fresh.title,
+      description: fresh.description,
+      projectKey: channelProjectKey ?? '',
+    });
+    setSubmitError(undefined);
+    onClose();
+  };
+
+  const onSubmit = handleSubmit(async (values) => {
+    const current = openingRef.current;
+    if (inFlightRef.current === current) return;
+    inFlightRef.current = current;
+    setSubmittingOpening(current);
+    setSubmitError(undefined);
+    try {
+      const task = await createTask.mutateAsync({
+        slug: workspaceSlug,
+        key: values.projectKey,
+        data: {
+          title: values.title,
+          description: values.description ?? '',
+          sourceMessageId: sourceMessage.id,
+        },
+      });
+      if (openingRef.current !== current) return;
+      close();
+      toast({
+        title: t('fromMessage.created', { key: task.key }),
+        action: {
+          label: t('fromMessage.openTask'),
+          onClick: () => {
+            router.push(routes.task(workspaceSlug, values.projectKey, task.key));
+          },
+        },
+      });
+    } catch (error) {
+      if (openingRef.current !== current) return;
+      setSubmitError(isApiError(error) ? errorText(error) : tCommon('errors.network'));
+    } finally {
+      if (inFlightRef.current === current) inFlightRef.current = null;
+      setSubmittingOpening((submitting) => (submitting === current ? null : submitting));
+    }
+  });
+
+  const fieldError = (error: FieldError | undefined) => {
+    if (!error?.message) return undefined;
+    if (error.type === 'server') return error.message;
+    const key = error.message;
+    switch (key) {
+      case 'titleTooLong':
+        return t(`form.validation.titleTooLong`, { max: TASK_TITLE_MAX_LENGTH });
+      case 'descriptionTooLong':
+        return t(`form.validation.descriptionTooLong`, { max: TASK_DESCRIPTION_MAX_LENGTH });
+      case 'titleRequired':
+        return t('form.validation.titleRequired');
+      case 'projectRequired' satisfies TaskFromMessageValidationKey:
+        return t('fromMessage.projectRequired');
+      default:
+        return error.message;
+    }
+  };
+
+  return (
+    <Modal isShown={isShown} onClose={close} title={t('fromMessage.title')} size="m">
+      {submitError ? (
+        <Alert
+          palette="danger"
+          title={t('fromMessage.failed')}
+          description={submitError}
+          className="mb-4"
+        />
+      ) : null}
+      {projects.isSuccess && writableProjects.length === 0 ? (
+        <Alert palette="info" title={t('fromMessage.noProjects')} className="mb-4" />
+      ) : null}
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
+        <Field label={t('fromMessage.project')} error={fieldError(errors.projectKey)}>
+          <Select
+            id="create-task-from-message-project"
+            aria-label={t('fromMessage.project')}
+            options={writableProjects.map((project) => ({
+              value: project.key,
+              label: `${project.key} — ${project.name}`,
+            }))}
+            value={projectKey ? [projectKey] : []}
+            onValueChange={(value) => {
+              setValue('projectKey', value[0] ?? '', { shouldValidate: true });
+            }}
+            placeholder={
+              projects.isPending
+                ? t('fromMessage.loadingProjects')
+                : t('fromMessage.projectPlaceholder')
+            }
+            disabled={projects.isPending || writableProjects.length === 0}
+            aria-invalid={errors.projectKey !== undefined}
+          />
+        </Field>
+        <Field label={t('form.title')} error={fieldError(errors.title)}>
+          <Input placeholder={t('create.titlePlaceholder')} autoFocus {...register('title')} />
+        </Field>
+        <Field label={t('form.description')} error={fieldError(errors.description)}>
+          <Textarea
+            placeholder={t('create.descriptionPlaceholder')}
+            rows={4}
+            {...register('description')}
+          />
+        </Field>
+        <div className="flex justify-end gap-3 pt-1">
+          <Button type="button" variant="secondary" onClick={close}>
+            {tCommon('actions.cancel')}
+          </Button>
+          <Button
+            type="submit"
+            loading={submittingOpening === opening}
+            disabled={writableProjects.length === 0}
+          >
+            {t('create.submit')}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

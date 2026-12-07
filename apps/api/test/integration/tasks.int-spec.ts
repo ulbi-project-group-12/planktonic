@@ -423,3 +423,211 @@ describe('GET …/tasks/:taskKey (UL-276)', () => {
     expect(anonymous.status).toBe(401);
   });
 });
+
+describe('tasks from messages (UL-283)', () => {
+  async function createUser(name: string, email: string) {
+    return stand.prisma.user.create({
+      data: { emailVerifiedAt: new Date(), name, email, passwordHash: '!' },
+    });
+  }
+
+  async function addChannelMessage({
+    workspaceId,
+    projectId,
+    type,
+    authorId,
+    memberIds,
+    body,
+  }: {
+    workspaceId: string;
+    projectId?: string;
+    type: 'PUBLIC' | 'PRIVATE';
+    authorId: string;
+    memberIds: string[];
+    body: string;
+  }) {
+    const channel = await stand.prisma.channel.create({
+      data: {
+        type,
+        workspaceId,
+        projectId,
+        createdById: authorId,
+        name: `chan-${randomUUID().replaceAll('-', '').slice(0, 10)}`,
+        members: { create: memberIds.map((userId) => ({ userId, role: 'MEMBER' as const })) },
+      },
+    });
+    const message = await stand.prisma.message.create({
+      data: {
+        channelId: channel.id,
+        authorId,
+        clientMsgId: randomUUID(),
+        body,
+        bodyText: body,
+        seq: 1,
+      },
+    });
+    return { channel, message };
+  }
+
+  async function createTaskFrom(
+    slug: string,
+    title: string,
+    sourceMessageId: string,
+    userId = DEFAULT_AUTHOR_ID,
+  ) {
+    const app = stand.apps[0]!;
+    return fetch(`${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/tasks`, {
+      method: 'POST',
+      headers: {
+        authorization: await authorization(app, userId),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ title, description: 'details', sourceMessageId }),
+    });
+  }
+
+  /** A well-formed uuidv7 that no row has: validation must pass, so the answer is the access 403. */
+  const UNKNOWN_MESSAGE_ID = '0198e99f-5b4d-7b3f-b58f-0e675c876ec1';
+
+  it('creates a task from a message and resolves the source block in the card', async () => {
+    const { workspace, project } = await fixture();
+    const longBody = `Line one of the report.
+${'x'.repeat(300)}`;
+    const { channel, message } = await addChannelMessage({
+      workspaceId: workspace.id,
+      projectId: project.id,
+      type: 'PUBLIC',
+      authorId: DEFAULT_AUTHOR_ID,
+      memberIds: [DEFAULT_AUTHOR_ID],
+      body: longBody,
+    });
+
+    const created = await createTaskFrom(workspace.slug, 'Bug from chat', message.id);
+    expect(created.status).toBe(201);
+    const task = TaskResponseSchema.parse(await created.json());
+
+    const card = await getTask(workspace.slug, task.key);
+    expect(card.status).toBe(200);
+    expect(TaskResponseSchema.parse(await card.json()).sourceMessage).toEqual({
+      messageId: message.id,
+      channelId: channel.id,
+      authorName: 'test-user',
+      preview: longBody.slice(0, 200),
+      deleted: false,
+    });
+  });
+
+  it('forbids creating from a message in a channel the creator cannot read', async () => {
+    const { workspace, project } = await fixture();
+    const insider = await createUser('Channel insider', 'ul283-insider@users.invalid');
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: insider.id, role: 'MEMBER' },
+    });
+    // A private channel of the project the task creator (DEFAULT_AUTHOR) is not a member of.
+    const { message } = await addChannelMessage({
+      workspaceId: workspace.id,
+      projectId: project.id,
+      type: 'PRIVATE',
+      authorId: insider.id,
+      memberIds: [insider.id],
+      body: 'secret discussion',
+    });
+
+    const response = await createTaskFrom(workspace.slug, 'Stolen secret', message.id);
+    expect(response.status).toBe(403);
+    expect((await response.json()) as { code?: string }).toMatchObject({
+      code: 'task.source_message_forbidden',
+    });
+    expect(await stand.prisma.task.count()).toBe(0);
+  });
+
+  it('answers the same 403 for an unknown source message id', async () => {
+    const { workspace } = await fixture();
+    const response = await createTaskFrom(workspace.slug, 'Ghost task', UNKNOWN_MESSAGE_ID);
+    expect(response.status).toBe(403);
+    expect((await response.json()) as { code?: string }).toMatchObject({
+      code: 'task.source_message_forbidden',
+    });
+  });
+
+  it('forbids creating from an already deleted message', async () => {
+    const { workspace, project } = await fixture();
+    const { message } = await addChannelMessage({
+      workspaceId: workspace.id,
+      projectId: project.id,
+      type: 'PUBLIC',
+      authorId: DEFAULT_AUTHOR_ID,
+      memberIds: [DEFAULT_AUTHOR_ID],
+      body: 'soon deleted',
+    });
+    await stand.prisma.message.update({
+      where: { id: message.id },
+      data: { deletedAt: new Date(), body: '', bodyText: '' },
+    });
+
+    expect((await createTaskFrom(workspace.slug, 'Late task', message.id)).status).toBe(403);
+  });
+
+  it('shows a tombstone when the source message was deleted after the task was created', async () => {
+    const { workspace, project } = await fixture();
+    const { channel, message } = await addChannelMessage({
+      workspaceId: workspace.id,
+      projectId: project.id,
+      type: 'PUBLIC',
+      authorId: DEFAULT_AUTHOR_ID,
+      memberIds: [DEFAULT_AUTHOR_ID],
+      body: 'the original report',
+    });
+    const created = await createTaskFrom(workspace.slug, 'Task with tombstone', message.id);
+    const task = TaskResponseSchema.parse(await created.json());
+
+    await stand.prisma.message.update({
+      where: { id: message.id },
+      data: { deletedAt: new Date(), body: '', bodyText: '' },
+    });
+
+    const card = await getTask(workspace.slug, task.key);
+    expect(card.status).toBe(200);
+    expect(TaskResponseSchema.parse(await card.json()).sourceMessage).toEqual({
+      messageId: message.id,
+      channelId: channel.id,
+      authorName: null,
+      preview: null,
+      deleted: true,
+    });
+  });
+
+  it('hides the source text from a project member who cannot read the source channel', async () => {
+    const { workspace, project } = await fixture();
+    // The author discusses in a private channel and turns a message into a task.
+    const { channel, message } = await addChannelMessage({
+      workspaceId: workspace.id,
+      projectId: project.id,
+      type: 'PRIVATE',
+      authorId: DEFAULT_AUTHOR_ID,
+      memberIds: [DEFAULT_AUTHOR_ID],
+      body: 'private details',
+    });
+    const created = await createTaskFrom(workspace.slug, 'Task from private', message.id);
+    const task = TaskResponseSchema.parse(await created.json());
+
+    // Another project member can read tasks but is not in the private channel.
+    const member = await createUser('Project member', 'ul283-member@users.invalid');
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
+    });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: member.id, role: 'MEMBER' },
+    });
+
+    const card = await getTask(workspace.slug, task.key, member.id);
+    expect(card.status).toBe(200);
+    expect(TaskResponseSchema.parse(await card.json()).sourceMessage).toEqual({
+      messageId: message.id,
+      channelId: channel.id,
+      authorName: null,
+      preview: null,
+      deleted: false,
+    });
+  });
+});

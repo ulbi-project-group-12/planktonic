@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { stripMarkdown, taskDraftFromMessage } from './source-text';
+
+describe('stripMarkdown', () => {
+  it('passes plain text through', () => {
+    expect(stripMarkdown('Fix the login page')).toBe('Fix the login page');
+  });
+
+  it('strips emphasis, code and strikethrough markers', () => {
+    expect(stripMarkdown('**Fix** the `login` ~~page~~')).toBe('Fix the login page');
+    expect(stripMarkdown('*italic* and _underlined_')).toBe('italic and underlined');
+  });
+
+  it('keeps the text of links and drops image markup', () => {
+    expect(stripMarkdown('see [the report](https://example.com) here')).toBe('see the report here');
+    expect(stripMarkdown('![screenshot](https://example.com/x.png) broken')).toBe(
+      'screenshot broken',
+    );
+  });
+
+  it('drops leading heading, quote and list markers', () => {
+    expect(stripMarkdown('## Heading')).toBe('Heading');
+    expect(stripMarkdown('> quoted')).toBe('quoted');
+    expect(stripMarkdown('- item')).toBe('item');
+    expect(stripMarkdown('1. ordered')).toBe('ordered');
+  });
+});
+
+describe('taskDraftFromMessage', () => {
+  it('titles from the stripped first line and describes with the raw body', () => {
+    expect(taskDraftFromMessage('**Bug:** login fails\nsteps to **reproduce**')).toEqual({
+      title: 'Bug: login fails',
+      description: '**Bug:** login fails\nsteps to **reproduce**',
+    });
+  });
+
+  it('truncates the title to the contract limit', () => {
+    const draft = taskDraftFromMessage('x'.repeat(200));
+    expect(draft.title).toHaveLength(80);
+  });
+
+  it('truncates the description to the contract limit', () => {
+    const draft = taskDraftFromMessage('x'.repeat(1200));
+    expect(draft.description).toHaveLength(1000);
+  });
+});

@@ -1,11 +1,14 @@
 'use client';
 
+import Link from 'next/link';
 import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
+import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
 
 interface TaskCardProps {
   task: TaskResponse;
+  workspaceSlug: string;
 }
 
 const statusTranslationKey = {
@@ -20,7 +23,7 @@ const statusTranslationKey = {
  * date. Editing, the checklist, history, files and the branch arrive with their own slices
  * (UL-277+) and take the empty slots of this layout.
  */
-export function TaskCard({ task }: TaskCardProps) {
+export function TaskCard({ task, workspaceSlug }: TaskCardProps) {
   const t = useTranslations('task');
   const format = useFormatter();
 
@@ -58,6 +61,36 @@ export function TaskCard({ task }: TaskCardProps) {
           <Typography as="p">{format.dateTime(new Date(task.createdAt), 'dateTime')}</Typography>
         </div>
       </div>
+
+      {task.sourceMessage ? (
+        <section aria-label={t('source.title')}>
+          <Typography as="h2" size="h5" className="pb-2">
+            {t('source.title')}
+          </Typography>
+          {task.sourceMessage.preview !== null && task.sourceMessage.authorName !== null ? (
+            <div className="flex flex-col gap-1">
+              <Typography size="caption" color="text-secondary" className="wrap-anywhere">
+                {task.sourceMessage.authorName}
+              </Typography>
+              <Typography as="p" className="wrap-anywhere whitespace-pre-wrap line-clamp-4">
+                {task.sourceMessage.preview}
+              </Typography>
+            </div>
+          ) : (
+            <Typography as="p" color="text-secondary">
+              {task.sourceMessage.deleted ? t('source.deleted') : t('source.noAccess')}
+            </Typography>
+          )}
+          <Link
+            href={routes.channel(workspaceSlug, task.sourceMessage.channelId, {
+              message: task.sourceMessage.messageId,
+            })}
+            className="mt-1 inline-block w-fit text-brand-text hover:underline"
+          >
+            {t('source.open')}
+          </Link>
+        </section>
+      ) : null}
 
       <section aria-label={t('view.description')}>
         <Typography as="h2" size="h5" className="pb-2">

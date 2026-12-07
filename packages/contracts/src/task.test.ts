@@ -61,6 +61,47 @@ describe('task contracts', () => {
     expect(TaskResponseSchema.safeParse({ ...task, number: 0 }).success).toBe(false);
   });
 
+  it('accepts a create request with a source message id (UL-283)', () => {
+    expect(
+      CreateTaskRequestSchema.parse({
+        title: 'From a message',
+        sourceMessageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
+      }),
+    ).toEqual({
+      title: 'From a message',
+      description: '',
+      sourceMessageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
+    });
+    // Only uuidv7 passes: a v4-shaped id is a client bug, not a message reference.
+    expect(
+      CreateTaskRequestSchema.safeParse({
+        title: 'Task',
+        sourceMessageId: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts the source message block in the task response', () => {
+    const sourceMessage = {
+      messageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
+      channelId: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2',
+      authorName: 'Ann',
+      preview: 'the report text',
+      deleted: false,
+    };
+    expect(TaskResponseSchema.parse({ ...task, sourceMessage }).sourceMessage).toEqual(
+      sourceMessage,
+    );
+    // The tombstone shapes: deleted or no access — the text and the author are then null.
+    for (const hidden of [
+      { ...sourceMessage, authorName: null, preview: null, deleted: true },
+      { ...sourceMessage, authorName: null, preview: null, deleted: false },
+    ]) {
+      expect(TaskResponseSchema.safeParse({ ...task, sourceMessage: hidden }).success).toBe(true);
+    }
+    expect(TaskResponseSchema.parse({ ...task, sourceMessage: null }).sourceMessage).toBeNull();
+  });
+
   it('parses the task key path params and rejects malformed keys', () => {
     expect(TaskKeyParamsSchema.parse({ slug: 'team', key: 'WEB', taskKey: 'WEB-12' })).toEqual({
       slug: 'team',

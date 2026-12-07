@@ -2810,8 +2810,14 @@ describe('ChannelView', () => {
         await userEvent.click(feedButton('Message actions', ownItem));
         expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
 
+        // UL-283: the actions menu itself stays on any readable message — «Create task»
+        // applies to others' messages too; only Edit must be missing there. The open menu
+        // swallows outside clicks, so close it before opening the other message's one.
+        await userEvent.keyboard('{Escape}');
         const otherItem = screen.getByText(seededOther!.body).closest('article')!;
-        expect(queryFeedButton('Message actions', otherItem)).not.toBeInTheDocument();
+        await userEvent.click(feedButton('Message actions', otherItem));
+        expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Create task' })).toBeInTheDocument();
       } finally {
         if (before === null) localStorage.removeItem(messagesKey);
         else localStorage.setItem(messagesKey, before);
@@ -2819,6 +2825,21 @@ describe('ChannelView', () => {
         else localStorage.setItem(rostersKey, rostersBefore);
         server.resetHandlers(...createApiHandlers());
       }
+    });
+
+    it('opens the create-task dialog from the message menu, prefilled with the message text', async () => {
+      const channel = await postChannel({ name: 'task-action' });
+      await createOwnMessage(channel.id, 'login fails on mobile');
+      const user = userEvent.setup();
+      renderWithApi(view(channel.id));
+
+      const item = (await screen.findByText('login fails on mobile')).closest('article')!;
+      await user.click(feedButton('Message actions', item));
+      await user.click(screen.getByRole('menuitem', { name: 'Create task' }));
+
+      expect(await screen.findByRole('dialog', { name: 'Task from message' })).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Title/)).toHaveValue('login fails on mobile');
+      expect(screen.getByLabelText(/^Description/)).toHaveValue('login fails on mobile');
     });
 
     it('opens the editor with the original text and cancels without sending', async () => {
@@ -3287,8 +3308,14 @@ describe('ChannelView', () => {
         await userEvent.click(feedButton('Message actions', ownItem));
         expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
 
+        // UL-283: the actions menu itself stays on any readable message — «Create task»
+        // applies to others' messages too; only Delete must be missing there. The open menu
+        // swallows outside clicks, so close it before opening the other message's one.
+        await userEvent.keyboard('{Escape}');
         const otherItem = screen.getByText(seededOther!.body).closest('article')!;
-        expect(queryFeedButton('Message actions', otherItem)).not.toBeInTheDocument();
+        await userEvent.click(feedButton('Message actions', otherItem));
+        expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Create task' })).toBeInTheDocument();
       } finally {
         if (before === null) localStorage.removeItem(messagesKey);
         else localStorage.setItem(messagesKey, before);

@@ -15,6 +15,7 @@ export interface TaskRow {
   description: string;
   version: number;
   createdAt: Date;
+  sourceMessageId: string | null;
   project: { key: string };
   author: { id: string; name: string };
   column: { category: ColumnCategory };
@@ -60,6 +61,24 @@ export class TasksRepository {
   }
 
   /**
+   * The message a task is or was created from (UL-283), with the facts the source block needs.
+   * A soft-deleted message has its `bodyText` cleared by the delete itself, so reading the text
+   * here never undoes the deletion.
+   */
+  findMessageForSource(messageId: string) {
+    return this.prisma.message.findUnique({
+      where: { id: messageId },
+      select: {
+        id: true,
+        channelId: true,
+        deletedAt: true,
+        bodyText: true,
+        author: { select: { id: true, name: true } },
+      },
+    });
+  }
+
+  /**
    * Creates a task in the TODO column. The membership facts are re-read under row locks, then
    * the project row itself hands out the number (`UPDATE ... RETURNING task_seq`) in the same
    * transaction — concurrent creators serialize on that one row and can neither reuse nor skip a
@@ -71,7 +90,7 @@ export class TasksRepository {
   createTask(
     workspaceId: string,
     projectId: string,
-    { title, description }: CreateTaskRequest,
+    { title, description, sourceMessageId }: CreateTaskRequest,
     userId: string,
     canWrite: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean,
   ): Promise<TaskRow | undefined | 'forbidden'> {
@@ -143,6 +162,7 @@ export class TasksRepository {
           description,
           authorId: userId,
           columnId: todo.id,
+          ...(sourceMessageId === undefined ? {} : { sourceMessageId }),
         },
         include: taskInclude,
       });
