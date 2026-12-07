@@ -81,14 +81,19 @@ export function TaskCard({ task, workspaceSlug }: TaskCardProps) {
               {task.sourceMessage.deleted ? t('source.deleted') : t('source.noAccess')}
             </Typography>
           )}
-          <Link
-            href={routes.channel(workspaceSlug, task.sourceMessage.channelId, {
-              message: task.sourceMessage.messageId,
-            })}
-            className="mt-1 inline-block w-fit text-brand-text hover:underline"
-          >
-            {t('source.open')}
-          </Link>
+          {/* The link is only worth following when the reader may read the channel: with no
+              access it would land on a dead end, while a deleted message still sits in a
+              readable channel. */}
+          {task.sourceMessage.deleted || task.sourceMessage.preview !== null ? (
+            <Link
+              href={routes.channel(workspaceSlug, task.sourceMessage.channelId, {
+                message: task.sourceMessage.messageId,
+              })}
+              className="mt-1 inline-block w-fit text-brand-text hover:underline"
+            >
+              {t('source.open')}
+            </Link>
+          ) : null}
         </section>
       ) : null}
 

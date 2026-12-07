@@ -158,6 +158,8 @@ describe('TaskView', () => {
     expect(
       await screen.findByText('Вы не можете читать канал этого сообщения.'),
     ).toBeInTheDocument();
+    // The link would land on a channel the reader cannot open, so it is not rendered.
+    expect(screen.queryByRole('link', { name: 'Открыть в канале' })).not.toBeInTheDocument();
   });
 
   it('renders no source message block for a task not created from a message', async () => {
