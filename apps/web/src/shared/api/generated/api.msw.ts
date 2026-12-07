@@ -2676,6 +2676,10 @@ export const getChannelGetByIdResponseMock = (
     null,
   ]),
   canManageChannel: faker.datatype.boolean(),
+  projectKey: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
   directMessagePeer: faker.helpers.arrayElement([
     {
       userId: faker.string.uuid(),
@@ -2707,6 +2711,10 @@ export const getChannelGetByIdResponseMock200 = (
     null,
   ]),
   canManageChannel: faker.datatype.boolean(),
+  projectKey: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
   directMessagePeer: faker.helpers.arrayElement([
     {
       userId: faker.string.uuid(),
@@ -3554,6 +3562,23 @@ export const getTaskCreateResponseMock = (
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorName: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      preview: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -3569,6 +3594,23 @@ export const getTaskCreateResponseMock201 = (
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorName: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      preview: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -3661,6 +3703,23 @@ export const getTaskListResponseMock = (): TaskList200Item[] =>
     author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     version: faker.number.int({ min: 1, max: 9007199254740991 }),
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    sourceMessage: faker.helpers.arrayElement([
+      {
+        messageId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        authorName: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        preview: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        deleted: faker.datatype.boolean(),
+        channelReadable: faker.datatype.boolean(),
+      },
+      null,
+    ]),
   }));
 
 export const getTaskListResponseMock200 = (): TaskList200Item[] =>
@@ -3674,6 +3733,23 @@ export const getTaskListResponseMock200 = (): TaskList200Item[] =>
     author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     version: faker.number.int({ min: 1, max: 9007199254740991 }),
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    sourceMessage: faker.helpers.arrayElement([
+      {
+        messageId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        authorName: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        preview: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        deleted: faker.datatype.boolean(),
+        channelReadable: faker.datatype.boolean(),
+      },
+      null,
+    ]),
   }));
 
 export const getTaskListResponseMock400 = (
@@ -3766,6 +3842,23 @@ export const getTaskGetByKeyResponseMock = (
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorName: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      preview: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -3781,6 +3874,23 @@ export const getTaskGetByKeyResponseMock200 = (
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorName: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      preview: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
   ...overrideResponse,
 });
 

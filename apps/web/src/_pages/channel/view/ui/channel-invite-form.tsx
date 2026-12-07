@@ -12,7 +12,7 @@ import {
 } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { copyTextToClipboard } from '@/shared/lib';
-import { Alert, Button, Input, Typography } from '@/shared/ui';
+import { Alert, Button, Input, Select, Typography } from '@/shared/ui';
 
 interface ChannelInviteFormProps {
   workspaceSlug: string;
@@ -92,24 +92,34 @@ export function ChannelInviteForm({
       }}
     >
       <label htmlFor={selectId}>{t('selectRecipient')}</label>
-      <div className="flex flex-wrap gap-2">
-        <select
-          id={selectId}
-          className="min-w-0 flex-1 rounded-xl border border-line-input bg-surface px-3 py-2 focus-visible:ring-3 focus-visible:ring-brand-ring"
-          value={selected?.userId ?? ''}
-          disabled={invite.isPending}
-          onChange={(event) => {
-            setRecipientId(event.currentTarget.value);
-            invite.reset();
-          }}
-        >
-          <option value="">{t('selectProjectMember')}</option>
-          {candidates.map((candidate) => (
-            <option key={candidate.userId} value={candidate.userId}>
-              {candidate.name}
-            </option>
-          ))}
-        </select>
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <Select
+            id={selectId}
+            // A constant aria-label replaces the trigger's content in the accessible name,
+            // so a chosen recipient would never be announced. Include the name once chosen.
+            aria-label={
+              selected ? `${t('selectRecipient')}: ${selected.name}` : t('selectRecipient')
+            }
+            options={candidates.map((candidate) => ({
+              value: candidate.userId,
+              label: candidate.name,
+            }))}
+            // Not `recipientId` itself: when the refreshed roster drops the chosen person (they
+            // joined), the Select would render the raw id it can no longer resolve to a name.
+            value={selected ? [selected.userId] : []}
+            onValueChange={(value) => {
+              // Single mode reports even the already-selected option; only a real change is a
+              // new recipient, and only that discards the created link or the error on screen.
+              const next = value[0] ?? '';
+              if (next === recipientId) return;
+              setRecipientId(next);
+              invite.reset();
+            }}
+            placeholder={t('selectProjectMember')}
+            disabled={invite.isPending}
+          />
+        </div>
         <Button type="submit" disabled={!selected} loading={invite.isPending}>
           {t('invite')}
         </Button>

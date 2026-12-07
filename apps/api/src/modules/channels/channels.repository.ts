@@ -90,6 +90,15 @@ function isNameUniqueViolation(error: unknown): boolean {
 export class ChannelsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** The key of the channel's project for the details response (UL-283), or null outside projects. */
+  async findProjectKey(projectId: string) {
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { key: true },
+    });
+    return project?.key ?? null;
+  }
+
   findWorkspaceBySlug(slug: string) {
     return this.prisma.workspace.findUnique({ where: { slug }, select: { id: true } });
   }
