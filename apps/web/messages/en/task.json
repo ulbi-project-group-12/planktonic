@@ -67,7 +67,8 @@
     "loadingProjects": "Loading projects",
     "failed": "Couldn’t create the task",
     "created": "Task {key} created",
-    "openTask": "Open"
+    "openTask": "Open",
+    "projectsFailed": "Couldn’t load projects"
   },
   "source": {
     "title": "Source message",

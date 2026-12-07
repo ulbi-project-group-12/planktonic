@@ -134,4 +134,18 @@ describe('CreateTaskFromMessageDialog', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create task' })).toBeDisabled();
   });
+
+  it('shows an error alert when the projects query fails', async () => {
+    server.use(
+      http.get(`/api/workspaces/${SLUG}/projects`, () =>
+        HttpResponse.json({ message: 'boom' }, { status: 500 }),
+      ),
+    );
+    renderDialog();
+
+    expect(await screen.findByText('Couldn’t load projects')).toBeInTheDocument();
+    expect(
+      screen.queryByText('There is no project in this workspace where you can create tasks.'),
+    ).not.toBeInTheDocument();
+  });
 });

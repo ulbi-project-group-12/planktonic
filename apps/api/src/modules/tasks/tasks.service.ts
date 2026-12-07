@@ -143,10 +143,13 @@ export class TasksService {
       // read the source message. An unknown id and a message in a channel the creator cannot
       // read are the same answer, so the existence of the message is never leaked; a deleted
       // message counts as unreadable, matching the feed, where its actions are already gone.
+      // A message of another workspace is never a valid source either: the task link would
+      // cross the tenant boundary, so it joins the same undistinguishable 403.
       const message = await this.repository.findMessageForSource(input.sourceMessageId);
       const readable =
         message !== null &&
         message.deletedAt === null &&
+        message.channel.workspaceId === workspace.id &&
         (await this.access.can(user, 'channel.read', { channelId: message.channelId }));
       if (!readable) throw apiError(403, 'task.source_message_forbidden');
     }
@@ -159,6 +162,13 @@ export class TasksService {
     );
     if (task === undefined) throw apiError(404, 'project.not_found');
     if (task === 'forbidden') throw apiError(403, 'task.write_forbidden');
-    return TaskResponseSchema.parse(toResponse(task));
+    // The card link in the toast opens the detail GET right away, but the create answer itself
+    // already carries the source block, so a cached response renders the same card (UL-283).
+    // Without a linked message the key stays out of the answer entirely, as in the task list.
+    if (input.sourceMessageId === undefined) {
+      return TaskResponseSchema.parse(toResponse(task));
+    }
+    const sourceMessage = await this.resolveSourceMessage(input.sourceMessageId, user);
+    return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage });
   }
 }

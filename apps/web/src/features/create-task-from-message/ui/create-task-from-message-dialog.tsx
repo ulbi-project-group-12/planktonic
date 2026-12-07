@@ -156,6 +156,16 @@ export function CreateTaskFromMessageDialog({
           className="mb-4"
         />
       ) : null}
+      {projects.isError ? (
+        <Alert
+          palette="danger"
+          title={t('fromMessage.projectsFailed')}
+          description={
+            isApiError(projects.error) ? errorText(projects.error) : tCommon('errors.network')
+          }
+          className="mb-4"
+        />
+      ) : null}
       {projects.isSuccess && writableProjects.length === 0 ? (
         <Alert palette="info" title={t('fromMessage.noProjects')} className="mb-4" />
       ) : null}

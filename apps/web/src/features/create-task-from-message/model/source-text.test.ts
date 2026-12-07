@@ -34,6 +34,10 @@ describe('taskDraftFromMessage', () => {
     });
   });
 
+  it('skips leading blank lines when titling the draft', () => {
+    expect(taskDraftFromMessage('\n\n  \nBug report\nsteps').title).toBe('Bug report');
+  });
+
   it('truncates the title to the contract limit', () => {
     const draft = taskDraftFromMessage('x'.repeat(200));
     expect(draft.title).toHaveLength(80);

@@ -29,7 +29,8 @@ export function stripMarkdown(text: string): string {
  * nothing will have been lost.
  */
 export function taskDraftFromMessage(body: string): { title: string; description: string } {
-  const firstLine = body.split('\n', 1)[0] ?? '';
+  // Leading blank lines carry no words: the title comes from the first line that has any.
+  const firstLine = body.split('\n').find((line) => line.trim().length > 0) ?? '';
   return {
     title: stripMarkdown(firstLine).slice(0, TASK_TITLE_MAX_LENGTH),
     description: body.slice(0, TASK_DESCRIPTION_MAX_LENGTH),

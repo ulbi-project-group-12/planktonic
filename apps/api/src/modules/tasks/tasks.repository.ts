@@ -74,6 +74,7 @@ export class TasksRepository {
         deletedAt: true,
         bodyText: true,
         author: { select: { id: true, name: true } },
+        channel: { select: { workspaceId: true } },
       },
     });
   }

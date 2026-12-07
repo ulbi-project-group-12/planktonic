@@ -505,16 +505,18 @@ ${'x'.repeat(300)}`;
     const created = await createTaskFrom(workspace.slug, 'Bug from chat', message.id);
     expect(created.status).toBe(201);
     const task = TaskResponseSchema.parse(await created.json());
-
-    const card = await getTask(workspace.slug, task.key);
-    expect(card.status).toBe(200);
-    expect(TaskResponseSchema.parse(await card.json()).sourceMessage).toEqual({
+    // The create answer already carries the source block, the same one the card GET resolves.
+    expect(task.sourceMessage).toEqual({
       messageId: message.id,
       channelId: channel.id,
       authorName: 'test-user',
       preview: longBody.slice(0, 200),
       deleted: false,
     });
+
+    const card = await getTask(workspace.slug, task.key);
+    expect(card.status).toBe(200);
+    expect(TaskResponseSchema.parse(await card.json()).sourceMessage).toEqual(task.sourceMessage);
   });
 
   it('forbids creating from a message in a channel the creator cannot read', async () => {
@@ -539,6 +541,26 @@ ${'x'.repeat(300)}`;
       code: 'task.source_message_forbidden',
     });
     expect(await stand.prisma.task.count()).toBe(0);
+  });
+
+  it('forbids creating from a message of another workspace the creator can read', async () => {
+    const first = await fixture();
+    const second = await fixture();
+    // The author is a member of both workspaces, so `channel.read` passes: only the tenant
+    // boundary itself makes this source invalid — the task must never link across workspaces.
+    const { message } = await addChannelMessage({
+      workspaceId: first.workspace.id,
+      type: 'PUBLIC',
+      authorId: DEFAULT_AUTHOR_ID,
+      memberIds: [DEFAULT_AUTHOR_ID],
+      body: 'a note of the first workspace',
+    });
+
+    const response = await createTaskFrom(second.workspace.slug, 'Tenant hop', message.id);
+    expect(response.status).toBe(403);
+    expect((await response.json()) as { code?: string }).toMatchObject({
+      code: 'task.source_message_forbidden',
+    });
   });
 
   it('answers the same 403 for an unknown source message id', async () => {
