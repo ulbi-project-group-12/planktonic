@@ -14,6 +14,8 @@ function errorOf(raw: Record<string, unknown>): string {
 // Required connection URLs; tests of other variables start from valid values.
 const DATABASE_URL = 'postgresql://u:p@localhost:5432/db';
 const REDIS_URL = 'redis://localhost:6379';
+// Required in production: a fixed dummy key, base64 of exactly 32 bytes.
+const TWO_FACTOR_ENCRYPTION_KEY = 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=';
 
 describe('validateEnv', () => {
   it('defaults NODE_ENV to development, API_PORT to 3001 and API_HOST to loopback', () => {
@@ -263,6 +265,46 @@ describe('validateEnv', () => {
   });
 });
 
+describe('TWO_FACTOR_ENCRYPTION_KEY (UL-161)', () => {
+  const key = TWO_FACTOR_ENCRYPTION_KEY;
+
+  it('accepts base64 of exactly 32 bytes', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, TWO_FACTOR_ENCRYPTION_KEY: key })
+        .TWO_FACTOR_ENCRYPTION_KEY,
+    ).toBe(key);
+  });
+
+  it.each([
+    ['16 bytes', Buffer.alloc(16, 7).toString('base64')],
+    ['33 bytes', Buffer.alloc(33, 7).toString('base64')],
+    ['a hex key', 'a'.repeat(64)],
+    ['not base64', `${key.slice(0, -2)}!=`],
+    ['base64url', Buffer.alloc(32, 0xfb).toString('base64url')],
+  ])('rejects %s, naming the variable but not the value', (_label, value) => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, TWO_FACTOR_ENCRYPTION_KEY: value });
+    expect(message).toContain('TWO_FACTOR_ENCRYPTION_KEY: must be 32 bytes, base64-encoded');
+    expect(message).not.toContain(value);
+  });
+
+  it('is required in production and optional elsewhere', () => {
+    const production = {
+      NODE_ENV: 'production',
+      DATABASE_URL,
+      REDIS_URL,
+      MAIL_TRANSPORT: 'disabled',
+    };
+    expect(errorOf(production)).toContain('TWO_FACTOR_ENCRYPTION_KEY: is required in production');
+    expect(errorOf({ ...production, TWO_FACTOR_ENCRYPTION_KEY: '' })).toContain(
+      'TWO_FACTOR_ENCRYPTION_KEY: is required in production',
+    );
+    expect(
+      validateEnv({ ...production, TWO_FACTOR_ENCRYPTION_KEY: key }).TWO_FACTOR_ENCRYPTION_KEY,
+    ).toBe(key);
+    expect(validateEnv({ DATABASE_URL, REDIS_URL }).TWO_FACTOR_ENCRYPTION_KEY).toBeUndefined();
+  });
+});
+
 describe('error reporting settings (UL-176)', () => {
   it.each([
     ['https://public@errors.example.test/1'],
@@ -291,7 +333,12 @@ describe('error reporting settings (UL-176)', () => {
 });
 
 describe('mail settings (UL-458)', () => {
-  const production = { NODE_ENV: 'production', DATABASE_URL, REDIS_URL };
+  const production = {
+    NODE_ENV: 'production',
+    DATABASE_URL,
+    REDIS_URL,
+    TWO_FACTOR_ENCRYPTION_KEY,
+  };
   const resend = {
     RESEND_API_KEY: 're_test',
     MAIL_FROM: 'App <noreply@example.com>',
@@ -395,7 +442,7 @@ describe('validateEnv GitHub OAuth pairing', () => {
 
   it('requires APP_PUBLIC_URL in production when the flow is enabled, not otherwise', () => {
     const oauth = { GITHUB_OAUTH_CLIENT_ID: 'Iv1.example', GITHUB_OAUTH_CLIENT_SECRET: 'secret' };
-    const prod = { NODE_ENV: 'production', MAIL_TRANSPORT: 'disabled' };
+    const prod = { NODE_ENV: 'production', MAIL_TRANSPORT: 'disabled', TWO_FACTOR_ENCRYPTION_KEY };
     // Production + OAuth + no public origin: the callback would be built on localhost.
     expect(errorOf({ DATABASE_URL, REDIS_URL, ...prod, ...oauth })).toContain(
       'APP_PUBLIC_URL: is required for GitHub sign-in in production',

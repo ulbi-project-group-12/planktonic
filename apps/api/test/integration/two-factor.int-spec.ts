@@ -85,7 +85,8 @@ describe('two-factor authentication API', () => {
     expect(setup.otpauthUrl).toContain(encodeURIComponent(email));
 
     const pending = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
-    expect(pending.totpSecretEncrypted).toBeTruthy();
+    // Versioned for the key it was sealed with (TWO_FACTOR_ENCRYPTION_KEY, scheme v1).
+    expect(pending.totpSecretEncrypted).toMatch(/^v1:/);
     expect(pending.totpSecretEncrypted).not.toContain(setup.secret);
     expect(pending.totpEnabledAt).toBeNull();
 

@@ -116,7 +116,8 @@ file: a missing one stops `up` and names the variable.
 - **Local:** `.env.prod` in the repo root (git-ignored), passed with `--env-file .env.prod`.
   Without the flag compose would read the dev `.env`. The example leaves the five secrets
   empty; fill them with any generated values, e.g. `openssl rand -hex 24` each
-  (`JWT_ACCESS_SECRET` needs at least 32 characters).
+  (`JWT_ACCESS_SECRET` needs at least 32 characters). `TWO_FACTOR_ENCRYPTION_KEY` is the one
+  exception to the hex rule: exactly 32 bytes, base64, from `openssl rand -base64 32`.
 - **Server:** the filled-in file sits next to `compose.prod.yml` as `.env` with mode 600, so the
   commands need no `--env-file`. Generate every password and key (`openssl rand -hex 32`); they
   end up inside connection URLs, so keep to letters, digits, `-` and `_`.

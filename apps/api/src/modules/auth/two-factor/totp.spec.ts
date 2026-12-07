@@ -8,7 +8,9 @@ import {
 } from './two-factor.secrets.js';
 
 const RFC6238_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'; // ASCII 12345678901234567890
-const REFRESH_SECRET = 'test-only-refresh-token-signing-secret';
+// Fixed dummy keys (32 bytes each), not used anywhere else.
+const KEY = Buffer.from('MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=', 'base64');
+const OTHER_KEY = Buffer.from('ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=', 'base64');
 
 describe('TOTP', () => {
   it.each([
@@ -42,12 +44,43 @@ describe('TOTP', () => {
 });
 
 describe('two-factor secret storage', () => {
-  it('encrypts a TOTP secret so neither the plaintext nor a reusable token is stored', () => {
-    const ciphertext = encryptTotpSecret(RFC6238_SECRET, REFRESH_SECRET);
+  it('round-trips a TOTP secret as a v1 ciphertext that hides the plaintext', () => {
+    const ciphertext = encryptTotpSecret(RFC6238_SECRET, KEY);
 
+    expect(ciphertext).toMatch(/^v1:[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/);
     expect(ciphertext).not.toContain(RFC6238_SECRET);
-    expect(decryptTotpSecret(ciphertext, REFRESH_SECRET)).toBe(RFC6238_SECRET);
-    expect(() => decryptTotpSecret(ciphertext, `${REFRESH_SECRET}-other`)).toThrow();
+    expect(decryptTotpSecret(ciphertext, KEY)).toBe(RFC6238_SECRET);
+    // A fresh IV every time: equal secrets do not give equal ciphertexts.
+    expect(encryptTotpSecret(RFC6238_SECRET, KEY)).not.toBe(ciphertext);
+  });
+
+  it('rejects an unknown or missing key version', () => {
+    const body = encryptTotpSecret(RFC6238_SECRET, KEY).slice('v1:'.length);
+
+    expect(() => decryptTotpSecret(`v2:${body}`, KEY)).toThrow(
+      'Unsupported TOTP ciphertext version: "v2"',
+    );
+    expect(() => decryptTotpSecret(body, KEY)).toThrow('Unsupported TOTP ciphertext version: none');
+  });
+
+  it('rejects a tampered ciphertext', () => {
+    const ciphertext = encryptTotpSecret(RFC6238_SECRET, KEY);
+    const [iv = '', tag = '', encrypted = ''] = ciphertext.slice('v1:'.length).split('.');
+    const flipped = Buffer.from(encrypted, 'base64');
+    flipped[0] = flipped[0]! ^ 0x01;
+
+    expect(() => decryptTotpSecret(`v1:${iv}.${tag}.${flipped.toString('base64')}`, KEY)).toThrow();
+    expect(() => decryptTotpSecret(`v1:${iv}.${tag}`, KEY)).toThrow('Invalid TOTP ciphertext');
+    expect(() => decryptTotpSecret(`${ciphertext}.AAAA`, KEY)).toThrow('Invalid TOTP ciphertext');
+  });
+
+  it('does not decrypt with another key and refuses a key of the wrong length', () => {
+    const ciphertext = encryptTotpSecret(RFC6238_SECRET, KEY);
+
+    expect(() => decryptTotpSecret(ciphertext, OTHER_KEY)).toThrow();
+    expect(() => encryptTotpSecret(RFC6238_SECRET, KEY.subarray(0, 16))).toThrow(
+      'TWO_FACTOR_ENCRYPTION_KEY must be 32 bytes',
+    );
   });
 
   it('hashes backup codes per user and generates the display form once', () => {
@@ -56,12 +89,15 @@ describe('two-factor secret storage', () => {
     expect(codes).toHaveLength(10);
     expect(codes[0]).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
     expect(new Set(codes).size).toBe(codes.length);
-    expect(backupCodeHash('user-1', codes[0]!.toLowerCase(), REFRESH_SECRET)).toBe(
-      backupCodeHash('user-1', codes[0]!, REFRESH_SECRET),
+    expect(backupCodeHash('user-1', codes[0]!.toLowerCase(), KEY)).toBe(
+      backupCodeHash('user-1', codes[0]!, KEY),
     );
-    expect(backupCodeHash('user-1', codes[0]!, REFRESH_SECRET)).not.toBe(
-      backupCodeHash('user-2', codes[0]!, REFRESH_SECRET),
+    expect(backupCodeHash('user-1', codes[0]!, KEY)).not.toBe(
+      backupCodeHash('user-2', codes[0]!, KEY),
     );
-    expect(backupCodeHash('user-1', codes[0]!, REFRESH_SECRET)).not.toContain(codes[0]!);
+    expect(backupCodeHash('user-1', codes[0]!, KEY)).not.toContain(codes[0]!);
+    expect(backupCodeHash('user-1', codes[0]!, OTHER_KEY)).not.toBe(
+      backupCodeHash('user-1', codes[0]!, KEY),
+    );
   });
 });

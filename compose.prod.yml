@@ -159,6 +159,8 @@ services:
       API_LOG_LEVEL: ${API_LOG_LEVEL:-}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}
+      # 2FA master key (UL-161): openssl rand -base64 32. Never rotate it once users enrolled.
+      TWO_FACTOR_ENCRYPTION_KEY: ${TWO_FACTOR_ENCRYPTION_KEY:?set TWO_FACTOR_ENCRYPTION_KEY}
       # Mail (UL-458, docs/mail.md). Unset means disabled: email sign-in answers 503 until the
       # stack's .env sets MAIL_TRANSPORT=resend with the key, the sender and APP_PUBLIC_URL.
       MAIL_TRANSPORT: ${MAIL_TRANSPORT:-disabled}
