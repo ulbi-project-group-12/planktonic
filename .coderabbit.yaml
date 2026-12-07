@@ -24,6 +24,8 @@ reviews:
     - '!**/generated/**'
     - '!.planning/**'
 chat:
-  auto_reply: true
+  # Answer only when mentioned (@coderabbitai): replies to review threads (e.g. "fixed in <sha>")
+  # no longer get a bot answer each, which spammed everyone's notifications.
+  auto_reply: false
   # Public repo: only org members can drive the bot from PR comments.
   allow_non_org_members: false
