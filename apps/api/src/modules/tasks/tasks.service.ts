@@ -118,8 +118,13 @@ export class TasksService {
       messageId: message.id,
       channelId: message.channelId,
       authorName: showText ? message.author.name : null,
-      preview: showText ? message.bodyText.slice(0, SOURCE_PREVIEW_LENGTH) : null,
+      // Array.from counts Unicode code points: a bare slice() can end the preview in the
+      // middle of a surrogate pair and render a broken character on the card.
+      preview: showText
+        ? Array.from(message.bodyText).slice(0, SOURCE_PREVIEW_LENGTH).join('')
+        : null,
       deleted,
+      channelReadable: readable,
     };
   }
 

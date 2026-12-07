@@ -202,6 +202,13 @@ async function main(): Promise<void> {
           create: { channelId: channel.id, userId: member.id, role: ChannelRole.MEMBER },
         });
 
+        // tasks.source_message_id is RESTRICT: a re-run would fail the delete as soon as a task
+        // was created from one of these messages. The fixture channel is regenerated wholesale,
+        // so its tasks' source links are dropped first, in the same transaction.
+        await tx.task.updateMany({
+          where: { sourceMessage: { channelId: channel.id } },
+          data: { sourceMessageId: null },
+        });
         await tx.message.deleteMany({ where: { channelId: channel.id } });
 
         const rng = mulberry32(188);

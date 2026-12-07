@@ -18,4 +18,5 @@ export type TaskList200ItemSourceMessage = {
   /** @nullable */
   preview: string | null;
   deleted: boolean;
+  channelReadable: boolean;
 } | null;

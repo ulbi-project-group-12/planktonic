@@ -108,8 +108,10 @@ export function CreateTaskFromMessageDialog({
           sourceMessageId: sourceMessage.id,
         },
       });
-      if (openingRef.current !== current) return;
-      close();
+      // The task exists by now whatever happened to the dialog: if the user closed it while the
+      // request was in flight, the toast is the only sign of the created task — and it carries
+      // the link. Only closing is limited to the opening that sent the request, so a late answer
+      // never shuts the dialog the user opened since.
       toast({
         title: t('fromMessage.created', { key: task.key }),
         action: {
@@ -119,6 +121,8 @@ export function CreateTaskFromMessageDialog({
           },
         },
       });
+      if (openingRef.current !== current) return;
+      close();
     } catch (error) {
       if (openingRef.current !== current) return;
       setSubmitError(isApiError(error) ? errorText(error) : tCommon('errors.network'));

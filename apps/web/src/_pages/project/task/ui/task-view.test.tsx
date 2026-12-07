@@ -108,6 +108,7 @@ describe('TaskView', () => {
         authorName: 'Иван',
         preview: 'Нужно разобраться, почему падает логин',
         deleted: false,
+        channelReadable: true,
       },
     });
 
@@ -131,6 +132,7 @@ describe('TaskView', () => {
         authorName: null,
         preview: null,
         deleted: true,
+        channelReadable: true,
       },
     });
 
@@ -139,6 +141,27 @@ describe('TaskView', () => {
     expect(await screen.findByText('Сообщение удалено.')).toBeInTheDocument();
     expect(screen.queryByText('Иван')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Открыть в канале' })).toBeInTheDocument();
+  });
+
+  it('hides the channel link when a deleted message sits in an unreadable channel', async () => {
+    useTaskApi({
+      ...taskBody,
+      sourceMessage: {
+        messageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed1',
+        channelId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed2',
+        authorName: null,
+        preview: null,
+        deleted: true,
+        channelReadable: false,
+      },
+    });
+
+    renderWithApi(view(), { locale: 'ru' });
+
+    // preview is null in both readable and unreadable tombstones, so only the server's
+    // channelReadable keeps the dead-end link off the card.
+    expect(await screen.findByText('Сообщение удалено.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Открыть в канале' })).not.toBeInTheDocument();
   });
 
   it('shows «no access» without the text when the channel is not readable', async () => {
@@ -150,6 +173,7 @@ describe('TaskView', () => {
         authorName: null,
         preview: null,
         deleted: false,
+        channelReadable: false,
       },
     });
 

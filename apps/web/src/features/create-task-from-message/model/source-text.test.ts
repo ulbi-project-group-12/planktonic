@@ -11,6 +11,13 @@ describe('stripMarkdown', () => {
     expect(stripMarkdown('*italic* and _underlined_')).toBe('italic and underlined');
   });
 
+  it('keeps underscores of snake_case identifiers, inside code spans and out', () => {
+    // Intraword `_` is no emphasis in Markdown, and inside inline code nothing is markup.
+    expect(stripMarkdown('Fix `user_name_field`')).toBe('Fix user_name_field');
+    expect(stripMarkdown('Fix user_name_field')).toBe('Fix user_name_field');
+    expect(stripMarkdown('use the `_init_` method')).toBe('use the _init_ method');
+  });
+
   it('keeps the text of links and drops image markup', () => {
     expect(stripMarkdown('see [the report](https://example.com) here')).toBe('see the report here');
     expect(stripMarkdown('![screenshot](https://example.com/x.png) broken')).toBe(

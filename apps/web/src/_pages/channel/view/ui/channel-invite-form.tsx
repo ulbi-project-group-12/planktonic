@@ -101,9 +101,15 @@ export function ChannelInviteForm({
               value: candidate.userId,
               label: candidate.name,
             }))}
-            value={recipientId === '' ? [] : [recipientId]}
+            // Not `recipientId` itself: when the refreshed roster drops the chosen person (they
+            // joined), the Select would render the raw id it can no longer resolve to a name.
+            value={selected ? [selected.userId] : []}
             onValueChange={(value) => {
-              setRecipientId(value[0] ?? '');
+              // Single mode reports even the already-selected option; only a real change is a
+              // new recipient, and only that discards the created link or the error on screen.
+              const next = value[0] ?? '';
+              if (next === recipientId) return;
+              setRecipientId(next);
               invite.reset();
             }}
             placeholder={t('selectProjectMember')}

@@ -512,6 +512,7 @@ ${'x'.repeat(300)}`;
       authorName: 'test-user',
       preview: longBody.slice(0, 200),
       deleted: false,
+      channelReadable: true,
     });
 
     const card = await getTask(workspace.slug, task.key);
@@ -616,6 +617,46 @@ ${'x'.repeat(300)}`;
       authorName: null,
       preview: null,
       deleted: true,
+      channelReadable: true,
+    });
+  });
+
+  it('reports a deleted source in an unreadable channel as not channelReadable', async () => {
+    const { workspace, project } = await fixture();
+    // A private-channel message becomes a task, then its text is erased; a project member
+    // outside the channel must not get the channel link either (the card hides it).
+    const { channel, message } = await addChannelMessage({
+      workspaceId: workspace.id,
+      projectId: project.id,
+      type: 'PRIVATE',
+      authorId: DEFAULT_AUTHOR_ID,
+      memberIds: [DEFAULT_AUTHOR_ID],
+      body: 'private details',
+    });
+    const created = await createTaskFrom(workspace.slug, 'Task from private', message.id);
+    const task = TaskResponseSchema.parse(await created.json());
+    await stand.prisma.message.update({
+      where: { id: message.id },
+      data: { deletedAt: new Date(), body: '', bodyText: '' },
+    });
+
+    const member = await createUser('Project member', 'ul283-tombstone-member@users.invalid');
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
+    });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: member.id, role: 'MEMBER' },
+    });
+
+    const card = await getTask(workspace.slug, task.key, member.id);
+    expect(card.status).toBe(200);
+    expect(TaskResponseSchema.parse(await card.json()).sourceMessage).toEqual({
+      messageId: message.id,
+      channelId: channel.id,
+      authorName: null,
+      preview: null,
+      deleted: true,
+      channelReadable: false,
     });
   });
 
@@ -650,6 +691,7 @@ ${'x'.repeat(300)}`;
       authorName: null,
       preview: null,
       deleted: false,
+      channelReadable: false,
     });
   });
 });

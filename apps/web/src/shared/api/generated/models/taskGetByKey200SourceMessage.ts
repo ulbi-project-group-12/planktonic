@@ -18,4 +18,5 @@ export type TaskGetByKey200SourceMessage = {
   /** @nullable */
   preview: string | null;
   deleted: boolean;
+  channelReadable: boolean;
 } | null;

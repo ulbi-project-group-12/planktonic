@@ -18,4 +18,5 @@ export type TaskCreate201SourceMessage = {
   /** @nullable */
   preview: string | null;
   deleted: boolean;
+  channelReadable: boolean;
 } | null;

@@ -167,12 +167,14 @@ export function ChannelMessages({
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
-  // The feed is not remounted on a channel switch: a delete chosen in the previous channel must not
-  // stay open here (its DELETE would go to this channel with the other channel's message id).
+  // The feed is not remounted on a channel switch: a delete or a task draft chosen in the previous
+  // channel must not stay open here (the DELETE or the POST would go with the other channel's
+  // message id).
   const [deletingIn, setDeletingIn] = useState(channelId);
   if (deletingIn !== channelId) {
     setDeletingIn(channelId);
     setDeletingMessage(null);
+    setTaskSource(null);
   }
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
@@ -573,11 +575,51 @@ export function ChannelMessages({
     </p>
   );
 
+  // The dialogs live outside the feed branches: a transient load or access error swaps the feed
+  // for its error screen, and a dialog rendered inside the feed would unmount with it — the
+  // task draft would lose the user's edits when the retry succeeds. When access is gone for
+  // good, the submit itself answers 403 and the dialog explains that.
+  const dialogs = (
+    <>
+      <MessageDeleteDialog
+        channelId={channelId}
+        message={deletingMessage}
+        foreignAuthorName={
+          deletingMessage && deletingMessage.authorId !== currentUserId
+            ? (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
+            : undefined
+        }
+        onClose={() => {
+          setDeletingMessage(null);
+        }}
+        onDeleted={(deleted) => {
+          if (editingId === deleted.id) {
+            editing.close();
+          }
+        }}
+      />
+      {taskSource ? (
+        <CreateTaskFromMessageDialog
+          // Keyed per message: a new source message reinitializes the prefilled form.
+          key={taskSource.id}
+          workspaceSlug={workspaceSlug}
+          sourceMessage={{ id: taskSource.id, body: taskSource.body }}
+          channelProjectKey={channelProjectKey}
+          isShown
+          onClose={() => {
+            setTaskSource(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+
   const withStatus = (feed: ReactNode) => (
     <>
       {statusRegion}
       {feedStatusRegion}
       {feed}
+      {dialogs}
     </>
   );
 
@@ -728,36 +770,6 @@ export function ChannelMessages({
           <ArrowDown className="size-4" aria-hidden />
           {t(viewingHistory ? 'backToLatest' : 'newMessages')}
         </Button>
-      ) : null}
-      <MessageDeleteDialog
-        channelId={channelId}
-        message={deletingMessage}
-        foreignAuthorName={
-          deletingMessage && deletingMessage.authorId !== currentUserId
-            ? (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
-            : undefined
-        }
-        onClose={() => {
-          setDeletingMessage(null);
-        }}
-        onDeleted={(deleted) => {
-          if (editingId === deleted.id) {
-            editing.close();
-          }
-        }}
-      />
-      {taskSource ? (
-        <CreateTaskFromMessageDialog
-          // Keyed per message: a new source message reinitializes the prefilled form.
-          key={taskSource.id}
-          workspaceSlug={workspaceSlug}
-          sourceMessage={{ id: taskSource.id, body: taskSource.body }}
-          channelProjectKey={channelProjectKey}
-          isShown
-          onClose={() => {
-            setTaskSource(null);
-          }}
-        />
       ) : null}
     </div>,
   );

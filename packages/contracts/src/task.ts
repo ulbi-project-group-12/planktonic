@@ -63,6 +63,12 @@ export const TaskSourceMessageSchema = z.object({
   authorName: z.string().nullable(),
   preview: z.string().nullable(),
   deleted: z.boolean(),
+  /**
+   * Whether the requesting user may read the source channel right now. The card offers the
+   * channel link only when this is true: a deleted message still sits in a readable channel,
+   * but without access the link would land on a dead end.
+   */
+  channelReadable: z.boolean(),
 });
 
 export type TaskSourceMessage = z.infer<typeof TaskSourceMessageSchema>;

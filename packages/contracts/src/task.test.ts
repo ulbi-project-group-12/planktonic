@@ -88,6 +88,7 @@ describe('task contracts', () => {
       authorName: 'Ann',
       preview: 'the report text',
       deleted: false,
+      channelReadable: true,
     };
     expect(TaskResponseSchema.parse({ ...task, sourceMessage }).sourceMessage).toEqual(
       sourceMessage,
@@ -95,7 +96,7 @@ describe('task contracts', () => {
     // The tombstone shapes: deleted or no access — the text and the author are then null.
     for (const hidden of [
       { ...sourceMessage, authorName: null, preview: null, deleted: true },
-      { ...sourceMessage, authorName: null, preview: null, deleted: false },
+      { ...sourceMessage, authorName: null, preview: null, deleted: false, channelReadable: false },
     ]) {
       expect(TaskResponseSchema.safeParse({ ...task, sourceMessage: hidden }).success).toBe(true);
     }

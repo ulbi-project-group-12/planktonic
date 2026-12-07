@@ -7,12 +7,21 @@ import { TASK_DESCRIPTION_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from '@app/contrac
  * This is a best-effort prefill — the user edits the title before submitting anyway.
  */
 export function stripMarkdown(text: string): string {
+  // Inline code is literal: the emphasis pass below must not see inside it, or a title like
+  // `user_name_field` would lose the underscores together with the backticks. The spans are
+  // parked behind noncharacter placeholders and restored once the markup is gone.
+  const codeSpans: string[] = [];
   return (
     text
-      // Inline code: the backticks go, the code itself stays.
-      .replace(/`([^`]*)`/g, '$1')
-      // Bold/italic markers (*** ** * __ _), longest first.
-      .replace(/(\*{1,3}|_{1,3})(\S(?:.*?\S)?|\S)\1/g, '$2')
+      .replace(/`([^`]*)`/g, (_match, code: string) => {
+        codeSpans.push(code);
+        return `\uFFFF${String(codeSpans.length - 1)}\uFFFF`;
+      })
+      // Bold/italic asterisks (*** ** *), longest first; intraword `*` emphasis is legal markdown.
+      .replace(/(\*{1,3})(\S(?:.*?\S)?|\S)\1/g, '$2')
+      // Underscore emphasis (___ __ _), longest first: unlike `*`, `_` inside a word is no
+      // emphasis at all, so snake_case identifiers in plain text keep their underscores.
+      .replace(/(?<![\w\uFFFF])(_{1,3})(\S(?:.*?\S)?|\S)\1(?![\w\uFFFF])/g, '$2')
       // Strikethrough.
       .replace(/~~(.*?)~~/g, '$1')
       // Links and images: keep the visible text.
@@ -20,6 +29,7 @@ export function stripMarkdown(text: string): string {
       // Leading heading/quote/list markers of the line.
       .replace(/^\s{0,3}(#{1,6}|>|[-+*]|\d+\.)\s+/, '')
       .trim()
+      .replace(/\uFFFF(\d+)\uFFFF/g, (_match, index: string) => codeSpans[Number(index)] ?? '')
   );
 }
 
