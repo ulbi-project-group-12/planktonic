@@ -80,6 +80,7 @@ import type {
   AuthTwoFactorDisable200,
   AuthTwoFactorDisable400,
   AuthTwoFactorDisable401,
+  AuthTwoFactorDisable403,
   AuthTwoFactorDisable409,
   AuthTwoFactorDisable429,
   AuthTwoFactorDisableBody,
@@ -91,12 +92,14 @@ import type {
   AuthTwoFactorRecoveryCodes200,
   AuthTwoFactorRecoveryCodes400,
   AuthTwoFactorRecoveryCodes401,
+  AuthTwoFactorRecoveryCodes403,
   AuthTwoFactorRecoveryCodes409,
   AuthTwoFactorRecoveryCodes429,
   AuthTwoFactorRecoveryCodesBody,
   AuthTwoFactorSetupConfirm200,
   AuthTwoFactorSetupConfirm400,
   AuthTwoFactorSetupConfirm401,
+  AuthTwoFactorSetupConfirm403,
   AuthTwoFactorSetupConfirm409,
   AuthTwoFactorSetupConfirm429,
   AuthTwoFactorSetupConfirmBody,
@@ -1742,6 +1745,7 @@ export const getAuthTwoFactorSetupConfirmMutationOptions = <
   TError = ErrorType<
     | AuthTwoFactorSetupConfirm400
     | AuthTwoFactorSetupConfirm401
+    | AuthTwoFactorSetupConfirm403
     | AuthTwoFactorSetupConfirm409
     | AuthTwoFactorSetupConfirm429
   >,
@@ -1786,6 +1790,7 @@ export type AuthTwoFactorSetupConfirmMutationBody = AuthTwoFactorSetupConfirmBod
 export type AuthTwoFactorSetupConfirmMutationError = ErrorType<
   | AuthTwoFactorSetupConfirm400
   | AuthTwoFactorSetupConfirm401
+  | AuthTwoFactorSetupConfirm403
   | AuthTwoFactorSetupConfirm409
   | AuthTwoFactorSetupConfirm429
 >;
@@ -1796,6 +1801,7 @@ export const useAuthTwoFactorSetupConfirm = <
   TError = ErrorType<
     | AuthTwoFactorSetupConfirm400
     | AuthTwoFactorSetupConfirm401
+    | AuthTwoFactorSetupConfirm403
     | AuthTwoFactorSetupConfirm409
     | AuthTwoFactorSetupConfirm429
   >,
@@ -1864,6 +1870,7 @@ export const getAuthTwoFactorDisableMutationOptions = <
   TError = ErrorType<
     | AuthTwoFactorDisable400
     | AuthTwoFactorDisable401
+    | AuthTwoFactorDisable403
     | AuthTwoFactorDisable409
     | AuthTwoFactorDisable429
   >,
@@ -1908,6 +1915,7 @@ export type AuthTwoFactorDisableMutationBody = AuthTwoFactorDisableBody;
 export type AuthTwoFactorDisableMutationError = ErrorType<
   | AuthTwoFactorDisable400
   | AuthTwoFactorDisable401
+  | AuthTwoFactorDisable403
   | AuthTwoFactorDisable409
   | AuthTwoFactorDisable429
 >;
@@ -1918,6 +1926,7 @@ export const useAuthTwoFactorDisable = <
   TError = ErrorType<
     | AuthTwoFactorDisable400
     | AuthTwoFactorDisable401
+    | AuthTwoFactorDisable403
     | AuthTwoFactorDisable409
     | AuthTwoFactorDisable429
   >,
@@ -1987,6 +1996,7 @@ export const getAuthTwoFactorRecoveryCodesMutationOptions = <
   TError = ErrorType<
     | AuthTwoFactorRecoveryCodes400
     | AuthTwoFactorRecoveryCodes401
+    | AuthTwoFactorRecoveryCodes403
     | AuthTwoFactorRecoveryCodes409
     | AuthTwoFactorRecoveryCodes429
   >,
@@ -2031,6 +2041,7 @@ export type AuthTwoFactorRecoveryCodesMutationBody = AuthTwoFactorRecoveryCodesB
 export type AuthTwoFactorRecoveryCodesMutationError = ErrorType<
   | AuthTwoFactorRecoveryCodes400
   | AuthTwoFactorRecoveryCodes401
+  | AuthTwoFactorRecoveryCodes403
   | AuthTwoFactorRecoveryCodes409
   | AuthTwoFactorRecoveryCodes429
 >;
@@ -2041,6 +2052,7 @@ export const useAuthTwoFactorRecoveryCodes = <
   TError = ErrorType<
     | AuthTwoFactorRecoveryCodes400
     | AuthTwoFactorRecoveryCodes401
+    | AuthTwoFactorRecoveryCodes403
     | AuthTwoFactorRecoveryCodes409
     | AuthTwoFactorRecoveryCodes429
   >,

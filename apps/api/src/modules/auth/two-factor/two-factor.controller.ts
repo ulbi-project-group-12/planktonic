@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import {
+  HttpErrorResponse,
   LoginRateLimitResponseSchema,
   type LoginResponse,
   LoginResponseSchema,
@@ -114,7 +115,8 @@ export class TwoFactorController {
   @ApiOperation({ summary: 'Confirm TOTP setup', operationId: 'Auth_twoFactorSetupConfirm' })
   @ApiZodResponse(200, 'Two-factor authentication enabled', TwoFactorSetupConfirmResponseSchema)
   @ApiZodResponse(400, 'Invalid code field', ValidationErrorResponse)
-  @ApiZodResponse(401, 'Invalid authentication code', unauthorizedResponse)
+  @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
+  @ApiZodResponse(403, 'Invalid authentication code', HttpErrorResponse)
   @ApiZodResponse(409, 'Setup state conflict', conflictResponse)
   @ApiZodResponse(429, 'Too many authentication code attempts', TwoFactorRateLimitResponseSchema)
   confirmSetup(
@@ -138,7 +140,8 @@ export class TwoFactorController {
   })
   @ApiZodResponse(200, 'Two-factor authentication disabled', LogoutResponseSchema)
   @ApiZodResponse(400, 'Invalid password or code fields', ValidationErrorResponse)
-  @ApiZodResponse(401, 'Invalid password or authentication code', unauthorizedResponse)
+  @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
+  @ApiZodResponse(403, 'Invalid password or authentication code', HttpErrorResponse)
   @ApiZodResponse(409, 'Two-factor authentication is not enabled', conflictResponse)
   @ApiZodResponse(429, 'Too many authentication code attempts', TwoFactorRateLimitResponseSchema)
   async disable(
@@ -162,7 +165,8 @@ export class TwoFactorController {
   })
   @ApiZodResponse(200, 'New recovery codes', TwoFactorRecoveryCodesResponseSchema)
   @ApiZodResponse(400, 'Invalid password or code fields', ValidationErrorResponse)
-  @ApiZodResponse(401, 'Invalid password or authentication code', unauthorizedResponse)
+  @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
+  @ApiZodResponse(403, 'Invalid password or authentication code', HttpErrorResponse)
   @ApiZodResponse(409, 'Two-factor authentication is not enabled', conflictResponse)
   @ApiZodResponse(429, 'Too many authentication code attempts', TwoFactorRateLimitResponseSchema)
   recoveryCodes(

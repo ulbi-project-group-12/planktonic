@@ -290,6 +290,29 @@ describe('pnpm openapi:export', () => {
     ]);
   });
 
+  it('documents a wrong factor on authenticated two-factor routes as 403, not 401', () => {
+    // A 401 makes clients refresh the token and retry, spending two attempts per guess.
+    for (const path of [
+      '/api/auth/two-factor/confirm',
+      '/api/auth/two-factor/disable',
+      '/api/auth/two-factor/recovery-codes',
+    ]) {
+      const responses = document.paths[path]?.post?.responses as
+        Record<string, { content?: Record<string, { schema?: unknown }> }> | undefined;
+      expect(Object.keys(responses ?? {}).sort()).toEqual([
+        '200',
+        '400',
+        '401',
+        '403',
+        '409',
+        '429',
+      ]);
+      expect(responses?.['403']?.content?.['application/json']?.schema).toMatchObject({
+        required: ['statusCode', 'code', 'message', 'error'],
+      });
+    }
+  });
+
   it('holds only OpenAPI 3.0 schemas with resolvable references', () => {
     expect(text).not.toContain('"$schema"');
     expect(text).not.toContain('"$defs"');

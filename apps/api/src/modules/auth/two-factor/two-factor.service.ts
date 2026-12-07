@@ -63,6 +63,14 @@ function attemptBuckets(
   }));
 }
 
+/**
+ * A wrong password or code on an authenticated request is a 403, not a 401: the access token was
+ * accepted, only the re-authentication failed. Clients refresh the token on 401 and retry, which
+ * would send each wrong attempt twice and spend the attempt budget twice. The public sign-in step
+ * (`completeLogin`) has no access token and keeps 401.
+ */
+const WRONG_FACTOR_STATUS = 403;
+
 function tooManyTwoFactorAttempts(retryAfterMs: number): HttpException {
   const body: TwoFactorRateLimitResponse = {
     statusCode: 429,
@@ -147,7 +155,7 @@ export class TwoFactorService {
 
     const secret = decryptTotpSecret(row.totpSecretEncrypted, encryptionKey);
     const step = matchTotpStep(secret, code);
-    if (step === null) throw apiError(401, 'auth.two_factor_invalid');
+    if (step === null) throw apiError(WRONG_FACTOR_STATUS, 'auth.two_factor_invalid');
 
     const recoveryCodes = generateBackupCodes();
     const hashes = recoveryCodes.map((recoveryCode) =>
@@ -297,12 +305,14 @@ export class TwoFactorService {
 
   private async requirePassword(row: TwoFactorUser, password: string): Promise<void> {
     if (!row.passwordHash.startsWith('$argon2id$') || !(await verify(row.passwordHash, password))) {
-      throw apiError(401, 'auth.invalid_credentials');
+      throw apiError(WRONG_FACTOR_STATUS, 'auth.invalid_credentials');
     }
   }
 
   private async requireSecondFactor(row: TwoFactorUser, code: string): Promise<void> {
-    if (!(await this.verifySecondFactor(row, code))) throw apiError(401, 'auth.two_factor_invalid');
+    if (!(await this.verifySecondFactor(row, code))) {
+      throw apiError(WRONG_FACTOR_STATUS, 'auth.two_factor_invalid');
+    }
   }
 
   private async verifySecondFactor(row: TwoFactorUser, code: string): Promise<boolean> {

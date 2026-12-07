@@ -98,7 +98,9 @@ describe('two-factor authentication API', () => {
       { code: wrongTotp(setup.secret) },
       accessToken,
     );
-    expect(wrong.status).toBe(401);
+    // The access token was accepted: a wrong code is a 403, so clients do not refresh and retry.
+    expect(wrong.status).toBe(403);
+    expect(((await wrong.json()) as { code?: string }).code).toBe('auth.two_factor_invalid');
 
     const confirm = await post(
       '/api/auth/two-factor/confirm',
@@ -245,7 +247,7 @@ describe('two-factor authentication API', () => {
         { code: wrongTotp(setup.secret) },
         accessToken,
       );
-      expect(wrong.status).toBe(401);
+      expect(wrong.status).toBe(403);
     }
 
     const limited = await post(
@@ -274,7 +276,7 @@ describe('two-factor authentication API', () => {
         { password: 'wrong-password', code: currentTotp(setup.secret) },
         accessToken,
       );
-      expect(wrong.status).toBe(401);
+      expect(wrong.status).toBe(403);
     }
 
     const limited = await post(
@@ -306,7 +308,10 @@ describe('two-factor authentication API', () => {
       { password: 'wrong-password', code: confirmed.recoveryCodes[0] },
       accessToken,
     );
-    expect(wrongPassword.status).toBe(401);
+    expect(wrongPassword.status).toBe(403);
+    expect(((await wrongPassword.json()) as { code?: string }).code).toBe(
+      'auth.invalid_credentials',
+    );
 
     const regeneratedResponse = await post(
       '/api/auth/two-factor/recovery-codes',
@@ -325,6 +330,14 @@ describe('two-factor authentication API', () => {
       code: confirmed.recoveryCodes[1],
     });
     expect(oldCode.status).toBe(401);
+
+    const wrongFactor = await post(
+      '/api/auth/two-factor/disable',
+      { password, code: confirmed.recoveryCodes[1] },
+      accessToken,
+    );
+    expect(wrongFactor.status).toBe(403);
+    expect(((await wrongFactor.json()) as { code?: string }).code).toBe('auth.two_factor_invalid');
 
     const disabled = await post(
       '/api/auth/two-factor/disable',

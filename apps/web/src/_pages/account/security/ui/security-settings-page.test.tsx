@@ -1,7 +1,8 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setAccessTokenProvider, setRefreshHandler } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { SecuritySettingsPage } from './security-settings-page';
@@ -14,6 +15,11 @@ const secret = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const otpauthUrl = `otpauth://totp/product:ada@example.com?secret=${secret}&issuer=product`;
 
 describe('SecuritySettingsPage', () => {
+  afterEach(() => {
+    setAccessTokenProvider(undefined);
+    setRefreshHandler(undefined);
+  });
+
   it('starts TOTP setup, shows the manual key and QR, and shows recovery codes once after confirmation', async () => {
     let enabled = false;
     let confirmedCode: unknown;
@@ -155,5 +161,81 @@ describe('SecuritySettingsPage', () => {
     await waitFor(() => {
       expect(body).toEqual({ password: 'correct-password', code: 'AAAA-BBBB' });
     });
+  });
+
+  it('shows a wrong password after one request, without refreshing the session', async () => {
+    let attempts = 0;
+    const refresh = vi.fn().mockResolvedValue('refreshed');
+    setAccessTokenProvider(() => 'current-token');
+    setRefreshHandler(refresh);
+    server.use(
+      http.get('*/api/auth/two-factor', () =>
+        HttpResponse.json({ enabled: true, recoveryCodesRemaining: 7 }),
+      ),
+      http.post('*/api/auth/two-factor/disable', () => {
+        attempts += 1;
+        return HttpResponse.json(
+          {
+            statusCode: 403,
+            code: 'auth.invalid_credentials',
+            message: 'Invalid email or password',
+            error: 'Forbidden',
+          },
+          { status: 403 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<SecuritySettingsPage />, { locale: 'en' });
+
+    await user.click(await screen.findByRole('button', { name: 'Disable' }));
+    await user.type(screen.getByLabelText('Password'), 'wrong-password');
+    await user.type(screen.getByLabelText('Authentication code'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Disable' }));
+
+    expect(await screen.findByText('Wrong email or password')).toBeVisible();
+    expect(attempts).toBe(1);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('shows a wrong setup code after one request, without refreshing the session', async () => {
+    let attempts = 0;
+    const refresh = vi.fn().mockResolvedValue('refreshed');
+    setAccessTokenProvider(() => 'current-token');
+    setRefreshHandler(refresh);
+    server.use(
+      http.get('*/api/auth/two-factor', () =>
+        HttpResponse.json({ enabled: false, recoveryCodesRemaining: 0 }),
+      ),
+      http.post('*/api/auth/two-factor/setup', () => HttpResponse.json({ secret, otpauthUrl })),
+      http.post('*/api/auth/two-factor/confirm', () => {
+        attempts += 1;
+        return HttpResponse.json(
+          {
+            statusCode: 403,
+            code: 'auth.two_factor_invalid',
+            message: 'Invalid authentication code',
+            error: 'Forbidden',
+          },
+          { status: 403 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<SecuritySettingsPage />, { locale: 'en' });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Enable two-factor authentication' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'I have an app' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.type(screen.getByLabelText('Authentication code'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(
+      await screen.findByText('The authentication code is wrong or was already used.'),
+    ).toBeVisible();
+    expect(attempts).toBe(1);
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
