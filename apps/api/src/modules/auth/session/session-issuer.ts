@@ -67,7 +67,7 @@ export class SessionIssuer {
 
   /**
    * A password login's session: written only if the account still has the verified password hash
-   * and the two-factor state the caller verified (see SessionRepository.createIfPasswordUnchanged).
+   * and the two-factor setting the caller verified (see SessionRepository.createIfPasswordUnchanged).
    * Null when either changed after verification — including the password being dropped by the
    * first email-link sign-in (UL-468).
    */
@@ -76,14 +76,14 @@ export class SessionIssuer {
     verifiedPasswordHash: string,
     userAgent: string | undefined,
     fillLocale: Locale | undefined,
-    expectedTwoFactorEnabled: boolean,
+    verifiedTwoFactorSecret: string | null,
   ): Promise<IssuedSession | null> {
     const { row, ...session } = await this.prepare(userId, userAgent);
     const created = await this.sessionRepository.createIfPasswordUnchanged(
       row,
       verifiedPasswordHash,
       fillLocale,
-      expectedTwoFactorEnabled,
+      verifiedTwoFactorSecret,
     );
     return created ? session : null;
   }

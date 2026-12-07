@@ -111,6 +111,9 @@ export function TwoFactorSetupWizard({
     onClose();
   };
   const requestClose = () => {
+    // The server may already have enabled 2FA: closing now would drop the recovery codes that
+    // only the pending answer carries.
+    if (confirmSetup.isPending) return;
     if (step === 'recovery' && !closeWarning) {
       setCloseWarning(true);
       return;
@@ -123,7 +126,10 @@ export function TwoFactorSetupWizard({
   const beginConnection = async () => {
     setError(undefined);
     try {
-      setSetup(await startSetup.mutateAsync());
+      const started = await startSetup.mutateAsync();
+      // A restart seals a new secret: "Copied" must not vouch for the previous key.
+      setCopiedKey(false);
+      setSetup(started);
       setStep('connect');
     } catch (cause) {
       setError(apiText(cause, 'auth.two_factor_already_enabled'));
@@ -403,6 +409,7 @@ export function TwoFactorSetupWizard({
             <Button
               type="button"
               variant="secondary"
+              disabled={confirmSetup.isPending}
               onClick={() => {
                 setStep('connect');
               }}

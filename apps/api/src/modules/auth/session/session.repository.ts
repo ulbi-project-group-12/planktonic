@@ -104,22 +104,39 @@ export class SessionRepository {
    * into a never-confirmed account (claimEmailOwnership) replaces the hash and revokes every session
    * under the same lock, so a login that verified the old password just before that sign-in cannot
    * add a session the sweep never saw. The two-factor check closes the narrower race where a
-   * password-only login started before setup and wrote its session just after it. Confirming from
-   * the registration letter keeps the hash and the two-factor state, so it never refuses a login.
+   * password-only login started before setup and wrote its session just after it.
+   * `verifiedTwoFactorSecret` is null for a password-only login (2FA must still be off) or the
+   * ciphertext of the enabled setting whose factor was verified: a login that checked setting A
+   * is refused if A was disabled and a new setting B enabled meanwhile (every setup seals a fresh
+   * secret with a random nonce, so B never equals A). Confirming from the registration letter
+   * keeps the hash and the two-factor state, so it never refuses a login.
    * Returns false, and writes nothing, when either value changed meanwhile.
    */
   async createIfPasswordUnchanged(
     data: CreateSessionData,
     verifiedPasswordHash: string,
     fillLocale: Locale | undefined,
-    expectedTwoFactorEnabled: boolean,
+    verifiedTwoFactorSecret: string | null,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
-      const [user] = await tx.$queryRaw<{ password_hash: string; totp_enabled_at: Date | null }[]>`
-        SELECT password_hash, totp_enabled_at FROM users
+      const [user] = await tx.$queryRaw<
+        {
+          password_hash: string;
+          totp_enabled_at: Date | null;
+          totp_secret_encrypted: string | null;
+        }[]
+      >`
+        SELECT password_hash, totp_enabled_at, totp_secret_encrypted FROM users
         WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
       if (user?.password_hash !== verifiedPasswordHash) return false;
-      if ((user.totp_enabled_at !== null) !== expectedTwoFactorEnabled) return false;
+      if (verifiedTwoFactorSecret === null) {
+        if (user.totp_enabled_at !== null) return false;
+      } else if (
+        user.totp_enabled_at === null ||
+        user.totp_secret_encrypted !== verifiedTwoFactorSecret
+      ) {
+        return false;
+      }
       if (fillLocale) {
         await tx.user.updateMany({
           where: { id: data.userId, locale: null },

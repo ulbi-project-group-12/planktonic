@@ -350,6 +350,26 @@ describe('refresh on 401', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();
   });
+
+  it.each([
+    '/api/auth/login/two-factor',
+    '/api/auth/email-link/verify',
+    '/api/auth/github/complete',
+  ])('does not refresh a rejected sign-in at %s', async (url) => {
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code: 'auth.two_factor_invalid' }, { status: 401 }));
+    const refresh = vi.fn().mockResolvedValue('refreshed');
+    setAccessTokenProvider(() => 'old-token');
+    setRefreshHandler(refresh);
+
+    await expect(apiFetch(url, { method: 'POST', body: '{}' })).rejects.toMatchObject({
+      status: 401,
+    });
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+  });
 });
 
 describe('generated registration mutation', () => {

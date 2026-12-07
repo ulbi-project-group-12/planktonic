@@ -6,7 +6,10 @@ import {
   TwoFactorStatusResponseSchema,
 } from '@app/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { claimEmailOwnership } from '../../src/modules/auth/email-ownership.js';
+import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
+import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import { useStand } from './support/stand.js';
 
@@ -336,5 +339,155 @@ describe('two-factor authentication API', () => {
 
     const passwordOnly = await post('/api/auth/login', { email, password });
     expect(passwordOnly.status).toBe(200);
+  });
+
+  async function enableTwoFactor(
+    accessToken: string,
+  ): Promise<{ secret: string; recoveryCodes: string[] }> {
+    const setup = TwoFactorSetupStartResponseSchema.parse(
+      await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
+    );
+    const confirm = await post(
+      '/api/auth/two-factor/confirm',
+      { code: currentTotp(setup.secret) },
+      accessToken,
+    );
+    expect(confirm.status).toBe(200);
+    const { recoveryCodes } = TwoFactorSetupConfirmResponseSchema.parse(await confirm.json());
+    return { secret: setup.secret, recoveryCodes };
+  }
+
+  async function ciphertextOf(id: string): Promise<string> {
+    const row = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(row.totpSecretEncrypted).not.toBeNull();
+    return row.totpSecretEncrypted!;
+  }
+
+  it('does not turn an enabled setting back into a pending one when a late setup write lands', async () => {
+    const { id, accessToken } = await registerAndConfirm(
+      `two-factor-late-setup-${crypto.randomUUID()}@example.com`,
+    );
+    await enableTwoFactor(accessToken);
+    const enabled = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+
+    // A setup request that read "disabled" before the confirmation committed writes only now.
+    const repository = stand.apps[0]!.get(TwoFactorRepository);
+    await expect(repository.savePendingSecret(id, 'v1:late.pending.secret')).resolves.toBe(false);
+
+    const after = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(after.totpEnabledAt).toEqual(enabled.totpEnabledAt);
+    expect(after.totpSecretEncrypted).toBe(enabled.totpSecretEncrypted);
+  });
+
+  it('binds disabling, code regeneration and the login session to the verified setting', async () => {
+    const email = `two-factor-stale-setting-${crypto.randomUUID()}@example.com`;
+    const { id, accessToken } = await registerAndConfirm(email);
+    const first = await enableTwoFactor(accessToken);
+    const staleCiphertext = await ciphertextOf(id);
+    const user = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+
+    // Setting A is disabled and setting B enabled while requests that verified A are in flight.
+    const disabled = await post(
+      '/api/auth/two-factor/disable',
+      { password, code: first.recoveryCodes[0] },
+      accessToken,
+    );
+    expect(disabled.status).toBe(200);
+    const second = await enableTwoFactor(accessToken);
+    const currentCiphertext = await ciphertextOf(id);
+    expect(currentCiphertext).not.toBe(staleCiphertext);
+
+    const repository = stand.apps[0]!.get(TwoFactorRepository);
+    await expect(repository.replaceBackupCodes(id, staleCiphertext, ['stale-hash'])).resolves.toBe(
+      false,
+    );
+    await expect(repository.disable(id, staleCiphertext)).resolves.toBe(false);
+
+    const sessions = stand.apps[0]!.get(SessionRepository);
+    const sessionData = {
+      id: crypto.randomUUID(),
+      userId: id,
+      browser: null,
+      os: null,
+      refreshTokenHash: crypto.randomUUID(),
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    await expect(
+      sessions.createIfPasswordUnchanged(
+        sessionData,
+        user.passwordHash,
+        undefined,
+        staleCiphertext,
+      ),
+    ).resolves.toBe(false);
+    expect(await stand.prisma.session.count({ where: { id: sessionData.id } })).toBe(0);
+
+    // Setting B, its recovery codes and the login against it are untouched.
+    const after = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(after.totpEnabledAt).not.toBeNull();
+    expect(after.totpSecretEncrypted).toBe(currentCiphertext);
+    expect(
+      await stand.prisma.twoFactorBackupCode.count({ where: { userId: id, usedAt: null } }),
+    ).toBe(10);
+    const challenge = LoginTwoFactorRequiredResponseSchema.parse(
+      await (await post('/api/auth/login', { email, password })).json(),
+    );
+    const completed = await post('/api/auth/login/two-factor', {
+      ticket: challenge.twoFactorTicket,
+      code: second.recoveryCodes[0],
+    });
+    expect(completed.status).toBe(200);
+
+    // The verified setting itself still works through the same writes.
+    await expect(
+      sessions.createIfPasswordUnchanged(
+        { ...sessionData, id: crypto.randomUUID(), refreshTokenHash: crypto.randomUUID() },
+        user.passwordHash,
+        undefined,
+        currentCiphertext,
+      ),
+    ).resolves.toBe(true);
+    await expect(repository.disable(id, currentCiphertext)).resolves.toBe(true);
+  });
+
+  it('clears two-factor state at the first email-link proof of a never-confirmed account', async () => {
+    const email = `two-factor-claim-${crypto.randomUUID()}@example.com`;
+    const { id, accessToken } = await registerAndConfirm(email);
+    await enableTwoFactor(accessToken);
+    // A live login challenge, so the sweep has one to remove.
+    expect((await post('/api/auth/login', { email, password })).status).toBe(401);
+    expect(await stand.prisma.twoFactorLoginChallenge.count({ where: { userId: id } })).toBe(1);
+    await stand.prisma.user.update({ where: { id }, data: { emailVerifiedAt: null } });
+
+    await expect(
+      stand.prisma.$transaction((tx) => claimEmailOwnership(tx as never, id)),
+    ).resolves.toBe(true);
+
+    const after = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(after.passwordHash).toBe('!');
+    expect(after.totpEnabledAt).toBeNull();
+    expect(after.totpSecretEncrypted).toBeNull();
+    expect(after.totpLastStep).toBeNull();
+    expect(await stand.prisma.twoFactorBackupCode.count({ where: { userId: id } })).toBe(0);
+    expect(await stand.prisma.twoFactorLoginChallenge.count({ where: { userId: id } })).toBe(0);
+  });
+
+  it('refuses to confirm a pending setup that the first email-link proof cleared', async () => {
+    const { id, accessToken } = await registerAndConfirm(
+      `two-factor-claim-pending-${crypto.randomUUID()}@example.com`,
+    );
+    expect((await post('/api/auth/two-factor/setup', {}, accessToken)).status).toBe(200);
+    const pendingCiphertext = await ciphertextOf(id);
+    await stand.prisma.user.update({ where: { id }, data: { emailVerifiedAt: null } });
+    await stand.prisma.$transaction((tx) => claimEmailOwnership(tx as never, id));
+
+    // A confirmation that verified the pending secret before the claim writes only now.
+    const repository = stand.apps[0]!.get(TwoFactorRepository);
+    await expect(
+      repository.enable(id, pendingCiphertext, 1, [], crypto.randomUUID()),
+    ).resolves.toBeNull();
+    const after = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(after.totpEnabledAt).toBeNull();
+    expect(after.totpSecretEncrypted).toBeNull();
   });
 });

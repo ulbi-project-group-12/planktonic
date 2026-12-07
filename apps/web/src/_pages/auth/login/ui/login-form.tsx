@@ -38,6 +38,8 @@ export function LoginForm({ next }: { next?: string } = {}) {
   const [submitError, setSubmitError] = useState<string>();
   const [twoFactorTicket, setTwoFactorTicket] = useState<string>();
   const [twoFactorCode, setTwoFactorCode] = useState('');
+  // The whole second step, sign-in navigation included: "Back to password" waits for it.
+  const [twoFactorBusy, setTwoFactorBusy] = useState(false);
   const [retryNotice, setRetryNotice] = useState<{ seconds: number }>();
   const [isRateLimited, setIsRateLimited] = useState(false);
   useEffect(() => {
@@ -68,8 +70,9 @@ export function LoginForm({ next }: { next?: string } = {}) {
     defaultValues: { email: '', password: '' },
   });
 
-  // Counts edits of the credentials: the fields stay editable during the request, and "invalid
-  // email or password" is about the values that were sent, not about ones typed since.
+  // Counts edits of the credentials and of the second-factor code (and leaving that step): the
+  // fields stay editable during the request, and "invalid email or password" / "invalid code" is
+  // about the values that were sent, not about ones typed since.
   const editsRef = useRef(0);
   const apiErrorText = useApiErrorText();
 
@@ -144,15 +147,18 @@ export function LoginForm({ next }: { next?: string } = {}) {
 
   const onTwoFactorSubmit = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!twoFactorTicket || isRateLimited || !twoFactorCode.trim()) return;
+    if (!twoFactorTicket || twoFactorBusy || isRateLimited || !twoFactorCode.trim()) return;
     setRetryNotice(undefined);
     setSubmitError(undefined);
+    setTwoFactorBusy(true);
+    const editsAtSubmit = editsRef.current;
     try {
       await completeTwoFactor.mutateAsync({ ticket: twoFactorTicket, code: twoFactorCode.trim() });
       await finishSignIn();
     } catch (error) {
       if (hasApiStatus(error, 401)) {
-        setSubmitError(apiErrorText(error, 'auth.two_factor_invalid'));
+        if (editsRef.current === editsAtSubmit)
+          setSubmitError(apiErrorText(error, 'auth.two_factor_invalid'));
         return;
       }
       if (isApiError(error) && error.status === 429) {
@@ -164,6 +170,8 @@ export function LoginForm({ next }: { next?: string } = {}) {
         return;
       }
       setSubmitError(isApiError(error) ? apiErrorText(error) : tCommon('errors.network'));
+    } finally {
+      setTwoFactorBusy(false);
     }
   };
 
@@ -215,14 +223,14 @@ export function LoginForm({ next }: { next?: string } = {}) {
               value={twoFactorCode}
               onChange={(event) => {
                 setTwoFactorCode(event.target.value);
-                setSubmitError(undefined);
+                clearSubmitError();
               }}
             />
           </Field>
           <Button
             type="submit"
             size="l"
-            loading={completeTwoFactor.isPending}
+            loading={twoFactorBusy}
             disabled={isRateLimited || !twoFactorCode.trim()}
             fullWidth
             className="text-[15px] leading-6"
@@ -234,10 +242,11 @@ export function LoginForm({ next }: { next?: string } = {}) {
             variant="secondary"
             size="m"
             fullWidth
+            disabled={twoFactorBusy}
             onClick={() => {
               setTwoFactorTicket(undefined);
               setTwoFactorCode('');
-              setSubmitError(undefined);
+              clearSubmitError();
             }}
           >
             {t('login.twoFactor.back')}

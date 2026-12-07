@@ -82,7 +82,7 @@ export class LoginService {
         passwordHash,
         userAgent,
         locale,
-        false,
+        null,
       );
       if (!session) {
         outcome = 'failure';

@@ -119,8 +119,9 @@ file: a missing one stops `up` and names the variable.
   (`JWT_ACCESS_SECRET` needs at least 32 characters). `TWO_FACTOR_ENCRYPTION_KEY` is the one
   exception to the hex rule: exactly 32 bytes, base64, from `openssl rand -base64 32`.
 - **Server:** the filled-in file sits next to `compose.prod.yml` as `.env` with mode 600, so the
-  commands need no `--env-file`. Generate every password and key (`openssl rand -hex 32`); they
-  end up inside connection URLs, so keep to letters, digits, `-` and `_`.
+  commands need no `--env-file`. Generate every password and key with `openssl rand -hex 32`;
+  they end up inside connection URLs, so keep to letters, digits, `-` and `_`. The exception is
+  again `TWO_FACTOR_ENCRYPTION_KEY`: `openssl rand -base64 32` (a hex value is rejected).
 - `API_LOG_LEVEL` sets the level of the api's JSON log (empty means `info`); see
   [Logs](../apps/api/README.md#logs) for the line format.
 - `SENTRY_API_DSN` turns on error reporting from the api to GlitchTip (empty means off); compose

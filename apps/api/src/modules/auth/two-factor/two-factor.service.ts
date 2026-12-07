@@ -121,7 +121,11 @@ export class TwoFactorService {
     if (row.totpEnabledAt) throw apiError(409, 'auth.two_factor_already_enabled');
 
     const secret = generateTotpSecret();
-    await this.repository.savePendingSecret(user.id, encryptTotpSecret(secret, encryptionKey));
+    const saved = await this.repository.savePendingSecret(
+      user.id,
+      encryptTotpSecret(secret, encryptionKey),
+    );
+    if (!saved) throw apiError(409, 'auth.two_factor_already_enabled');
     const issuer = await productName(this.config.get('PRODUCT_NAME', { infer: true }));
     const label = encodeURIComponent(`${issuer}:${row.email}`);
     const otpauthUrl =
@@ -156,7 +160,17 @@ export class TwoFactorService {
       hashes,
       currentSessionId,
     );
-    if (!revokedSessionIds) throw apiError(409, 'auth.two_factor_already_enabled');
+    if (!revokedSessionIds) {
+      // The verified pending secret is gone: either another request enabled 2FA, or setup was
+      // restarted or cleared (for instance by the first email-link sign-in) meanwhile.
+      const current = await this.requireUser(user.id);
+      throw apiError(
+        409,
+        current.totpEnabledAt
+          ? 'auth.two_factor_already_enabled'
+          : 'auth.two_factor_setup_not_started',
+      );
+    }
     for (const sessionId of revokedSessionIds) this.sockets?.disconnectSession(sessionId);
     return { recoveryCodes };
   }
@@ -166,7 +180,9 @@ export class TwoFactorService {
     await this.consumeAttemptBudget('two-factor:manage:user', user.id, MANAGE_ATTEMPT_LIMITS);
     await this.requirePassword(row, password);
     await this.requireSecondFactor(row, code);
-    await this.repository.disable(user.id);
+    // Bound to the verified setting: if it was replaced meanwhile, the new one stays enabled.
+    const disabled = await this.repository.disable(user.id, row.totpSecretEncrypted);
+    if (!disabled) throw apiError(409, 'auth.two_factor_not_enabled');
   }
 
   async regenerateRecoveryCodes(
@@ -180,10 +196,12 @@ export class TwoFactorService {
     await this.requirePassword(row, password);
     await this.requireSecondFactor(row, code);
     const recoveryCodes = generateBackupCodes();
-    await this.repository.replaceBackupCodes(
+    const replaced = await this.repository.replaceBackupCodes(
       user.id,
+      row.totpSecretEncrypted,
       recoveryCodes.map((recoveryCode) => backupCodeHash(user.id, recoveryCode, encryptionKey)),
     );
+    if (!replaced) throw apiError(409, 'auth.two_factor_not_enabled');
     return { recoveryCodes };
   }
 
@@ -249,7 +267,7 @@ export class TwoFactorService {
         challenge.passwordHash,
         userAgent,
         locale,
-        true,
+        row.totpSecretEncrypted,
       );
       if (!session) throw apiError(401, 'auth.two_factor_challenge_invalid');
       outcome = 'success';
@@ -267,12 +285,14 @@ export class TwoFactorService {
     return row;
   }
 
-  private async requireEnabledUser(userId: string): Promise<TwoFactorUser> {
+  private async requireEnabledUser(
+    userId: string,
+  ): Promise<TwoFactorUser & { totpSecretEncrypted: string }> {
     const row = await this.requireUser(userId);
     if (!row.totpEnabledAt || !row.totpSecretEncrypted) {
       throw apiError(409, 'auth.two_factor_not_enabled');
     }
-    return row;
+    return { ...row, totpSecretEncrypted: row.totpSecretEncrypted };
   }
 
   private async requirePassword(row: TwoFactorUser, password: string): Promise<void> {

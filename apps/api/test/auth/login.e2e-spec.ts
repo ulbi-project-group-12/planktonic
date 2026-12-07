@@ -127,7 +127,7 @@ describe('POST /api/auth/login', () => {
       expect.objectContaining({ userId }),
       expect.stringMatching(/^\$argon2id\$/),
       'en',
-      false,
+      null,
     );
 
     const setCookie = response.headers.get('set-cookie');

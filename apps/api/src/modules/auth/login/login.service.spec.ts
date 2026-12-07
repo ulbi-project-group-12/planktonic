@@ -155,7 +155,7 @@ describe('LoginService.login', () => {
       expect.objectContaining({ userId }),
       passwordHash,
       'ru',
-      false,
+      null,
     );
   });
 
@@ -175,7 +175,7 @@ describe('LoginService.login', () => {
       expect.objectContaining({ userId: '019a8f00-0000-7000-8000-000000000004' }),
       passwordHash,
       'en',
-      false,
+      null,
     );
   });
 
@@ -236,7 +236,7 @@ describe('LoginService browser detection', () => {
       expect.objectContaining({ browser }),
       passwordHash,
       'en',
-      false,
+      null,
     );
   });
 });

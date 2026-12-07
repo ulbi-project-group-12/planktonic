@@ -65,6 +65,74 @@ describe('SecuritySettingsPage', () => {
     });
   });
 
+  it('keeps the wizard open while the confirmation is pending so the recovery codes are not lost', async () => {
+    let answer: (() => void) | undefined;
+    server.use(
+      http.get('*/api/auth/two-factor', () =>
+        HttpResponse.json({ enabled: false, recoveryCodesRemaining: 0 }),
+      ),
+      http.post('*/api/auth/two-factor/setup', () => HttpResponse.json({ secret, otpauthUrl })),
+      http.post(
+        '*/api/auth/two-factor/confirm',
+        () =>
+          new Promise<Response>((resolve) => {
+            answer = () => {
+              resolve(HttpResponse.json({ recoveryCodes: ['AAAA-BBBB'] }));
+            };
+          }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<SecuritySettingsPage />, { locale: 'en' });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Enable two-factor authentication' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'I have an app' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.type(screen.getByLabelText('Authentication code'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(screen.getByText('Check the connection')).toBeVisible();
+
+    answer?.();
+    expect(await screen.findByText('AAAA-BBBB')).toBeVisible();
+  });
+
+  it('forgets "Copied" when setup restarts with a new key', async () => {
+    const secrets = [secret, 'BCDEFGHIJKLMNOPQRSTUVWXYZ2345672'];
+    server.use(
+      http.get('*/api/auth/two-factor', () =>
+        HttpResponse.json({ enabled: false, recoveryCodesRemaining: 0 }),
+      ),
+      http.post('*/api/auth/two-factor/setup', () =>
+        HttpResponse.json({ secret: secrets.shift(), otpauthUrl }),
+      ),
+    );
+    // user-event installs its own clipboard stub in setup().
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+    renderWithApi(<SecuritySettingsPage />, { locale: 'en' });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Enable two-factor authentication' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'I have an app' }));
+    await user.click(screen.getAllByRole('button', { name: 'Copy key' })[0]!);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(secret);
+    expect(await screen.findAllByRole('button', { name: 'Copied' })).not.toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'I have an app' }));
+    expect(await screen.findAllByRole('button', { name: 'Copy key' })).not.toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Copied' })).not.toBeInTheDocument();
+  });
+
   it('requires password and a code to disable two-factor authentication', async () => {
     let body: unknown;
     server.use(

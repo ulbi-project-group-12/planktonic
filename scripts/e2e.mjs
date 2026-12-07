@@ -105,15 +105,36 @@ function run(command, args) {
 }
 
 /**
- * Runs pnpm from the repository root. On Windows `pnpm` is a `.cmd` shim that starts only through
- * a shell, so there the command goes as one fixed string, as in scripts/check-generated-api.mjs.
+ * Quotes one argument for cmd.exe: inside double quotes `|`, `&`, `<`, `>` and spaces are literal,
+ * and a double quote is written twice.
+ * @param {string} arg
+ */
+function cmdQuote(arg) {
+  return /^[\w@./:=+-]+$/u.test(arg) ? arg : `"${arg.replaceAll('"', '""')}"`;
+}
+
+/**
+ * Runs pnpm from the repository root with an argument array and no shell where possible, so
+ * Playwright arguments such as `--grep "TOTP|backup"` keep their boundaries. Started as
+ * `pnpm e2e`, `npm_execpath` names the running pnpm: a JS CLI runs under this Node, a native
+ * binary (`pnpm.exe` too) directly. Only a Windows `.cmd` shim needs a shell; there each argument
+ * is quoted for cmd.exe.
  * @param {string[]} args
  */
 function pnpm(args) {
   const options = { cwd: root, env: childEnv, stdio: 'inherit' };
+  const current = process.env.npm_execpath ?? '';
+  const isPnpm = /(?:^|[\\/])pnpm(?:\.exe|\.c?js)?$/iu.test(current);
   try {
-    if (process.platform === 'win32') execSync(['pnpm', ...args].join(' '), options);
-    else execFileSync('pnpm', args, options);
+    if (isPnpm && /\.c?js$/iu.test(current)) {
+      execFileSync(process.execPath, [current, ...args], options);
+    } else if (isPnpm) {
+      execFileSync(current, args, options);
+    } else if (process.platform === 'win32') {
+      execSync(['pnpm', ...args].map(cmdQuote).join(' '), options);
+    } else {
+      execFileSync('pnpm', args, options);
+    }
   } catch {
     exitOfFailure();
   }
