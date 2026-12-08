@@ -43,9 +43,36 @@ model Task {
   author        User        @relation(fields: [authorId], references: [id], onDelete: Restrict)
   column        BoardColumn @relation(fields: [columnId], references: [id], onDelete: Restrict)
   sourceMessage Message?    @relation("TaskSourceMessage", fields: [sourceMessageId], references: [id], onDelete: Restrict)
+  events        TaskEvent[]
 
   @@unique([projectId, number])
   @@index([columnId])
   @@index([sourceMessageId])
   @@map("tasks")
+}
+
+enum ActorType {
+  USER
+  GITHUB
+  SYSTEM
+
+  @@map("actor_type")
+}
+
+model TaskEvent {
+  id         BigInt    @id @default(autoincrement())
+  taskId     String    @map("task_id") @db.Uuid
+  actorType  ActorType @map("actor_type")
+  actorId    String?   @map("actor_id") @db.Uuid
+  kind       String
+  before     Json?
+  after      Json?
+  deliveryId String?   @map("delivery_id")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task  Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, id])
+  @@map("task_events")
 }
