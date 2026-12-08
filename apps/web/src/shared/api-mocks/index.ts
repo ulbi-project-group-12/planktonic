@@ -4,4 +4,4 @@
 // which a browser bundle (Storybook) cannot load.
 export * from '../api/generated/api.msw';
 export { startApiMocks, type StartApiMocksOptions } from './browser';
-export { createApiHandlers, MOCK_EMAIL_LINK_CODE } from './handlers';
+export { createApiHandlers, MOCK_EMAIL_LINK_CODE, mockTaskUpdateServerError } from './handlers';

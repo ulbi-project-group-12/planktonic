@@ -4,12 +4,14 @@ import {
   ChannelResponseSchema,
   MessageSeq,
   RegisterResponseSchema,
+  TaskResponseSchema,
+  TaskVersionConflictResponseSchema,
 } from '@app/contracts';
 import { expect, it, vi } from 'vitest';
 import { getAuthRegisterMockHandler409, getMessagesListResponseMock } from '.';
 import { ApiError, authRegister, messagesList } from '../api';
 import { uuidv7 } from '../lib';
-import { createApiHandlers, MOCK_EMAIL_LINK_CODE } from '.';
+import { createApiHandlers, MOCK_EMAIL_LINK_CODE, mockTaskUpdateServerError } from '.';
 import { server } from '../api-mocks-node';
 
 const registration = {
@@ -1364,4 +1366,201 @@ it('lets channel managers delete others’ messages only in channels they can re
     else localStorage.setItem(channelsKey, channelsBefore);
     server.resetHandlers(...createApiHandlers());
   }
+});
+
+// Task mocks (UL-461): stateful create/list/get/patch over localStorage like the messages. The
+// state is file-wide, so the tests own the `task-team` slug and never reset other keys.
+it('stores tasks and patches them with optimistic versions', async () => {
+  await postWorkspace({ name: 'Task Team', slug: 'task-team' });
+  await postProject('task-team', { name: 'Web', key: 'WEB' });
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/task-team/projects/WEB/tasks',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Original', description: 'Details' }),
+    },
+  );
+  expect(created.status).toBe(201);
+  const task = TaskResponseSchema.parse(await created.json());
+  expect(task).toMatchObject({ key: 'WEB-1', version: 1, status: 'TODO' });
+  // Like the real create response for a task without a resolved source: no sourceMessage key.
+  expect(task).not.toHaveProperty('sourceMessage');
+  // The mock's internal routing fields never leave the mock.
+  expect(task).not.toHaveProperty('workspaceSlug');
+  expect(task).not.toHaveProperty('projectKey');
+
+  const patch = (version: number, body: object) =>
+    fetch(`http://api.example.invalid/api/workspaces/task-team/projects/WEB/tasks/${task.key}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ version, ...body }),
+    });
+
+  const updated = await patch(1, { title: 'Updated' });
+  expect(updated.status).toBe(200);
+  expect(TaskResponseSchema.parse(await updated.json())).toMatchObject({
+    title: 'Updated',
+    description: 'Details',
+    version: 2,
+    // Detail quality: the source block is resolved (null without a linked message).
+    sourceMessage: null,
+  });
+
+  const stale = await patch(1, { title: 'Too late' });
+  expect(stale.status).toBe(409);
+  expect(TaskVersionConflictResponseSchema.parse(await stale.json()).task).toMatchObject({
+    title: 'Updated',
+    version: 2,
+  });
+
+  const noop = await patch(2, { title: 'Updated' });
+  expect(noop.status).toBe(200);
+  expect(TaskResponseSchema.parse(await noop.json()).version).toBe(2);
+
+  const cleared = await patch(2, { description: '' });
+  expect(TaskResponseSchema.parse(await cleared.json())).toMatchObject({
+    description: '',
+    version: 3,
+  });
+
+  // The list is ordered by number, stripped of the internals, and pays no source resolution.
+  const list = await fetch(
+    'http://api.example.invalid/api/workspaces/task-team/projects/WEB/tasks',
+  );
+  expect(list.status).toBe(200);
+  const items = (await list.json()) as Record<string, unknown>[];
+  expect(items).toHaveLength(1);
+  expect(items[0]).toMatchObject({ key: 'WEB-1', title: 'Updated', version: 3 });
+  expect(items[0]).not.toHaveProperty('sourceMessage');
+  expect(items[0]).not.toHaveProperty('workspaceSlug');
+  expect(items[0]).not.toHaveProperty('projectKey');
+
+  // Detail GET resolves the source block like the api: null without a linked message.
+  const detail = await fetch(
+    'http://api.example.invalid/api/workspaces/task-team/projects/WEB/tasks/WEB-1',
+  );
+  expect(detail.status).toBe(200);
+  expect(TaskResponseSchema.parse(await detail.json())).toMatchObject({
+    title: 'Updated',
+    version: 3,
+    sourceMessage: null,
+  });
+});
+
+it('answers 404 for a foreign project prefix, a missing number and a missing project', async () => {
+  await postWorkspace({ name: 'Task Team Two', slug: 'task-team-two' });
+  await postProject('task-team-two', { name: 'Web', key: 'WEB' });
+  await fetch('http://api.example.invalid/api/workspaces/task-team-two/projects/WEB/tasks', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'Original' }),
+  });
+  const base = 'http://api.example.invalid/api/workspaces/task-team-two/projects';
+  const patch = (url: string) =>
+    fetch(url, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ version: 1, title: 'x' }),
+    });
+
+  // WEB-1 exists, but not under these routes — the same 404 as a number nobody took.
+  for (const url of [`${base}/WEB/tasks/PL-1`, `${base}/WEB/tasks/WEB-99`]) {
+    const response = await fetch(url);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: 'task.not_found' });
+    expect((await patch(url)).status).toBe(404);
+  }
+  // A missing project (or workspace) is the api's project.not_found, whatever the task key.
+  for (const url of [
+    `${base}/APP/tasks/WEB-1`,
+    'http://api.example.invalid/api/workspaces/task-team-missing/projects/WEB/tasks/WEB-1',
+  ]) {
+    const response = await fetch(url);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: 'project.not_found' });
+  }
+  const missingWorkspace = await fetch(
+    'http://api.example.invalid/api/workspaces/task-team-missing/projects/WEB/tasks',
+  );
+  expect(missingWorkspace.status).toBe(404);
+});
+
+it('answers 400 for an invalid task key, patch body and create body', async () => {
+  await postWorkspace({ name: 'Task Team Three', slug: 'task-team-three' });
+  await postProject('task-team-three', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/task-team-three/projects/WEB/tasks';
+
+  const badKey = await fetch(`${base}/not-a-key`);
+  expect(badKey.status).toBe(400);
+
+  const emptyPatch = await fetch(`${base}/WEB-1`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ version: 1 }),
+  });
+  expect(emptyPatch.status).toBe(400);
+  expect(await emptyPatch.json()).toMatchObject({ code: 'validation.failed' });
+
+  const noTitle = await fetch(base, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ description: 'no title' }),
+  });
+  expect(noTitle.status).toBe(400);
+  expect(await noTitle.json()).toMatchObject({ statusCode: 400, issues: [{ path: 'title' }] });
+});
+
+it('keeps tasks usable across a fresh handler set (a new page load)', async () => {
+  await postWorkspace({ name: 'Task Team Four', slug: 'task-team-four' });
+  await postProject('task-team-four', { name: 'Web', key: 'WEB' });
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/task-team-four/projects/WEB/tasks',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Persisted' }),
+    },
+  );
+  expect(created.status).toBe(201);
+
+  server.resetHandlers(...createApiHandlers());
+  try {
+    const detail = await fetch(
+      'http://api.example.invalid/api/workspaces/task-team-four/projects/WEB/tasks/WEB-1',
+    );
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ title: 'Persisted', version: 1 });
+    // The numbering survives the reload too: the next task is WEB-2, not WEB-1 again.
+    const second = await fetch(
+      'http://api.example.invalid/api/workspaces/task-team-four/projects/WEB/tasks',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'Next' }),
+      },
+    );
+    expect(await second.json()).toMatchObject({ key: 'WEB-2' });
+  } finally {
+    server.resetHandlers(...createApiHandlers());
+  }
+});
+
+it('provides a 5xx override for task update failure paths', async () => {
+  server.use(mockTaskUpdateServerError());
+  const response = await fetch(
+    'http://api.example.invalid/api/workspaces/missing-team/projects/WEB/tasks/WEB-1',
+    {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ version: 1, title: 'x' }),
+    },
+  );
+  expect(response.status).toBe(500);
+  // The api exception filter's exact generic 500 envelope: no `error` field.
+  expect(await response.json()).toEqual({
+    statusCode: 500,
+    code: 'server.internal',
+    message: 'Internal server error',
+  });
 });
