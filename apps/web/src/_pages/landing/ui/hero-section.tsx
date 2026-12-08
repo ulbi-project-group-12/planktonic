@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { GitPullRequest } from 'lucide-react';
 import { Avatar, Typography } from '@/shared/ui';
 import { useTranslations } from 'next-intl';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
@@ -8,8 +7,9 @@ import { LandingCta, LandingLoginButton } from './landing-cta';
 function MockMessage({
   name,
   time,
+  edited,
   children,
-}: Readonly<{ name: string; time: string; children: ReactNode }>) {
+}: Readonly<{ name: string; time: string; edited?: string; children: ReactNode }>) {
   return (
     <div className="flex gap-3">
       <Avatar name={name} size="m" />
@@ -22,18 +22,30 @@ function MockMessage({
             {time}
           </Typography>
         </div>
-        <Typography as="p" size="body-s" className="wrap-break-word">
+        <Typography as="div" size="body-s" className="wrap-break-word">
           {children}
+          {edited ? (
+            <Typography size="caption" color="text-muted" className="ml-1">
+              ({edited})
+            </Typography>
+          ) : null}
         </Typography>
       </div>
     </div>
   );
 }
 
+const richTags = {
+  b: (chunks: ReactNode) => <strong>{chunks}</strong>,
+  code: (chunks: ReactNode) => (
+    <code className="rounded-sm bg-sunken px-1 font-mono text-[0.9em]">{chunks}</code>
+  ),
+};
+
 /**
- * The chat mockup: the main product scenario in miniature — a problem is discussed,
- * a task is created from the message, the PR arrives from GitHub. Pure markup on the
- * design tokens, no interactivity: an illustration, not a prototype.
+ * The chat mockup: only what works today — a channel conversation with Markdown (bold, code,
+ * a list) and an edited message. Pure markup on the design tokens, no interactivity: an
+ * illustration, not a prototype.
  */
 function ChatMockup() {
   const t = useTranslations('landing.mockup');
@@ -51,34 +63,17 @@ function ChatMockup() {
         </Typography>
       </div>
       <MockMessage name={t('first.name')} time={t('first.time')}>
-        {t('first.text')}
+        {t.rich('first.text', richTags)}
       </MockMessage>
-      <MockMessage name={t('second.name')} time={t('second.time')}>
-        {t('second.text')}
+      <MockMessage name={t('second.name')} time={t('second.time')} edited={t('edited')}>
+        {t.rich('second.text', richTags)}
       </MockMessage>
-      <div className="ml-11 flex flex-col gap-1 rounded-xl border border-line bg-sunken px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Typography
-            size="caption"
-            weight="700"
-            color="brand-primary"
-            className="dark:text-brand-text"
-          >
-            PL-42
-          </Typography>
-          <Typography size="caption" weight="700">
-            {t('task.title')}
-          </Typography>
-        </div>
-        <Typography size="caption" color="text-secondary">
-          {t('task.meta')}
-        </Typography>
-      </div>
-      <MockMessage name="GitHub" time={t('github.time')}>
-        <span className="inline-flex items-center gap-1">
-          <GitPullRequest className="inline size-4 text-success" aria-hidden />
-          {t('github.text')}
-        </span>
+      <MockMessage name={t('third.name')} time={t('third.time')}>
+        <p>{t('third.text')}</p>
+        <ul className="list-disc pl-5">
+          <li>{t('third.items.first')}</li>
+          <li>{t('third.items.second')}</li>
+        </ul>
       </MockMessage>
     </div>
   );

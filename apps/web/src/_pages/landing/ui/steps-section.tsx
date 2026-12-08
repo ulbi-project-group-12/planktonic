@@ -1,20 +1,24 @@
+import { useId } from 'react';
 import { Typography } from '@/shared/ui';
 import { useTranslations } from 'next-intl';
 
 // The scenario's order; the texts come from the dictionary by these keys.
-const stepKeys = ['discuss', 'create', 'take', 'pullRequest', 'result'] as const;
+const stepKeys = ['workspace', 'invite', 'discuss', 'direct'] as const;
 
 /**
- * "How it works" — the main scenario from the product brief in five steps:
- * discuss → create → take → PR → result.
+ * "How it works" — the flow that works today in four steps:
+ * workspace → invite → channels → direct messages. The task and GitHub steps of the brief
+ * join it once they ship; until then they sit under "Coming soon" in the features.
  */
 export function StepsSection() {
   const t = useTranslations('landing.steps');
+  const headingId = useId();
   return (
     <section id="how" className="border-b border-line bg-surface">
       <div className="mx-auto flex max-w-6xl flex-col gap-10 px-4 py-12 desktop-s:px-6 desktop-s:py-20">
         <div className="flex flex-col gap-3">
           <Typography
+            id={headingId}
             as="h2"
             size="h4"
             weight="700"
@@ -26,7 +30,10 @@ export function StepsSection() {
             {t('lead')}
           </Typography>
         </div>
-        <ol className="grid gap-4 mobile-xl:grid-cols-2 desktop-s:grid-cols-3 desktop-l:grid-cols-5">
+        <ol
+          aria-labelledby={headingId}
+          className="grid gap-4 mobile-xl:grid-cols-2 desktop-s:grid-cols-4"
+        >
           {stepKeys.map((key, index) => (
             <li key={key} className="flex flex-col gap-3 rounded-2xl border border-line bg-app p-5">
               <span

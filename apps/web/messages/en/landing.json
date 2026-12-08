@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "{product} — the work messenger for development teams",
-    "description": "Channels and threads, tasks created straight from the conversation, a kanban board and GitHub integration — all in one place."
+    "description": "Channels, direct messages and real-time delivery. Coming soon: tasks from the conversation, a kanban board and GitHub integration."
   },
   "header": {
     "sectionsLabel": "Page sections",
@@ -16,84 +16,113 @@
   },
   "hero": {
     "title": "Discussions, tasks and code — all in one place",
-    "lead": "{product} is a work messenger built for development teams: channels and threads, tasks created right from the conversation, a kanban board and GitHub integration.",
+    "lead": "{product} is a work messenger for development teams. Available now: channels, direct messages and delivery without reloading. Coming soon: tasks from the conversation, a kanban board and GitHub.",
     "note": "Set up a workspace in a minute and invite your team with a link"
   },
   "mockup": {
     "channel": "# development",
     "members": "4 members",
+    "edited": "edited",
     "first": {
       "name": "Emma Clarke",
       "time": "12:41 PM",
-      "text": "The app crashes when new users upload an avatar. Can anyone reproduce it?"
+      "text": "The app crashes on <b>avatar upload</b>. Can anyone reproduce it?"
     },
     "second": {
       "name": "Liam Ortiz",
       "time": "12:43 PM",
-      "text": "Yep, reproduced. Creating a task right from this message."
+      "text": "Yep, reproduced. The bug is in <code>uploadAvatar</code>, fixing it now."
     },
-    "task": {
-      "title": "Fix avatar uploads",
-      "meta": "Liam Ortiz · In progress · branch fix/avatars"
-    },
-    "github": {
-      "time": "12:58 PM",
-      "text": "PR #128 opened: fix avatar upload — branch fix/avatars"
+    "third": {
+      "name": "Emma Clarke",
+      "time": "12:44 PM",
+      "text": "Thanks! Once it’s fixed, I’ll check:",
+      "items": {
+        "first": "uploads from a phone",
+        "second": "large files"
+      }
     }
   },
   "steps": {
     "title": "How it works",
-    "lead": "The core flow: from a chat discussion to merged code, without losing context",
+    "lead": "How a team gets started today — from a workspace to the first conversation in minutes",
     "items": {
+      "workspace": {
+        "title": "Create a workspace",
+        "text": "Set up your team’s workspace and the projects inside it."
+      },
+      "invite": {
+        "title": "Invite your team",
+        "text": "Send colleagues a link — it takes them straight into the workspace."
+      },
       "discuss": {
-        "title": "Discuss",
-        "text": "Talk the task through in a channel or a thread — the context stays out of the noise."
+        "title": "Talk in channels",
+        "text": "Public channels for everyone and private ones for a smaller group."
       },
-      "create": {
-        "title": "Create",
-        "text": "One action turns a message into a task that keeps the whole discussion attached."
-      },
-      "take": {
-        "title": "Pick it up",
-        "text": "Assign someone and move the card across the project’s kanban board."
-      },
-      "pullRequest": {
-        "title": "Open a PR",
-        "text": "Branches, pull requests and review status flow in from GitHub automatically."
-      },
-      "result": {
-        "title": "Get the result",
-        "text": "Review and merge notifications land in the same chat where it all started."
+      "direct": {
+        "title": "Message directly",
+        "text": "Talk one on one or in a small group."
       }
     }
   },
   "features": {
     "title": "Features",
-    "lead": "Everything a development team needs, in one tool",
+    "lead": "What works today and what is coming in the next releases",
+    "live": {
+      "title": "Available now"
+    },
+    "soon": {
+      "title": "Coming soon",
+      "badge": "Soon"
+    },
     "items": {
       "channels": {
-        "title": "Channels and threads",
-        "text": "Public and private channels, with threads that keep every topic from drowning in the main feed."
+        "title": "Channels",
+        "text": "Public and private channels, channel archive and channel admins."
+      },
+      "direct": {
+        "title": "Direct messages",
+        "text": "One-on-one conversations and group conversations."
+      },
+      "realtime": {
+        "title": "Real time",
+        "text": "Messages, edits and deletions arrive instantly, without a reload. New messages gather in the Unread section."
+      },
+      "formatting": {
+        "title": "Formatting and edits",
+        "text": "Bold text, lists, code and links. Edit or delete your own messages."
+      },
+      "delivery": {
+        "title": "Reliable sending",
+        "text": "Your message shows up at once. Offline, it is marked “Not sent” with a “Retry” button, and no duplicates appear."
+      },
+      "security": {
+        "title": "Sign-in and security",
+        "text": "Email and password, an email link or GitHub. Two-factor authentication with backup codes."
+      },
+      "threads": {
+        "title": "Threads",
+        "text": "Replies in a separate thread, so a topic doesn’t drown in the main feed."
       },
       "tasks": {
         "title": "Tasks from messages",
-        "text": "Any message can become a task — with an assignee, a due date and a link back to the discussion."
+        "text": "A message becomes a task with an assignee, a due date and a link to the discussion."
       },
       "kanban": {
         "title": "Project kanban",
-        "text": "A task board inside every project, from backlog to release — no separate tracker needed."
+        "text": "A task board inside every project, from backlog to release — no separate tracker."
       },
       "github": {
         "title": "GitHub integration",
-        "text": "Pull requests, reviews and CI status show up right in the task’s discussion."
+        "text": "Pull requests, reviews and CI status right in the task’s discussion."
       },
       "standups": {
         "title": "Async standups",
-        "text": "The team posts updates in writing, whenever it suits them — no calls, no interruptions."
+        "text": "The team posts updates in writing, whenever it suits them — no calls."
       },
       "assistant": {
         "title": "AI assistant",
-        "text": "Summaries of long threads and task drafts built from the discussion’s context."
+        "text": "Summaries of long threads and task drafts built from the discussion."
       }
     }
   },

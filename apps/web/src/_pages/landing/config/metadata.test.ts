@@ -34,7 +34,7 @@ describe('generateLandingMetadata', () => {
     const title = absoluteTitle(metadata);
 
     expect(title).toMatch(/ — the work messenger for development teams$/);
-    expect(metadata.description).toMatch(/^Channels and threads/);
+    expect(metadata.description).toMatch(/^Channels, direct messages and real-time delivery/);
     expect(metadata.openGraph).toMatchObject({
       locale: 'en_US',
       alternateLocale: ['ru_RU'],
@@ -50,7 +50,7 @@ describe('generateLandingMetadata', () => {
     const title = absoluteTitle(metadata);
 
     expect(title).toMatch(/ — рабочий мессенджер для команд разработки$/);
-    expect(metadata.description).toMatch(/^Каналы и ветки обсуждений/);
+    expect(metadata.description).toMatch(/^Каналы, личные сообщения и доставка в реальном времени/);
     expect(metadata.openGraph).toMatchObject({
       locale: 'ru_RU',
       alternateLocale: ['en_US'],
