@@ -53,7 +53,7 @@
       },
       "invite": {
         "title": "Invite your team",
-        "text": "Send colleagues a link — it takes them straight into the workspace."
+        "text": "Create an invite link for each colleague — it takes them straight into the workspace."
       },
       "discuss": {
         "title": "Talk in channels",
@@ -86,7 +86,7 @@
       },
       "realtime": {
         "title": "Real time",
-        "text": "Messages, edits and deletions arrive instantly, without a reload. New messages gather in the Unread section."
+        "text": "Messages, edits and deletions arrive instantly, without a reload."
       },
       "formatting": {
         "title": "Formatting and edits",
