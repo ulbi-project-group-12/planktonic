@@ -12,6 +12,12 @@ interface NewMessagesState {
   seenAhead: ReadonlySet<bigint>;
   isReadingHistory: boolean;
   historyIds: ReadonlySet<string>;
+  /**
+   * Where the history count's catch-up stopped: every message from `seenThrough` to `afterSeq`
+   * has been read, so the next recovery reads only what comes after it. Valid only for the
+   * `seenThrough` it was read from; `clear` drops it with the count.
+   */
+  historyCursor: { seenThrough: bigint; afterSeq: string } | undefined;
   addHistoryMessages: (messages: readonly MessageResponse[]) => void;
   clear: () => void;
 }
@@ -43,6 +49,7 @@ export function getNewMessagesStore(queryClient: QueryClient, channelId: string)
       seenAhead: NO_SEEN_AHEAD,
       isReadingHistory: false,
       historyIds: NO_HISTORY_IDS,
+      historyCursor: undefined,
       addHistoryMessages: (messages) => {
         set((state) => {
           if (state.seenThrough === undefined) return state;
@@ -55,7 +62,7 @@ export function getNewMessagesStore(queryClient: QueryClient, channelId: string)
         });
       },
       clear: () => {
-        set({ count: 0, historyIds: NO_HISTORY_IDS });
+        set({ count: 0, historyIds: NO_HISTORY_IDS, historyCursor: undefined });
       },
     }));
     channels.set(channelId, store);

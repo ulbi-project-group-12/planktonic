@@ -411,11 +411,13 @@ async function catchUpHistoryCount(
   const store = getNewMessagesStore(queryClient, channelId);
   // From the end of what the live view holds without a gap: a message the catch-up found below a
   // newer live one (cache 1..20, live 22, missed 21) is still counted.
-  const { seenThrough } = store.getState();
+  const { seenThrough, historyCursor } = store.getState();
   if (seenThrough === undefined) return;
 
   const queryKey = messagesQueryKey(channelId);
-  let afterSeq = seenThrough.toString();
+  // A later recovery (the interval, a focus) resumes where the last one stopped.
+  let afterSeq =
+    historyCursor?.seenThrough === seenThrough ? historyCursor.afterSeq : seenThrough.toString();
   for (;;) {
     const page = await messagesList(
       channelId,
@@ -432,8 +434,10 @@ async function catchUpHistoryCount(
 
     store.getState().addHistoryMessages(page.messages);
     const nextSeq = maxSeq(page.messages);
-    if (!page.hasMore || nextSeq === null || BigInt(nextSeq) <= BigInt(afterSeq)) return;
+    if (nextSeq === null || BigInt(nextSeq) <= BigInt(afterSeq)) return;
     afterSeq = nextSeq;
+    store.setState({ historyCursor: { seenThrough, afterSeq } });
+    if (!page.hasMore) return;
   }
 }
 
@@ -506,7 +510,12 @@ export async function catchUpChannelMessages(
   await queryClient.invalidateQueries({ queryKey });
 }
 
+/**
+ * Leaves the history window for the latest page. The latest page shows every counted message, so
+ * the new messages count is cleared too, whatever returned the feed (the pill, an own send).
+ */
 export function returnToLatestMessages(queryClient: QueryClient, channelId: string): void {
+  getNewMessagesStore(queryClient, channelId).getState().clear();
   void queryClient.resetQueries({ queryKey: messagesQueryKey(channelId), exact: true });
 }
 
@@ -758,9 +767,6 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
       }
       const current = previous as ChannelMessagesData | undefined;
       const incoming = next as ChannelMessagesData;
-      if (current && isViewingHistory(current) && !isViewingHistory(incoming)) {
-        return current;
-      }
       const oldest = incoming.pages.at(-1);
       const cursor = incoming.pageParams.at(-1);
       const expectedCursor = current && readOlderCursor(current);
@@ -781,6 +787,11 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
           pageParams: [...current.pageParams, cursor],
         };
         return replaceEqualDeep(current, boundLivePage(merged, 'oldest'));
+      }
+      // A live refetch must not replace a window that was pinned meanwhile. An older page is
+      // appended above (the window may have been pinned while that page was loading).
+      if (current && isViewingHistory(current) && !isViewingHistory(incoming)) {
+        return current;
       }
       const checked = keepNewerCopies(current, incoming);
       const settled = fetchingOlder ? checked : boundLivePage(preserveLiveTail(current, checked));
