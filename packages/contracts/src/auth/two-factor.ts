@@ -76,13 +76,14 @@ export const TwoFactorRateLimitResponseSchema = z.object({
 
 export type TwoFactorRateLimitResponse = z.infer<typeof TwoFactorRateLimitResponseSchema>;
 
-/** 401 body of POST /auth/login when the password is right but the second factor is still due. */
+/** 401 body of password or email-link sign-in when the first factor is right but the second is due. */
 export const LoginTwoFactorRequiredResponseSchema = z.object({
   statusCode: z.literal(401),
   code: z.literal('auth.two_factor_required'),
   message: z.literal('Two-factor authentication required'),
   error: z.literal('Unauthorized'),
   twoFactorTicket: z.string().min(32),
+  next: z.string().optional(),
 });
 
 export type LoginTwoFactorRequiredResponse = z.infer<typeof LoginTwoFactorRequiredResponseSchema>;

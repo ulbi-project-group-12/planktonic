@@ -99,6 +99,46 @@ describe('EmailLinkPage', () => {
     });
   });
 
+  it('continues a code sign-in with the second factor and keeps the return address', async () => {
+    let completed: unknown;
+    server.use(
+      http.post('*/api/auth/email-link/verify', () =>
+        HttpResponse.json(
+          {
+            statusCode: 401,
+            code: 'auth.two_factor_required',
+            message: 'Two-factor authentication required',
+            error: 'Unauthorized',
+            twoFactorTicket: 'test-two-factor-ticket-with-enough-length',
+            next: '/invite/secret-token',
+          },
+          { status: 401 },
+        ),
+      ),
+      http.post('*/api/auth/login/two-factor', async ({ request }) => {
+        completed = await request.json();
+        return HttpResponse.json({ accessToken: 'two-factor-access-token' });
+      }),
+    );
+    const user = await requestLetter('en', '/invite/secret-token');
+    await user.type(await screen.findByLabelText('Code from the email'), MOCK_EMAIL_LINK_CODE);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    const factor = await screen.findByLabelText('Authentication code');
+    expect(sessionStore.getState().accessToken).toBeUndefined();
+    await user.type(factor, '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/invite/secret-token');
+    });
+    expect(completed).toEqual({
+      ticket: 'test-two-factor-ticket-with-enough-length',
+      code: '123456',
+    });
+    expect(sessionStore.getState().accessToken).toBe('two-factor-access-token');
+  });
+
   it('does not navigate when a sign-out in another tab rejects the session', async () => {
     server.use(
       http.post('*/api/auth/email-link/verify', () => {

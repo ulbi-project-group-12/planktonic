@@ -827,3 +827,27 @@ it('reports an accepted email-link sign-in with its return address', async () =>
   });
   expect(sessionStore.getState().accessToken).toBe('link-token');
 });
+
+it('reports the email-link second-factor challenge without starting a session', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json(
+      {
+        statusCode: 401,
+        code: 'auth.two_factor_required',
+        message: 'Two-factor authentication required',
+        error: 'Unauthorized',
+        twoFactorTicket: 'email-link-two-factor-ticket-with-enough-length',
+        next: '/invite/abc',
+      },
+      { status: 401 },
+    ),
+  );
+
+  await expect(signInWithEmailLink({ token: 'A'.repeat(43) })).resolves.toEqual({
+    accepted: true,
+    kind: 'two_factor_required',
+    ticket: 'email-link-two-factor-ticket-with-enough-length',
+    next: '/invite/abc',
+  });
+  expect(sessionStore.getState().accessToken).toBeUndefined();
+});

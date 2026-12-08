@@ -21,6 +21,7 @@ import type { AuthenticatedUser } from '../auth.request.js';
 import { LoginAttemptsConnection } from '../login/login-attempts.connection.js';
 import type { AttemptOutcome } from '../login/login-attempts.store.js';
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
+import { LoginChallengeKind, preparePasswordLoginChallenge } from './login-challenge.js';
 import { generateTotpSecret, matchTotpStep } from './totp.js';
 import {
   backupCodeHash,
@@ -28,11 +29,9 @@ import {
   encryptTotpSecret,
   generateBackupCodes,
   normalizeBackupCode,
-  randomTicket,
 } from './two-factor.secrets.js';
 import { TwoFactorRepository, type TwoFactorUser } from './two-factor.repository.js';
 
-const LOGIN_CHALLENGE_TTL_MS = 5 * 60_000;
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 
@@ -215,19 +214,14 @@ export class TwoFactorService {
 
   /** Creates the half-authenticated ticket after a password login has verified the password. */
   async createLoginChallenge(userId: string, passwordHash: string): Promise<string> {
-    const ticket = randomTicket();
-    await this.repository.createLoginChallenge(
-      userId,
-      ticket,
-      passwordHash,
-      new Date(Date.now() + LOGIN_CHALLENGE_TTL_MS),
-    );
+    const { ticket, challenge } = preparePasswordLoginChallenge(userId, passwordHash);
+    await this.repository.createLoginChallenge(challenge);
     return ticket;
   }
 
   /**
-   * Completes a password login's second step. The ticket carries no authority by itself: it only
-   * names the database row where the already verified password hash waits for this one session.
+   * Completes the shared second step. The ticket carries no authority by itself: it only names
+   * the database row where the already verified first factor waits for this one session.
    */
   async completeLogin(
     { ticket, code }: TwoFactorLoginRequest,
@@ -270,13 +264,24 @@ export class TwoFactorService {
       const consumed = await this.repository.consumeLoginChallenge(challenge.id);
       if (!consumed) throw apiError(401, 'auth.two_factor_challenge_invalid');
 
-      const session = await this.sessions.issueForPassword(
-        challenge.userId,
-        challenge.passwordHash,
-        userAgent,
-        locale,
-        row.totpSecretEncrypted,
-      );
+      let session: IssuedSession | null;
+      if (challenge.kind === LoginChallengeKind.PASSWORD) {
+        if (!challenge.passwordHash) throw apiError(401, 'auth.two_factor_challenge_invalid');
+        session = await this.sessions.issueForPassword(
+          challenge.userId,
+          challenge.passwordHash,
+          userAgent,
+          locale,
+          row.totpSecretEncrypted,
+        );
+      } else {
+        session = await this.sessions.issueForEmailLink(
+          challenge.userId,
+          userAgent,
+          locale,
+          row.totpSecretEncrypted,
+        );
+      }
       if (!session) throw apiError(401, 'auth.two_factor_challenge_invalid');
       outcome = 'success';
       return session;

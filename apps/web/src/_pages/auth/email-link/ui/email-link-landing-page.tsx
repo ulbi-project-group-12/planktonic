@@ -9,6 +9,7 @@ import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Spinner } from '@/shared/ui';
+import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { useEmailLinkSignIn } from '../api/email-link';
 import { destinationAfterSignIn } from '@/shared/lib/after-sign-in';
 import { classifyFailure, type EmailLinkFailure, retryText } from '../model/errors';
@@ -31,6 +32,7 @@ export function EmailLinkLandingPage() {
   const signIn = useEmailLinkSignIn();
   const [link, setLink] = useState<LinkState>({ status: 'reading' });
   const [failure, setFailure] = useState<EmailLinkFailure>();
+  const [twoFactor, setTwoFactor] = useState<{ ticket: string; next?: string }>();
   const readRef = useRef(false);
   // Set once the session is accepted: the page is leaving.
   const [signedIn, setSignedIn] = useState(false);
@@ -94,6 +96,12 @@ export function EmailLinkLandingPage() {
     );
   }
 
+  const finishSignIn = async (next?: string) => {
+    setSignedIn(true);
+    const destination = await destinationAfterSignIn(queryClient, next);
+    if (isActive()) router.push(destination);
+  };
+
   const onSignIn = async () => {
     setFailure(undefined);
     try {
@@ -102,13 +110,26 @@ export function EmailLinkLandingPage() {
       const result = await signIn.mutateAsync({ token: link.token });
       // A sign-out in another tab won the race: this tab has no session, so nothing to go to.
       if (!result.accepted || !isActive()) return;
-      setSignedIn(true);
-      const destination = await destinationAfterSignIn(queryClient, result.next);
-      if (isActive()) router.push(destination);
+      if (result.kind === 'two_factor_required') {
+        setTwoFactor({ ticket: result.ticket, ...(result.next ? { next: result.next } : {}) });
+        return;
+      }
+      await finishSignIn(result.next);
     } catch (error) {
       if (isActive()) setFailure(classifyFailure(error));
     }
   };
+
+  if (twoFactor) {
+    return (
+      <EmailLinkCard title={t('emailLink.landing.title', { product: PRODUCT_DISPLAY_NAME })}>
+        <TwoFactorSignInForm
+          ticket={twoFactor.ticket}
+          onSignedIn={() => finishSignIn(twoFactor.next)}
+        />
+      </EmailLinkCard>
+    );
+  }
 
   return (
     <EmailLinkCard

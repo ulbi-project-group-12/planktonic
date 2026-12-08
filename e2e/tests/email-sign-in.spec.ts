@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
 import { userMenu } from '../support/login.js';
-import { signInCodeOf, signInLinkOf } from '../support/mailpit.js';
+import { signInCodeOf, signInLinkOf, verificationLinkOf } from '../support/mailpit.js';
+import { currentTotp } from '../support/totp.js';
 import { t } from '../support/messages.js';
 
 // Passwordless sign-in (UL-458) read back from Mailpit (UL-466). The subject is signing in, so
@@ -25,6 +26,37 @@ async function registerFreshUser(request: APIRequestContext) {
   });
   expect(response.status()).toBe(201);
   return user;
+}
+
+async function confirmEmail(request: APIRequestContext, email: string): Promise<void> {
+  const link = await verificationLinkOf(email);
+  const token = new URL(link).hash.slice(1);
+  const response = await request.post('/api/auth/verify-email', { data: { token } });
+  expect(response.status()).toBe(200);
+}
+
+/** Enables TOTP through the api, so the browser test itself starts at the emailed link. */
+async function enableTwoFactor(
+  request: APIRequestContext,
+  user: { email: string; password: string },
+): Promise<string> {
+  const login = await request.post('/api/auth/login', {
+    data: { email: user.email, password: user.password },
+  });
+  expect(login.status()).toBe(200);
+  const { accessToken } = (await login.json()) as { accessToken: string };
+  const headers = { authorization: `Bearer ${accessToken}` };
+  const setup = await request.post('/api/auth/two-factor/setup', { headers });
+  expect(setup.status()).toBe(200);
+  const { secret } = (await setup.json()) as { secret: string };
+  const confirm = await request.post('/api/auth/two-factor/confirm', {
+    headers,
+    data: { code: currentTotp(secret) },
+  });
+  expect(confirm.status()).toBe(200);
+  const { recoveryCodes } = (await confirm.json()) as { recoveryCodes: string[] };
+  expect(recoveryCodes).toHaveLength(10);
+  return recoveryCodes[0]!;
 }
 
 /** Requests the letter through the real form, starting from the password sign-in page. */
@@ -70,5 +102,26 @@ test('signs in with the code from the email', async ({ page, request }) => {
   await page.getByLabel(t('auth.emailLink.sent.codeLabel'), { exact: true }).fill(code);
   await page.getByRole('button', { name: t('auth.emailLink.sent.submit'), exact: true }).click();
 
+  await expectSignedIn(page, user.name);
+});
+
+test('requires the second factor after the emailed link and only then signs in', async ({
+  page,
+  request,
+}) => {
+  const user = await registerFreshUser(request);
+  await confirmEmail(request, user.email);
+  const recoveryCode = await enableTwoFactor(request, user);
+  await requestSignInLetter(page, user.email);
+
+  await page.goto(await signInLinkOf(user.email));
+  await page.getByRole('button', { name: t('auth.emailLink.landing.submit'), exact: true }).click();
+
+  const factor = page.getByLabel(t('auth.login.twoFactor.code'), { exact: true });
+  await expect(factor).toBeVisible();
+  await expect(userMenu(page, user.name)).toBeHidden();
+
+  await factor.fill(recoveryCode);
+  await page.getByRole('button', { name: t('auth.login.twoFactor.submit'), exact: true }).click();
   await expectSignedIn(page, user.name);
 });

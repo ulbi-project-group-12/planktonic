@@ -242,7 +242,7 @@ export async function signIn(credentials: LoginRequest): Promise<PasswordSignInR
   }
 }
 
-/** Completes the password login's second step and starts the session like any other sign-in. */
+/** Completes the shared second step of sign-in and starts the session like any other sign-in. */
 export async function completeTwoFactorSignIn(ticket: string, code: string): Promise<void> {
   await startSession(() => authTwoFactorLogin({ ticket, code }));
 }
@@ -253,19 +253,37 @@ export async function completeTwoFactorSignIn(ticket: string, code: string): Pro
  * through `routes.afterLogin`.
  */
 export async function signInWithEmailLink(proof: EmailLinkVerifyRequest): Promise<EmailLinkSignIn> {
-  const result = await startSession(() => authVerifyEmailLink(proof));
-  if (!result.accepted) return { accepted: false };
-  const parsed = EmailLinkVerifyResponseSchema.safeParse(result.body);
-  return parsed.success && parsed.data.next
-    ? { accepted: true, next: parsed.data.next }
-    : { accepted: true };
+  try {
+    const result = await startSession(() => authVerifyEmailLink(proof));
+    if (!result.accepted) return { accepted: false };
+    const parsed = EmailLinkVerifyResponseSchema.safeParse(result.body);
+    return parsed.success && parsed.data.next
+      ? { accepted: true, next: parsed.data.next }
+      : { accepted: true };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.safeParse(error.body);
+      if (challenge.success) {
+        return {
+          accepted: true,
+          kind: 'two_factor_required',
+          ticket: challenge.data.twoFactorTicket,
+          ...(challenge.data.next ? { next: challenge.data.next } : {}),
+        };
+      }
+    }
+    throw error;
+  }
 }
 
 /**
  * `accepted: false`: the api answered, but a sign-out in another tab (or a newer sign-in) won
  * the race, so this tab keeps no session and the caller must not carry on as if signed in.
  */
-export type EmailLinkSignIn = { accepted: true; next?: string } | { accepted: false };
+export type EmailLinkSignIn =
+  | { accepted: true; kind?: undefined; next?: string }
+  | { accepted: true; kind: 'two_factor_required'; ticket: string; next?: string }
+  | { accepted: false };
 
 /**
  * Signs in with the one-time ticket of the GitHub flow's redirect (UL-160). Resolves with the

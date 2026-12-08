@@ -7,11 +7,14 @@ import {
   EmailLinkRateLimitResponseSchema,
   EmailLinkRequestResponseSchema,
   LoginResponseSchema,
+  LoginTwoFactorRequiredResponseSchema,
 } from '@app/contracts';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LogMailTransport } from '../../src/core/mail/log.transport.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { SessionIssuer } from '../../src/modules/auth/session/session-issuer.js';
+import { encryptTotpSecret } from '../../src/modules/auth/two-factor/two-factor.secrets.js';
+import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import type { MailMessage } from '../../src/core/mail/mail.types.js';
 import { useStand } from './support/stand.js';
 
@@ -178,6 +181,80 @@ it('sends no letter to a deactivated account', async () => {
   expect(letters).toHaveLength(0);
 });
 
+const TWO_FACTOR_KEY = Buffer.from('aW50LXRlc3QtdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=', 'base64');
+const TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+
+function currentTotp(): string {
+  return totpAt(TOTP_SECRET, Math.floor(Date.now() / 1000 / 30));
+}
+
+function wrongTotp(): string {
+  const valid = new Set(
+    [-1, 0, 1].map((offset) => totpAt(TOTP_SECRET, Math.floor(Date.now() / 1000 / 30) + offset)),
+  );
+  for (let value = 0; value < 1_000_000; value += 1) {
+    const candidate = String(value).padStart(6, '0');
+    if (!valid.has(candidate)) return candidate;
+  }
+  throw new Error('unreachable');
+}
+
+async function enableTwoFactor(userId: string): Promise<void> {
+  await stand.prisma.user.update({
+    where: { id: userId },
+    data: {
+      emailVerifiedAt: new Date(),
+      totpSecretEncrypted: encryptTotpSecret(TOTP_SECRET, TWO_FACTOR_KEY),
+      totpEnabledAt: new Date(),
+    },
+  });
+}
+
+it.each(['token', 'code'] as const)(
+  'requires the second factor for a two-factor account and starts no session without it (%s)',
+  async (via) => {
+    const userId = await createUser();
+    await enableTwoFactor(userId);
+    const letter = await requestLetterWithNext(INVITE_NEXT);
+    const proof =
+      via === 'token' ? { token: tokenOf(letter) } : { email: EMAIL, code: codeOf(letter) };
+
+    const challenged = await post('/auth/email-link/verify', proof, { instance: 1 });
+    expect(challenged.status).toBe(401);
+    expect(challenged.headers.get('set-cookie')).toBeNull();
+    const challenge = LoginTwoFactorRequiredResponseSchema.parse(await challenged.json());
+    expect(challenge.next).toBe(INVITE_NEXT);
+    expect(await stand.prisma.session.count({ where: { userId } })).toBe(0);
+    const row = await stand.prisma.twoFactorLoginChallenge.findFirstOrThrow({
+      where: { userId },
+    });
+    expect(row.kind).toBe('EMAIL_LINK');
+    expect(row.passwordHash).toBeNull();
+
+    const badFactor = await post('/auth/login/two-factor', {
+      ticket: challenge.twoFactorTicket,
+      code: wrongTotp(),
+    });
+    expect(badFactor.status).toBe(401);
+    expect(await stand.prisma.session.count({ where: { userId } })).toBe(0);
+
+    await expectSession(
+      await post('/auth/login/two-factor', {
+        ticket: challenge.twoFactorTicket,
+        code: currentTotp(),
+      }),
+    );
+    expect(await stand.prisma.session.count({ where: { userId } })).toBe(1);
+    expect(await stand.prisma.twoFactorLoginChallenge.count({ where: { userId } })).toBe(0);
+
+    // The link was already spent by the first step; neither form of it can mint another challenge.
+    await expectInvalid(await post('/auth/email-link/verify', { token: tokenOf(letter) }));
+    await expectInvalid(
+      await post('/auth/email-link/verify', { email: EMAIL, code: codeOf(letter) }),
+    );
+  },
+);
+
 it('signs in by the link once, on either replica, and confirms the address', async () => {
   const userId = await createUser();
   const letter = await requestLetter();
@@ -198,7 +275,14 @@ it('drops access planted before the first proof and still starts the owner’s s
   const userId = await createUser();
   await stand.prisma.user.update({
     where: { id: userId },
-    data: { passwordHash: '$argon2id$planted-before-proof' },
+    data: {
+      passwordHash: '$argon2id$planted-before-proof',
+      totpSecretEncrypted: encryptTotpSecret(TOTP_SECRET, TWO_FACTOR_KEY),
+      totpEnabledAt: new Date(),
+    },
+  });
+  await stand.prisma.twoFactorBackupCode.create({
+    data: { userId, codeHash: 'planted-backup-code' },
   });
   const plantedSession = await stand.prisma.session.create({
     data: {
@@ -215,6 +299,10 @@ it('drops access planted before the first proof and still starts the owner’s s
   const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
   expect(user.emailVerifiedAt).toBeInstanceOf(Date);
   expect(user.passwordHash).toBe('!');
+  expect(user.totpSecretEncrypted).toBeNull();
+  expect(user.totpEnabledAt).toBeNull();
+  expect(await stand.prisma.twoFactorBackupCode.count({ where: { userId } })).toBe(0);
+  expect(await stand.prisma.twoFactorLoginChallenge.count({ where: { userId } })).toBe(0);
   const oldSession = await stand.prisma.session.findUniqueOrThrow({
     where: { id: plantedSession.id },
   });

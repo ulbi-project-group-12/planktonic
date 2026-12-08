@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { EMAIL_LINK_CODE_PATTERN } from '@app/contracts';
 import { useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input } from '@/shared/ui';
+import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { useEmailLinkSignIn, useRequestEmailLink } from '../api/email-link';
 import { destinationAfterSignIn } from '@/shared/lib/after-sign-in';
 import { linkNext } from '../model/link-next';
@@ -31,6 +32,7 @@ export function CheckEmail({
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string>();
   const [failure, setFailure] = useState<EmailLinkFailure>();
+  const [twoFactor, setTwoFactor] = useState<{ ticket: string; next?: string }>();
   const [resent, setResent] = useState(false);
   const [pause, setPause] = useState(RESEND_PAUSE_SECONDS);
   // Set once the session is accepted: the page is leaving, and the code is spent.
@@ -72,14 +74,26 @@ export function CheckEmail({
       const result = await signIn.mutateAsync({ email, code: value });
       // A sign-out in another tab won the race: this tab has no session, so nothing to go to.
       if (!result.accepted) return;
-      setSignedIn(true);
-      const destination = await destinationAfterSignIn(queryClient, result.next ?? next);
-      if (mountedRef.current) router.push(destination);
+      if (result.kind === 'two_factor_required') {
+        const challengeNext = result.next ?? next;
+        setTwoFactor({
+          ticket: result.ticket,
+          ...(challengeNext ? { next: challengeNext } : {}),
+        });
+        return;
+      }
+      await finishSignIn(result.next ?? next);
     } catch (error) {
       const kind = classifyFailure(error);
       if (kind.kind === 'invalid') setCodeError(t('emailLink.sent.codeRejected'));
       else setFailure(kind);
     }
+  };
+
+  const finishSignIn = async (returnTo?: string) => {
+    setSignedIn(true);
+    const destination = await destinationAfterSignIn(queryClient, returnTo);
+    if (mountedRef.current) router.push(destination);
   };
 
   const onResend = async () => {
@@ -125,6 +139,15 @@ export function CheckEmail({
     if (resent) return <Alert palette="success" title={t('emailLink.sent.resent')} />;
     return null;
   })();
+
+  if (twoFactor) {
+    return (
+      <TwoFactorSignInForm
+        ticket={twoFactor.ticket}
+        onSignedIn={() => finishSignIn(twoFactor.next)}
+      />
+    );
+  }
 
   return (
     <div className="flex w-full flex-col gap-5">
