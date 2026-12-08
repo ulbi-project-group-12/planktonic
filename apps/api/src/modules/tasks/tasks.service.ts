@@ -5,12 +5,16 @@ import {
   ListTasksResponseSchema,
   type TaskResponse,
   TaskResponseSchema,
+  type TaskSourceMessage,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { TasksRepository, type TaskRow } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
+
+/** How much of the source message text the card shows before the reader follows the link. */
+const SOURCE_PREVIEW_LENGTH = 200;
 
 function toResponse(task: TaskRow): TaskResponse {
   return {
@@ -88,7 +92,40 @@ export class TasksService {
     if (number > POSTGRES_INT4_MAX) throw apiError(404, 'task.not_found');
     const task = await this.repository.findByNumber(project.id, number);
     if (!task) throw apiError(404, 'task.not_found');
-    return TaskResponseSchema.parse(toResponse(task));
+    const sourceMessage =
+      task.sourceMessageId === null
+        ? null
+        : await this.resolveSourceMessage(task.sourceMessageId, user);
+    return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage });
+  }
+
+  /**
+   * The source block of the card (UL-283), resolved for the requesting user: the text and the
+   * author's name stay behind the channel's read access even though the task itself is visible
+   * through the project. A soft-deleted message is a tombstone either way — its text is already
+   * erased in the database.
+   */
+  private async resolveSourceMessage(
+    messageId: string,
+    user: { id: string },
+  ): Promise<TaskSourceMessage | null> {
+    const message = await this.repository.findMessageForSource(messageId);
+    if (!message) return null;
+    const readable = await this.access.can(user, 'channel.read', { channelId: message.channelId });
+    const deleted = message.deletedAt !== null;
+    const showText = readable && !deleted;
+    return {
+      messageId: message.id,
+      channelId: message.channelId,
+      authorName: showText ? message.author.name : null,
+      // Array.from counts Unicode code points: a bare slice() can end the preview in the
+      // middle of a surrogate pair and render a broken character on the card.
+      preview: showText
+        ? Array.from(message.bodyText).slice(0, SOURCE_PREVIEW_LENGTH).join('')
+        : null,
+      deleted,
+      channelReadable: readable,
+    };
   }
 
   async createTask(
@@ -106,6 +143,37 @@ export class TasksService {
     ) {
       throw apiError(403, 'task.write_forbidden');
     }
+    // The card link in the toast opens the detail GET right away, but the create answer itself
+    // already carries the source block, so a cached response renders the same card (UL-283).
+    // The block is built BEFORE the row is committed, from the same read the validation below
+    // already makes: a read after the commit could fail and turn a created task into a 500
+    // without its key, and the retried submit would then create a duplicate.
+    let sourceMessage: TaskSourceMessage | undefined;
+    if (input.sourceMessageId !== undefined) {
+      // The ticket pins 403 for both halves: no right in the project (above) and no right to
+      // read the source message. An unknown id and a message in a channel the creator cannot
+      // read are the same answer, so the existence of the message is never leaked; a deleted
+      // message counts as unreadable, matching the feed, where its actions are already gone.
+      // A message of another workspace is never a valid source either: the task link would
+      // cross the tenant boundary, so it joins the same undistinguishable 403.
+      const message = await this.repository.findMessageForSource(input.sourceMessageId);
+      const readable =
+        message !== null &&
+        message.deletedAt === null &&
+        message.channel.workspaceId === workspace.id &&
+        (await this.access.can(user, 'channel.read', { channelId: message.channelId }));
+      if (!readable) throw apiError(403, 'task.source_message_forbidden');
+      // Past the gate the message is known, readable and not deleted, so the block of the
+      // create answer is deterministic: full text, real author, live channel link.
+      sourceMessage = {
+        messageId: message.id,
+        channelId: message.channelId,
+        authorName: message.author.name,
+        preview: Array.from(message.bodyText).slice(0, SOURCE_PREVIEW_LENGTH).join(''),
+        deleted: false,
+        channelReadable: true,
+      };
+    }
     const task = await this.repository.createTask(
       workspace.id,
       project.id,
@@ -115,6 +183,10 @@ export class TasksService {
     );
     if (task === undefined) throw apiError(404, 'project.not_found');
     if (task === 'forbidden') throw apiError(403, 'task.write_forbidden');
-    return TaskResponseSchema.parse(toResponse(task));
+    // Without a linked message the key stays out of the answer entirely, as in the task list.
+    if (sourceMessage === undefined) {
+      return TaskResponseSchema.parse(toResponse(task));
+    }
+    return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage });
   }
 }

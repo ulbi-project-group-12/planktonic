@@ -14,6 +14,7 @@ import { EmailVerificationRepository } from '../../src/modules/auth/email-verifi
 import { GithubClient, type GithubEmailRow } from '../../src/modules/auth/github/github.client.js';
 import { GithubOAuthConnection } from '../../src/modules/auth/github/github.connection.js';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
+import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { GithubOAuthStore } from '../../src/modules/auth/github/github.store.js';
 import { LoginAttemptsConnection } from '../../src/modules/auth/login/login-attempts.connection.js';
 import { LoginRepository } from '../../src/modules/auth/login/login.repository.js';
@@ -103,6 +104,8 @@ beforeAll(async () => {
     })
     .overrideProvider(GithubOAuthRepository)
     .useValue(repository)
+    .overrideProvider(TwoFactorRepository)
+    .useValue({})
     .overrideProvider(MailService)
     .useValue(mail)
     .overrideProvider(RateLimiter)

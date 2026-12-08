@@ -17,7 +17,17 @@ export type ApiRequestOptions = RequestInit;
 export type RefreshResult = 'refreshed' | 'rejected' | 'unavailable';
 
 const REFRESH_URL = '/api/auth/refresh';
-const LOGIN_URL = '/api/auth/login';
+/**
+ * Sign-in requests: their 401 is a rejected sign-in (wrong password or code, a stale ticket), not
+ * an expired access token. They also run under the session lock (`startSession`), which the
+ * refresh takes too, so refreshing here would wait for itself forever.
+ */
+const SIGN_IN_URLS: ReadonlySet<string> = new Set([
+  '/api/auth/login',
+  '/api/auth/login/two-factor',
+  '/api/auth/email-link/verify',
+  '/api/auth/github/complete',
+]);
 
 let accessTokenProvider: (() => string | undefined) | undefined;
 let rejectedTokenHandler: ((token: string) => void) | undefined;
@@ -127,7 +137,7 @@ export async function apiFetch<T>(url: string, options: ApiRequestOptions = {}):
     if (locale) headers.set('Accept-Language', locale);
     const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
 
-    if (response.status === 401 && sentToken && url !== REFRESH_URL && url !== LOGIN_URL) {
+    if (response.status === 401 && sentToken && url !== REFRESH_URL && !SIGN_IN_URLS.has(url)) {
       if (getSessionGeneration() !== sentGeneration) {
         throw await unauthorizedError(response);
       }

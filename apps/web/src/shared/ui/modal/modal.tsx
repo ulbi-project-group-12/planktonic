@@ -38,6 +38,8 @@ interface ModalProps {
   isShown: boolean;
   /** Window title; without it a visually hidden heading is rendered for a11y. */
   title?: string;
+  /** Horizontal title alignment; start by default, center for wizard-like flows. */
+  titleAlign?: 'start' | 'center';
   /** Desktop window width: S 400 · M 560 · L 720. */
   size?: ModalSize;
   /** Primary footer button (right). */
@@ -66,6 +68,7 @@ function Modal({
   onOpen,
   onClose,
   title,
+  titleAlign = 'start',
   size = 'm',
   primaryAction,
   secondaryAction,
@@ -146,11 +149,23 @@ function Modal({
             <div className="h-1 w-10 rounded-full bg-line-strong" />
           </div>
 
-          <div className="flex items-start justify-between gap-4 pr-12 pl-4 desktop-s:pr-14 desktop-s:pl-6">
+          <div
+            className={cn(
+              'flex items-start gap-4',
+              titleAlign === 'center'
+                ? 'justify-center px-12 desktop-s:px-14'
+                : 'justify-between pr-12 pl-4 desktop-s:pr-14 desktop-s:pl-6',
+            )}
+          >
             {title ? (
               <DialogPrimitive.Title
                 data-slot="modal-title"
-                className="pt-4 pb-1 text-body font-bold desktop-s:pt-5"
+                className={cn(
+                  'pt-4 pb-1 font-bold desktop-s:pt-5',
+                  titleAlign === 'center'
+                    ? 'w-full pb-3 text-center text-body-l desktop-s:text-h5'
+                    : 'text-body',
+                )}
               >
                 {title}
               </DialogPrimitive.Title>

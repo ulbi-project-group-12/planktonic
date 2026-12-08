@@ -4,9 +4,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createElement } from 'react';
-import { MESSAGE_NEW_EVENT, type MessageResponse } from '@app/contracts';
 import {
+  MESSAGE_DELETED_EVENT,
+  MESSAGE_NEW_EVENT,
+  MESSAGE_UPDATED_EVENT,
+  type MessageResponse,
+} from '@app/contracts';
+import {
+  applyMessageDeletedEvent,
   applyMessageNewEvent,
+  applyMessageUpdatedEvent,
   catchUpChannelMessages,
   CHANNEL_MESSAGES_LIMIT,
   CHANNEL_MESSAGES_MAX_PAGES,
@@ -133,6 +140,12 @@ function fakeSocket(connected = false) {
     socket,
     fire(payload: unknown) {
       emit(MESSAGE_NEW_EVENT, payload);
+    },
+    fireUpdated(payload: unknown) {
+      emit(MESSAGE_UPDATED_EVENT, payload);
+    },
+    fireDeleted(payload: unknown) {
+      emit(MESSAGE_DELETED_EVENT, payload);
     },
     emit,
     listenerCount: () => [...listeners.values()].reduce((sum, set) => sum + set.size, 0),
@@ -386,6 +399,211 @@ describe('applyMessageNewEvent', () => {
 
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3']);
+  });
+});
+
+function updated(overrides: Partial<MessageResponse> = {}): MessageResponse {
+  return msg(1, { body: 'edited', version: 2, editedAt: '2026-11-18T12:00:00.000Z', ...overrides });
+}
+
+function deleted(overrides: Partial<MessageResponse> = {}): MessageResponse {
+  return msg(1, {
+    body: '',
+    version: 2,
+    editedAt: null,
+    deletedAt: '2026-11-18T13:00:00.000Z',
+    ...overrides,
+  });
+}
+
+describe('applyMessageUpdatedEvent', () => {
+  it('replaces the message on the newest page without an extra GET', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const [a, b] = [msg(1), msg(2)];
+    queryClient.setQueryData(queryKey(), feedData({ messages: [a, b], hasMore: true }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated() });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toEqual([updated(), b]);
+    expect(page?.hasMore).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('replaces the message on a history page and leaves the rest untouched', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const history = {
+      pages: [
+        { messages: [msg(3)], hasMore: true },
+        { messages: [msg(1), msg(2)], hasMore: true, offset: -2 },
+      ],
+      pageParams: [null, { beforeSeq: '3', endOffset: -2 }],
+    };
+    queryClient.setQueryData(queryKey(), history);
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated() });
+
+    const data =
+      queryClient.getQueryData<InfiniteData<MessagesList200 & { offset?: number }>>(queryKey());
+    expect(data?.pages[0]?.messages).toEqual([msg(3)]);
+    expect(data?.pages[1]?.messages).toEqual([updated(), msg(2)]);
+    expect(data?.pageParams).toEqual(history.pageParams);
+  });
+
+  it('keeps a later edit and ignores an older one', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const newer = updated({ body: 'newer edit', version: 3 });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [newer, msg(2)], hasMore: false }));
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, {
+      message: updated({ body: 'older', version: 2 }),
+    });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]).toEqual(newer);
+  });
+
+  it('keeps a tombstone and ignores an edit that arrived after the delete', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [deleted(), msg(2)], hasMore: false }),
+    );
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated() });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]).toEqual(deleted());
+  });
+
+  it('leaves the cache unchanged for an unknown id, another channel or an invalid payload', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const original = feedData({ messages: [msg(1), msg(2)], hasMore: false });
+    queryClient.setQueryData(queryKey(), original);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated({ id: msg(99).id }) });
+    applyMessageUpdatedEvent(queryClient, CHANNEL, {
+      message: updated({ channelId: OTHER_CHANNEL }),
+    });
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { nope: true });
+
+    expect(queryClient.getQueryData(queryKey())).toEqual(original);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('does not start a catch-up or a refetch', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated() });
+
+    expect(connectionMocks.syncWith).not.toHaveBeenCalled();
+    expect(connectionMocks.runCatchUp).not.toHaveBeenCalled();
+  });
+
+  it('applies a repeated update event idempotently', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const [a, b] = [msg(1), msg(2)];
+    queryClient.setQueryData(queryKey(), feedData({ messages: [a, b], hasMore: false }));
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated() });
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated() });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toEqual([updated(), b]);
+  });
+});
+
+describe('applyMessageDeletedEvent', () => {
+  it('replaces the message with its tombstone on the newest page without an extra GET', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const [a, b] = [msg(1), msg(2)];
+    queryClient.setQueryData(queryKey(), feedData({ messages: [a, b], hasMore: true }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted() });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toEqual([deleted(), b]);
+    expect(page?.hasMore).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('replaces the message with its tombstone on a history page and leaves the rest untouched', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const history = {
+      pages: [
+        { messages: [msg(3)], hasMore: true },
+        { messages: [msg(1), msg(2)], hasMore: true, offset: -2 },
+      ],
+      pageParams: [null, { beforeSeq: '3', endOffset: -2 }],
+    };
+    queryClient.setQueryData(queryKey(), history);
+
+    applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted() });
+
+    const data =
+      queryClient.getQueryData<InfiniteData<MessagesList200 & { offset?: number }>>(queryKey());
+    expect(data?.pages[0]?.messages).toEqual([msg(3)]);
+    expect(data?.pages[1]?.messages).toEqual([deleted(), msg(2)]);
+    expect(data?.pageParams).toEqual(history.pageParams);
+  });
+
+  it('keeps the tombstone when the delete event is repeated', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const [a, b] = [msg(1), msg(2)];
+    queryClient.setQueryData(queryKey(), feedData({ messages: [a, b], hasMore: false }));
+
+    applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted() });
+    applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted() });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toEqual([deleted(), b]);
+  });
+
+  it('ignores a stale live copy that arrives after the tombstone', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [deleted(), msg(2)], hasMore: false }),
+    );
+
+    applyMessageDeletedEvent(queryClient, CHANNEL, {
+      message: msg(1, { version: 1 }),
+    });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]).toEqual(deleted());
+  });
+
+  it('leaves the cache unchanged for an unknown id, another channel or an invalid payload', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const original = feedData({ messages: [msg(1), msg(2)], hasMore: false });
+    queryClient.setQueryData(queryKey(), original);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted({ id: msg(99).id }) });
+    applyMessageDeletedEvent(queryClient, CHANNEL, {
+      message: deleted({ channelId: OTHER_CHANNEL }),
+    });
+    applyMessageDeletedEvent(queryClient, CHANNEL, { nope: true });
+
+    expect(queryClient.getQueryData(queryKey())).toEqual(original);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('does not start a catch-up or a refetch', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+
+    applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted() });
+
+    expect(connectionMocks.syncWith).not.toHaveBeenCalled();
+    expect(connectionMocks.runCatchUp).not.toHaveBeenCalled();
   });
 });
 
@@ -1855,6 +2073,60 @@ describe('useEditMessage', () => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
     });
   });
+
+  it('applies the socket event after the mutation response', async () => {
+    const [a, b] = [msg(1), msg(2)];
+    const answer = updated();
+    const { queryClient } = await editAnswered(answer, [a, b]);
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: answer });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toEqual([answer, b]);
+  });
+
+  it('keeps a later socket edit when a stale mutation response arrives later', async () => {
+    const [a, b] = [msg(1), msg(2)];
+    const staleAnswer = updated();
+    const liveEvent = updated({
+      body: 'live edit',
+      version: 3,
+      editedAt: '2026-11-18T13:00:00.000Z',
+    });
+
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [a, b], hasMore: true }));
+
+    let releasePatch: () => void = () => undefined;
+    let patchHandlerCalled = false;
+    server.use(
+      http.patch(`*/api/channels/${CHANNEL}/messages/${a.id}`, async () => {
+        patchHandlerCalled = true;
+        await new Promise<void>((resolve) => {
+          releasePatch = resolve;
+        });
+        return HttpResponse.json(staleAnswer);
+      }),
+    );
+    renderWithApi(createElement(EditProbe), { queryClient });
+
+    const mutationPromise = edit?.mutateAsync({
+      channelId: CHANNEL,
+      messageId: a.id,
+      data: { body: staleAnswer.body, version: a.version },
+    });
+
+    await waitFor(() => {
+      expect(patchHandlerCalled).toBe(true);
+    });
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: liveEvent });
+    releasePatch();
+
+    await mutationPromise;
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toEqual([liveEvent, b]);
+  });
 });
 
 describe('catchUpChannelMessages', () => {
@@ -2170,6 +2442,32 @@ describe('subscribeToChannelMessages', () => {
     expect(page?.messages.map((message) => message.seq)).toEqual(['1']);
     expect(socket.on).toHaveBeenCalledWith(MESSAGE_NEW_EVENT, expect.any(Function));
     expect(listenerCount()).toBe(0);
+  });
+
+  it('registers all three message listeners and removes them on unsubscribe', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1), msg(2)], hasMore: false }));
+    const { socket, fireUpdated, fireDeleted, listenerCount } = fakeSocket();
+
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+    expect(socket.on).toHaveBeenCalledWith(MESSAGE_NEW_EVENT, expect.any(Function));
+    expect(socket.on).toHaveBeenCalledWith(MESSAGE_UPDATED_EVENT, expect.any(Function));
+    expect(socket.on).toHaveBeenCalledWith(MESSAGE_DELETED_EVENT, expect.any(Function));
+
+    fireUpdated({ message: updated() });
+    fireDeleted({ message: deleted() });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages).toEqual([deleted(), msg(2)]);
+
+    unsubscribe();
+    fireUpdated({ message: updated() });
+    fireDeleted({ message: deleted({ id: msg(2).id }) });
+
+    expect(listenerCount()).toBe(0);
+    expect(queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0]).toEqual(
+      page,
+    );
   });
 
   it('refetches a cached page when the subscription starts, even a fresh one', async () => {

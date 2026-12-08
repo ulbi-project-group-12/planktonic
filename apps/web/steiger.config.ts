@@ -14,6 +14,13 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // The dialog opens from the message menu of the channel feed only, but the same menu row is
+    // rendered in the thread view (UL-246) and later feeds — the feature stays separate from the
+    // channel page rather than being copied per consumer.
+    files: ['./src/features/create-task-from-message/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The FSD Next.js guide renames app/pages to _app/_pages so they cannot clash with Next's
     // routing folders (D-17); @feature-sliced/filesystem maps them, but this rule compares raw names.
     files: ['./src/_app/**', './src/_pages/**'],

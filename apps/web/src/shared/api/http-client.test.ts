@@ -2,6 +2,9 @@ import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import {
   authLogin,
+  authTwoFactorDisable,
+  authTwoFactorRecoveryCodes,
+  authTwoFactorSetupConfirm,
   getAuthRegisterMutationOptions,
   type useAuthRegister,
   type useHealthReady,
@@ -346,6 +349,59 @@ describe('refresh on 401', () => {
     await expect(
       authLogin({ email: 'ada@example.com', password: 'wrong-password' }),
     ).rejects.toMatchObject({ status: 401 });
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '/api/auth/login/two-factor',
+    '/api/auth/email-link/verify',
+    '/api/auth/github/complete',
+  ])('does not refresh a rejected sign-in at %s', async (url) => {
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code: 'auth.two_factor_invalid' }, { status: 401 }));
+    const refresh = vi.fn().mockResolvedValue('refreshed');
+    setAccessTokenProvider(() => 'old-token');
+    setRefreshHandler(refresh);
+
+    await expect(apiFetch(url, { method: 'POST', body: '{}' })).rejects.toMatchObject({
+      status: 401,
+    });
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  // The api answers a wrong password or code under a valid access token with 403, so one wrong
+  // attempt is one request and spends one unit of the attempt budget, not two.
+  it.each([
+    ['confirm', 'auth.two_factor_invalid', () => authTwoFactorSetupConfirm({ code: '000000' })],
+    [
+      'disable',
+      'auth.invalid_credentials',
+      () => authTwoFactorDisable({ password: 'wrong-password', code: '000000' }),
+    ],
+    [
+      'recovery-codes',
+      'auth.two_factor_invalid',
+      () => authTwoFactorRecoveryCodes({ password: 'correct-password', code: '000000' }),
+    ],
+  ])('sends a wrong factor at two-factor/%s once, without refresh', async (_, code, send) => {
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        Response.json(
+          { statusCode: 403, code, message: 'Wrong', error: 'Forbidden' },
+          { status: 403 },
+        ),
+      );
+    const refresh = vi.fn().mockResolvedValue('refreshed');
+    setAccessTokenProvider(() => 'current-token');
+    setRefreshHandler(refresh);
+
+    await expect(send()).rejects.toMatchObject({ status: 403, body: { code } });
 
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();

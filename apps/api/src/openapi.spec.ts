@@ -51,6 +51,7 @@ describe('pnpm openapi:export', () => {
       'get /api/auth/linked-accounts Auth_listLinkedAccounts',
       'get /api/auth/me Auth_me',
       'get /api/auth/sessions Auth_listSessions',
+      'get /api/auth/two-factor Auth_twoFactorStatus',
       'get /api/channels/{channelId}/messages Messages_list',
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
@@ -81,9 +82,14 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/github/link Auth_startGithubLink',
       'post /api/auth/github/link/complete Auth_completeGithubLink',
       'post /api/auth/login Auth_login',
+      'post /api/auth/login/two-factor Auth_twoFactorLogin',
       'post /api/auth/logout Auth_logout',
       'post /api/auth/refresh Auth_refresh',
       'post /api/auth/register Auth_register',
+      'post /api/auth/two-factor/confirm Auth_twoFactorSetupConfirm',
+      'post /api/auth/two-factor/disable Auth_twoFactorDisable',
+      'post /api/auth/two-factor/recovery-codes Auth_twoFactorRecoveryCodes',
+      'post /api/auth/two-factor/setup Auth_twoFactorSetupStart',
       'post /api/auth/verify-email Auth_confirmEmailVerification',
       'post /api/auth/verify-email/resend Auth_resendEmailVerification',
       'post /api/channels/{channelId}/messages Messages_create',
@@ -282,6 +288,29 @@ describe('pnpm openapi:export', () => {
       '429',
       '503',
     ]);
+  });
+
+  it('documents a wrong factor on authenticated two-factor routes as 403, not 401', () => {
+    // A 401 makes clients refresh the token and retry, spending two attempts per guess.
+    for (const path of [
+      '/api/auth/two-factor/confirm',
+      '/api/auth/two-factor/disable',
+      '/api/auth/two-factor/recovery-codes',
+    ]) {
+      const responses = document.paths[path]?.post?.responses as
+        Record<string, { content?: Record<string, { schema?: unknown }> }> | undefined;
+      expect(Object.keys(responses ?? {}).sort()).toEqual([
+        '200',
+        '400',
+        '401',
+        '403',
+        '409',
+        '429',
+      ]);
+      expect(responses?.['403']?.content?.['application/json']?.schema).toMatchObject({
+        required: ['statusCode', 'code', 'message', 'error'],
+      });
+    }
   });
 
   it('holds only OpenAPI 3.0 schemas with resolvable references', () => {

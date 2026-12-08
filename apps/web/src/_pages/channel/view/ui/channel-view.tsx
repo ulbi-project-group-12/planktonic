@@ -169,6 +169,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
       <ChannelMessages
         workspaceSlug={workspaceSlug}
         channelId={channelId}
+        channelProjectKey={channel.data.projectKey}
         sendCount={sendCount}
         isArchived={isArchived}
         canManageChannel={channel.data.canManageChannel}

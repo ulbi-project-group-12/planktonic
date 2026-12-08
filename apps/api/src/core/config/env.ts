@@ -8,6 +8,17 @@ import { productNameFromFile } from '../mail/product-name.js';
 /** `.env.example` documents `NAME=` (empty) as "use the default", so empty means unset. */
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
 
+/**
+ * Decodes TWO_FACTOR_ENCRYPTION_KEY: standard base64 of exactly 32 bytes, as printed by
+ * `openssl rand -base64 32`. Returns null for anything else, so no caller echoes the value.
+ */
+export function decodeTwoFactorKey(encoded: string): Buffer | null {
+  const trimmed = encoded.trim();
+  if (trimmed.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)) return null;
+  const key = Buffer.from(trimmed, 'base64');
+  return key.length === 32 ? key : null;
+}
+
 export const envSchema = z.object({
   NODE_ENV: z.preprocess(
     emptyAsUnset,
@@ -47,6 +58,20 @@ export const envSchema = z.object({
   ),
   JWT_ACCESS_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
   JWT_REFRESH_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
+  // Master key of two-factor authentication (UL-161): encrypts stored TOTP secrets and keys the
+  // backup-code HMAC. Its own secret, never a token-signing one, so rotating the JWT secrets keeps
+  // every enrolled authenticator. Required in production (checked below); unset elsewhere makes
+  // the two-factor endpoints answer 503. Changing it invalidates every enrolled authenticator.
+  TWO_FACTOR_ENCRYPTION_KEY: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine((value) => decodeTwoFactorKey(value) !== null, {
+        message: 'must be 32 bytes, base64-encoded (generate with: openssl rand -base64 32)',
+      })
+      .optional(),
+  ),
   // GitHub OAuth sign-in (UL-160): the OAuth app's credentials, server-side only. Both or
   // neither (checked below); unset disables the endpoints, which then answer that GitHub
   // sign-in is unavailable. The callback address is derived from APP_PUBLIC_URL, so a deployed
@@ -221,9 +246,19 @@ const githubOAuthPaired = mailConfigured
     { path: ['APP_PUBLIC_URL'], message: 'is required for GitHub sign-in in production' },
   );
 
+// Production has enrolled authenticators to decrypt: starting without the key would lock every
+// two-factor user out at their next login, so it is a startup error instead of a 503.
+const twoFactorKeyed = githubOAuthPaired.refine(
+  (env) => env.NODE_ENV !== 'production' || env.TWO_FACTOR_ENCRYPTION_KEY !== undefined,
+  {
+    path: ['TWO_FACTOR_ENCRYPTION_KEY'],
+    message: 'is required in production (generate with: openssl rand -base64 32)',
+  },
+);
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = githubOAuthPaired.safeParse(raw);
+  const result = twoFactorKeyed.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,

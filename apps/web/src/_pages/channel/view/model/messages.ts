@@ -12,10 +12,14 @@ import {
   isSeqGap,
   isStaleCopy,
   maxSeq,
+  MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
+  MESSAGE_UPDATED_EVENT,
   mergeMessages,
+  MessageDeletedEvent,
   MessageNewEvent,
   type MessageResponse,
+  MessageUpdatedEvent,
   resetFeed,
   syncedSeq,
 } from '@app/contracts';
@@ -691,11 +695,19 @@ export function subscribeToChannelMessages(
   const onMessage = (payload: unknown) => {
     applyMessageNewEvent(queryClient, channelId, payload, currentUserId);
   };
+  const onMessageUpdated = (payload: unknown) => {
+    applyMessageUpdatedEvent(queryClient, channelId, payload);
+  };
+  const onMessageDeleted = (payload: unknown) => {
+    applyMessageDeletedEvent(queryClient, channelId, payload);
+  };
   const unregisterCatchUp = registerCatchUp(() =>
     catchUpChannelMessages(queryClient, channelId, 'restart'),
   );
 
   socket.on(MESSAGE_NEW_EVENT, onMessage);
+  socket.on(MESSAGE_UPDATED_EVENT, onMessageUpdated);
+  socket.on(MESSAGE_DELETED_EVENT, onMessageDeleted);
 
   const queryKey = messagesQueryKey(channelId);
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
@@ -709,6 +721,8 @@ export function subscribeToChannelMessages(
   return () => {
     unregisterCatchUp();
     socket.off(MESSAGE_NEW_EVENT, onMessage);
+    socket.off(MESSAGE_UPDATED_EVENT, onMessageUpdated);
+    socket.off(MESSAGE_DELETED_EVENT, onMessageDeleted);
   };
 }
 
@@ -989,7 +1003,29 @@ export interface EditMessageCallbacks {
 
 /**
  * Replaces one cached message with the server's copy of it, in whichever page holds it. A cached
- * copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`.
+ * copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`. If the
+ * message is not loaded, the data is returned unchanged.
+ */
+function applyMessageChange(
+  data: ChannelMessagesData,
+  message: MessageResponse,
+): ChannelMessagesData {
+  const pages = data.pages.map((page) => {
+    const cached = page.messages.find((item) => item.id === message.id);
+    if (cached === undefined || isStaleCopy(cached, message)) return page;
+    return {
+      ...page,
+      messages: page.messages.map((item) => (item.id === message.id ? message : item)),
+    };
+  });
+  return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
+}
+
+/**
+ * Replaces one cached message with the server's copy of it, in whichever page holds it. A cached
+ * read still in flight started before the mutation and would bring stale data back, so it is
+ * cancelled. Its rollback keeps live messages added meanwhile: query-core moves the revert point
+ * along with every `setQueryData` made during the fetch.
  */
 async function replaceMessageInCache(
   queryClient: QueryClient,
@@ -997,24 +1033,52 @@ async function replaceMessageInCache(
   message: MessageResponse,
 ): Promise<void> {
   const queryKey = messagesQueryKey(channelId);
-  // A read still in flight started before the mutation and would bring stale data back, so it
-  // is cancelled. Its rollback keeps live messages added meanwhile: query-core moves the
-  // revert point along with every `setQueryData` made during the fetch.
   await queryClient.cancelQueries({ queryKey });
-  queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
-    if (!current) return current;
-    return {
-      ...current,
-      pages: current.pages.map((page) => {
-        const index = page.messages.findIndex((item) => item.id === message.id);
-        const cached = page.messages[index];
-        if (cached === undefined || isStaleCopy(cached, message)) return page;
-        const messages = [...page.messages];
-        messages[index] = message;
-        return { ...page, messages };
-      }),
-    };
-  });
+  queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
+    current ? applyMessageChange(current, message) : current,
+  );
+}
+
+/**
+ * Applies one live `message:updated` or mutation response to the cached feed. Invalid payloads
+ * and other channels are ignored.
+ */
+export function applyMessageUpdatedEvent(
+  queryClient: QueryClient,
+  channelId: string,
+  payload: unknown,
+): void {
+  const parsed = MessageUpdatedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('message:updated: ignored an invalid payload', parsed.error);
+    return;
+  }
+  const { message } = parsed.data;
+  if (message.channelId !== channelId) return;
+  queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (current) =>
+    current ? applyMessageChange(current, message) : current,
+  );
+}
+
+/**
+ * Applies one live `message:deleted` or mutation response to the cached feed. Invalid payloads
+ * and other channels are ignored.
+ */
+export function applyMessageDeletedEvent(
+  queryClient: QueryClient,
+  channelId: string,
+  payload: unknown,
+): void {
+  const parsed = MessageDeletedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('message:deleted: ignored an invalid payload', parsed.error);
+    return;
+  }
+  const { message } = parsed.data;
+  if (message.channelId !== channelId) return;
+  queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (current) =>
+    current ? applyMessageChange(current, message) : current,
+  );
 }
 
 /**

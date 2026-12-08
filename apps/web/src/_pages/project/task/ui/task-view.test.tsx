@@ -99,6 +99,104 @@ describe('TaskView', () => {
     );
   });
 
+  it('renders the source message block with author, preview and a link into the channel', async () => {
+    useTaskApi({
+      ...taskBody,
+      sourceMessage: {
+        messageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed1',
+        channelId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed2',
+        authorName: 'Иван',
+        preview: 'Нужно разобраться, почему падает логин',
+        deleted: false,
+        channelReadable: true,
+      },
+    });
+
+    renderWithApi(view(), { locale: 'ru' });
+
+    expect(await screen.findByRole('heading', { name: 'Исходное сообщение' })).toBeInTheDocument();
+    expect(screen.getByText('Иван')).toBeInTheDocument();
+    expect(screen.getByText('Нужно разобраться, почему падает логин')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Открыть в канале' })).toHaveAttribute(
+      'href',
+      `/workspaces/${SLUG}/channels/0198e99f-5b4d-7b3f-b58f-0e675c876ed2?message=0198e99f-5b4d-7b3f-b58f-0e675c876ed1`,
+    );
+  });
+
+  it('shows «message deleted» without the text when the source was removed', async () => {
+    useTaskApi({
+      ...taskBody,
+      sourceMessage: {
+        messageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed1',
+        channelId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed2',
+        authorName: null,
+        preview: null,
+        deleted: true,
+        channelReadable: true,
+      },
+    });
+
+    renderWithApi(view(), { locale: 'ru' });
+
+    expect(await screen.findByText('Сообщение удалено.')).toBeInTheDocument();
+    expect(screen.queryByText('Иван')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Открыть в канале' })).toBeInTheDocument();
+  });
+
+  it('hides the channel link when a deleted message sits in an unreadable channel', async () => {
+    useTaskApi({
+      ...taskBody,
+      sourceMessage: {
+        messageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed1',
+        channelId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed2',
+        authorName: null,
+        preview: null,
+        deleted: true,
+        channelReadable: false,
+      },
+    });
+
+    renderWithApi(view(), { locale: 'ru' });
+
+    // preview is null in both readable and unreadable tombstones, so only the server's
+    // channelReadable keeps the dead-end link off the card.
+    expect(await screen.findByText('Сообщение удалено.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Открыть в канале' })).not.toBeInTheDocument();
+  });
+
+  it('shows «no access» without the text when the channel is not readable', async () => {
+    useTaskApi({
+      ...taskBody,
+      sourceMessage: {
+        messageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed1',
+        channelId: '0198e99f-5b4d-7b3f-b58f-0e675c876ed2',
+        authorName: null,
+        preview: null,
+        deleted: false,
+        channelReadable: false,
+      },
+    });
+
+    renderWithApi(view(), { locale: 'ru' });
+
+    expect(
+      await screen.findByText('Вы не можете читать канал этого сообщения.'),
+    ).toBeInTheDocument();
+    // The link would land on a channel the reader cannot open, so it is not rendered.
+    expect(screen.queryByRole('link', { name: 'Открыть в канале' })).not.toBeInTheDocument();
+  });
+
+  it('renders no source message block for a task not created from a message', async () => {
+    useTaskApi();
+
+    renderWithApi(view(), { locale: 'ru' });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Открыть карточку задачи' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Исходное сообщение' })).not.toBeInTheDocument();
+  });
+
   it('shows «not found» with a way back to the list on 404', async () => {
     useTaskError(404);
 

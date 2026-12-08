@@ -784,6 +784,7 @@ function createChannelHandlers(
     description: channel.description,
     type: channel.type,
     archivedAt: channel.archivedAt,
+    projectKey: channel.projectKey,
   });
 
   return [

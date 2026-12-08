@@ -249,6 +249,7 @@ describe('direct messages (UL-181)', () => {
       description: '',
       archivedAt: null,
       canManageChannel: false,
+      projectKey: null,
     };
     expect(
       ChannelDetailsResponseSchema.parse({ ...base, type: 'DM', directMessagePeer: peer }),
@@ -256,6 +257,24 @@ describe('direct messages (UL-181)', () => {
     expect(
       ChannelDetailsResponseSchema.parse({ ...base, name: 'general', type: 'PUBLIC' }),
     ).not.toHaveProperty('directMessagePeer');
+  });
+
+  it('carries the project key of a project channel and null outside projects (UL-283)', () => {
+    const base = {
+      id: channelId,
+      name: 'general',
+      description: '',
+      type: 'PUBLIC' as const,
+      archivedAt: null,
+      canManageChannel: false,
+    };
+    expect(ChannelDetailsResponseSchema.parse({ ...base, projectKey: 'WEB' })).toMatchObject({
+      projectKey: 'WEB',
+    });
+    expect(ChannelDetailsResponseSchema.parse({ ...base, projectKey: null })).toMatchObject({
+      projectKey: null,
+    });
+    expect(ChannelDetailsResponseSchema.safeParse(base).success).toBe(false);
   });
 });
 

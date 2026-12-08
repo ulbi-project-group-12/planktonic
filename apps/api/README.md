@@ -130,23 +130,24 @@ A database health ping goes controller → service → an indicator in `src/core
 `src/core/config/env.ts` validates the environment with zod at startup. A failure names the
 variable and the rule, never the value, and the process exits 1.
 
-| Variable              | Rule                                                           | Default       |
-| --------------------- | -------------------------------------------------------------- | ------------- |
-| `NODE_ENV`            | `development`, `test` or `production`                          | `development` |
-| `API_PORT`            | integer 1–65535                                                | `3001`        |
-| `API_HOST`            | interface to bind; image: `0.0.0.0`                            | `127.0.0.1`   |
-| `API_METRICS_ENABLED` | `true` or `false`: metrics listener; image: `true`             | `false`       |
-| `API_METRICS_PORT`    | integer 1–65535; not `API_PORT` while metrics are on           | `9464`        |
-| `API_METRICS_HOST`    | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`   |
-| `API_LOG_LEVEL`       | pino level name or `silent` (the default in tests)             | `info`        |
-| `API_BEHIND_TRAEFIK`  | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`       |
-| `SENTRY_DSN`          | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off           |
-| `SENTRY_ENVIRONMENT`  | environment the events are filed under                         | `NODE_ENV`    |
-| `DATABASE_URL`        | `postgres://` or `postgresql://` URL                           | required      |
-| `REDIS_URL`           | Redis connection URL (`redis://` or `rediss://`)               | required      |
-| `JWT_ACCESS_SECRET`   | at least 32 characters, signs access tokens                    | required      |
-| `JWT_REFRESH_SECRET`  | at least 32 characters, not the access secret                  | required      |
-| `REALTIME_DEBUG`      | `true` or `false`: diagnostic room and ping endpoint           | `false`       |
+| Variable                    | Rule                                                           | Default                                                  |
+| --------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
+| `NODE_ENV`                  | `development`, `test` or `production`                          | `development`                                            |
+| `API_PORT`                  | integer 1–65535                                                | `3001`                                                   |
+| `API_HOST`                  | interface to bind; image: `0.0.0.0`                            | `127.0.0.1`                                              |
+| `API_METRICS_ENABLED`       | `true` or `false`: metrics listener; image: `true`             | `false`                                                  |
+| `API_METRICS_PORT`          | integer 1–65535; not `API_PORT` while metrics are on           | `9464`                                                   |
+| `API_METRICS_HOST`          | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`                                              |
+| `API_LOG_LEVEL`             | pino level name or `silent` (the default in tests)             | `info`                                                   |
+| `API_BEHIND_TRAEFIK`        | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`                                                  |
+| `SENTRY_DSN`                | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off                                                      |
+| `SENTRY_ENVIRONMENT`        | environment the events are filed under                         | `NODE_ENV`                                               |
+| `DATABASE_URL`              | `postgres://` or `postgresql://` URL                           | required                                                 |
+| `REDIS_URL`                 | Redis connection URL (`redis://` or `rediss://`)               | required                                                 |
+| `JWT_ACCESS_SECRET`         | at least 32 characters, signs access tokens                    | required                                                 |
+| `JWT_REFRESH_SECRET`        | at least 32 characters, not the access secret                  | required                                                 |
+| `TWO_FACTOR_ENCRYPTION_KEY` | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key    | required in production; unset elsewhere: 2FA answers 503 |
+| `REALTIME_DEBUG`            | `true` or `false`: diagnostic room and ping endpoint           | `false`                                                  |
 
 An empty value counts as unset. In development the api reads the repo-root `.env` only, found from
 the module's location rather than the current directory, so it works however the api is started.
@@ -536,6 +537,9 @@ The specs:
 - `message-new.int-spec.ts` (UL-127, UL-132): a message sent on instance 1 reaches the client on
   instance 2 as `message:new` after the commit, and nothing is published for a rollback, a retry or
   a missing channel.
+- `message-changes.int-spec.ts` (UL-460): an edit and a soft delete on instance 1 reach the author
+  on instance 2 as `message:updated` and `message:deleted` after the commit; failed edits/deletes
+  publish nothing.
 - `catch-up.int-spec.ts` (UL-130): `afterSeq`/`limit` pages and `hasMore` at the limit boundary;
   then a client that missed five messages while disconnected runs the web client's own `catchUp`
   (`@app/contracts`) over HTTP and gets all five once, in order, and `hasMore` resets it to the

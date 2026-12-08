@@ -17,6 +17,7 @@ import { SessionRepository } from '../../src/modules/auth/session/session.reposi
 import { EmailLinkRepository } from '../../src/modules/auth/email-link/email-link.repository.js';
 import { EmailVerificationRepository } from '../../src/modules/auth/email-verification/email-verification.repository.js';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
+import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import type { RateLimitDecision } from '../../src/core/rate-limit/rate-limit.store.js';
 import { RateLimiter } from '../../src/core/rate-limit/rate-limiter.js';
 
@@ -58,6 +59,8 @@ beforeAll(async () => {
     .overrideProvider(RateLimiter)
     .useValue({ consume })
     .overrideProvider(GithubOAuthRepository)
+    .useValue({})
+    .overrideProvider(TwoFactorRepository)
     .useValue({})
     .compile();
   app = configureApp(moduleRef.createNestApplication({ logger: false }));

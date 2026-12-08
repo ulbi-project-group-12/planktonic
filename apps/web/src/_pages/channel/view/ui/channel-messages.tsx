@@ -9,11 +9,12 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
+import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Spinner, Typography } from '@/shared/ui';
@@ -42,6 +43,11 @@ import { MessageEditor } from './message-editor';
 interface ChannelMessagesProps {
   workspaceSlug: string;
   channelId: string;
+  /**
+   * The key of the project the channel belongs to, `null` for a DM or a group: the
+   * create-task dialog prefills its project selector with it (UL-283).
+   */
+  channelProjectKey?: string | null;
   /**
    * Changes each time this user submits a message from the composer: the feed then follows to the
    * newest end even if the user had scrolled up, so the sender lands on their optimistic row.
@@ -129,6 +135,7 @@ const EMPTY_MESSAGES: readonly never[] = [];
 export function ChannelMessages({
   workspaceSlug,
   channelId,
+  channelProjectKey = null,
   sendCount = 0,
   onFocusComposer,
   isArchived = false,
@@ -137,6 +144,7 @@ export function ChannelMessages({
 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
+  const tTask = useTranslations('task');
   const errorText = useApiErrorText();
   const queryClient = useQueryClient();
   const me = useAuthMe();
@@ -159,12 +167,16 @@ export function ChannelMessages({
   const editingId = editing.draft?.messageId;
   const { close: closeEditor } = editing;
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
-  // The feed is not remounted on a channel switch: a delete chosen in the previous channel must not
-  // stay open here (its DELETE would go to this channel with the other channel's message id).
+  // The message the create-task dialog is open for (UL-283); null while it is closed.
+  const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
+  // The feed is not remounted on a channel switch: a delete or a task draft chosen in the previous
+  // channel must not stay open here (the DELETE or the POST would go with the other channel's
+  // message id).
   const [deletingIn, setDeletingIn] = useState(channelId);
   if (deletingIn !== channelId) {
     setDeletingIn(channelId);
     setDeletingMessage(null);
+    setTaskSource(null);
   }
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
@@ -222,6 +234,16 @@ export function ChannelMessages({
         },
       },
       {
+        id: 'create-task',
+        label: tTask('fromMessage.action'),
+        icon: <ListTodo className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) => message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          const full = confirmedRef.current.find((item) => item.id === message.id);
+          if (full) setTaskSource(full);
+        },
+      },
+      {
         id: 'delete',
         label: t('deleteAction'),
         icon: <Trash2 className="size-3.5" />,
@@ -234,7 +256,7 @@ export function ChannelMessages({
         },
       },
     ],
-    [t, editingId, isArchived, canModerate],
+    [t, tTask, editingId, isArchived, canModerate],
   );
   const editedBadge = useMemo(
     () => (
@@ -626,11 +648,51 @@ export function ChannelMessages({
     </p>
   );
 
+  // The dialogs live outside the feed branches: a transient load or access error swaps the feed
+  // for its error screen, and a dialog rendered inside the feed would unmount with it — the
+  // task draft would lose the user's edits when the retry succeeds. When access is gone for
+  // good, the submit itself answers 403 and the dialog explains that.
+  const dialogs = (
+    <>
+      <MessageDeleteDialog
+        channelId={channelId}
+        message={deletingMessage}
+        foreignAuthorName={
+          deletingMessage && deletingMessage.authorId !== currentUserId
+            ? (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
+            : undefined
+        }
+        onClose={() => {
+          setDeletingMessage(null);
+        }}
+        onDeleted={(deleted) => {
+          if (editingId === deleted.id) {
+            editing.close();
+          }
+        }}
+      />
+      {taskSource ? (
+        <CreateTaskFromMessageDialog
+          // Keyed per message: a new source message reinitializes the prefilled form.
+          key={taskSource.id}
+          workspaceSlug={workspaceSlug}
+          sourceMessage={{ id: taskSource.id, body: taskSource.body }}
+          channelProjectKey={channelProjectKey}
+          isShown
+          onClose={() => {
+            setTaskSource(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+
   const withStatus = (feed: ReactNode) => (
     <>
       {statusRegion}
       {feedStatusRegion}
       {feed}
+      {dialogs}
     </>
   );
 
@@ -787,23 +849,6 @@ export function ChannelMessages({
           {unseenCount > 0 ? t('newMessages', { count: unseenCount }) : t('backToLatest')}
         </Button>
       ) : null}
-      <MessageDeleteDialog
-        channelId={channelId}
-        message={deletingMessage}
-        foreignAuthorName={
-          deletingMessage && deletingMessage.authorId !== currentUserId
-            ? (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
-            : undefined
-        }
-        onClose={() => {
-          setDeletingMessage(null);
-        }}
-        onDeleted={(deleted) => {
-          if (editingId === deleted.id) {
-            editing.close();
-          }
-        }}
-      />
     </div>,
   );
 }

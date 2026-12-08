@@ -71,6 +71,9 @@ const childEnv = {
     process.env.E2E_JWT_ACCESS_SECRET ?? 'e2e-access-token-secret-for-playwright-tests',
   JWT_REFRESH_SECRET:
     process.env.E2E_JWT_REFRESH_SECRET ?? 'e2e-refresh-token-secret-for-playwright-tests',
+  // base64 of 'e2e-only-two-factor-key-32-bytes' (32 bytes).
+  TWO_FACTOR_ENCRYPTION_KEY:
+    process.env.E2E_TWO_FACTOR_ENCRYPTION_KEY ?? 'ZTJlLW9ubHktdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=',
   // Letters go to the loopback Mailpit, never outside: a RESEND_API_KEY or SMTP_URL in a
   // developer's .env must not make a test registration mail anyone, so the transport and the
   // server are pinned here and the tests read the letters back through the Mailpit API.
@@ -102,15 +105,36 @@ function run(command, args) {
 }
 
 /**
- * Runs pnpm from the repository root. On Windows `pnpm` is a `.cmd` shim that starts only through
- * a shell, so there the command goes as one fixed string, as in scripts/check-generated-api.mjs.
+ * Quotes one argument for cmd.exe: inside double quotes `|`, `&`, `<`, `>` and spaces are literal,
+ * and a double quote is written twice.
+ * @param {string} arg
+ */
+function cmdQuote(arg) {
+  return /^[\w@./:=+-]+$/u.test(arg) ? arg : `"${arg.replaceAll('"', '""')}"`;
+}
+
+/**
+ * Runs pnpm from the repository root with an argument array and no shell where possible, so
+ * Playwright arguments such as `--grep "TOTP|backup"` keep their boundaries. Started as
+ * `pnpm e2e`, `npm_execpath` names the running pnpm: a JS CLI runs under this Node, a native
+ * binary (`pnpm.exe` too) directly. Only a Windows `.cmd` shim needs a shell; there each argument
+ * is quoted for cmd.exe.
  * @param {string[]} args
  */
 function pnpm(args) {
   const options = { cwd: root, env: childEnv, stdio: 'inherit' };
+  const current = process.env.npm_execpath ?? '';
+  const isPnpm = /(?:^|[\\/])pnpm(?:\.exe|\.c?js)?$/iu.test(current);
   try {
-    if (process.platform === 'win32') execSync(['pnpm', ...args].join(' '), options);
-    else execFileSync('pnpm', args, options);
+    if (isPnpm && /\.c?js$/iu.test(current)) {
+      execFileSync(process.execPath, [current, ...args], options);
+    } else if (isPnpm) {
+      execFileSync(current, args, options);
+    } else if (process.platform === 'win32') {
+      execSync(['pnpm', ...args].map(cmdQuote).join(' '), options);
+    } else {
+      execFileSync('pnpm', args, options);
+    }
   } catch {
     exitOfFailure();
   }
@@ -126,4 +150,6 @@ pnpm(['--filter', '@app/e2e', 'exec', 'node', 'scripts/ensure-database.mjs']);
 pnpm(['db:migrate']);
 pnpm(['db:seed']);
 pnpm(['--filter', '@app/e2e', 'exec', 'node', 'scripts/clear-rate-limits.mjs']);
-pnpm(['--filter', '@app/e2e', 'run', 'test:e2e']);
+const playwrightArgs = process.argv.slice(2);
+if (playwrightArgs[0] === '--') playwrightArgs.shift();
+pnpm(['--filter', '@app/e2e', 'run', 'test:e2e', ...playwrightArgs]);

@@ -2,12 +2,13 @@ export {
   type CatchUpTask,
   getConnectionState,
   registerCatchUp,
+  resetConnectionStore,
   runCatchUp,
   syncWith,
   useConnectionStore,
   type ConnectionState,
 } from './connection';
-export { ensureSocketSession, getSocket, type AppSocket } from './socket';
+export { ensureSocketSession, getSocket, resetSocket, type AppSocket } from './socket';
 export { type ApiErrorSource, useApiErrorText } from './api-error-text';
 export { getApiErrorCode, getApiIssues, hasApiStatus, isApiError, type ApiIssue } from './errors';
 export { createQueryClient } from './query-client';
@@ -21,6 +22,7 @@ export {
 } from './http-client';
 export {
   clearSignedOutFlag,
+  completeTwoFactorSignIn,
   ensureSessionHandlers,
   refreshAccessToken,
   restoreSession,
@@ -30,6 +32,7 @@ export {
   signInWithEmailLink,
   signInWithGithub,
   type EmailLinkSignIn,
+  type PasswordSignInResult,
   signOut,
 } from './session';
 // Every generated hook, query key and options helper. A new operation needs no edit here.
