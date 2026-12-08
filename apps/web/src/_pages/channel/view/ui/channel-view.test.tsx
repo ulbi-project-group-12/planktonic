@@ -26,6 +26,7 @@ import {
   messagesQueryKey,
 } from '../model/messages';
 import { resetComposerDrafts } from '../model/composer-drafts';
+import { getNewMessagesStore } from '../model/new-messages';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
@@ -2318,6 +2319,112 @@ describe('ChannelView', () => {
       restore();
     }
   });
+
+  it('does not count history read after a refresh replaced the live window', async () => {
+    const channel = await postChannel({ name: 'replaced-live-window' });
+    serveGeneratedHistory(channel.id, 20);
+    const restore = layOutFeed();
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('history 20');
+
+      // The reader is at the end when a refresh finds a much newer live page.
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+          const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+          const end = beforeSeq === null ? 149 : Number(beforeSeq) - 1;
+          const start = Math.max(1, end - CHANNEL_MESSAGES_LIMIT + 1);
+          return HttpResponse.json({
+            messages: Array.from({ length: end - start + 1 }, (_, index) => ({
+              ...historyMessage(channel.id, start + index),
+              authorId: PEER_ID,
+            })),
+            hasMore: start > 1,
+          });
+        }),
+      );
+      const queryKey = messagesQueryKey(channel.id);
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey });
+      });
+      expect(await within(feed).findByText('history 149')).toBeInTheDocument();
+
+      // The kept reading position can land at the end in jsdom and clear the count: record it.
+      const counts: number[] = [];
+      const unsubscribe = getNewMessagesStore(queryClient, channel.id).subscribe(({ count }) => {
+        counts.push(count);
+      });
+      feed.scrollTop = 0;
+      fireEvent.scroll(feed);
+      await waitFor(
+        () => {
+          expect(queryClient.getQueryData<InfiniteData<unknown>>(queryKey)?.pages).toHaveLength(2);
+        },
+        { timeout: HISTORY_WAIT_MS },
+      );
+      expect(await within(feed).findByText('history 99')).toBeInTheDocument();
+      unsubscribe();
+      expect(counts.filter((count) => count > 0)).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('counts a message the catch-up found after the reader moved into history', async () => {
+    const channel = await postChannel({ name: 'catch-up-into-history' });
+    serveGeneratedHistory(channel.id, 600);
+    const restore = layOutFeed();
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('history 600');
+
+      const missed = { ...historyMessage(channel.id, 601), authorId: PEER_ID };
+      const live = {
+        ...historyMessage(channel.id, 602),
+        authorId: PEER_ID,
+        deletedAt: null,
+        deletedByModerator: false,
+      };
+      const { promise: answerHeld, resolve: releaseAnswer } = Promise.withResolvers<undefined>();
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+          const afterSeq = new URL(request.url).searchParams.get('afterSeq');
+          if (afterSeq === null) return;
+          if (afterSeq === '600') await answerHeld;
+          const messages = [missed, live].filter(({ seq }) => Number(seq) > Number(afterSeq));
+          return HttpResponse.json({ messages, hasMore: false });
+        }),
+      );
+
+      // The catch-up asks for what came after 600; its answer is late.
+      let catchingUp: Promise<void> | undefined;
+      act(() => {
+        catchingUp = catchUpChannelMessages(queryClient, channel.id);
+      });
+      // A live message overtakes it while the reader is at the end, then the reader scrolls up.
+      act(() => {
+        applyMessageNewEvent(queryClient, channel.id, { message: live }, CURRENT_USER_ID);
+      });
+      expect(await within(feed).findByText('history 602')).toBeInTheDocument();
+      await enterHistoryView(channel.id, feed, queryClient);
+
+      await act(async () => {
+        releaseAnswer(undefined);
+        await catchingUp;
+      });
+
+      // 601 never reached the live view; 602 did.
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+      act(() => {
+        applyMessageNewEvent(queryClient, channel.id, { message: missed }, CURRENT_USER_ID);
+      });
+      expect(screen.getByRole('button', { name: '1 new message' })).toBeVisible();
+    } finally {
+      restore();
+    }
+  }, 20_000);
 
   it('hides the new messages button once the reader scrolls to the end', async () => {
     const channel = await postChannel({ name: 'scroll-down' });

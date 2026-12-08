@@ -359,7 +359,9 @@ export function ChannelMessages({
   // describes the position the user chose, not the one a new message pushed the content to.
   const atBottomRef = useRef(true);
   const seenSendCountRef = useRef(sendCount);
-  const seenLiveSeqsRef = useRef<{ through: bigint; ahead: Set<bigint> } | undefined>(undefined);
+  const seenLiveSeqsRef = useRef<
+    { through: bigint; ahead: Set<bigint>; oldest: bigint | undefined } | undefined
+  >(undefined);
   const unseenStore = getNewMessagesStore(queryClient, channelId);
   const unseenCount = useStore(unseenStore, (state) => state.count);
   // A feed shorter than its viewport never scrolls, so scrolling up cannot ask for history: it
@@ -431,7 +433,11 @@ export function ChannelMessages({
   useEffect(() => {
     atBottomRef.current = true;
     seenLiveSeqsRef.current = undefined;
-    unseenStore.setState({ latestSeq: undefined, isReadingHistory: false });
+    unseenStore.setState({
+      seenThrough: undefined,
+      seenAhead: unseenStore.getInitialState().seenAhead,
+      isReadingHistory: false,
+    });
   }, [hasFeedError, messages.isPending, unseenStore]);
 
   useEffect(() => {
@@ -442,27 +448,37 @@ export function ChannelMessages({
 
     const newest = confirmed.at(-1);
     const newestSeq = newest ? BigInt(newest.seq) : 0n;
-    const previousSeq = unseenStore.getState().latestSeq;
-    if (previousSeq === undefined || newestSeq > previousSeq) {
-      unseenStore.setState({ latestSeq: newestSeq });
-    }
+    const oldest = confirmed[0];
+    const oldestSeq = oldest ? BigInt(oldest.seq) : undefined;
 
     const seen = seenLiveSeqsRef.current;
     if (!seen) {
       // Rows on the initial page are already known when the reader opens the feed.
-      seenLiveSeqsRef.current = { through: newestSeq, ahead: new Set() };
+      seenLiveSeqsRef.current = { through: newestSeq, ahead: new Set(), oldest: oldestSeq };
+      unseenStore.setState({ seenThrough: newestSeq, seenAhead: new Set() });
       return cancelOwnFollow;
     }
 
     // Keep the sequences above a gap until it fills. A later refetch can then count the
-    // missing row even when the newest sequence did not change.
+    // missing row even when the newest sequence did not change. A row older than every row
+    // loaded before is history read by scrolling up, not an arrival.
     const arrivals = confirmed.filter((message) => {
       const seq = BigInt(message.seq);
       if (seq <= seen.through || seen.ahead.has(seq)) return false;
+      if (seen.oldest !== undefined && seq < seen.oldest) return false;
       seen.ahead.add(seq);
       return true;
     });
+    seen.oldest = oldestSeq;
+    // A refresh replaced the live window with a newer one (100..149 after 1..20): the rows in
+    // between come back only as history, so the gap below the window no longer holds the
+    // boundary back.
+    if (oldestSeq !== undefined && oldestSeq > seen.through + 1n) {
+      seen.through = oldestSeq - 1n;
+      for (const seq of seen.ahead) if (seq <= seen.through) seen.ahead.delete(seq);
+    }
     while (seen.ahead.delete(seen.through + 1n)) seen.through += 1n;
+    unseenStore.setState({ seenThrough: seen.through, seenAhead: new Set(seen.ahead) });
     if (arrivals.length === 0 || justSent) return cancelOwnFollow;
 
     if (atBottomRef.current || arrivals.some((message) => message.authorId === currentUserId)) {

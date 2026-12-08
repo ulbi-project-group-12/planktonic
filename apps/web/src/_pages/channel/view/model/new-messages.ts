@@ -4,7 +4,12 @@ import { createStore, type StoreApi } from 'zustand';
 
 interface NewMessagesState {
   count: number;
-  latestSeq: bigint | undefined;
+  /**
+   * What the live view has loaded: every seq up to `seenThrough`, plus `seenAhead` above a gap.
+   * A message outside it never reached the live view, so the history view counts it as new.
+   */
+  seenThrough: bigint | undefined;
+  seenAhead: ReadonlySet<bigint>;
   isReadingHistory: boolean;
   historyIds: ReadonlySet<string>;
   addHistoryMessages: (messages: readonly MessageResponse[]) => void;
@@ -12,6 +17,16 @@ interface NewMessagesState {
 }
 
 const NO_HISTORY_IDS: ReadonlySet<string> = new Set();
+const NO_SEEN_AHEAD: ReadonlySet<bigint> = new Set();
+
+/** Whether the message never reached the live view (see `seenThrough`). */
+export function isUnseenMessage(
+  state: Pick<NewMessagesState, 'seenThrough' | 'seenAhead'>,
+  message: MessageResponse,
+): boolean {
+  const seq = BigInt(message.seq);
+  return state.seenThrough !== undefined && seq > state.seenThrough && !state.seenAhead.has(seq);
+}
 const stores = new WeakMap<QueryClient, Map<string, StoreApi<NewMessagesState>>>();
 
 export function getNewMessagesStore(queryClient: QueryClient, channelId: string) {
@@ -24,16 +39,16 @@ export function getNewMessagesStore(queryClient: QueryClient, channelId: string)
   if (!store) {
     store = createStore<NewMessagesState>()((set) => ({
       count: 0,
-      latestSeq: undefined,
+      seenThrough: undefined,
+      seenAhead: NO_SEEN_AHEAD,
       isReadingHistory: false,
       historyIds: NO_HISTORY_IDS,
       addHistoryMessages: (messages) => {
         set((state) => {
-          const { latestSeq } = state;
-          if (latestSeq === undefined) return state;
+          if (state.seenThrough === undefined) return state;
           const historyIds = new Set(state.historyIds);
           for (const message of messages) {
-            if (BigInt(message.seq) > latestSeq) historyIds.add(message.id);
+            if (isUnseenMessage(state, message)) historyIds.add(message.id);
           }
           const added = historyIds.size - state.historyIds.size;
           return added > 0 ? { count: state.count + added, historyIds } : state;

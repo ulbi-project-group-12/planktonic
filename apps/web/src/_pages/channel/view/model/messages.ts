@@ -45,7 +45,7 @@ import {
   hasPendingChannelSend,
   removePendingChannelSend,
 } from './composer-drafts';
-import { getNewMessagesStore } from './new-messages';
+import { getNewMessagesStore, isUnseenMessage } from './new-messages';
 import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
 
 /** Number of messages requested for one page. */
@@ -404,11 +404,13 @@ async function catchUpHistoryCount(
   signal?: AbortSignal,
 ): Promise<void> {
   const store = getNewMessagesStore(queryClient, channelId);
-  const { latestSeq } = store.getState();
-  if (latestSeq === undefined) return;
+  // From the end of what the live view holds without a gap: a message the catch-up found below a
+  // newer live one (cache 1..20, live 22, missed 21) is still counted.
+  const { seenThrough } = store.getState();
+  if (seenThrough === undefined) return;
 
   const queryKey = messagesQueryKey(channelId);
-  let afterSeq = latestSeq.toString();
+  let afterSeq = seenThrough.toString();
   for (;;) {
     const page = await messagesList(
       channelId,
@@ -417,7 +419,7 @@ async function catchUpHistoryCount(
     );
     if (
       signal?.aborted ||
-      store.getState().latestSeq !== latestSeq ||
+      store.getState().seenThrough !== seenThrough ||
       !isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))
     ) {
       return;
@@ -655,8 +657,8 @@ export function applyMessageNewEvent(
     isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(channelId)))
   ) {
     const store = getNewMessagesStore(queryClient, channelId);
-    const { latestSeq, addHistoryMessages } = store.getState();
-    if (latestSeq !== undefined && BigInt(message.seq) > latestSeq) {
+    const { addHistoryMessages } = store.getState();
+    if (isUnseenMessage(store.getState(), message)) {
       if (message.authorId === currentUserId) {
         store.getState().clear();
         returnToLatestMessages(queryClient, channelId);
