@@ -90,6 +90,11 @@ export {
   type TaskStatus,
   TaskStatusSchema,
   TaskTitleSchema,
+  type TaskVersionConflictResponse,
+  TaskVersionConflictResponseSchema,
+  UPDATE_TASK_FIELDS,
+  type UpdateTaskRequest,
+  UpdateTaskRequestSchema,
 } from './task.js';
 export {
   type CreateWorkspaceRequest,

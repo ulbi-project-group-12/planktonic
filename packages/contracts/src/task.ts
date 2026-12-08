@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HttpErrorResponse } from './errors.js';
 import { ProjectKeyParamsSchema } from './project.js';
 
 export const TASK_TITLE_MAX_LENGTH = 80;
@@ -39,6 +40,28 @@ export const CreateTaskRequestSchema = z.object({
 });
 
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
+
+/** The fields `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` may change. */
+export const UPDATE_TASK_FIELDS = ['title', 'description'] as const;
+
+/**
+ * Body of `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` (UL-461). `version` is the
+ * optimistic-locking token: it must equal the version the client read, or the answer is a 409
+ * carrying the current task. At least one editable field must be present — an empty patch is a
+ * client bug, not a no-op.
+ */
+export const UpdateTaskRequestSchema = z
+  .strictObject({
+    version: z.number().int().min(1).max(2_147_483_647),
+    title: TaskTitleSchema.optional(),
+    description: TaskDescriptionSchema.optional(),
+  })
+  .refine((body) => UPDATE_TASK_FIELDS.some((field) => body[field] !== undefined), {
+    error: 'At least one field must be provided',
+    params: { code: 'validation.empty_update' },
+  });
+
+export type UpdateTaskRequest = z.infer<typeof UpdateTaskRequestSchema>;
 
 /** Display status of a task in this first slice: the category of its board column. */
 export const TaskStatusSchema = z.enum(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE']);
@@ -95,6 +118,19 @@ export type TaskResponse = z.infer<typeof TaskResponseSchema>;
 export const ListTasksResponseSchema = z.array(TaskResponseSchema);
 
 export type ListTasksResponse = z.infer<typeof ListTasksResponseSchema>;
+
+/**
+ * `409` of the task PATCH when the client's `version` is stale: the error envelope plus the
+ * canonical current task, so the client can show what the edit would have overwritten without a
+ * second request (UL-461).
+ */
+export const TaskVersionConflictResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(409),
+  code: z.literal('task.version_conflict'),
+  task: TaskResponseSchema,
+});
+
+export type TaskVersionConflictResponse = z.infer<typeof TaskVersionConflictResponseSchema>;
 
 /**
  * Path params of `GET /workspaces/:slug/projects/:key/tasks/:taskKey` (UL-276). The task key

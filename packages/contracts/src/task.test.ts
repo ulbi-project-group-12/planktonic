@@ -7,7 +7,10 @@ import {
   TASK_TITLE_MAX_LENGTH,
   TaskKeyParamsSchema,
   TaskResponseSchema,
+  TaskVersionConflictResponseSchema,
+  UpdateTaskRequestSchema,
 } from './task.js';
+import { toValidationIssue } from './validation-issue.js';
 
 const task = {
   id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
@@ -114,5 +117,52 @@ describe('task contracts', () => {
         false,
       );
     }
+  });
+
+  it('accepts a patch with version and normalizes editable fields', () => {
+    expect(
+      UpdateTaskRequestSchema.parse({
+        version: 2,
+        title: '  Rename task  ',
+        description: '  New details  ',
+      }),
+    ).toEqual({ version: 2, title: 'Rename task', description: 'New details' });
+    expect(UpdateTaskRequestSchema.parse({ version: 2, description: '' })).toEqual({
+      version: 2,
+      description: '',
+    });
+  });
+
+  it('requires at least one editable field besides version', () => {
+    const result = UpdateTaskRequestSchema.safeParse({ version: 2 }, { reportInput: true });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.map((issue) => toValidationIssue(issue))).toEqual([
+        expect.objectContaining({ code: 'validation.empty_update' }),
+      ]);
+    }
+  });
+
+  it('rejects an unknown field or an out-of-range version', () => {
+    expect(
+      UpdateTaskRequestSchema.safeParse({ version: 1, title: 'x', assignee: 'u' }).success,
+    ).toBe(false);
+    for (const version of [undefined, 0, 1.5, 2_147_483_648]) {
+      expect(UpdateTaskRequestSchema.safeParse({ version, title: 'x' }).success).toBe(false);
+    }
+  });
+
+  it('describes a 409 carrying the current task', () => {
+    const conflict = {
+      statusCode: 409,
+      code: 'task.version_conflict',
+      message: 'The task has been changed by someone else',
+      error: 'Conflict',
+      task,
+    };
+    expect(TaskVersionConflictResponseSchema.parse(conflict)).toEqual(conflict);
+    expect(
+      TaskVersionConflictResponseSchema.safeParse({ ...conflict, task: undefined }).success,
+    ).toBe(false);
   });
 });
