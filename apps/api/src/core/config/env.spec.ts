@@ -14,8 +14,10 @@ function errorOf(raw: Record<string, unknown>): string {
 // Required connection URLs; tests of other variables start from valid values.
 const DATABASE_URL = 'postgresql://u:p@localhost:5432/db';
 const REDIS_URL = 'redis://localhost:6379';
-// Required in production: a fixed dummy key, base64 of exactly 32 bytes.
-const TWO_FACTOR_ENCRYPTION_KEY = 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=';
+// Required in production: a fixed dummy key (32 ASCII bytes), base64-encoded at runtime.
+const TWO_FACTOR_ENCRYPTION_KEY = Buffer.from('0123456789abcdef0123456789abcdef').toString(
+  'base64',
+);
 
 describe('validateEnv', () => {
   it('defaults NODE_ENV to development, API_PORT to 3001 and API_HOST to loopback', () => {

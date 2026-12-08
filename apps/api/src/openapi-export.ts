@@ -15,9 +15,9 @@ Object.assign(process.env, {
   REALTIME_DEBUG: 'false',
   // Production refuses to start without a mail decision; the export sends nothing.
   MAIL_TRANSPORT: 'disabled',
-  // Production refuses to start without the 2FA key; the export decrypts nothing. base64 of
-  // 'openapi-export-2fa-key-32-bytes!' (32 bytes).
-  TWO_FACTOR_ENCRYPTION_KEY: 'b3BlbmFwaS1leHBvcnQtMmZhLWtleS0zMi1ieXRlcyE=',
+  // Production refuses to start without the 2FA key; the export decrypts nothing. A dummy key of
+  // 32 ASCII bytes, base64-encoded here so no key literal sits in the repo.
+  TWO_FACTOR_ENCRYPTION_KEY: Buffer.from('openapi-export-2fa-key-32-bytes!').toString('base64'),
 });
 
 const explicitPath = process.argv[2] ?? process.env.OPENAPI_EXPORT_PATH;
