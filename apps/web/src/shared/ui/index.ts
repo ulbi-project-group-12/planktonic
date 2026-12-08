@@ -19,6 +19,7 @@ export {
   type Presence,
 } from './avatar';
 export { Badge, badgeVariants, type BadgeProps, type BadgeVariant } from './badge';
+export { BrandMark } from './brand-mark';
 export { Button, buttonVariants } from './button';
 export { Checkbox, type CheckboxProps } from './checkbox';
 export {

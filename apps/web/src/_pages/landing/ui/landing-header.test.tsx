@@ -1,3 +1,4 @@
+import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
@@ -35,5 +36,15 @@ describe('LandingHeader language switch', () => {
 
     expect(returnToOf('Русский')).toBe('/?utm_source=example&utm_medium=mail');
     expect(returnToOf('English')).toBe('/?utm_source=example&utm_medium=mail');
+  });
+});
+
+describe('LandingHeader logo', () => {
+  it('shows the brand mark in a home link named after the product', () => {
+    renderWithIntl(<LandingHeader />);
+
+    const home = screen.getByRole('link', { name: PRODUCT_DISPLAY_NAME });
+    expect(home).toHaveAttribute('href', '/');
+    expect(home.querySelector('[data-slot="brand-mark"]')).toHaveAttribute('aria-hidden', 'true');
   });
 });

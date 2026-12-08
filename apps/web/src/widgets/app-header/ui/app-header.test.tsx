@@ -31,7 +31,9 @@ describe('AppHeader', () => {
 
   it('shows the product logo and name', () => {
     renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
-    expect(screen.getByText(PRODUCT_DISPLAY_NAME)).toBeInTheDocument();
+    // The mark is decorative: the name stays the link's accessible name.
+    const home = screen.getByRole('link', { name: PRODUCT_DISPLAY_NAME });
+    expect(home.querySelector('[data-slot="brand-mark"]')).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('shows a skeleton while the user is loading', () => {
