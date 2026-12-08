@@ -21,7 +21,8 @@ describe('LandingPage in English (the default)', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'How it works' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Features' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'GitHub integration' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Available now' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Coming soon' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Sign up' }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'Log in' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/register');
@@ -63,8 +64,56 @@ describe('LandingPage in Russian', () => {
 
     expect(screen.getByRole('heading', { name: /Как это работает/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Возможности/ })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Каналы и ветки/ })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Интеграция с GitHub/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Уже работает' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Скоро' })).toBeInTheDocument();
+  });
+
+  it('lists only live features under «Уже работает»', () => {
+    renderWithIntl(<LandingPage />, { locale: 'ru' });
+
+    const live = screen.getByRole('list', { name: 'Уже работает' });
+    for (const title of ['Каналы', 'Личные сообщения', 'Вход и защита']) {
+      expect(within(live).getByRole('heading', { name: title })).toBeInTheDocument();
+    }
+    expect(within(live).queryByText('Скоро')).not.toBeInTheDocument();
+    expect(live).not.toHaveTextContent(/GitHub-интеграц|Канбан|Задачи из сообщений|ИИ/);
+  });
+
+  it('marks every unbuilt feature as «Скоро»', () => {
+    renderWithIntl(<LandingPage />, { locale: 'ru' });
+
+    const soon = screen.getByRole('list', { name: 'Скоро' });
+    const cards = within(soon).getAllByRole('listitem');
+    expect(cards.map((card) => within(card).getByRole('heading').textContent)).toEqual([
+      'Ветки обсуждений',
+      'Задачи из сообщений',
+      'Канбан проекта',
+      'Интеграция с GitHub',
+      'Асинхронные стендапы',
+      'ИИ-помощник',
+    ]);
+    for (const card of cards) {
+      expect(within(card).getByText('Скоро')).toBeInTheDocument();
+    }
+  });
+
+  it('keeps the hero lead and the steps free of unbuilt features', () => {
+    const { container } = renderWithIntl(<LandingPage />, { locale: 'ru' });
+
+    // The lead may name the roadmap only after «Скоро».
+    const lead = container.querySelector('h1 + p')?.textContent ?? '';
+    const [now] = lead.split('Скоро');
+    expect(now).not.toMatch(/задач|канбан|GitHub|ветк/i);
+
+    const steps = within(screen.getByRole('list', { name: 'Как это работает' })).getAllByRole(
+      'listitem',
+    );
+    expect(steps.map((step) => within(step).getByRole('heading').textContent)).toEqual([
+      'Создайте пространство',
+      'Пригласите команду',
+      'Обсуждайте в каналах',
+      'Пишите лично',
+    ]);
   });
 
   it('offers the login and registration entry points', () => {
