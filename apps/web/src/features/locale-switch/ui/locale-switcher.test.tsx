@@ -22,6 +22,11 @@ vi.mock('next/navigation', () => ({
 describe('LocaleSwitcher', () => {
   beforeEach(() => {
     search = '';
+    refresh.mockReset();
+    sessionStore.setState({ accessToken: undefined, restoreStatus: 'idle' });
+    for (const name of ['locale', 'profile_locale']) {
+      document.cookie = `${name}=; Path=/; Max-Age=0`;
+    }
   });
 
   it('is a labelled group of plain links back to the current page', () => {
@@ -48,6 +53,23 @@ describe('LocaleSwitcher', () => {
     expect(params.get('returnTo')).toBe(
       '/workspaces/acme?next=%2Fworkspaces%2Facme%3Ftab%3Dmembers&invite=abc',
     );
+  });
+
+  it('switches a guest language in place, without a navigation that would drop page state', async () => {
+    document.cookie = 'profile_locale=en; Path=/';
+    const user = userEvent.setup();
+    renderWithIntl(<LocaleSwitcher />);
+
+    await user.click(screen.getByRole('link', { name: 'Русский' }));
+
+    const cookies: Record<string, string> = {};
+    for (const cookie of document.cookie.split('; ').filter(Boolean)) {
+      const [name, ...value] = cookie.split('=');
+      if (name) cookies[name] = value.join('=');
+    }
+    expect(cookies.locale).toBe('ru');
+    expect(cookies.profile_locale).toBeUndefined();
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the query already in the server HTML, before hydration and without JS', () => {

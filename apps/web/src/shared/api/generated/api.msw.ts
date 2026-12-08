@@ -379,6 +379,10 @@ export const getAuthLoginResponseMock = (
   overrideResponse: Partial<Extract<AuthLogin200, object>> = {},
 ): AuthLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -386,6 +390,10 @@ export const getAuthLoginResponseMock200 = (
   overrideResponse: Partial<Extract<AuthLogin200, object>> = {},
 ): AuthLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -663,10 +671,6 @@ export const getAuthVerifyEmailLinkResponseMock401 = (
   message: faker.helpers.arrayElement(['Two-factor authentication required'] as const),
   error: faker.helpers.arrayElement(['Unauthorized'] as const),
   twoFactorTicket: faker.string.alpha({ length: { min: 32, max: 32 } }),
-  next: faker.helpers.arrayElement([
-    faker.string.alpha({ length: { min: 10, max: 20 } }),
-    undefined,
-  ]),
   ...overrideResponse,
 });
 
@@ -1322,6 +1326,10 @@ export const getAuthTwoFactorLoginResponseMock = (
   overrideResponse: Partial<Extract<AuthTwoFactorLogin200, object>> = {},
 ): AuthTwoFactorLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -1329,6 +1337,10 @@ export const getAuthTwoFactorLoginResponseMock200 = (
   overrideResponse: Partial<Extract<AuthTwoFactorLogin200, object>> = {},
 ): AuthTwoFactorLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 

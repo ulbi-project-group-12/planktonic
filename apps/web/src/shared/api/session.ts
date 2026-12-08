@@ -242,9 +242,18 @@ export async function signIn(credentials: LoginRequest): Promise<PasswordSignInR
   }
 }
 
+export type TwoFactorSignInCompletion = { accepted: true; next?: string } | { accepted: false };
+
 /** Completes the shared second step of sign-in and starts the session like any other sign-in. */
-export async function completeTwoFactorSignIn(ticket: string, code: string): Promise<void> {
-  await startSession(() => authTwoFactorLogin({ ticket, code }));
+export async function completeTwoFactorSignIn(
+  ticket: string,
+  code: string,
+): Promise<TwoFactorSignInCompletion> {
+  const result = await startSession(() => authTwoFactorLogin({ ticket, code }));
+  if (!result.accepted) return { accepted: false };
+  const parsed = LoginResponseSchema.safeParse(result.body);
+  const next = parsed.success ? parsed.data.next : undefined;
+  return next ? { accepted: true, next } : { accepted: true };
 }
 
 /**
@@ -268,7 +277,6 @@ export async function signInWithEmailLink(proof: EmailLinkVerifyRequest): Promis
           accepted: true,
           kind: 'two_factor_required',
           ticket: challenge.data.twoFactorTicket,
-          ...(challenge.data.next ? { next: challenge.data.next } : {}),
         };
       }
     }
@@ -282,7 +290,7 @@ export async function signInWithEmailLink(proof: EmailLinkVerifyRequest): Promis
  */
 export type EmailLinkSignIn =
   | { accepted: true; kind?: undefined; next?: string }
-  | { accepted: true; kind: 'two_factor_required'; ticket: string; next?: string }
+  | { accepted: true; kind: 'two_factor_required'; ticket: string }
   | { accepted: false };
 
 /**
@@ -290,7 +298,9 @@ export type EmailLinkSignIn =
  * return address the api kept with the flow's state (`/invite/…`), unchecked: callers pass it
  * through `routes.afterLogin`.
  */
-export async function signInWithGithub(ticket: GithubCompleteRequest): Promise<EmailLinkSignIn> {
+export async function signInWithGithub(
+  ticket: GithubCompleteRequest,
+): Promise<{ accepted: true; next?: string } | { accepted: false }> {
   const result = await startSession(() => authGithubComplete(ticket));
   if (!result.accepted) return { accepted: false };
   const parsed = GithubCompleteResponseSchema.safeParse(result.body);

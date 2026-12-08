@@ -15,6 +15,7 @@ export interface LoginChallengeInsert {
   tokenHash: string;
   kind: LoginChallengeKind;
   passwordHash: string | null;
+  nextPath: string | null;
   expiresAt: Date;
 }
 
@@ -36,6 +37,7 @@ function prepared(
       tokenHash: createHash('sha256').update(ticket).digest('hex'),
       kind,
       passwordHash,
+      nextPath: null,
       expiresAt: new Date(Date.now() + LOGIN_CHALLENGE_TTL_MS),
     },
   };

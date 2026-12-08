@@ -16,5 +16,4 @@ export type AuthVerifyEmailLink401 = {
   error: AuthVerifyEmailLink401Error;
   /** @minLength 32 */
   twoFactorTicket: string;
-  next?: string;
 };

@@ -2093,7 +2093,7 @@ export const getAuthTwoFactorLoginUrl = () => {
 };
 
 /**
- * @summary Complete a password sign-in with a second factor
+ * @summary Complete sign-in with a second factor
  */
 export const authTwoFactorLogin = async (
   authTwoFactorLoginBody: AuthTwoFactorLoginBody,
@@ -2173,7 +2173,7 @@ export type AuthTwoFactorLoginMutationError = ErrorType<
 >;
 export type AuthTwoFactorLoginMutationVariables = { data: AuthTwoFactorLoginBody };
 
-/** @summary Complete a password sign-in with a second factor */
+/** @summary Complete sign-in with a second factor */
 export const useAuthTwoFactorLogin = <
   TError = ErrorType<AuthTwoFactorLogin400 | AuthTwoFactorLogin401 | AuthTwoFactorLogin429>,
   TContext = unknown,

@@ -11,7 +11,7 @@ const MIN_NOTICE_MS = 20_000;
 
 interface TwoFactorSignInFormProps {
   ticket: string;
-  onSignedIn: () => Promise<void> | void;
+  onSignedIn: (result: { next?: string }) => Promise<void> | void;
   onBack?: () => void;
   backLabel?: string;
 }
@@ -67,8 +67,9 @@ export function TwoFactorSignInForm({
     setBusy(true);
     const editsAtSubmit = editsRef.current;
     try {
-      await completeTwoFactor.mutateAsync({ code: code.trim() });
-      await onSignedIn();
+      const result = await completeTwoFactor.mutateAsync({ code: code.trim() });
+      if (!result.accepted) return;
+      await onSignedIn(result);
     } catch (error) {
       if (hasApiStatus(error, 401)) {
         if (editsRef.current === editsAtSubmit)

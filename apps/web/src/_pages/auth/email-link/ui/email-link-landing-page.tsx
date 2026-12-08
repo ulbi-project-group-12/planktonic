@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Link2Off } from 'lucide-react';
+import { Link2, Link2Off } from 'lucide-react';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
@@ -32,7 +32,7 @@ export function EmailLinkLandingPage() {
   const signIn = useEmailLinkSignIn();
   const [link, setLink] = useState<LinkState>({ status: 'reading' });
   const [failure, setFailure] = useState<EmailLinkFailure>();
-  const [twoFactor, setTwoFactor] = useState<{ ticket: string; next?: string }>();
+  const [twoFactor, setTwoFactor] = useState<{ ticket: string }>();
   const readRef = useRef(false);
   // Set once the session is accepted: the page is leaving.
   const [signedIn, setSignedIn] = useState(false);
@@ -111,7 +111,7 @@ export function EmailLinkLandingPage() {
       // A sign-out in another tab won the race: this tab has no session, so nothing to go to.
       if (!result.accepted || !isActive()) return;
       if (result.kind === 'two_factor_required') {
-        setTwoFactor({ ticket: result.ticket, ...(result.next ? { next: result.next } : {}) });
+        setTwoFactor({ ticket: result.ticket });
         return;
       }
       await finishSignIn(result.next);
@@ -122,10 +122,13 @@ export function EmailLinkLandingPage() {
 
   if (twoFactor) {
     return (
-      <EmailLinkCard title={t('emailLink.landing.title', { product: PRODUCT_DISPLAY_NAME })}>
+      <EmailLinkCard
+        title={t('login.twoFactor.title')}
+        subtitle={t('login.twoFactor.linkSubtitle')}
+      >
         <TwoFactorSignInForm
           ticket={twoFactor.ticket}
-          onSignedIn={() => finishSignIn(twoFactor.next)}
+          onSignedIn={(result) => finishSignIn(result.next)}
         />
       </EmailLinkCard>
     );
@@ -136,6 +139,7 @@ export function EmailLinkLandingPage() {
       title={t('emailLink.landing.title', { product: PRODUCT_DISPLAY_NAME })}
       subtitle={t('emailLink.landing.subtitle')}
     >
+      <Link2 className="mx-auto size-10 text-brand-primary dark:text-brand-text" aria-hidden />
       {failure?.kind === 'rateLimited' ? (
         <Alert
           palette="warning"

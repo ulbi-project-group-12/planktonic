@@ -181,7 +181,10 @@ export class EmailLinkRepository {
         { nextPath: string | null }[]
       >`${SPEND} WHERE id = ${link.id}::uuid ${STILL_LIVE}`;
       if (!spent) return { outcome: 'none' };
-      const access = await completeSignIn(tx, options.session, options.locale, options.challenge);
+      const access = await completeSignIn(tx, options.session, options.locale, {
+        ...options.challenge,
+        nextPath: spent.nextPath,
+      });
       return { outcome: 'used', linkId: link.id, nextPath: spent.nextPath, access };
     });
   }
@@ -206,7 +209,10 @@ export class EmailLinkRepository {
         { nextPath: string | null }[]
       >`${SPEND} WHERE id = ${id}::uuid ${STILL_LIVE}`;
       if (!spent) return null;
-      const access = await completeSignIn(tx, session, locale, challenge);
+      const access = await completeSignIn(tx, session, locale, {
+        ...challenge,
+        nextPath: spent.nextPath,
+      });
       return { nextPath: spent.nextPath, access };
     });
   }

@@ -70,14 +70,16 @@ describe('EmailLinkLandingPage', () => {
             message: 'Two-factor authentication required',
             error: 'Unauthorized',
             twoFactorTicket: 'email-link-two-factor-ticket-with-enough-length',
-            next: '/invite/secret-token',
           },
           { status: 401 },
         ),
       ),
       http.post('*/api/auth/login/two-factor', async ({ request }) => {
         completed = await request.json();
-        return HttpResponse.json({ accessToken: 'link-access-token' });
+        return HttpResponse.json({
+          accessToken: 'link-access-token',
+          next: '/invite/secret-token',
+        });
       }),
     );
     openLink(`#${TOKEN}`);
@@ -86,6 +88,10 @@ describe('EmailLinkLandingPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Sign in' }));
 
     const factor = await screen.findByLabelText('Authentication code');
+    expect(screen.getByRole('heading', { name: 'One more step' })).toBeVisible();
+    expect(
+      screen.getByText(/The sign-in link was accepted\. Now enter the authenticator code/),
+    ).toBeVisible();
     expect(sessionStore.getState().accessToken).toBeUndefined();
     await user.type(factor, '123456');
     await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));

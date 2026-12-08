@@ -19,6 +19,7 @@ export interface TwoFactorChallenge {
   userId: string;
   kind: TwoFactorLoginChallengeKind;
   passwordHash: string | null;
+  nextPath: string | null;
   expiresAt: Date;
   consumedAt: Date | null;
   user: { email: string; deactivatedAt: Date | null };
@@ -218,6 +219,7 @@ export class TwoFactorRepository {
         userId: true,
         kind: true,
         passwordHash: true,
+        nextPath: true,
         expiresAt: true,
         consumedAt: true,
         user: { select: { email: true, deactivatedAt: true } },

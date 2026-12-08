@@ -22,6 +22,7 @@ model TwoFactorLoginChallenge {
   tokenHash    String                       @unique @map("token_hash")
   kind         TwoFactorLoginChallengeKind
   passwordHash String?                      @map("password_hash")
+  nextPath     String?                      @map("next_path")
   createdAt    DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
   expiresAt    DateTime                     @map("expires_at") @db.Timestamptz(3)
   consumedAt   DateTime?                    @map("consumed_at") @db.Timestamptz(3)

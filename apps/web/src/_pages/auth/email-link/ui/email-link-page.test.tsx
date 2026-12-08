@@ -110,14 +110,16 @@ describe('EmailLinkPage', () => {
             message: 'Two-factor authentication required',
             error: 'Unauthorized',
             twoFactorTicket: 'test-two-factor-ticket-with-enough-length',
-            next: '/invite/secret-token',
           },
           { status: 401 },
         ),
       ),
       http.post('*/api/auth/login/two-factor', async ({ request }) => {
         completed = await request.json();
-        return HttpResponse.json({ accessToken: 'two-factor-access-token' });
+        return HttpResponse.json({
+          accessToken: 'two-factor-access-token',
+          next: '/invite/secret-token',
+        });
       }),
     );
     const user = await requestLetter('en', '/invite/secret-token');
@@ -125,6 +127,11 @@ describe('EmailLinkPage', () => {
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
     const factor = await screen.findByLabelText('Authentication code');
+    expect(screen.getByRole('heading', { name: 'One more step' })).toBeVisible();
+    expect(
+      screen.getByText(/The code from the email was accepted\. Now enter the authenticator code/),
+    ).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Check your email' })).toBeNull();
     expect(sessionStore.getState().accessToken).toBeUndefined();
     await user.type(factor, '123456');
     await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));

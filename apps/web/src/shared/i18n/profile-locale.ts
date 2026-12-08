@@ -29,6 +29,15 @@ export function rememberProfileLocale(locale: Locale): boolean {
   return true;
 }
 
+/**
+ * A guest's explicit language choice. The profile mirror is dropped as in `/set-locale`:
+ * otherwise a previously mirrored account language would outrank the choice just made here.
+ */
+export function rememberVisitorLocale(locale: Locale): void {
+  writeCookie(LOCALE_COOKIE, locale, LOCALE_COOKIE_MAX_AGE);
+  if (readCookie(PROFILE_LOCALE_COOKIE) !== undefined) writeCookie(PROFILE_LOCALE_COOKIE, '', 0);
+}
+
 /** Sign-out, or an account without a saved language: the visitor's own choice applies again. */
 export function forgetProfileLocale(): void {
   if (readCookie(PROFILE_LOCALE_COOKIE) !== undefined) writeCookie(PROFILE_LOCALE_COOKIE, '', 0);

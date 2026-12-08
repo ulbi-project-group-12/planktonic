@@ -83,7 +83,6 @@ export const LoginTwoFactorRequiredResponseSchema = z.object({
   message: z.literal('Two-factor authentication required'),
   error: z.literal('Unauthorized'),
   twoFactorTicket: z.string().min(32),
-  next: z.string().optional(),
 });
 
 export type LoginTwoFactorRequiredResponse = z.infer<typeof LoginTwoFactorRequiredResponseSchema>;

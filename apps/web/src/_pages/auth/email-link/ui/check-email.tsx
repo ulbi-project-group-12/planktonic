@@ -16,12 +16,25 @@ import { classifyFailure, type EmailLinkFailure, retryText } from '../model/erro
 /** A new letter can be asked for after this pause; the server's own limit stays the real one. */
 const RESEND_PAUSE_SECONDS = 60;
 
+export interface EmailLinkTwoFactorChallenge {
+  ticket: string;
+  next?: string;
+}
+
 /** "Check your email": the code field, a new letter after a pause, or another address. */
 export function CheckEmail({
   email,
   next,
+  twoFactor,
+  onTwoFactor,
   onChangeEmail,
-}: Readonly<{ email: string; next?: string; onChangeEmail: () => void }>) {
+}: Readonly<{
+  email: string;
+  next?: string;
+  twoFactor?: EmailLinkTwoFactorChallenge;
+  onTwoFactor: (challenge: EmailLinkTwoFactorChallenge) => void;
+  onChangeEmail: () => void;
+}>) {
   const t = useTranslations('auth');
   const tCommon = useTranslations('common');
   const apiErrorText = useApiErrorText();
@@ -32,7 +45,6 @@ export function CheckEmail({
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string>();
   const [failure, setFailure] = useState<EmailLinkFailure>();
-  const [twoFactor, setTwoFactor] = useState<{ ticket: string; next?: string }>();
   const [resent, setResent] = useState(false);
   const [pause, setPause] = useState(RESEND_PAUSE_SECONDS);
   // Set once the session is accepted: the page is leaving, and the code is spent.
@@ -75,10 +87,9 @@ export function CheckEmail({
       // A sign-out in another tab won the race: this tab has no session, so nothing to go to.
       if (!result.accepted) return;
       if (result.kind === 'two_factor_required') {
-        const challengeNext = result.next ?? next;
-        setTwoFactor({
+        onTwoFactor({
           ticket: result.ticket,
-          ...(challengeNext ? { next: challengeNext } : {}),
+          ...(next ? { next } : {}),
         });
         return;
       }
@@ -144,7 +155,7 @@ export function CheckEmail({
     return (
       <TwoFactorSignInForm
         ticket={twoFactor.ticket}
-        onSignedIn={() => finishSignIn(twoFactor.next)}
+        onSignedIn={(result) => finishSignIn(result.next ?? twoFactor.next)}
       />
     );
   }

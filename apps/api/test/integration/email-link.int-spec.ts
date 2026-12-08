@@ -223,13 +223,15 @@ it.each(['token', 'code'] as const)(
     expect(challenged.status).toBe(401);
     expect(challenged.headers.get('set-cookie')).toBeNull();
     const challenge = LoginTwoFactorRequiredResponseSchema.parse(await challenged.json());
-    expect(challenge.next).toBe(INVITE_NEXT);
+    expect(challenge).not.toHaveProperty('next');
     expect(await stand.prisma.session.count({ where: { userId } })).toBe(0);
     const row = await stand.prisma.twoFactorLoginChallenge.findFirstOrThrow({
       where: { userId },
     });
     expect(row.kind).toBe('EMAIL_LINK');
     expect(row.passwordHash).toBeNull();
+    // An invite address is a bearer secret: it stays server-side until the second factor passes.
+    expect(row.nextPath).toBe(INVITE_NEXT);
 
     const badFactor = await post('/auth/login/two-factor', {
       ticket: challenge.twoFactorTicket,
@@ -238,12 +240,13 @@ it.each(['token', 'code'] as const)(
     expect(badFactor.status).toBe(401);
     expect(await stand.prisma.session.count({ where: { userId } })).toBe(0);
 
-    await expectSession(
-      await post('/auth/login/two-factor', {
-        ticket: challenge.twoFactorTicket,
-        code: currentTotp(),
-      }),
-    );
+    const completed = await post('/auth/login/two-factor', {
+      ticket: challenge.twoFactorTicket,
+      code: currentTotp(),
+    });
+    const completedBody = LoginResponseSchema.parse(await completed.clone().json());
+    await expectSession(completed);
+    expect(completedBody.next).toBe(INVITE_NEXT);
     expect(await stand.prisma.session.count({ where: { userId } })).toBe(1);
     expect(await stand.prisma.twoFactorLoginChallenge.count({ where: { userId } })).toBe(0);
 

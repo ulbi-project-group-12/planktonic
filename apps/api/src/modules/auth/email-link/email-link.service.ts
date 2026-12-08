@@ -226,7 +226,6 @@ export class EmailLinkService {
         message: 'Two-factor authentication required',
         error: 'Unauthorized',
         twoFactorTicket: spent.twoFactorTicket,
-        ...(next ? { next } : {}),
       };
       throw new HttpException(challenge, 401);
     }

@@ -18,6 +18,7 @@ import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import type { AuthenticatedUser } from '../auth.request.js';
+import { safeNextPath } from '../email-link/next-path.js';
 import { LoginAttemptsConnection } from '../login/login-attempts.connection.js';
 import type { AttemptOutcome } from '../login/login-attempts.store.js';
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
@@ -228,7 +229,7 @@ export class TwoFactorService {
     ip: string,
     userAgent?: string,
     locale: Locale = DEFAULT_LOCALE,
-  ): Promise<IssuedSession> {
+  ): Promise<IssuedSession & { next?: string }> {
     this.sessions.secrets();
     const challenge = await this.repository.findLoginChallenge(ticket);
     if (
@@ -284,7 +285,10 @@ export class TwoFactorService {
       }
       if (!session) throw apiError(401, 'auth.two_factor_challenge_invalid');
       outcome = 'success';
-      return session;
+      // Return the destination only now, after every required factor: an invite address can be
+      // a bearer secret and must not travel in the first factor's 401 challenge.
+      const next = safeNextPath(challenge.nextPath ?? undefined);
+      return next ? { ...session, next } : session;
     } finally {
       await this.attempts.run((store) =>
         store.finish(challenge.user.email, ip, admission.id, outcome),

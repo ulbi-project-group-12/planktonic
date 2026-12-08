@@ -8,4 +8,6 @@
 export type AuthLogin200 = {
   /** @minLength 1 */
   accessToken: string;
+  /** The in-app path kept with the sign-in challenge, returned only after every required factor. */
+  next?: string;
 };
