@@ -1,9 +1,15 @@
 import type { InfiniteData } from '@tanstack/react-query';
 import { act, screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
+import { createElement } from 'react';
 import { io } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
-import { MESSAGE_NEW_EVENT, type MessageResponse } from '@app/contracts';
+import {
+  MESSAGE_DELETED_EVENT,
+  MESSAGE_NEW_EVENT,
+  MESSAGE_UPDATED_EVENT,
+  type MessageResponse,
+} from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import { ConnectionBanner, SYNCING_MIN_VISIBLE_MS } from '@/features/connection-status';
 import {
@@ -11,13 +17,21 @@ import {
   getChannelListQueryKey,
   getConnectionState,
   getSocket,
+  resetConnectionStore,
+  resetSocket,
   type MessagesList200,
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithIntl } from '@/shared/lib/testing';
-import { messagesQueryKey, subscribeToChannelMessages } from './messages';
+import { renderWithApi, renderWithIntl } from '@/shared/lib/testing';
+import { beforeEach } from 'vitest';
+import { messagesQueryKey, subscribeToChannelMessages, useChannelMessages } from './messages';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
+
+beforeEach(() => {
+  resetConnectionStore();
+  resetSocket();
+});
 
 const CHANNEL = '00000000-0000-7000-8000-000000000101';
 const AUTHOR = '00000000-0000-7000-8000-000000000102';
@@ -84,12 +98,23 @@ function fakeSocket() {
     message(message: MessageResponse) {
       base.emit(MESSAGE_NEW_EVENT, { message });
     },
+    messageUpdated(message: MessageResponse) {
+      base.emit(MESSAGE_UPDATED_EVENT, { message });
+    },
+    messageDeleted(message: MessageResponse) {
+      base.emit(MESSAGE_DELETED_EVENT, { message });
+    },
   };
   return fake;
 }
 
 function feedData(messages: MessageResponse[]): InfiniteData<MessagesList200, null> {
   return { pages: [{ messages, hasMore: false }], pageParams: [null] };
+}
+
+function MessagesProbe() {
+  useChannelMessages(CHANNEL, AUTHOR);
+  return null;
 }
 
 describe('reconnect catch-up integration (UL-186)', () => {
@@ -195,6 +220,96 @@ describe('reconnect catch-up integration (UL-186)', () => {
     expect(getConnectionState()).toBe('connected');
 
     reopened();
+    unsubscribeAccess();
+  });
+
+  it('refetches active pages after reconnect so edits and deletes without new seqs are reflected', async () => {
+    let stored: MessageResponse[] = [msg(1), msg(2)];
+    let gate: Promise<void> = Promise.resolve();
+    const holdCatchUp = () => {
+      let release!: () => void;
+      gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
+    };
+
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, async ({ request }) => {
+        const url = new URL(request.url);
+        const afterSeq = url.searchParams.get('afterSeq');
+        if (afterSeq !== null) {
+          await gate;
+          return HttpResponse.json({
+            messages: stored.filter((message) => BigInt(message.seq) > BigInt(afterSeq)),
+            hasMore: false,
+          });
+        }
+        return HttpResponse.json({ messages: stored.slice(-50), hasMore: false });
+      }),
+    );
+
+    const transport = fakeSocket();
+    vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+    const socket = getSocket();
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(messagesQueryKey(CHANNEL), feedData([...stored]));
+    const channelListKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData(channelListKey, []);
+
+    renderWithApi(createElement(MessagesProbe), { queryClient });
+    renderWithIntl(<ConnectionBanner />);
+    const unsubscribeAccess = subscribeToChannelAccess(queryClient, socket);
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+
+    act(() => {
+      transport.accept();
+    });
+    await waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+
+    act(() => {
+      transport.drop();
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Reconnecting…');
+
+    const edited = { ...msg(1), body: 'edited', version: 2, editedAt: '2026-11-18T12:00:00.000Z' };
+    const tombstone = {
+      ...msg(2),
+      body: '',
+      version: 2,
+      editedAt: null,
+      deletedAt: '2026-11-18T13:00:00.000Z',
+    };
+    stored = [edited, tombstone];
+
+    const releaseCatchUp = holdCatchUp();
+    act(() => {
+      transport.accept();
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Syncing…');
+
+    await act(async () => {
+      releaseCatchUp();
+      await gate;
+    });
+
+    await waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    await waitFor(
+      () => {
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      },
+      { timeout: SYNCING_MIN_VISIBLE_MS + 1000 },
+    );
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(messagesQueryKey(CHANNEL))
+      ?.pages[0];
+    expect(page?.messages).toEqual([edited, tombstone]);
+
+    unsubscribe();
     unsubscribeAccess();
   });
 });

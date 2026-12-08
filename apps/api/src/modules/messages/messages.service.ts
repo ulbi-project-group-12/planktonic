@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import {
   type GetMessagesQuery,
   type GetMessagesResponse,
+  MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
+  MESSAGE_UPDATED_EVENT,
   type MessageResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
@@ -178,7 +180,9 @@ export class MessagesService {
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');
     if (result === 'conflict') throw apiError(409, 'message.version_conflict');
-    return toResponse(result);
+    const message = toResponse(result);
+    await this.realtime.publishToChannel(message.channelId, MESSAGE_UPDATED_EVENT, { message });
+    return message;
   }
 
   /**
@@ -203,6 +207,8 @@ export class MessagesService {
     });
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.delete_forbidden');
-    return toResponse(result);
+    const message = toResponse(result);
+    await this.realtime.publishToChannel(message.channelId, MESSAGE_DELETED_EVENT, { message });
+    return message;
   }
 }

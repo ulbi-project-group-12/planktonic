@@ -537,6 +537,9 @@ The specs:
 - `message-new.int-spec.ts` (UL-127, UL-132): a message sent on instance 1 reaches the client on
   instance 2 as `message:new` after the commit, and nothing is published for a rollback, a retry or
   a missing channel.
+- `message-changes.int-spec.ts` (UL-460): an edit and a soft delete on instance 1 reach the author
+  on instance 2 as `message:updated` and `message:deleted` after the commit; failed edits/deletes
+  publish nothing.
 - `catch-up.int-spec.ts` (UL-130): `afterSeq`/`limit` pages and `hasMore` at the limit boundary;
   then a client that missed five messages while disconnected runs the web client's own `catchUp`
   (`@app/contracts`) over HTTP and gets all five once, in order, and `hasMore` resets it to the
