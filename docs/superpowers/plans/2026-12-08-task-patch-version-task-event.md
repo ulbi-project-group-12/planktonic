@@ -8,7 +8,7 @@
 
 **Tech Stack:** NestJS 12 ESM, Prisma 7 + Postgres 18, zod v4 contracts, Vitest integration stand, Next.js/React Query/Orval/MSW.
 
-**Spec:** `docs/superpowers/specs/2026-12-08-task-patch-design.md`; ticket [UL-461](https://tracker.planktonic.app/tickets/UL-461); ADR-0003 `docs/adr/0003-data-model.md`; architecture §5 `product/architecture#5-data-model-prisma-7-sketch`.
+**Spec:** `docs/superpowers/specs/2026-12-08-task-patch-design.md`; ticket `UL-461` in the project tracker; ADR-0003 `docs/adr/0003-data-model.md`; architecture §5 `product/architecture#5-data-model-prisma-7-sketch`.
 
 ## Global Constraints
 
@@ -790,7 +790,7 @@ git commit -m "fix(UL-461): close verification findings"
 
 ## Execution Notes
 
-1. Before Task 1, invoke `superpowers:using-git-worktrees` and create the isolated branch/worktree from `origin/main`. Because `.worktrees` is not currently ignored and this plan must not edit the UL-160 branch, a sibling directory such as `../planktonic-ul461` is preferable unless the user chooses another location. The current checkout's databases may contain UL-160 branch migrations absent from `origin/main`, so do not run `migrate dev` against the shared `app` database. Create dedicated non-destructive databases once, for example:
+1. Before Task 1, invoke `superpowers:using-git-worktrees` and create the isolated branch/worktree from `origin/main`. Because `.worktrees` is not currently ignored and this plan must not edit the UL-160 branch, a sibling directory such as `../project-ul461` is preferable unless the user chooses another location. The current checkout's databases may contain UL-160 branch migrations absent from `origin/main`, so do not run `migrate dev` against the shared `app` database. Create dedicated non-destructive databases once, for example:
    ```sh
    docker compose exec -T postgres psql -U app -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='app_ul461_dev'" | grep -q 1 || docker compose exec -T postgres createdb -U app app_ul461_dev
    docker compose exec -T postgres psql -U app -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='app_ul461_test'" | grep -q 1 || docker compose exec -T postgres createdb -U app app_ul461_test

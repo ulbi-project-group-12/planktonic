@@ -1,6 +1,6 @@
 # Task PATCH with `version` and `TaskEvent` — design notes
 
-**Ticket:** [UL-461](https://tracker.planktonic.app/tickets/UL-461)  
+**Ticket:** `UL-461` in the project tracker  
 **Status:** proposed for review together with the implementation plan
 
 ## Intent
