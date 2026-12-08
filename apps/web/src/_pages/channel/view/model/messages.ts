@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import {
+  focusManager,
   type InfiniteData,
   type QueryClient,
   replaceEqualDeep,
@@ -825,6 +826,28 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
       }
     }
   }, [channelId, currentUserId, feed.data]);
+
+  // A pinned or evicted window turns the query's own recovery off (a refetch would replace the
+  // open rows), so the same interval and focus recovery count missed messages instead.
+  const viewingHistory = feed.data?.isViewingHistory ?? false;
+  useEffect(() => {
+    if (!viewingHistory) return;
+    const controller = new AbortController();
+    const recover = () => {
+      catchUpHistoryCount(queryClient, channelId, controller.signal).catch(() => undefined);
+    };
+    const interval = setInterval(() => {
+      if (focusManager.isFocused()) recover();
+    }, FEED_RECOVERY_INTERVAL_MS);
+    const unsubscribe = focusManager.subscribe((focused) => {
+      if (focused) recover();
+    });
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+      unsubscribe();
+    };
+  }, [channelId, queryClient, viewingHistory]);
 
   return feed;
 }

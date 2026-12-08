@@ -2285,6 +2285,77 @@ describe('ChannelView', () => {
     }
   });
 
+  it('keeps recovering lost messages after a live message pinned the reading window', async () => {
+    const channel = await postChannel({ name: 'pinned-window-recovery' });
+    serveGeneratedHistory(channel.id, 50);
+    const restore = layOutFeed();
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('history 50');
+      feed.scrollTop = 0;
+      fireEvent.scroll(feed);
+      const readingMessage = await within(feed).findByText('history 1');
+
+      // Event 51 overflows the full page while the reader is above its end: the window is pinned.
+      act(() => {
+        applyMessageNewEvent(
+          queryClient,
+          channel.id,
+          {
+            message: {
+              ...historyMessage(channel.id, 51),
+              authorId: PEER_ID,
+              deletedAt: null,
+              deletedByModerator: false,
+            },
+          },
+          CURRENT_USER_ID,
+        );
+      });
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+
+      // The server stores more messages whose `message:new` never arrives, and nothing reconnects.
+      let newest = 52;
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+          const afterSeq = new URL(request.url).searchParams.get('afterSeq');
+          if (afterSeq === null) return;
+          const messages = [];
+          for (let seq = Number(afterSeq) + 1; seq <= newest; seq += 1) {
+            messages.push({ ...historyMessage(channel.id, seq), authorId: PEER_ID });
+          }
+          return HttpResponse.json({ messages, hasMore: false });
+        }),
+      );
+
+      // Coming back to the tab counts the lost message.
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      expect(await screen.findByRole('button', { name: '2 new messages' })).toBeVisible();
+      focusManager.setFocused(undefined);
+
+      // Without any focus change, the recovery interval does it too.
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        newest = 53;
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(FEED_RECOVERY_INTERVAL_MS);
+        });
+        expect(await screen.findByRole('button', { name: '3 new messages' })).toBeVisible();
+      } finally {
+        vi.useRealTimers();
+      }
+      // The open rows stay where the reader left them.
+      expect(readingMessage).toBeInTheDocument();
+      expect(feed.scrollTop).toBe(0);
+    } finally {
+      restore();
+    }
+  });
+
   it('counts a missing message received after a newer one', async () => {
     const channel = await postChannel({ name: 'out-of-order-messages' });
     const history = Array.from({ length: 20 }, (_, index) => historyMessage(channel.id, index + 1));
@@ -2380,7 +2451,12 @@ describe('ChannelView', () => {
       const feed = await screen.findByRole('log', { name: 'Channel messages' });
       await within(feed).findByText('history 600');
 
-      const missed = { ...historyMessage(channel.id, 601), authorId: PEER_ID };
+      const missed = {
+        ...historyMessage(channel.id, 601),
+        authorId: PEER_ID,
+        deletedAt: null,
+        deletedByModerator: false,
+      };
       const live = {
         ...historyMessage(channel.id, 602),
         authorId: PEER_ID,
