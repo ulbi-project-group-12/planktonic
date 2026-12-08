@@ -34,6 +34,7 @@ import {
   usePendingChannelSends,
 } from './composer-drafts';
 import * as composerDrafts from './composer-drafts';
+import { getNewMessagesStore } from './new-messages';
 import {
   createQueryClient,
   type MessagesList200,
@@ -399,6 +400,46 @@ describe('applyMessageNewEvent', () => {
 
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3']);
+  });
+});
+
+describe('catchUpChannelMessages in a pinned window', () => {
+  it('keeps the furthest catch-up position when an earlier recovery answers late', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const rows = Array.from({ length: 50 }, (_, index) => msg(51 + index));
+    queryClient.setQueryData(queryKey(), {
+      pages: [{ messages: rows, hasMore: true, offset: 0 }],
+      pageParams: [{ beforeSeq: '101', endOffset: 50, limit: 50 }],
+    });
+    const store = getNewMessagesStore(queryClient, CHANNEL);
+    store.setState({ seenThrough: 100n, isReadingHistory: true });
+
+    // Both recoveries read after 100. The first answer is held and holds fewer rows.
+    const { promise: firstHeld, resolve: releaseFirst } = Promise.withResolvers<undefined>();
+    let reads = 0;
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, async ({ request }) => {
+        expect(new URL(request.url).searchParams.get('afterSeq')).toBe('100');
+        reads += 1;
+        if (reads === 1) {
+          await firstHeld;
+          return HttpResponse.json({ messages: [msg(101)], hasMore: false });
+        }
+        return HttpResponse.json({ messages: [msg(101), msg(102), msg(103)], hasMore: false });
+      }),
+    );
+
+    const first = catchUpChannelMessages(queryClient, CHANNEL);
+    await waitFor(() => {
+      expect(reads).toBe(1);
+    });
+    await catchUpChannelMessages(queryClient, CHANNEL);
+    expect(store.getState().historyCursor).toEqual({ seenThrough: 100n, afterSeq: '103' });
+
+    releaseFirst(undefined);
+    await first;
+    expect(store.getState().historyCursor).toEqual({ seenThrough: 100n, afterSeq: '103' });
+    expect(store.getState().count).toBe(3);
   });
 });
 

@@ -2366,6 +2366,111 @@ describe('ChannelView', () => {
     }
   });
 
+  it('pins an open page that live events grew past one request in pages a refetch can read', async () => {
+    const channel = await postChannel({ name: 'pinned-oversized-page' });
+    serveGeneratedHistory(channel.id, 100);
+    const restore = layOutFeed();
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('history 100');
+
+      // The older page (1..50) is held; meanwhile events 101..151 grow the open page to 101 rows.
+      const { promise: olderHeld, resolve: releaseOlder } = Promise.withResolvers<undefined>();
+      const olderRead = vi.fn();
+      const limits: number[] = [];
+      server.use(
+        http.get(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+          const params = new URL(request.url).searchParams;
+          const limit = Number(params.get('limit') ?? 100);
+          limits.push(limit);
+          if (limit > 100) {
+            return HttpResponse.json({ statusCode: 400, message: 'limit' }, { status: 400 });
+          }
+          const afterSeq = params.get('afterSeq');
+          if (afterSeq !== null) {
+            const messages =
+              Number(afterSeq) < 152
+                ? [{ ...historyMessage(channel.id, 152), authorId: PEER_ID }]
+                : [];
+            return HttpResponse.json({ messages, hasMore: false });
+          }
+          const beforeSeq = params.get('beforeSeq');
+          if (beforeSeq === '51') {
+            olderRead();
+            await olderHeld;
+          }
+          const end = beforeSeq === null ? 152 : Number(beforeSeq) - 1;
+          const start = Math.max(1, end - limit + 1);
+          return HttpResponse.json({
+            messages: Array.from({ length: end - start + 1 }, (_, index) =>
+              historyMessage(channel.id, start + index),
+            ),
+            hasMore: start > 1,
+          });
+        }),
+      );
+      feed.scrollTop = 0;
+      fireEvent.scroll(feed);
+      await waitFor(() => {
+        expect(olderRead).toHaveBeenCalledOnce();
+      });
+      act(() => {
+        for (let seq = 101; seq <= 151; seq += 1) {
+          applyMessageNewEvent(
+            queryClient,
+            channel.id,
+            {
+              message: {
+                ...historyMessage(channel.id, seq),
+                authorId: PEER_ID,
+                deletedAt: null,
+                deletedByModerator: false,
+              },
+            },
+            CURRENT_USER_ID,
+          );
+        }
+      });
+
+      // A catch-up finds message 152 and pins the window.
+      await act(async () => {
+        await catchUpChannelMessages(queryClient, channel.id);
+      });
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+      await act(async () => {
+        releaseOlder(undefined);
+        await Promise.resolve();
+      });
+      type Data = InfiniteData<{ messages: { seq: string }[] }, { limit?: number } | null>;
+      const readSeqs = () =>
+        (queryClient.getQueryData<Data>(messagesQueryKey(channel.id))?.pages ?? [])
+          .toReversed()
+          .flatMap((page) => page.messages.map((message) => Number(message.seq)));
+      const window = Array.from({ length: 151 }, (_, index) => index + 1);
+      await waitFor(() => {
+        expect(readSeqs()).toEqual(window);
+      });
+      const data = queryClient.getQueryData<Data>(messagesQueryKey(channel.id));
+      for (const cursor of data?.pageParams ?? []) {
+        expect(cursor?.limit ?? CHANNEL_MESSAGES_LIMIT).toBeLessThanOrEqual(100);
+      }
+
+      // A refetch of the pinned window (an edit conflict, say) reads the same rows again.
+      limits.length = 0;
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: messagesQueryKey(channel.id) });
+      });
+      expect(limits.length).toBeGreaterThan(0);
+      expect(Math.max(...limits)).toBeLessThanOrEqual(100);
+      expect(queryClient.getQueryState(messagesQueryKey(channel.id))?.status).toBe('success');
+      expect(readSeqs()).toEqual(window);
+      expect(screen.getByRole('button', { name: '1 new message' })).toBeVisible();
+    } finally {
+      restore();
+    }
+  });
+
   it('clears the new messages count when a Retry returns a pinned window to the latest', async () => {
     const channel = await postChannel({ name: 'retry-from-pinned-window' });
     let ownMessage: Record<string, unknown> | undefined;
@@ -2443,8 +2548,9 @@ describe('ChannelView', () => {
       const latestFeed = await screen.findByRole('log', { name: 'Channel messages' });
       expect(await within(latestFeed).findByText('history 51')).toBeInTheDocument();
       await waitFor(() => {
-        expect(screen.queryByRole('button', { name: '1 new message' })).not.toBeInTheDocument();
+        expect(getNewMessagesStore(queryClient, channel.id).getState().count).toBe(0);
       });
+      expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
     } finally {
       restore();
     }

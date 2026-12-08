@@ -17,6 +17,7 @@ import {
   MESSAGE_UPDATED_EVENT,
   mergeMessages,
   MessageDeletedEvent,
+  MESSAGES_PAGE_LIMIT,
   MessageNewEvent,
   type MessageResponse,
   MessageUpdatedEvent,
@@ -391,15 +392,48 @@ function preserveHistoryWindow(queryClient: QueryClient, channelId: string): boo
   if (isViewingHistory(data)) return true;
 
   // Give the open live page an upper boundary so a later refetch reads the same rows.
+  const endOffset = (page.offset ?? 0) + page.messages.length;
   const cursor = {
     beforeSeq: (BigInt(newest.seq) + 1n).toString(),
-    endOffset: (page.offset ?? 0) + page.messages.length,
+    endOffset,
     limit: page.messages.length,
   };
-  queryClient.setQueryData<ChannelMessagesData>(queryKey, {
-    ...data,
-    pageParams: [cursor, ...data.pageParams.slice(1)],
-  });
+  if (page.messages.length <= MESSAGES_PAGE_LIMIT) {
+    queryClient.setQueryData<ChannelMessagesData>(queryKey, {
+      ...data,
+      pageParams: [cursor, ...data.pageParams.slice(1)],
+    });
+    return true;
+  }
+
+  // Live events that arrived while an older page loaded can grow the open page past what one
+  // request may ask for. Split it into regular pages: a refetch reads the first one by this
+  // cursor and every older one by `olderCursor`, with the default page size.
+  const pages: ChannelMessagesPage[] = [];
+  const pageParams: ChannelMessagesData['pageParams'] = [];
+  const pageOffset = page.offset ?? 0;
+  for (let end = page.messages.length; end > 0;) {
+    const start = Math.max(0, end - CHANNEL_MESSAGES_LIMIT);
+    const messages = page.messages.slice(start, end);
+    const above = page.messages[end];
+    pageParams.push({
+      beforeSeq: above ? above.seq : cursor.beforeSeq,
+      endOffset: pageOffset + end,
+      ...(above ? {} : { limit: messages.length }),
+    });
+    pages.push({ messages, offset: pageOffset + start, hasMore: start > 0 || page.hasMore });
+    end = start;
+  }
+  queryClient.setQueryData<ChannelMessagesData>(
+    queryKey,
+    limitPages(
+      {
+        pages: [...pages, ...data.pages.slice(1)],
+        pageParams: [...pageParams, ...data.pageParams.slice(1)],
+      },
+      'oldest',
+    ),
+  );
   return true;
 }
 
@@ -436,7 +470,16 @@ async function catchUpHistoryCount(
     const nextSeq = maxSeq(page.messages);
     if (nextSeq === null || BigInt(nextSeq) <= BigInt(afterSeq)) return;
     afterSeq = nextSeq;
-    store.setState({ historyCursor: { seenThrough, afterSeq } });
+    // Recoveries can overlap (an interval tick while a focus recovery waits): a late answer to
+    // the earlier one must not move the cursor back over messages the other one already read.
+    const readThrough = afterSeq;
+    store.setState((state) => {
+      const current = state.historyCursor;
+      if (current?.seenThrough === seenThrough && BigInt(current.afterSeq) >= BigInt(readThrough)) {
+        return state;
+      }
+      return { historyCursor: { seenThrough, afterSeq: readThrough } };
+    });
     if (!page.hasMore) return;
   }
 }
