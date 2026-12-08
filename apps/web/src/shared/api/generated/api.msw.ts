@@ -268,6 +268,13 @@ import type {
   TaskList401,
   TaskList403,
   TaskList404,
+  TaskUpdate200,
+  TaskUpdate400,
+  TaskUpdate401,
+  TaskUpdate403,
+  TaskUpdate404,
+  TaskUpdate409,
+  TaskUpdateBody,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -4256,6 +4263,197 @@ export const getTaskListResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskUpdateResponseMock = (
+  overrideResponse: Partial<Extract<TaskUpdate200, object>> = {},
+): TaskUpdate200 => ({
+  id: faker.string.uuid(),
+  key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+  number: faker.number.int({ min: 1, max: 9007199254740991 }),
+  title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorName: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      preview: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getTaskUpdateResponseMock200 = (
+  overrideResponse: Partial<Extract<TaskUpdate200, object>> = {},
+): TaskUpdate200 => ({
+  id: faker.string.uuid(),
+  key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+  number: faker.number.int({ min: 1, max: 9007199254740991 }),
+  title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorName: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      preview: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getTaskUpdateResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskUpdate400, object>> = {},
+): TaskUpdate400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskUpdateResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskUpdate401, object>> = {},
+): TaskUpdate401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskUpdateResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskUpdate403, object>> = {},
+): TaskUpdate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskUpdateResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskUpdate404, object>> = {},
+): TaskUpdate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskUpdateResponseMock409 = (
+  overrideResponse: Partial<Extract<TaskUpdate409, object>> = {},
+): TaskUpdate409 => ({
+  statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['task.version_conflict'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  task: {
+    id: faker.string.uuid(),
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    number: faker.number.int({ min: 1, max: 9007199254740991 }),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    version: faker.number.int({ min: 1, max: 9007199254740991 }),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    sourceMessage: faker.helpers.arrayElement([
+      {
+        messageId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        authorName: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        preview: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        deleted: faker.datatype.boolean(),
+        channelReadable: faker.datatype.boolean(),
+      },
+      null,
+    ]),
+  },
   ...overrideResponse,
 });
 
@@ -11974,6 +12172,216 @@ export const getTaskListMockHandler404 = (
   );
 };
 
+export const getTaskUpdateMockHandler = (
+  overrideResponse?:
+    | TaskUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+        >[0],
+      ) => Promise<TaskUpdate200> | TaskUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskUpdateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskUpdateMockHandler200 = (
+  overrideResponse?:
+    | TaskUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+        >[0],
+      ) => Promise<TaskUpdate200> | TaskUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskUpdateResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskUpdateMockHandler400 = (
+  overrideResponse?:
+    | TaskUpdate400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+        >[0],
+      ) => Promise<TaskUpdate400> | TaskUpdate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskUpdateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskUpdateMockHandler401 = (
+  overrideResponse?:
+    | TaskUpdate401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+        >[0],
+      ) => Promise<TaskUpdate401> | TaskUpdate401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskUpdateResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskUpdateMockHandler403 = (
+  overrideResponse?:
+    | TaskUpdate403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+        >[0],
+      ) => Promise<TaskUpdate403> | TaskUpdate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskUpdateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskUpdateMockHandler404 = (
+  overrideResponse?:
+    | TaskUpdate404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+        >[0],
+      ) => Promise<TaskUpdate404> | TaskUpdate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskUpdateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskUpdateMockHandler409 = (
+  overrideResponse?:
+    | TaskUpdate409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+        >[0],
+      ) => Promise<TaskUpdate409> | TaskUpdate409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskUpdateResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
 export const getTaskGetByKeyMockHandler = (
   overrideResponse?:
     | TaskGetByKey200
@@ -14351,6 +14759,7 @@ export const getApiMock = () => [
   getMessagesDeleteMockHandler(),
   getTaskCreateMockHandler(),
   getTaskListMockHandler(),
+  getTaskUpdateMockHandler(),
   getTaskGetByKeyMockHandler(),
   getUsersUpdateMeMockHandler(),
   getWorkspaceListMockHandler(),
