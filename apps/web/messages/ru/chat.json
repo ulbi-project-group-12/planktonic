@@ -12,7 +12,7 @@
     "emptyHint": "Напишите первое сообщение ниже.",
     "unknownAuthor": "Участник",
     "backToLatest": "К последним сообщениям",
-    "newMessages": "Новые сообщения",
+    "newMessages": "{count, plural, one {# новое} few {# новых} many {# новых} other {# новых}}",
     "messageActions": "Действия сообщения",
     "editAction": "Редактировать",
     "edited": "изменено",

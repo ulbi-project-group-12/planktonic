@@ -11,12 +11,14 @@ import {
 } from 'react';
 import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
+import { useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Spinner, Typography } from '@/shared/ui';
+import { getNewMessagesStore } from '../model/new-messages';
 import { useMessageEditing } from '../model/message-editing';
 import {
   buildFeedRows,
@@ -200,7 +202,6 @@ export function ChannelMessages({
   const firstLoadFailed = !messages.data && (firstLoadStalled || stalledIn === channelId);
   const viewingHistory = messages.data?.isViewingHistory ?? false;
   const confirmed = messages.data?.messages ?? EMPTY_MESSAGES;
-  const newestId = viewingHistory ? undefined : confirmed.at(-1)?.id;
   // Confirmed messages merged with this client's outgoing rows; the newest end of the list.
   const rows = useMemo(
     () => buildFeedRows(confirmed, pendingSends, currentUserId),
@@ -380,11 +381,11 @@ export function ChannelMessages({
   // describes the position the user chose, not the one a new message pushed the content to.
   const atBottomRef = useRef(true);
   const seenSendCountRef = useRef(sendCount);
-  const seenNewestRef = useRef<string | undefined>(undefined);
-  // The channel whose newest messages arrived while the reader was further up. Keyed by channel,
-  // so switching channels never carries the button over.
-  const [unseenIn, setUnseenIn] = useState<string | null>(null);
-  const hasUnseen = unseenIn === channelId;
+  const seenLiveSeqsRef = useRef<
+    { through: bigint; ahead: Set<bigint>; oldest: bigint | undefined } | undefined
+  >(undefined);
+  const unseenStore = getNewMessagesStore(queryClient, channelId);
+  const unseenCount = useStore(unseenStore, (state) => state.count);
   // A feed shorter than its viewport never scrolls, so scrolling up cannot ask for history: it
   // gets a button instead. Keyed by channel, like `unseenIn`.
   const [fitsIn, setFitsIn] = useState<string | null>(null);
@@ -410,39 +411,111 @@ export function ChannelMessages({
     if (!onFocusComposer?.()) scrollerRef.current?.focus();
   };
 
-  const scrollToNewest = () => {
+  const scrollToNewest = useCallback(() => {
     listRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
     atBottomRef.current = true;
-  };
+    unseenStore.setState({ isReadingHistory: false });
+    unseenStore.getState().clear();
+  }, [unseenStore]);
+
+  const followNewest = useCallback(() => {
+    scrollToNewest();
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+
+    // The first scroll can use the previous height before Virtuoso lays out the new row.
+    const userInput = new AbortController();
+    const frame = requestAnimationFrame(() => {
+      userInput.abort();
+      if (
+        scrollerRef.current === scroller &&
+        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 1
+      ) {
+        scrollToNewest();
+      }
+    });
+    const cancel = () => {
+      cancelAnimationFrame(frame);
+      userInput.abort();
+    };
+    for (const type of USER_SCROLL_EVENTS) {
+      scroller.addEventListener(type, cancel, { passive: true, signal: userInput.signal });
+    }
+    return cancel;
+  }, [scrollToNewest]);
+
+  useEffect(
+    () => () => {
+      unseenStore.setState(unseenStore.getInitialState());
+    },
+    [unseenStore],
+  );
 
   // A newly mounted virtual list opens at its newest message.
   useEffect(() => {
     atBottomRef.current = true;
-    seenNewestRef.current = undefined;
-  }, [channelId, hasFeedError, messages.isPending]);
+    seenLiveSeqsRef.current = undefined;
+    unseenStore.setState({
+      seenThrough: undefined,
+      seenAhead: unseenStore.getInitialState().seenAhead,
+      isReadingHistory: false,
+    });
+  }, [hasFeedError, messages.isPending, unseenStore]);
 
-  // A new newest row (live, or one's own optimistic row) follows the reader only while they are
-  // at the end, or when they have just sent it (also once the page is full: 50 rows stay 50).
-  // Someone reading older messages keeps their place and gets a "new messages" button instead.
-  // A background refetch with nothing new changes nothing.
   useEffect(() => {
     const justSent = seenSendCountRef.current !== sendCount;
     seenSendCountRef.current = sendCount;
-    const previousNewest = seenNewestRef.current;
-    seenNewestRef.current = newestId;
-    // A send follows to the new row even when no confirmed message exists yet.
-    if (justSent && newestId === undefined) {
-      scrollToNewest();
-      return;
+    const cancelOwnFollow = justSent ? followNewest() : undefined;
+    if (viewingHistory || !messages.data) return cancelOwnFollow;
+
+    const newest = confirmed.at(-1);
+    const newestSeq = newest ? BigInt(newest.seq) : 0n;
+    const oldest = confirmed[0];
+    const oldestSeq = oldest ? BigInt(oldest.seq) : undefined;
+
+    const seen = seenLiveSeqsRef.current;
+    if (!seen) {
+      // Rows on the initial page are already known when the reader opens the feed.
+      seenLiveSeqsRef.current = { through: newestSeq, ahead: new Set(), oldest: oldestSeq };
+      unseenStore.setState({ seenThrough: newestSeq, seenAhead: new Set() });
+      return cancelOwnFollow;
     }
-    // Virtuoso positions the first page itself after measuring the initial rows.
-    if (newestId === undefined || previousNewest === undefined) return;
-    if (atBottomRef.current || justSent) {
-      scrollToNewest();
-    } else {
-      setUnseenIn(channelId);
+
+    // Keep the sequences above a gap until it fills. A later refetch can then count the
+    // missing row even when the newest sequence did not change. A row older than every row
+    // loaded before is history read by scrolling up, not an arrival.
+    const arrivals = confirmed.filter((message) => {
+      const seq = BigInt(message.seq);
+      if (seq <= seen.through || seen.ahead.has(seq)) return false;
+      if (seen.oldest !== undefined && seq < seen.oldest) return false;
+      seen.ahead.add(seq);
+      return true;
+    });
+    seen.oldest = oldestSeq;
+    // A refresh replaced the live window with a newer one (100..149 after 1..20): the rows in
+    // between come back only as history, so the gap below the window no longer holds the
+    // boundary back.
+    if (oldestSeq !== undefined && oldestSeq > seen.through + 1n) {
+      seen.through = oldestSeq - 1n;
+      for (const seq of seen.ahead) if (seq <= seen.through) seen.ahead.delete(seq);
     }
-  }, [channelId, newestId, sendCount]);
+    while (seen.ahead.delete(seen.through + 1n)) seen.through += 1n;
+    unseenStore.setState({ seenThrough: seen.through, seenAhead: new Set(seen.ahead) });
+    if (arrivals.length === 0 || justSent) return cancelOwnFollow;
+
+    if (atBottomRef.current || arrivals.some((message) => message.authorId === currentUserId)) {
+      return followNewest();
+    }
+    unseenStore.setState(({ count }) => ({ count: count + arrivals.length }));
+  }, [
+    confirmed,
+    currentUserId,
+    followNewest,
+    messages.data,
+    sendCount,
+    unseenStore,
+    viewingHistory,
+  ]);
 
   const renderFeedRow = (row: FeedRow) => {
     if (row.status === 'confirmed') {
@@ -693,7 +766,12 @@ export function ChannelMessages({
             readingPositionRef.current = readPosition(event.currentTarget, channelId);
           }
           atBottomRef.current = isAtBottom(event.currentTarget);
-          if (atBottomRef.current) setUnseenIn(null);
+          const isReadingHistory = !atBottomRef.current;
+          if (unseenStore.getState().isReadingHistory !== isReadingHistory) {
+            unseenStore.setState({ isReadingHistory });
+          }
+          if (atBottomRef.current && !viewingHistory && unseenCount > 0)
+            unseenStore.getState().clear();
           if (
             !atBottomRef.current &&
             event.currentTarget.scrollTop <= LOAD_OLDER_THRESHOLD_PX &&
@@ -753,7 +831,7 @@ export function ChannelMessages({
           )}
         </div>
       ) : null}
-      {hasUnseen || viewingHistory ? (
+      {unseenCount > 0 || viewingHistory ? (
         <Button
           type="button"
           size="s"
@@ -761,14 +839,14 @@ export function ChannelMessages({
           onClick={() => {
             if (viewingHistory) {
               returnToLatestMessages(queryClient, channelId);
+              unseenStore.getState().clear();
             } else {
               scrollToNewest();
             }
-            setUnseenIn(null);
           }}
         >
           <ArrowDown className="size-4" aria-hidden />
-          {t(viewingHistory ? 'backToLatest' : 'newMessages')}
+          {unseenCount > 0 ? t('newMessages', { count: unseenCount }) : t('backToLatest')}
         </Button>
       ) : null}
     </div>,
