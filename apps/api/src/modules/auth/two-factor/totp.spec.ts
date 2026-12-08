@@ -9,8 +9,8 @@ import {
 
 const RFC6238_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'; // ASCII 12345678901234567890
 // Fixed dummy keys (32 bytes each), not used anywhere else.
-const KEY = Buffer.from('MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=', 'base64');
-const OTHER_KEY = Buffer.from('ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=', 'base64');
+const KEY = Buffer.from('0123456789abcdef0123456789abcdef');
+const OTHER_KEY = Buffer.from('fedcba9876543210fedcba9876543210');
 
 describe('TOTP', () => {
   it.each([

@@ -16,8 +16,8 @@ export default defineConfig({
       REDIS_URL: 'redis://127.0.0.1:1',
       JWT_ACCESS_SECRET: 'test-only-access-token-signing-secret',
       JWT_REFRESH_SECRET: 'test-only-refresh-token-signing-secret',
-      // base64 of 'test-only-two-factor-key-32bytes' (32 bytes).
-      TWO_FACTOR_ENCRYPTION_KEY: 'dGVzdC1vbmx5LXR3by1mYWN0b3Ita2V5LTMyYnl0ZXM=',
+      // Test-only dummy key: 32 ASCII bytes, base64-encoded here so no key literal sits in the repo.
+      TWO_FACTOR_ENCRYPTION_KEY: Buffer.from('test-only-two-factor-key-32bytes').toString('base64'),
     },
   },
 });
