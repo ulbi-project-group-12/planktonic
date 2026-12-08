@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
   type CreateTaskRequest,
   type ListTasksResponse,
@@ -6,9 +6,11 @@ import {
   type TaskResponse,
   TaskResponseSchema,
   type TaskSourceMessage,
+  TaskVersionConflictResponseSchema,
+  type UpdateTaskRequest,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
-import { apiError } from '../../core/errors/api-error.js';
+import { apiError, errorBody } from '../../core/errors/api-error.js';
 import { TasksRepository, type TaskRow } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
@@ -55,6 +57,32 @@ export class TasksService {
     return { user, workspace, project };
   }
 
+  /**
+   * The project-local number part of a composite task key under this route's project. A key of
+   * another well-formed project is a missing task here, exactly like a number nobody took.
+   */
+  private taskNumberForProject(projectKey: string, taskKey: string): number {
+    if (!taskKey.startsWith(`${projectKey}-`)) {
+      throw apiError(404, 'task.not_found');
+    }
+    const number = Number.parseInt(taskKey.slice(taskKey.indexOf('-') + 1), 10);
+    if (number > POSTGRES_INT4_MAX) throw apiError(404, 'task.not_found');
+    return number;
+  }
+
+  /**
+   * The canonical task-detail representation: unlike the list and create responses, it always
+   * resolves the source-message block (`null` when there is no linked message) for the requesting
+   * user. PATCH answers reuse it because clients replace their canonical card state with them.
+   */
+  private async toDetailedResponse(task: TaskRow, user: { id: string }): Promise<TaskResponse> {
+    const sourceMessage =
+      task.sourceMessageId === null
+        ? null
+        : await this.resolveSourceMessage(task.sourceMessageId, user);
+    return { ...toResponse(task), sourceMessage };
+  }
+
   async listTasks(slug: string, key: string, userId: string): Promise<ListTasksResponse> {
     const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
     if (
@@ -85,18 +113,10 @@ export class TasksService {
     ) {
       throw apiError(403, 'task.read_forbidden');
     }
-    if (!taskKey.startsWith(`${project.key}-`)) {
-      throw apiError(404, 'task.not_found');
-    }
-    const number = Number.parseInt(taskKey.slice(taskKey.indexOf('-') + 1), 10);
-    if (number > POSTGRES_INT4_MAX) throw apiError(404, 'task.not_found');
+    const number = this.taskNumberForProject(project.key, taskKey);
     const task = await this.repository.findByNumber(project.id, number);
     if (!task) throw apiError(404, 'task.not_found');
-    const sourceMessage =
-      task.sourceMessageId === null
-        ? null
-        : await this.resolveSourceMessage(task.sourceMessageId, user);
-    return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage });
+    return TaskResponseSchema.parse(await this.toDetailedResponse(task, user));
   }
 
   /**
@@ -126,6 +146,56 @@ export class TasksService {
       deleted,
       channelReadable: readable,
     };
+  }
+
+  /**
+   * Edits the mutable card fields under the task's optimistic version. The transaction in the
+   * repository is authoritative; this method maps its outcome onto the route contract and keeps
+   * the response at detail quality so it can replace the client's canonical card state.
+   */
+  async updateTask(
+    slug: string,
+    key: string,
+    taskKey: string,
+    input: UpdateTaskRequest,
+    userId: string,
+  ): Promise<TaskResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'project.task.write', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'task.write_forbidden');
+    }
+    const number = this.taskNumberForProject(project.key, taskKey);
+    const result = await this.repository.updateTask(
+      workspace.id,
+      project.id,
+      number,
+      input,
+      userId,
+      {
+        canRead: (workspaceRole, projectRole) =>
+          this.access.canReadTaskFacts(workspaceRole, projectRole),
+        canWrite: (workspaceRole, projectRole) =>
+          this.access.canWriteTaskFacts(workspaceRole, projectRole),
+      },
+    );
+
+    if (result.status === 'project_not_found') throw apiError(404, 'project.not_found');
+    if (result.status === 'task_not_found') throw apiError(404, 'task.not_found');
+    if (result.status === 'forbidden') throw apiError(403, 'task.write_forbidden');
+    if (result.status === 'conflict') {
+      throw new ConflictException(
+        TaskVersionConflictResponseSchema.parse({
+          ...errorBody(409, 'task.version_conflict'),
+          task: await this.toDetailedResponse(result.task, user),
+        }),
+      );
+    }
+    return TaskResponseSchema.parse(await this.toDetailedResponse(result.task, user));
   }
 
   async createTask(

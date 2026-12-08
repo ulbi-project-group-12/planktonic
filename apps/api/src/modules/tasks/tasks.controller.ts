@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import {
   type CreateTaskRequest,
@@ -12,6 +12,9 @@ import {
   TaskKeyParamsSchema,
   type TaskResponse,
   TaskResponseSchema,
+  TaskVersionConflictResponseSchema,
+  type UpdateTaskRequest,
+  UpdateTaskRequestSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
@@ -48,6 +51,35 @@ export class TasksController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<TaskResponse> {
     return this.tasksService.createTask(slug, key, body, user.id);
+  }
+
+  @Patch('projects/:key/tasks/:taskKey')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Update mutable fields of a task', operationId: 'Task_update' })
+  @ApiZodResponse(200, 'The updated or unchanged task', TaskResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid task fields, workspace slug, project key or task key',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Task update forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project or task not found', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'The task has been changed by someone else',
+    TaskVersionConflictResponseSchema,
+  )
+  updateTask(
+    @Param({ schema: TaskKeyParamsSchema }) { slug, key, taskKey }: TaskKeyParams,
+    @Body({ schema: UpdateTaskRequestSchema }) body: UpdateTaskRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<TaskResponse> {
+    return this.tasksService.updateTask(slug, key, taskKey, body, user.id);
   }
 
   @Get('projects/:key/tasks/:taskKey')

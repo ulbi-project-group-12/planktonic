@@ -76,6 +76,7 @@ describe('pnpm openapi:export', () => {
       'patch /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_updateMemberRole',
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',
       'patch /api/workspaces/{slug}/projects/{key} Project_update',
+      'patch /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_update',
       'post /api/auth/email-link Auth_requestEmailLink',
       'post /api/auth/email-link/verify Auth_verifyEmailLink',
       'post /api/auth/github/complete Auth_githubComplete',
