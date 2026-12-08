@@ -1328,6 +1328,16 @@ describe('ChannelView', () => {
     feed: HTMLElement,
     queryClient: ReturnType<typeof renderWithApi>['queryClient'],
   ) {
+    // Virtuoso keeps the reading position after a prepend by scrolling down in a later frame.
+    // Each read waits for that scroll: landing after the next step, it would move a position the
+    // test has just set.
+    const prependSettled = () =>
+      waitFor(
+        () => {
+          expect(feed.scrollTop).toBeGreaterThan(0);
+        },
+        { timeout: HISTORY_WAIT_MS },
+      );
     for (let expected = 2; expected <= 10; expected += 1) {
       feed.scrollTop = 0;
       fireEvent.scroll(feed);
@@ -1339,6 +1349,7 @@ describe('ChannelView', () => {
         },
         { timeout: HISTORY_WAIT_MS },
       );
+      await prependSettled();
     }
     feed.scrollTop = 0;
     fireEvent.scroll(feed);
@@ -1348,6 +1359,7 @@ describe('ChannelView', () => {
       { name: 'Back to latest messages' },
       { timeout: HISTORY_WAIT_MS },
     );
+    await prependSettled();
   }
 
   function serveGeneratedHistory(channelId: string, newest: number) {
