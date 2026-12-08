@@ -1,1 +1,1 @@
-export { generateMetadata, RootLayout } from './root-layout';
+export { generateMetadata, RootLayout, viewport } from './root-layout';
