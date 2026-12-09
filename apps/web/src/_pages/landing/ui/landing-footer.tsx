@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { routes } from '@/shared/config';
-import { Typography } from '@/shared/ui';
+import { BrandMark, Typography } from '@/shared/ui';
 import { useTranslations } from 'next-intl';
 
 // The look of the shared nav link on the router's <Link>: the shared one renders a plain <a>,
@@ -16,12 +16,7 @@ export function LandingFooter() {
     <footer>
       <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 py-8 mobile-xl:flex-row mobile-xl:items-center desktop-s:px-6">
         <div className="flex items-center gap-2">
-          <span
-            aria-hidden
-            className="flex size-6 items-center justify-center rounded-md bg-brand-primary text-micro font-bold text-on-brand"
-          >
-            {PRODUCT_DISPLAY_NAME.slice(0, 2)}
-          </span>
+          <BrandMark className="size-6" />
           <Typography size="body-s" color="text-secondary">
             {t('tagline', { product: PRODUCT_DISPLAY_NAME })}
           </Typography>

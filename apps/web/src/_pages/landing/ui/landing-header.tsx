@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { LocaleSwitcher } from '@/features/locale-switch';
 import { ThemeSwitcher } from '@/features/theme-switch';
 import { routes } from '@/shared/config';
-import { Link as UiLink } from '@/shared/ui';
+import { BrandMark, Link as UiLink } from '@/shared/ui';
 import { LandingCta, LandingLoginButton } from './landing-cta';
 
 /**
@@ -20,12 +20,7 @@ export function LandingHeader() {
           href={routes.home()}
           className="flex items-center gap-2 rounded-button px-1 py-1 text-fg-primary outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
         >
-          <span
-            aria-hidden
-            className="flex size-8 items-center justify-center rounded-button bg-brand-primary text-caption font-bold text-on-brand"
-          >
-            {PRODUCT_DISPLAY_NAME.slice(0, 2)}
-          </span>
+          <BrandMark className="size-8" />
           {/* On a phone the language switch needs the room: the mark stays, the name is still
               the link's accessible name. */}
           <span className="sr-only text-body font-bold mobile-l:not-sr-only">

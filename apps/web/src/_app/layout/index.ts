@@ -1,4 +1,4 @@
-export { generateMetadata, RootLayout } from './root-layout';
+export { generateMetadata, RootLayout, viewport } from './root-layout';
 export { PublicLayout } from './public-layout';
 export { AuthLayout } from './auth-layout';
 export { AppLayout } from './app-layout';

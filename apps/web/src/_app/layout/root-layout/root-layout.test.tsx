@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { generateMetadata, RootLayout } from './root-layout';
+import { generateMetadata, RootLayout, viewport } from './root-layout';
 
 const state = vi.hoisted((): { locale: 'en' | 'ru'; headers: Headers } => ({
   locale: 'en',
@@ -78,5 +78,9 @@ describe('RootLayout', () => {
   it('builds absolute metadata URLs from the public origin', async () => {
     state.headers = new Headers({ host: 'staging.example.com', 'x-forwarded-proto': 'https' });
     expect(String((await generateMetadata()).metadataBase)).toBe('https://staging.example.com/');
+  });
+
+  it('tints the browser UI in the brand colour', () => {
+    expect(viewport.themeColor).toBe('#6C5CE7');
   });
 });

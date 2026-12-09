@@ -13,6 +13,7 @@ import { signOut, useAuthMe } from '@/shared/api';
 import { routes } from '@/shared/config';
 import {
   Avatar,
+  BrandMark,
   Button,
   Dropdown,
   DropdownContent,
@@ -73,12 +74,7 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
           href={routes.workspaces()}
           className="flex items-center gap-2 rounded-button px-2 py-1 text-fg-primary outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
         >
-          <span
-            aria-hidden
-            className="flex size-8 items-center justify-center rounded-button bg-brand-primary text-caption font-bold text-on-brand"
-          >
-            pl
-          </span>
+          <BrandMark className="size-8" />
           {/* Visually hidden on a phone, still the link's accessible name: the logo is aria-hidden. */}
           <span className="sr-only text-body-s font-bold desktop-s:not-sr-only desktop-s:inline">
             {PRODUCT_DISPLAY_NAME}

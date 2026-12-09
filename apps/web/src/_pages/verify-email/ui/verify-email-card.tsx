@@ -1,6 +1,6 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import type { ReactNode } from 'react';
-import { Typography } from '@/shared/ui';
+import { BrandMark, Typography } from '@/shared/ui';
 
 /**
  * The card every /verify-email screen shares — the same composition the login and register
@@ -21,12 +21,7 @@ export function VerifyEmailCard({
     <main className="flex min-h-svh items-center justify-center bg-app p-4">
       <div className="flex w-full max-w-[400px] flex-col gap-5 rounded-xl border border-line bg-surface p-8">
         <div className="flex items-center justify-center gap-3">
-          <span
-            aria-hidden
-            className="flex size-10 shrink-0 items-center justify-center rounded-button bg-brand-primary text-body-l leading-6 font-bold text-on-brand"
-          >
-            {PRODUCT_DISPLAY_NAME.slice(0, 2)}
-          </span>
+          <BrandMark className="size-10" />
           <Typography as="span" size="body-l" weight="700" className="leading-6 tracking-[-0.18px]">
             {PRODUCT_DISPLAY_NAME}
           </Typography>

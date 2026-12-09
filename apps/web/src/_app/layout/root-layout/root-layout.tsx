@@ -3,7 +3,7 @@
    so the theme is applied before the first paint. */
 
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import { NextIntlClientProvider } from 'next-intl';
@@ -16,6 +16,7 @@ import { readSentryConfig, SENTRY_META_NAME, serializeSentryConfig } from '@/sha
 import { Toaster } from '@/shared/ui/toast';
 import { TooltipProvider } from '@/shared/ui/tooltip';
 import '../../styles/globals.css';
+import { BRAND_THEME_COLOR } from '../../manifest';
 import { ApiProviders } from '../api-providers';
 import { getThemeInitScript } from './theme-init-script';
 
@@ -33,6 +34,11 @@ export async function generateMetadata(): Promise<Metadata> {
     metadataBase: new URL(getRequestOrigin(await headers())),
   };
 }
+
+/** Tints the browser UI (mobile address bar, installed app title bar) in the brand colour. */
+export const viewport: Viewport = {
+  themeColor: BRAND_THEME_COLOR,
+};
 
 export async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   // The request's language (UL-450): profile → switcher cookie → Accept-Language → en.
