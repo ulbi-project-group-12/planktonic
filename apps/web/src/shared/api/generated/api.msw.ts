@@ -232,6 +232,7 @@ import type {
   MessagesUpdate404,
   MessagesUpdate409,
   MessagesUpdateBody,
+  MobileConfigResponse,
   ProjectCreate201,
   ProjectCreate400,
   ProjectCreate401,
@@ -309,6 +310,42 @@ import type {
   WorkspaceRemoveMember404,
   WorkspaceRemoveMember409,
 } from './models';
+
+export const getConfigMobileResponseMock = (
+  overrideResponse: Partial<Extract<MobileConfigResponse, object>> = {},
+): MobileConfigResponse => ({
+  ios: {
+    minVersion: faker.helpers.fromRegExp(
+      '^(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})$',
+    ),
+    storeUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+  },
+  android: {
+    minVersion: faker.helpers.fromRegExp(
+      '^(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})$',
+    ),
+    storeUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+  },
+  ...overrideResponse,
+});
+
+export const getConfigMobileResponseMock200 = (
+  overrideResponse: Partial<Extract<MobileConfigResponse, object>> = {},
+): MobileConfigResponse => ({
+  ios: {
+    minVersion: faker.helpers.fromRegExp(
+      '^(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})$',
+    ),
+    storeUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+  },
+  android: {
+    minVersion: faker.helpers.fromRegExp(
+      '^(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})$',
+    ),
+    storeUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+  },
+  ...overrideResponse,
+});
 
 export const getAuthRegisterResponseMock = (
   overrideResponse: Partial<Extract<AuthRegister201, object>> = {},
@@ -6095,6 +6132,54 @@ export const getInviteAcceptResponseMock410 = (
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
+
+export const getConfigMobileMockHandler = (
+  overrideResponse?:
+    | MobileConfigResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<MobileConfigResponse> | MobileConfigResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/config/mobile',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getConfigMobileResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getConfigMobileMockHandler200 = (
+  overrideResponse?:
+    | MobileConfigResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<MobileConfigResponse> | MobileConfigResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/config/mobile',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getConfigMobileResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 
 export const getAuthRegisterMockHandler = (
   overrideResponse?:
@@ -14834,6 +14919,7 @@ export const getInviteAcceptMockHandler410 = (
   );
 };
 export const getApiMock = () => [
+  getConfigMobileMockHandler(),
   getAuthRegisterMockHandler(),
   getAuthLoginMockHandler(),
   getAuthMeMockHandler(),

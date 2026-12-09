@@ -243,6 +243,7 @@ import type {
   MessagesUpdate404,
   MessagesUpdate409,
   MessagesUpdateBody,
+  MobileConfigResponse,
   ProjectCreate201,
   ProjectCreate400,
   ProjectCreate401,
@@ -339,6 +340,119 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getConfigMobileUrl = () => {
+  return `/api/config/mobile`;
+};
+
+/**
+ * @summary Minimum version and store page of each native app
+ */
+export const configMobile = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<MobileConfigResponse> => {
+  return apiFetch<MobileConfigResponse>(getConfigMobileUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getConfigMobileQueryKey = () => {
+  return [`/api/config/mobile`] as const;
+};
+
+export const getConfigMobileQueryOptions = <
+  TData = Awaited<ReturnType<typeof configMobile>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof configMobile>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getConfigMobileQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof configMobile>>> = ({ signal }) =>
+    configMobile({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof configMobile>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ConfigMobileQueryResult = NonNullable<Awaited<ReturnType<typeof configMobile>>>;
+export type ConfigMobileQueryError = ErrorType<unknown>;
+
+/** @summary Minimum version and store page of each native app */
+export function useConfigMobile<
+  TData = Awaited<ReturnType<typeof configMobile>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof configMobile>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof configMobile>>,
+          TError,
+          Awaited<ReturnType<typeof configMobile>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Minimum version and store page of each native app */
+export function useConfigMobile<
+  TData = Awaited<ReturnType<typeof configMobile>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof configMobile>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof configMobile>>,
+          TError,
+          Awaited<ReturnType<typeof configMobile>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Minimum version and store page of each native app */
+export function useConfigMobile<
+  TData = Awaited<ReturnType<typeof configMobile>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof configMobile>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Minimum version and store page of each native app */
+export function useConfigMobile<
+  TData = Awaited<ReturnType<typeof configMobile>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof configMobile>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getConfigMobileQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getAuthRegisterUrl = () => {
   return `/api/auth/register`;

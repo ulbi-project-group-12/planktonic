@@ -39,3 +39,12 @@
 ## Установка зависимостей
 
 `@nestjs/swagger` подтягивает `swagger-ui-dist`, а тот — `@scarf/scarf` с install-скриптом (телеметрия). pnpm в этом репозитории прерывает установку при незадекларированном скрипте (`ERR_PNPM_IGNORED_BUILDS`), поэтому `'@scarf/scarf': false` в `allowBuilds` явно его отключает. Для Swagger UI и экспорта скрипт не нужен.
+
+## Минимальная версия нативных приложений (UL-493)
+
+- Приложение шлёт с каждым запросом `X-Client: ios|android` и `X-App-Version: 1.4.0` (`major.minor.patch`, без ведущих нулей). Без `X-Client` запрос считается веб-запросом и не проверяется. Заголовок читает одна функция, `clientPlatform` в `apps/api/src/core/client/client-platform.ts`; её же использует выдача refresh-токена в теле (UL-492). Другое значение `X-Client` или кривая версия — `400` с кодом `app.client_invalid` / `app.version_invalid`, а не «это веб».
+- Минимум задают `MOBILE_MIN_VERSION_IOS` / `MOBILE_MIN_VERSION_ANDROID` (пусто — `0.0.0`, без минимума), страницы в сторах — `MOBILE_STORE_URL_IOS` / `MOBILE_STORE_URL_ANDROID`. Версии сравниваются по числам: `1.10.0` выше `1.9.0`.
+- Глобальный `AppVersionGuard` (`apps/api/src/modules/mobile`) отвечает старому приложению `426` с телом `AppUpdateRequiredResponse`: `code: 'app.update_required'`, `platform`, `minVersion`, `storeUrl`. Guard стоит раньше auth-guard'а (`MobileModule` подключён до `AuthModule`), поэтому старое приложение без токена получает `426`, а не `401`; порядок проверяет `test/app-version.e2e-spec.ts`.
+- Без проверки отвечают `@AnyAppVersion()`-роуты: `/api/health*` и `GET /api/config/mobile`, из которого приложение и узнаёт минимум.
+- **Заголовка `Upgrade` нет, это решение.** RFC 9110 §15.5.22 требует от ответа `426` заголовок `Upgrade` с протоколом, на который надо перейти. Здесь переходить не на что, нужно обновить само приложение, поэтому `426` используется не по прямому назначению и `Upgrade` не отправляется: выдуманное значение могло бы сбить прокси или HTTP-клиент, который понимает `Upgrade` буквально. Клиенты обязаны опираться на `code`, а не на статус или заголовки.
+- В OpenAPI `426` не перечислен у каждой операции: иначе каждый хук веба получил бы тип ошибки, которую веб никогда не видит. Схема `AppUpdateRequiredResponse` добавлена в `components.schemas` (`SHARED_SCHEMAS` в `core/openapi/swagger.setup.ts`), так что у Swift- и Kotlin-клиентов есть её тип. Разбирают её в одном месте, в middleware клиента, по `code`.

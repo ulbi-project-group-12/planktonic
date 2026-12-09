@@ -5,6 +5,9 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './appUpdateRequiredResponse';
+export * from './appUpdateRequiredResponseCode';
+export * from './appUpdateRequiredResponseStatusCode';
 export * from './authCompleteGithubLink200';
 export * from './authCompleteGithubLink200Provider';
 export * from './authCompleteGithubLink400';
@@ -458,6 +461,9 @@ export * from './messagesUpdate403';
 export * from './messagesUpdate404';
 export * from './messagesUpdate409';
 export * from './messagesUpdateBody';
+export * from './mobileConfigResponse';
+export * from './mobilePlatform';
+export * from './mobilePlatformConfig';
 export * from './projectCreate201';
 export * from './projectCreate400';
 export * from './projectCreate400Code';
