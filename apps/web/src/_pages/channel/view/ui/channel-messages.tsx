@@ -685,7 +685,7 @@ export function ChannelMessages({
             setTaskSource(null);
           }}
           onCreated={(task) => {
-            appendTaskToMessage(queryClient, channelId, taskSource.id, task);
+            void appendTaskToMessage(queryClient, channelId, taskSource.id, task);
           }}
         />
       ) : null}

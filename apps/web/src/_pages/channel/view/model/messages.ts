@@ -1129,15 +1129,20 @@ export function applyMessageUpdatedEvent(
  * (UL-284): the creator sees the plaque at once, without invalidating the feed and losing the
  * reading position. A row outside the loaded pages stays without the plaque until the next
  * read — exactly what the other participants see. A key already present (a double answer, a
- * repeated dialog submit) is not duplicated.
+ * repeated dialog submit) is not duplicated. A cached read still in flight started before the
+ * task existed and would land without it, overwriting the plaque with an equal-version copy, so
+ * it is cancelled first — the same guard as `replaceMessageInCache`. Reads started afterwards
+ * bring the plaque from the server itself.
  */
-export function appendTaskToMessage(
+export async function appendTaskToMessage(
   queryClient: QueryClient,
   channelId: string,
   messageId: string,
   task: MessageTask,
-): void {
-  queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (current) => {
+): Promise<void> {
+  const queryKey = messagesQueryKey(channelId);
+  await queryClient.cancelQueries({ queryKey });
+  queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
     if (!current) return current;
     const pages = current.pages.map((page) => {
       if (!page.messages.some((message) => message.id === messageId)) return page;

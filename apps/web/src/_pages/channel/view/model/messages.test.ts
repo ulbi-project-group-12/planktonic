@@ -2659,7 +2659,7 @@ describe('appendTaskToMessage (UL-284)', () => {
     status: 'TODO' as const,
   };
 
-  it('attaches the plaque to the cached row wherever in the pages it sits', () => {
+  it('attaches the plaque to the cached row wherever in the pages it sits', async () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), {
       pages: [
@@ -2669,7 +2669,7 @@ describe('appendTaskToMessage (UL-284)', () => {
       pageParams: [null, { beforeSeq: '3', endOffset: -2 }],
     });
 
-    appendTaskToMessage(queryClient, CHANNEL, msg(1).id, plaque);
+    await appendTaskToMessage(queryClient, CHANNEL, msg(1).id, plaque);
 
     const data =
       queryClient.getQueryData<InfiniteData<MessagesList200 & { offset?: number }>>(queryKey());
@@ -2678,32 +2678,44 @@ describe('appendTaskToMessage (UL-284)', () => {
     expect(data?.pages[1]?.messages[1]?.tasks).toBeUndefined();
   });
 
-  it('adds a second task to a row that already carries one', () => {
+  it('adds a second task to a row that already carries one', async () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(
       queryKey(),
       feedData({ messages: [{ ...msg(1), tasks: [plaque] }], hasMore: false }),
     );
 
-    appendTaskToMessage(queryClient, CHANNEL, msg(1).id, { ...plaque, key: 'WEB-8' });
+    await appendTaskToMessage(queryClient, CHANNEL, msg(1).id, { ...plaque, key: 'WEB-8' });
 
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages[0]?.tasks?.map((task) => task.key)).toEqual(['WEB-7', 'WEB-8']);
   });
 
-  it('does not duplicate a plaque, change the data identity for an unknown id or touch an empty cache', () => {
+  it('does not duplicate a plaque, change the data identity for an unknown id or touch an empty cache', async () => {
     const queryClient = createQueryClient({ retry: false });
     const withPlaque = feedData({ messages: [{ ...msg(1), tasks: [plaque] }], hasMore: false });
     queryClient.setQueryData(queryKey(), withPlaque);
 
-    appendTaskToMessage(queryClient, CHANNEL, msg(1).id, plaque);
+    await appendTaskToMessage(queryClient, CHANNEL, msg(1).id, plaque);
     expect(queryClient.getQueryData(queryKey())).toBe(withPlaque);
 
-    appendTaskToMessage(queryClient, CHANNEL, msg(99).id, { ...plaque, key: 'WEB-9' });
+    await appendTaskToMessage(queryClient, CHANNEL, msg(99).id, { ...plaque, key: 'WEB-9' });
     expect(queryClient.getQueryData(queryKey())).toBe(withPlaque);
 
-    appendTaskToMessage(queryClient, OTHER_CHANNEL, msg(1).id, { ...plaque, key: 'WEB-9' });
+    await appendTaskToMessage(queryClient, OTHER_CHANNEL, msg(1).id, { ...plaque, key: 'WEB-9' });
     expect(queryClient.getQueryData(queryKey(OTHER_CHANNEL))).toBeUndefined();
+  });
+
+  it('cancels a read in flight before writing: its stale answer cannot wipe the plaque', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const cancelQueries = vi.spyOn(queryClient, 'cancelQueries');
+
+    await appendTaskToMessage(queryClient, CHANNEL, msg(1).id, plaque);
+
+    // The same guard as replaceMessageInCache: the inflight read started before the task
+    // existed, so its equal-version answer would overwrite the plaque without it.
+    expect(cancelQueries).toHaveBeenCalledWith({ queryKey: queryKey() });
   });
 
   it('survives an edit of the message: the mutation answer never carries the plaques', () => {
