@@ -18,7 +18,10 @@ beforeAll(async () => {
   // Before AppModule is loaded: ConfigModule reads the environment when the module is imported.
   process.env.MOBILE_MIN_VERSION_IOS = '1.9.0';
   process.env.MOBILE_STORE_URL_IOS = IOS_STORE;
+  // Every variable is set here, Android's to empty (unset), so a value exported in the shell or a
+  // CI job cannot change what the tests expect.
   process.env.MOBILE_MIN_VERSION_ANDROID = '';
+  process.env.MOBILE_STORE_URL_ANDROID = '';
   const { AppModule } = await import('../src/app.module.js');
   const { configureApp } = await import('../src/app.setup.js');
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();

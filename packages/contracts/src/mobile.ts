@@ -4,8 +4,8 @@ import { HttpErrorResponse } from './errors.js';
 /**
  * Header a native app sends with every request: `ios` or `android` (UL-493, UL-492). The web never
  * sends it, so its absence means a browser. The api reads it in one place
- * (`apps/api/src/core/client/client-platform.ts`) for the minimum-version check and for refresh
- * token delivery.
+ * (`apps/api/src/core/client/client-platform.ts`) for the minimum-version check, and for refresh
+ * token delivery once UL-492 lands.
  */
 export const CLIENT_HEADER = 'X-Client';
 
