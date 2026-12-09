@@ -3,6 +3,7 @@ import { type APIRequestContext, expect, type Page, test } from '@playwright/tes
 import { userMenu } from '../support/login.js';
 import { signInCodeOf, signInLinkOf, verificationLinkOf } from '../support/mailpit.js';
 import { currentTotp } from '../support/totp.js';
+import { resetVerificationLetterQuota } from '../support/rate-limits.js';
 import { localeName, t, translator } from '../support/messages.js';
 
 // Passwordless sign-in (UL-458) read back from Mailpit (UL-466). The subject is signing in, so
@@ -21,6 +22,8 @@ async function registerFreshUser(request: APIRequestContext) {
     email: `e2e-eml-${id}@users.invalid`,
     password: `e2e-passphrase-${id}`,
   };
+  // The suite registers more accounts than one client's letter quota allows; see the helper.
+  await resetVerificationLetterQuota();
   const response = await request.post('/api/auth/register', {
     data: { ...user, confirmPassword: user.password },
   });
