@@ -261,6 +261,7 @@ jobs:
             exit 0
           fi
           node scripts/mobile-changed.mjs HEAD^1 HEAD >> "$GITHUB_OUTPUT"
+      - run: node --test --test-reporter=tap scripts/mobile-changed.test.mjs
 
   # iOS app (UL-490): XcodeGen project, simulator build. NOT a required check: it is skipped when
   # nothing it builds from changed, and a macOS runner is the slow one. No signing, no secrets.
@@ -286,6 +287,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - run: xcodebuild -version
+      - run: node --test --test-reporter=tap apps/ios/scripts/product-xcconfig.test.mjs
       - run: make -C apps/ios build
 
   # Android app (UL-490): debug and release builds plus Android lint. NOT a required check, for
