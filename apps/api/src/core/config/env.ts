@@ -1,12 +1,28 @@
 // Environment schema for the api (D-13): validated by zod through @nestjs/config's `validate`
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
+import { APP_VERSION_PATTERN } from '@app/contracts';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
 import { productNameFromFile } from '../mail/product-name.js';
 
 /** `.env.example` documents `NAME=` (empty) as "use the default", so empty means unset. */
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
+
+/**
+ * An app store page (UL-493). `z.url` accepts whitespace inside or around the address, which the
+ * native clients parse differently (Kotlin `java.net.URI` rejects it), so any whitespace is
+ * refused here rather than sent in the 426 and GET /api/config/mobile.
+ */
+const storeUrl = () =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .regex(/^\S+$/, { message: 'must be an https URL without spaces' })
+      .pipe(z.url({ protocol: /^https$/ }))
+      .optional(),
+  );
 
 /**
  * Decodes TWO_FACTOR_ENCRYPTION_KEY: standard base64 of exactly 32 bytes, as printed by
@@ -125,6 +141,29 @@ export const envSchema = z.object({
   // The environment events are filed under; empty means NODE_ENV (staging and prod both run
   // NODE_ENV=production, so the server stacks set it).
   SENTRY_ENVIRONMENT: z.preprocess(emptyAsUnset, z.string().trim().min(1).max(64).optional()),
+  // Native apps (UL-493, docs/api-openapi.md): the lowest app version the api
+  // serves on each platform, `major.minor.patch`. A request with `X-Client: ios|android` and a lower
+  // `X-App-Version` gets 426. Unset means 0.0.0, no minimum.
+  MOBILE_MIN_VERSION_IOS: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(APP_VERSION_PATTERN, { message: 'must be a version like 1.4.0' })
+      .default('0.0.0'),
+  ),
+  MOBILE_MIN_VERSION_ANDROID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(APP_VERSION_PATTERN, { message: 'must be a version like 1.4.0' })
+      .default('0.0.0'),
+  ),
+  // The apps' store pages, sent with the 426 and by GET /api/config/mobile so an outdated app can
+  // open them. Unset until the app is listed: the app then shows its own update text.
+  MOBILE_STORE_URL_IOS: storeUrl(),
+  MOBILE_STORE_URL_ANDROID: storeUrl(),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(

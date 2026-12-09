@@ -41,6 +41,11 @@ export const ERROR_MESSAGES = {
   'validation.empty_update': 'At least one field must be provided',
   'validation.invalid': 'Invalid input',
 
+  // Native apps (UL-493): `X-Client` / `X-App-Version` that the api cannot serve.
+  'app.update_required': 'Update the app to version {minVersion} or later to continue',
+  'app.client_invalid': 'X-Client must be ios or android',
+  'app.version_invalid': 'X-App-Version must be a version like 1.4.0',
+
   'auth.unauthorized': 'Unauthorized',
   'auth.invalid_credentials': 'Invalid email or password',
   'auth.too_many_login_attempts': 'Too many login attempts',

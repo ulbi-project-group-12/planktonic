@@ -10,6 +10,7 @@ import { PrismaModule } from './core/prisma/prisma.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ChannelsModule } from './modules/channels/channels.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { MobileModule } from './modules/mobile/mobile.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
 import { TasksModule } from './modules/tasks/tasks.module.js';
@@ -37,6 +38,10 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     LoggingModule,
     MetricsModule,
     PrismaModule,
+    // Before AuthModule: its global guard (the minimum app version, UL-493) must run before the
+    // auth guard, so an outdated app gets 426 rather than 401. Global guards run in the order
+    // their modules are registered; app-version.e2e-spec.ts checks it.
+    MobileModule,
     AuthModule,
     ChannelsModule,
     HealthModule,

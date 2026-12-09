@@ -53,6 +53,7 @@ describe('pnpm openapi:export', () => {
       'get /api/auth/sessions Auth_listSessions',
       'get /api/auth/two-factor Auth_twoFactorStatus',
       'get /api/channels/{channelId}/messages Messages_list',
+      'get /api/config/mobile Config_mobile',
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
       'get /api/invites/{token} Invite_get',
@@ -347,6 +348,17 @@ describe('pnpm openapi:export', () => {
         required: ['statusCode', 'code', 'message', 'error'],
       });
     }
+  });
+
+  it('carries the 426 of the minimum app version as a shared component (UL-493)', () => {
+    const schemas = document.components?.schemas ?? {};
+    expect(schemas).toHaveProperty('AppUpdateRequiredResponse');
+    expect(schemas).toHaveProperty('MobilePlatform');
+    expect(JSON.stringify(schemas.AppUpdateRequiredResponse)).toContain(
+      '"$ref":"#/components/schemas/MobilePlatform"',
+    );
+    // Any route can answer it; no operation lists it, so the web's error types stay as they were.
+    expect(text).not.toMatch(/"426"/);
   });
 
   it('holds only OpenAPI 3.0 schemas with resolvable references', () => {

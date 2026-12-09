@@ -30,6 +30,8 @@ describe('validateEnv', () => {
       API_METRICS_HOST: '127.0.0.1',
       DATABASE_URL,
       REDIS_URL,
+      MOBILE_MIN_VERSION_IOS: '0.0.0',
+      MOBILE_MIN_VERSION_ANDROID: '0.0.0',
       REALTIME_DEBUG: false,
     });
   });
@@ -55,6 +57,8 @@ describe('validateEnv', () => {
       API_METRICS_HOST: '127.0.0.1',
       DATABASE_URL,
       REDIS_URL,
+      MOBILE_MIN_VERSION_IOS: '0.0.0',
+      MOBILE_MIN_VERSION_ANDROID: '0.0.0',
       REALTIME_DEBUG: false,
     });
   });
@@ -479,5 +483,61 @@ describe('validateEnv GitHub OAuth pairing', () => {
     ['secret without id', { GITHUB_OAUTH_CLIENT_SECRET: 'secret' }],
   ])('rejects %s, naming the variable', (_name, patch) => {
     expect(errorOf({ DATABASE_URL, REDIS_URL, ...patch })).toContain('GITHUB_OAUTH_CLIENT');
+  });
+});
+
+describe('native app settings (UL-493)', () => {
+  it('takes a minimum version and a store page per platform', () => {
+    expect(
+      validateEnv({
+        DATABASE_URL,
+        REDIS_URL,
+        MOBILE_MIN_VERSION_IOS: '1.10.0',
+        MOBILE_MIN_VERSION_ANDROID: '2.0.1',
+        MOBILE_STORE_URL_IOS: 'https://apps.apple.com/app/id1',
+        MOBILE_STORE_URL_ANDROID: '',
+      }),
+    ).toMatchObject({
+      MOBILE_MIN_VERSION_IOS: '1.10.0',
+      MOBILE_MIN_VERSION_ANDROID: '2.0.1',
+      MOBILE_STORE_URL_IOS: 'https://apps.apple.com/app/id1',
+    });
+  });
+
+  it.each(['1.4', 'v1.4.0', '1.4.0-beta', '01.0.0'])(
+    'rejects the minimum version %s, naming the variable',
+    (value) => {
+      expect(errorOf({ DATABASE_URL, REDIS_URL, MOBILE_MIN_VERSION_ANDROID: value })).toContain(
+        'MOBILE_MIN_VERSION_ANDROID: must be a version like 1.4.0',
+      );
+    },
+  );
+
+  it.each([
+    'http://apps.apple.com/app/id1',
+    'apps.apple.com',
+    'https://apps.apple.com/app/my app/id1',
+    'https://apps.apple.com/app/id1\t',
+    ' https://apps.apple.com/app/id1',
+  ])('rejects the store page %s, naming the variable', (value) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: value })).toContain(
+      'MOBILE_STORE_URL_IOS',
+    );
+  });
+
+  it('names whitespace in a store page as the reason', () => {
+    expect(
+      errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        MOBILE_STORE_URL_ANDROID: 'https://play.google.com/store/apps/details?id=a b',
+      }),
+    ).toContain('MOBILE_STORE_URL_ANDROID: must be an https URL without spaces');
+  });
+
+  it('keeps a percent-encoded space in a store page', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' }),
+    ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
   });
 });

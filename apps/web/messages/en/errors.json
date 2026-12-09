@@ -55,6 +55,11 @@
       "empty_update": "Change at least one field.",
       "invalid": "Invalid value."
     },
+    "app": {
+      "client_invalid": "The app sent an unknown platform. Update the app.",
+      "update_required": "Update the app to version {minVersion} or later to continue.",
+      "version_invalid": "The app sent an invalid version. Update the app."
+    },
     "auth": {
       "account_not_linked": "This account is not linked.",
       "email_link_invalid": "This link or code is wrong, used or expired. Request a new email.",

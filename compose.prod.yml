@@ -177,6 +177,11 @@ services:
       # and `metrics` are internal and have no route out. The release is the image's APP_VERSION.
       SENTRY_DSN: ${SENTRY_API_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
+      # Native apps (UL-493): minimum versions and store pages. Empty means no minimum.
+      MOBILE_MIN_VERSION_IOS: ${MOBILE_MIN_VERSION_IOS:-}
+      MOBILE_MIN_VERSION_ANDROID: ${MOBILE_MIN_VERSION_ANDROID:-}
+      MOBILE_STORE_URL_IOS: ${MOBILE_STORE_URL_IOS:-}
+      MOBILE_STORE_URL_ANDROID: ${MOBILE_STORE_URL_ANDROID:-}
       # S3_* (endpoint http://seaweedfs:8333) join here with the files feature in Phase 7.
     depends_on:
       postgres:

@@ -222,6 +222,23 @@ export {
 export { toValidationIssue, zodIssueCode, type ZodIssueWithInput } from './validation-issue.js';
 export { HealthResponse } from './health.js';
 export {
+  APP_VERSION_HEADER,
+  APP_VERSION_PATTERN,
+  type AppUpdateRequiredResponse,
+  AppUpdateRequiredResponseSchema,
+  type AppVersion,
+  AppVersionSchema,
+  CLIENT_HEADER,
+  compareAppVersions,
+  MOBILE_PLATFORMS,
+  type MobileConfigResponse,
+  MobileConfigResponseSchema,
+  type MobilePlatform,
+  type MobilePlatformConfig,
+  MobilePlatformConfigSchema,
+  MobilePlatformSchema,
+} from './mobile.js';
+export {
   type LoginRequest,
   LoginRequestSchema,
   type LoginResponse,
