@@ -72,6 +72,18 @@ it('rejects a wrong second-factor code without waiting on its own session lock',
   );
 });
 
+it('returns the server-side destination only after the second factor succeeds', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json({ accessToken: 'second-factor-token', next: '/invite/abc' }),
+  );
+
+  await expect(completeTwoFactorSignIn('ticket', '123456')).resolves.toEqual({
+    accepted: true,
+    next: '/invite/abc',
+  });
+  expect(sessionStore.getState().accessToken).toBe('second-factor-token');
+});
+
 it('stops sending the token after sign-out', async () => {
   const fetcher = vi
     .spyOn(globalThis, 'fetch')
@@ -826,4 +838,26 @@ it('reports an accepted email-link sign-in with its return address', async () =>
     next: '/invite/abc',
   });
   expect(sessionStore.getState().accessToken).toBe('link-token');
+});
+
+it('reports the email-link second-factor challenge without starting a session', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json(
+      {
+        statusCode: 401,
+        code: 'auth.two_factor_required',
+        message: 'Two-factor authentication required',
+        error: 'Unauthorized',
+        twoFactorTicket: 'email-link-two-factor-ticket-with-enough-length',
+      },
+      { status: 401 },
+    ),
+  );
+
+  await expect(signInWithEmailLink({ token: 'A'.repeat(43) })).resolves.toEqual({
+    accepted: true,
+    kind: 'two_factor_required',
+    ticket: 'email-link-two-factor-ticket-with-enough-length',
+  });
+  expect(sessionStore.getState().accessToken).toBeUndefined();
 });

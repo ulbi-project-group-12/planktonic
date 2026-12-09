@@ -19,7 +19,8 @@ const email = LoginRequestSchema.shape.email;
 /**
  * An address of the web app (`/invite/abc`) to return to after signing in by the letter. Only
  * paths of this site. The api keeps it with the link (never in the emailed URL: it may hold an
- * invite token) and returns it from verify; the web app checks it again before following it.
+ * invite token) and returns it only once sign-in completes; the web app checks it again before
+ * following it.
  */
 export const EMAIL_LINK_NEXT_PATTERN = /^\/(?![/\\])[^\s]*$/;
 

@@ -4,6 +4,8 @@ import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { claimEmailOwnership } from '../email-ownership.js';
 import type { CreateSessionData } from '../session/session.repository.js';
+import type { LoginChallengeInsert } from '../two-factor/login-challenge.js';
+import { insertLoginChallenge } from '../two-factor/two-factor.repository.js';
 
 export interface NewSignInLink {
   id: string;
@@ -16,14 +18,17 @@ export interface NewSignInLink {
   expiresAt: Date;
 }
 
+export type SpendAccess = 'session' | 'two_factor_challenge';
+
 export type CodeOutcome =
-  | { outcome: 'used'; linkId: string; nextPath: string | null }
+  | { outcome: 'used'; linkId: string; nextPath: string | null; access: SpendAccess }
   | { outcome: 'wrong' | 'locked'; linkId: string }
   | { outcome: 'none' };
 
-/** A spent link: where the person wanted to go after signing in. */
+/** A spent link: where the person wanted to go after signing in, and what the proof produced. */
 export interface SpentLink {
   nextPath: string | null;
+  access: SpendAccess;
 }
 
 export interface ActiveUser {
@@ -50,15 +55,29 @@ type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
 /**
  * The end of a successful spend, inside its transaction: the letter reached its owner, so the
  * address is proven (first time only), an account from before UL-451 gets the language it signs
- * in with (first time only), and the device session starts.
+ * in with (first time only), and either the device session or the second-factor challenge starts.
  */
-async function startSession(tx: Tx, session: CreateSessionData, locale: Locale): Promise<void> {
+async function completeSignIn(
+  tx: Tx,
+  session: CreateSessionData,
+  locale: Locale,
+  challenge: LoginChallengeInsert,
+): Promise<SpendAccess> {
   // The first email-link sign-in into a never-confirmed account drops access planted before it
-  // (pre-hijacking, UL-468); the fresh row below is created after the sweep, so the person who
-  // used the letter still gets their session. An already confirmed account is left as it is.
+  // (pre-hijacking, UL-468). Because the sweep also clears two-factor state, the setting check
+  // must happen only after it: such an account never asks for a factor it did not prove ownership of.
   await claimEmailOwnership(tx, session.userId);
   await tx.user.updateMany({ where: { id: session.userId, locale: null }, data: { locale } });
+  const user = await tx.user.findUnique({
+    where: { id: session.userId },
+    select: { totpEnabledAt: true },
+  });
+  if (user?.totpEnabledAt) {
+    await insertLoginChallenge(tx, challenge);
+    return 'two_factor_challenge';
+  }
   await tx.session.create({ data: session });
+  return 'session';
 }
 
 /** Expired links are kept this long (for support questions), then the next request drops them. */
@@ -121,8 +140,10 @@ export class EmailLinkRepository {
       maxWrongPerDay: number;
       lookbackMs: number;
       matches: (link: LiveSignInLink) => boolean;
-      /** Written in the same transaction as the spend, so neither exists without the other. */
+      /** Written in the same transaction as the spend when no second factor is due. */
       session: CreateSessionData;
+      /** Written in the same transaction as the spend when the second factor is due. */
+      challenge: LoginChallengeInsert;
       /** The language of the request, saved when the account has none yet. */
       locale: Locale;
     },
@@ -157,11 +178,14 @@ export class EmailLinkRepository {
         return { outcome: 'wrong', linkId: link.id };
       }
       const [spent] = await tx.$queryRaw<
-        SpentLink[]
+        { nextPath: string | null }[]
       >`${SPEND} WHERE id = ${link.id}::uuid ${STILL_LIVE}`;
       if (!spent) return { outcome: 'none' };
-      await startSession(tx, options.session, options.locale);
-      return { outcome: 'used', linkId: link.id, nextPath: spent.nextPath };
+      const access = await completeSignIn(tx, options.session, options.locale, {
+        ...options.challenge,
+        nextPath: spent.nextPath,
+      });
+      return { outcome: 'used', linkId: link.id, nextPath: spent.nextPath, access };
     });
   }
 
@@ -171,17 +195,25 @@ export class EmailLinkRepository {
    * spend back, so the link still works for a retry. Wrong codes never block the token: it has
    * 256 bits and cannot be guessed.
    */
-  claim(id: string, session: CreateSessionData, locale: Locale): Promise<SpentLink | null> {
+  claim(
+    id: string,
+    session: CreateSessionData,
+    locale: Locale,
+    challenge: LoginChallengeInsert,
+  ): Promise<SpentLink | null> {
     return this.prisma.$transaction(async (tx) => {
       // The user row first, as the code path and link issuing do: one lock order, no deadlock
       // when the token and the code of one letter arrive together.
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${session.userId}::uuid FOR UPDATE`;
       const [spent] = await tx.$queryRaw<
-        SpentLink[]
+        { nextPath: string | null }[]
       >`${SPEND} WHERE id = ${id}::uuid ${STILL_LIVE}`;
       if (!spent) return null;
-      await startSession(tx, session, locale);
-      return spent;
+      const access = await completeSignIn(tx, session, locale, {
+        ...challenge,
+        nextPath: spent.nextPath,
+      });
+      return { nextPath: spent.nextPath, access };
     });
   }
 }
