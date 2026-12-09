@@ -129,6 +129,11 @@ export function EmailLinkLandingPage() {
         <TwoFactorSignInForm
           ticket={twoFactor.ticket}
           onSignedIn={(result) => finishSignIn(result.next)}
+          // The link is spent and the challenge lives five minutes: the way out is a new letter.
+          onBack={() => {
+            router.push(routes.emailLinkSignIn());
+          }}
+          backLabel={t('login.twoFactor.requestNewEmail')}
         />
       </EmailLinkCard>
     );

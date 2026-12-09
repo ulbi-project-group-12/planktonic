@@ -72,6 +72,19 @@ describe('LocaleSwitcher', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('stores the language on screen too, over a choice another tab made, without a refresh', async () => {
+    // Another tab switched to Russian after this English page rendered.
+    document.cookie = 'locale=ru; Path=/';
+    const user = userEvent.setup();
+    renderWithIntl(<LocaleSwitcher />);
+
+    await user.click(screen.getByRole('link', { name: 'English' }));
+
+    expect(document.cookie).toContain('locale=en');
+    expect(document.cookie).not.toContain('locale=ru');
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it('keeps the query already in the server HTML, before hydration and without JS', () => {
     search = 'next=%2Fworkspaces%2Facme&token=abc';
     const html = renderToString(

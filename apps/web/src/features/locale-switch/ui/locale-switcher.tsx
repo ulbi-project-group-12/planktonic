@@ -75,8 +75,10 @@ function useVisitorLocaleChoice() {
     (locale: Locale, event: MouseEvent<HTMLAnchorElement>) => {
       if (!isPlainClick(event)) return;
       event.preventDefault();
-      if (locale === current) return;
+      // Written even for the language on screen: another tab may have stored a different one
+      // since this page rendered, and the last click is the choice to keep.
       rememberVisitorLocale(locale);
+      if (locale === current) return;
       router.refresh();
     },
     [current, router],

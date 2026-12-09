@@ -87,6 +87,9 @@ export function CheckEmail({
       // A sign-out in another tab won the race: this tab has no session, so nothing to go to.
       if (!result.accepted) return;
       if (result.kind === 'two_factor_required') {
+        // "Use a different email" unmounted this form meanwhile: a late challenge for the old
+        // address must not replace the code step of the new one.
+        if (!mountedRef.current) return;
         onTwoFactor({
           ticket: result.ticket,
           ...(next ? { next } : {}),
@@ -156,6 +159,10 @@ export function CheckEmail({
       <TwoFactorSignInForm
         ticket={twoFactor.ticket}
         onSignedIn={(result) => finishSignIn(result.next ?? twoFactor.next)}
+        // The challenge lives five minutes and the code from the letter is spent: the way out is
+        // a new letter, not this ticket again.
+        onBack={onChangeEmail}
+        backLabel={t('login.twoFactor.requestNewEmail')}
       />
     );
   }

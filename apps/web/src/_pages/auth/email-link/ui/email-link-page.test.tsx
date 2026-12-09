@@ -146,6 +146,81 @@ describe('EmailLinkPage', () => {
     expect(sessionStore.getState().accessToken).toBe('two-factor-access-token');
   });
 
+  it('goes back to the address form from an expired second-factor step', async () => {
+    server.use(
+      http.post('*/api/auth/email-link/verify', () =>
+        HttpResponse.json(
+          {
+            statusCode: 401,
+            code: 'auth.two_factor_required',
+            message: 'Two-factor authentication required',
+            error: 'Unauthorized',
+            twoFactorTicket: 'test-two-factor-ticket-with-enough-length',
+          },
+          { status: 401 },
+        ),
+      ),
+      http.post('*/api/auth/login/two-factor', () =>
+        HttpResponse.json(
+          {
+            statusCode: 401,
+            code: 'auth.two_factor_challenge_invalid',
+            message: 'The sign-in step has expired',
+            error: 'Unauthorized',
+          },
+          { status: 401 },
+        ),
+      ),
+    );
+    const user = await requestLetter('ru');
+    await user.type(await screen.findByLabelText('Код из письма'), MOCK_EMAIL_LINK_CODE);
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+    await user.type(await screen.findByLabelText('Код подтверждения'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Проверить и войти' }));
+    expect(await screen.findByText('Не удалось войти')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Запросить новое письмо' }));
+    expect(screen.getByRole('heading', { name: 'Вход по ссылке из письма' })).toBeVisible();
+    expect(screen.queryByLabelText('Код подтверждения')).toBeNull();
+  });
+
+  it('drops a second-factor challenge that arrives after "Use a different email"', async () => {
+    const answer = Promise.withResolvers<undefined>();
+    let verifies = 0;
+    server.use(
+      http.post('*/api/auth/email-link/verify', async () => {
+        verifies += 1;
+        if (verifies === 1) await answer.promise;
+        return HttpResponse.json(
+          {
+            statusCode: 401,
+            code: 'auth.two_factor_required',
+            message: 'Two-factor authentication required',
+            error: 'Unauthorized',
+            twoFactorTicket: 'stale-two-factor-ticket-with-enough-length',
+          },
+          { status: 401 },
+        );
+      }),
+    );
+    const user = await requestLetter('en');
+    await user.type(await screen.findByLabelText('Code from the email'), MOCK_EMAIL_LINK_CODE);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await user.click(screen.getByRole('button', { name: 'Use a different email' }));
+    await user.type(screen.getByLabelText('Email'), 'grace@example.com');
+    await user.click(screen.getByRole('button', { name: 'Email me a link' }));
+    await screen.findByLabelText('Code from the email');
+
+    answer.resolve(undefined);
+    await waitFor(() => {
+      expect(verifies).toBe(1);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByLabelText('Code from the email')).toBeVisible();
+    expect(screen.queryByLabelText('Authentication code')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  });
+
   it('does not navigate when a sign-out in another tab rejects the session', async () => {
     server.use(
       http.post('*/api/auth/email-link/verify', () => {
