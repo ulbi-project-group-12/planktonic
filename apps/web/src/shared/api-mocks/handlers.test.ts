@@ -1481,6 +1481,45 @@ it('creates a task with the current profile name as its author', async () => {
   expect(TaskResponseSchema.parse(await fresh.json()).author).toMatchObject({ name: 'Ada' });
 });
 
+it('answers the renamed profile name as the author of an earlier task', async () => {
+  await postWorkspace({ name: 'Rename Team', slug: 'rename-team' });
+  await postProject('rename-team', { name: 'Web', key: 'WEB' });
+  const tasksUrl = 'http://api.example.invalid/api/workspaces/rename-team/projects/WEB/tasks';
+  try {
+    const created = await fetch(tasksUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Written before the rename' }),
+    });
+    expect(created.status).toBe(201);
+    const task = TaskResponseSchema.parse(await created.json());
+    expect(task.author).toMatchObject({ name: 'Ada' });
+
+    const renamed = await fetch('http://api.example.invalid/api/users/me', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Grace' }),
+    });
+    expect(renamed.status).toBe(200);
+
+    // Like the api's `author` relation: every read resolves the live profile name.
+    const one = await fetch(`${tasksUrl}/${task.key}`);
+    expect(one.status).toBe(200);
+    expect(TaskResponseSchema.parse(await one.json()).author).toEqual({
+      id: task.author.id,
+      name: 'Grace',
+    });
+    const list = await fetch(tasksUrl);
+    expect(list.status).toBe(200);
+    expect(TaskResponseSchema.array().parse(await list.json())[0]?.author).toEqual({
+      id: task.author.id,
+      name: 'Grace',
+    });
+  } finally {
+    server.resetHandlers(...createApiHandlers());
+  }
+});
+
 it('answers 404 for a foreign project prefix, a missing number and a missing project', async () => {
   await postWorkspace({ name: 'Task Team Two', slug: 'task-team-two' });
   await postProject('task-team-two', { name: 'Web', key: 'WEB' });

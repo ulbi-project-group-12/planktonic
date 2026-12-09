@@ -627,7 +627,11 @@ function createTaskHandlers(
       { status: 404 },
     );
 
-  /** The public shape — the mock's internal workspaceSlug/projectKey never leave the mock. */
+  /**
+   * The public shape — the mock's internal workspaceSlug/projectKey never leave the mock. The
+   * author's name resolves from the live profile on every read, like the api's `author` relation:
+   * a rename after the POST shows up in later GETs. Other authors keep their stored name.
+   */
   const toTaskResponse = (task: MockTask): TaskResponse => ({
     id: task.id,
     key: task.key,
@@ -635,7 +639,7 @@ function createTaskHandlers(
     title: task.title,
     description: task.description,
     status: task.status,
-    author: task.author,
+    author: task.author.id === user.id ? { id: user.id, name: user.name } : task.author,
     version: task.version,
     createdAt: task.createdAt,
   });
@@ -685,8 +689,8 @@ function createTaskHandlers(
           title: parsed.data.title,
           description: parsed.data.description,
           status: 'TODO',
-          // The author snapshots the mutable per-set user at creation time: a profile rename
-          // before the POST shows up here, exactly like the api reading the live user row.
+          // Only the author's id matters for later reads: `toTaskResponse` resolves the name from
+          // the mutable per-set user each time, exactly like the api reading the live user row.
           author: { id: user.id, name: user.name },
           version: 1,
           createdAt: new Date().toISOString(),
