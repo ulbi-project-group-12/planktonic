@@ -595,6 +595,7 @@ type MockTask = TaskResponse & { workspaceSlug: string; projectKey: string };
 function createTaskHandlers(
   workspaces: Map<string, MockWorkspace>,
   projects: Map<string, MockProject>,
+  user: typeof currentUser,
 ) {
   const tasksByProject = loadMap<MockTask[]>(TASKS_KEY);
   const saveTasks = () => {
@@ -684,7 +685,9 @@ function createTaskHandlers(
           title: parsed.data.title,
           description: parsed.data.description,
           status: 'TODO',
-          author: { id: currentUser.id, name: currentUser.name },
+          // The author snapshots the mutable per-set user at creation time: a profile rename
+          // before the POST shows up here, exactly like the api reading the live user row.
+          author: { id: user.id, name: user.name },
           version: 1,
           createdAt: new Date().toISOString(),
           workspaceSlug: slug,
@@ -2040,7 +2043,7 @@ export function createApiHandlers() {
     getHealthReadyMockHandler(),
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces, projects),
-    ...createTaskHandlers(workspaces, projects),
+    ...createTaskHandlers(workspaces, projects, user),
     ...createChannelHandlers(workspaces, projects, channels, channelRosters),
     ...createChannelMemberHandlers(workspaces, channels, channelRosters),
     ...createMessageHandlers(channels, channelRosters),

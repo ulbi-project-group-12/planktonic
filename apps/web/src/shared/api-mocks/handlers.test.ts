@@ -1448,6 +1448,39 @@ it('stores tasks and patches them with optimistic versions', async () => {
   });
 });
 
+it('creates a task with the current profile name as its author', async () => {
+  await postWorkspace({ name: 'Author Team', slug: 'author-team' });
+  await postProject('author-team', { name: 'Web', key: 'WEB' });
+  const postTask = (title: string) =>
+    fetch('http://api.example.invalid/api/workspaces/author-team/projects/WEB/tasks', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title }),
+    });
+  try {
+    const renamed = await fetch('http://api.example.invalid/api/users/me', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Grace' }),
+    });
+    expect(renamed.status).toBe(200);
+
+    const created = await postTask('Authored task');
+    expect(created.status).toBe(201);
+    // Like the api reading the live user row: a rename before the POST shows in the author.
+    expect(TaskResponseSchema.parse(await created.json()).author).toMatchObject({
+      name: 'Grace',
+    });
+  } finally {
+    // The user lives in the handler set: a new set starts from the default again.
+    server.resetHandlers(...createApiHandlers());
+  }
+
+  const fresh = await postTask('Second task');
+  expect(fresh.status).toBe(201);
+  expect(TaskResponseSchema.parse(await fresh.json()).author).toMatchObject({ name: 'Ada' });
+});
+
 it('answers 404 for a foreign project prefix, a missing number and a missing project', async () => {
   await postWorkspace({ name: 'Task Team Two', slug: 'task-team-two' });
   await postProject('task-team-two', { name: 'Web', key: 'WEB' });
