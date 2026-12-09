@@ -159,6 +159,8 @@ export {
   MESSAGES_PAGE_LIMIT,
   MessageResponse,
   MessageSeq,
+  MessageTaskSchema,
+  type MessageTask,
   UpdateMessageBody,
 } from './message.js';
 export {

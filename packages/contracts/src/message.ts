@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TaskStatusSchema } from './task.js';
 
 /** Upper bound for a message body, in characters. */
 export const MESSAGE_BODY_MAX_LENGTH = 4000;
@@ -44,6 +45,23 @@ export const MessageSeq = z.string().regex(/^[1-9][0-9]*$/);
 
 export type MessageSeq = z.infer<typeof MessageSeq>;
 
+/**
+ * The plaque a message carries for a task created from it (UL-284): the key links to the task
+ * card, the title and status say at a glance what became of the discussion. No ids the client
+ * never uses: the card route is keyed by the composite key alone.
+ */
+export const MessageTaskSchema = z.object({
+  /** Composite task key like `WEB-12` — the label of the plaque. */
+  key: z.string(),
+  /** Key of the task's project: the card route needs it next to the composite key. */
+  projectKey: z.string(),
+  title: z.string(),
+  /** Display status of the task: the category of its board column, as in the task responses. */
+  status: TaskStatusSchema,
+});
+
+export type MessageTask = z.infer<typeof MessageTaskSchema>;
+
 /** A message as the API returns it (also the `POST` and `PATCH` response). */
 export const MessageResponse = z.object({
   id: z.uuid(),
@@ -68,6 +86,13 @@ export const MessageResponse = z.object({
    * message its author deleted. Who the moderator was is not exposed.
    */
   deletedByModerator: z.boolean(),
+  /**
+   * Tasks created from this message (UL-284), each as its key, title and board status. Only
+   * the history `GET` fills the array: `POST`/`PATCH` answers leave it out, a fresh message
+   * has no tasks yet anyway. A task whose project the reader cannot read is absent entirely —
+   * its key and title are as hidden as the project itself.
+   */
+  tasks: z.array(MessageTaskSchema).optional(),
 });
 
 export type MessageResponse = z.infer<typeof MessageResponse>;

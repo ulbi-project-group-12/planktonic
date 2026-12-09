@@ -113,6 +113,25 @@ describe('CreateTaskFromMessageDialog', () => {
     });
   });
 
+  it('reports the created task through onCreated for the instant plaque (UL-284)', async () => {
+    useApi();
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    renderDialog({ onCreated });
+
+    await screen.findByLabelText(/^Title/);
+    await user.click(screen.getByRole('button', { name: 'Create task' }));
+
+    await waitFor(() => {
+      expect(onCreated).toHaveBeenCalledWith({
+        key: 'WEB-3',
+        projectKey: 'WEB',
+        title: 'Bug: login fails',
+        status: 'TODO',
+      });
+    });
+  });
+
   it('edits do not survive a reopen: the draft is rebuilt from the message', async () => {
     useApi();
     const user = userEvent.setup();
