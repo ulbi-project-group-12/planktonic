@@ -6,11 +6,13 @@ import {
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
   type MessageResponse,
+  type MessageTask,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 
 function toResponse(row: MessageRow): MessageResponse {
@@ -52,6 +54,7 @@ export class MessagesService {
     private readonly realtime: RealtimePublisher,
     private readonly access: AccessService,
     private readonly metrics: MetricsService,
+    private readonly tasks: TasksRepository,
   ) {}
 
   /**
@@ -130,24 +133,68 @@ export class MessagesService {
     userId: string,
     query: GetMessagesQuery,
   ): Promise<GetMessagesResponse> {
-    await this.access.assertCanRead({ id: userId }, channelId);
+    const user = { id: userId };
+    await this.access.assertCanRead(user, channelId);
     const { afterSeq, beforeSeq, limit } = query;
     const take = limit + 1;
+    let rows: MessageRow[];
+    let page: MessageRow[];
     if (beforeSeq !== undefined) {
-      const rows = await this.repository.findBefore(channelId, BigInt(beforeSeq), take);
+      rows = await this.repository.findBefore(channelId, BigInt(beforeSeq), take);
       // Oldest first, so the extra row (the oldest) is the first one.
-      const page = rows.length > limit ? rows.slice(1) : rows;
-      return { messages: page.map(toResponse), hasMore: rows.length > limit };
-    }
-    if (afterSeq === undefined) {
-      const rows = await this.repository.findLatest(channelId, take);
+      page = rows.length > limit ? rows.slice(1) : rows;
+    } else if (afterSeq === undefined) {
+      rows = await this.repository.findLatest(channelId, take);
       // Oldest first, so the extra row (the oldest) is the first one.
-      const page = rows.length > limit ? rows.slice(1) : rows;
-      return { messages: page.map(toResponse), hasMore: rows.length > limit };
+      page = rows.length > limit ? rows.slice(1) : rows;
+    } else {
+      rows = await this.repository.findAfter(channelId, BigInt(afterSeq), take);
+      page = rows.length > limit ? rows.slice(0, limit) : rows;
     }
-    const rows = await this.repository.findAfter(channelId, BigInt(afterSeq), take);
-    const page = rows.length > limit ? rows.slice(0, limit) : rows;
-    return { messages: page.map(toResponse), hasMore: rows.length > limit };
+    return { messages: await this.withTasks(page, user), hasMore: rows.length > limit };
+  }
+
+  /**
+   * The page rows with their task plaques attached (UL-284). One batch query reads every task
+   * sourced from the page — a plaque per message must not cost a query per message. Then the
+   * access filter: a task whose project the reader cannot read is dropped entirely, key and
+   * title alike, exactly as hidden as the project itself. The projects of one page are few
+   * (usually one), so the per-project `project.task.read` checks stay a handful of queries in
+   * the worst case and typically one.
+   */
+  private async withTasks(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
+    const messages = rows.map(toResponse);
+    const tasks = await this.tasks.findBySourceMessages(rows.map((row) => row.id));
+    if (tasks.length === 0) return messages;
+    const readableProjects = new Map<string, boolean>();
+    for (const task of tasks) {
+      if (!readableProjects.has(task.projectId)) {
+        readableProjects.set(
+          task.projectId,
+          await this.access.can(user, 'project.task.read', {
+            workspaceId: task.project.workspaceId,
+            projectId: task.projectId,
+          }),
+        );
+      }
+    }
+    const byMessage = new Map<string, MessageTask[]>();
+    for (const task of tasks) {
+      if (!readableProjects.get(task.projectId)) continue;
+      if (task.sourceMessageId === null) continue;
+      const plaques = byMessage.get(task.sourceMessageId) ?? [];
+      plaques.push({
+        key: `${task.project.key}-${String(task.number)}`,
+        projectKey: task.project.key,
+        title: task.title,
+        status: task.column.category,
+      });
+      byMessage.set(task.sourceMessageId, plaques);
+    }
+    return messages.map((message) => {
+      const plaques = byMessage.get(message.id);
+      return plaques === undefined ? message : { ...message, tasks: plaques };
+    });
   }
 
   /**

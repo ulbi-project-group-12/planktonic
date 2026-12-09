@@ -205,3 +205,41 @@ describe('MessageRow', () => {
     expect(screen.queryByRole('button', { name: 'Message actions' })).not.toBeInTheDocument();
   });
 });
+
+describe('MessageRow task plaques (UL-284)', () => {
+  const tasks = [
+    { key: 'WEB-7', projectKey: 'WEB', title: 'Fix the login page', status: 'TODO' as const },
+    { key: 'OPS-3', projectKey: 'OPS', title: 'Rotate the certificates', status: 'DONE' as const },
+  ];
+
+  it('renders a linked plaque per task with key, title and status', () => {
+    renderWithIntl(row({ message: { ...message, tasks }, workspaceSlug: 'dev' }));
+
+    const first = screen.getByRole('link', { name: /WEB-7/ });
+    expect(first).toHaveAttribute('href', '/workspaces/dev/projects/WEB/tasks/WEB-7');
+    expect(first).toHaveTextContent('Fix the login page');
+    expect(first).toHaveTextContent('To do');
+    const second = screen.getByRole('link', { name: /OPS-3/ });
+    expect(second).toHaveAttribute('href', '/workspaces/dev/projects/OPS/tasks/OPS-3');
+    expect(second).toHaveTextContent('Done');
+  });
+
+  it('keeps the plaques on a tombstone', () => {
+    renderWithIntl(
+      row({
+        message: { ...message, body: '', deletedAt: '2026-11-30T10:05:00.000Z', tasks },
+        workspaceSlug: 'dev',
+      }),
+    );
+
+    expect(screen.getByRole('link', { name: /WEB-7/ })).toBeInTheDocument();
+  });
+
+  it('renders no plaque without tasks or without the workspace slug', () => {
+    const { rerender } = renderWithIntl(row({ workspaceSlug: 'dev' }));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+
+    rerender(row({ message: { ...message, tasks } }));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+});

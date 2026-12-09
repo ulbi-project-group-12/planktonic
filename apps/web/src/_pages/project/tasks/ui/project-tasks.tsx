@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { useTasks, type TaskSummary } from '@/entities/task';
+import { TaskStatusChip, useTasks } from '@/entities/task';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Skeleton, Table, Typography } from '@/shared/ui';
@@ -75,19 +75,6 @@ export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
     );
   }
 
-  const statusText = (status: TaskSummary['status']) => {
-    switch (status) {
-      case 'IN_PROGRESS':
-        return t('status.inProgress');
-      case 'REVIEW':
-        return t('status.review');
-      case 'DONE':
-        return t('status.done');
-      default:
-        return t('status.todo');
-    }
-  };
-
   return (
     <main className={columnClass}>
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -142,26 +129,29 @@ export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
                 {task.key}
               </Link>
             ),
-            width: 110,
+            width: 100,
           },
           {
             id: 'title',
             header: t('columns.title'),
             accessor: (task) => task.title,
-            cell: (task) => <span className="wrap-anywhere">{task.title}</span>,
+            cell: (task) => <span className="line-clamp-2 wrap-anywhere">{task.title}</span>,
+            wrap: true,
+            width: 'minmax(280px, 1fr)',
           },
           {
             id: 'status',
             header: t('columns.status'),
             accessor: (task) => task.status,
-            cell: (task) => statusText(task.status),
-            width: 150,
+            cell: (task) => <TaskStatusChip status={task.status} />,
+            width: 140,
+            align: 'center',
           },
           {
             id: 'author',
             header: t('columns.author'),
             accessor: (task) => task.author.name,
-            width: 180,
+            width: 150,
           },
         ]}
       />

@@ -37,6 +37,8 @@ interface TableColumn<T> {
   /** Width: px number or any grid track ('200px', 'minmax(0,2fr)'). */
   width?: number | string;
   align?: 'left' | 'right' | 'center';
+  /** Let the cell content wrap to multiple lines instead of the default single-line ellipsis. */
+  wrap?: boolean;
 }
 
 interface TableAction<T> {
@@ -444,7 +446,8 @@ function Table<T>({
               selected={isSelected}
               tabIndex={onRowClick ? 0 : undefined}
               className={cn(
-                'h-11',
+                // Rows grow taller when a wrapping column (wrap: true) overflows one line.
+                'min-h-11',
                 onRowClick &&
                   'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-ring',
               )}
@@ -488,7 +491,9 @@ function Table<T>({
                   )}
                 >
                   {column.cell ? (
-                    <span className="truncate">{column.cell(row, rowIndex)}</span>
+                    <span className={column.wrap ? 'min-w-0' : 'truncate'}>
+                      {column.cell(row, rowIndex)}
+                    </span>
                   ) : column.accessor ? (
                     // Full text as a native tooltip: the visible value is truncated with an
                     // ellipsis, so hover should reveal what did not fit.

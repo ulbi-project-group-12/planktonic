@@ -5,7 +5,11 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { useForm, type FieldError } from 'react-hook-form';
-import { TASK_DESCRIPTION_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from '@app/contracts';
+import {
+  TASK_DESCRIPTION_MAX_LENGTH,
+  TASK_TITLE_MAX_LENGTH,
+  type MessageTask,
+} from '@app/contracts';
 import { useProjects } from '@/entities/project';
 import { useCreateTaskInProject } from '@/entities/task';
 import { isApiError, useApiErrorText } from '@/shared/api';
@@ -30,6 +34,12 @@ interface CreateTaskFromMessageDialogProps {
   channelProjectKey: string | null;
   isShown: boolean;
   onClose: () => void;
+  /**
+   * Called with the plaque data once the task exists (UL-284) — even when the dialog was closed
+   * while the request was in flight, exactly like the toast: the feed cache can then show the
+   * plaque at once instead of after a reload.
+   */
+  onCreated?: (task: MessageTask) => void;
 }
 
 /**
@@ -45,6 +55,7 @@ export function CreateTaskFromMessageDialog({
   channelProjectKey,
   isShown,
   onClose,
+  onCreated,
 }: CreateTaskFromMessageDialogProps) {
   const t = useTranslations('task');
   const tCommon = useTranslations('common');
@@ -122,6 +133,12 @@ export function CreateTaskFromMessageDialog({
       // request was in flight, the toast is the only sign of the created task — and it carries
       // the link. Only closing is limited to the opening that sent the request, so a late answer
       // never shuts the dialog the user opened since.
+      onCreated?.({
+        key: task.key,
+        projectKey: values.projectKey,
+        title: task.title,
+        status: task.status,
+      });
       toast({
         title: t('fromMessage.created', { key: task.key }),
         action: {

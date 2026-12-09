@@ -92,7 +92,10 @@ describe('CreateTaskFromMessageDialog', () => {
     const { onClose } = renderDialog({ channelProjectKey: null });
 
     await screen.findByLabelText(/^Title/);
-    await user.click(screen.getByRole('button', { name: 'Create task' }));
+    const submit = screen.getByRole('button', { name: 'Create task' });
+    // The button is disabled until the projects query lands; clicking earlier is a no-op.
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
     expect(await screen.findByText('Select a project for the task')).toBeInTheDocument();
     expect(posted()).toBeUndefined();
 
@@ -110,6 +113,27 @@ describe('CreateTaskFromMessageDialog', () => {
     });
     await waitFor(() => {
       expect(onClose).toHaveBeenCalled();
+    });
+  });
+
+  it('reports the created task through onCreated for the instant plaque (UL-284)', async () => {
+    useApi();
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    renderDialog({ onCreated });
+
+    await screen.findByLabelText(/^Title/);
+    const submit = screen.getByRole('button', { name: 'Create task' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+
+    await waitFor(() => {
+      expect(onCreated).toHaveBeenCalledWith({
+        key: 'WEB-3',
+        projectKey: 'WEB',
+        title: 'Bug: login fails',
+        status: 'TODO',
+      });
     });
   });
 

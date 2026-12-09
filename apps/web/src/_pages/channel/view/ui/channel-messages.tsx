@@ -21,6 +21,7 @@ import { Button, Spinner, Typography } from '@/shared/ui';
 import { getNewMessagesStore } from '../model/new-messages';
 import { useMessageEditing } from '../model/message-editing';
 import {
+  appendTaskToMessage,
   buildFeedRows,
   type FeedRow,
   keyOf,
@@ -529,6 +530,7 @@ export function ChannelMessages({
           message={message}
           tabIndex={-1}
           className="focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
+          workspaceSlug={workspaceSlug}
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
@@ -681,6 +683,9 @@ export function ChannelMessages({
           isShown
           onClose={() => {
             setTaskSource(null);
+          }}
+          onCreated={(task) => {
+            void appendTaskToMessage(queryClient, channelId, taskSource.id, task);
           }}
         />
       ) : null}

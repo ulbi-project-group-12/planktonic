@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 import { MessagesService } from './messages.service.js';
 
@@ -60,6 +61,12 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         useValue: { findByKey: vi.fn().mockResolvedValue(null), ...repository },
       },
       { provide: RealtimePublisher, useValue: { publishToChannel: publish } },
+      // The plaques are a history-read concern (UL-284): the unit tests of create/update/delete
+      // never list, so a never-called repository double is enough.
+      {
+        provide: TasksRepository,
+        useValue: { findBySourceMessages: vi.fn().mockResolvedValue([]) },
+      },
       {
         provide: AccessService,
         useValue: {

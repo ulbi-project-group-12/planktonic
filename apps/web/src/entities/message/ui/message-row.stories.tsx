@@ -144,6 +144,38 @@ export const Edited: Story = {
   },
 };
 
+export const WithTasks: Story = {
+  args: {
+    workspaceSlug: 'dev',
+    message: {
+      ...message,
+      tasks: [
+        { key: 'WEB-7', projectKey: 'WEB', title: 'Fix the login page', status: 'TODO' },
+        {
+          key: 'OPS-3',
+          projectKey: 'OPS',
+          title: 'Rotate the certificates before the end of the year, the long title truncates',
+          status: 'DONE',
+        },
+      ],
+    },
+  },
+};
+
+export const TombstoneWithTask: Story = {
+  args: {
+    workspaceSlug: 'dev',
+    actions: [],
+    message: {
+      ...message,
+      body: '',
+      deletedAt: '2026-11-30T10:05:00.000Z',
+      deletedByModerator: false,
+      tasks: [{ key: 'WEB-9', projectKey: 'WEB', title: 'Use the template', status: 'TODO' }],
+    },
+  },
+};
+
 export const EmptyMenu: Story = {
   args: {
     actions: [],
