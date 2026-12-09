@@ -236,6 +236,102 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # Whether the native app jobs have anything to build (UL-490). A job-level gate like
+  # e2e-changes, never a workflow path filter (see the header); the rule and its tests live in
+  # scripts/mobile-changed.mjs. A push to main always builds both apps (one run per merge).
+  mobile-changes:
+    name: mobile-changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ios: ${{ steps.diff.outputs.ios }}
+      android: ${{ steps.diff.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: diff
+        name: Look for changes the native apps build from
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != pull_request ]; then
+            printf 'ios=true\nandroid=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node scripts/mobile-changed.mjs HEAD^1 HEAD >> "$GITHUB_OUTPUT"
+      - run: node --test --test-reporter=tap scripts/mobile-changed.test.mjs scripts/gen-mobile.test.mjs
+
+  # iOS app (UL-490): generated API client freshness and tests (UL-491), then the XcodeGen
+  # project's simulator build. NOT a required check: it is skipped when
+  # nothing it builds from changed, and a macOS runner is the slow one. No signing, no secrets.
+  ios:
+    name: ios
+    needs: mobile-changes
+    if: needs.mobile-changes.outputs.ios == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      # Exact XcodeGen release (14-day rule), checked against its SHA-256 before it runs.
+      XCODEGEN_VERSION: 2.48.0
+      XCODEGEN_SHA256: 620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - run: xcodebuild -version
+      - run: node --test --test-reporter=tap apps/ios/scripts/product-xcconfig.test.mjs
+      - uses: ./.github/actions/setup
+      # A cold build of the pinned swift-openapi-generator takes minutes: keep the SwiftPM state.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            apps/ios/tools/.build
+            apps/ios/Packages/APIClient/.build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('apps/ios/tools/Package.resolved', 'apps/ios/Packages/APIClient/Package.resolved') }}
+          restore-keys: |
+            swiftpm-${{ runner.os }}-
+      # UL-491: fails when the committed Swift client no longer matches the API's OpenAPI document.
+      - run: pnpm check:mobile --platform ios
+      - run: make -C apps/ios test
+      - run: make -C apps/ios build
+
+  # Android app (UL-490): generated API client freshness and tests (UL-491), debug and release
+  # builds plus Android lint. NOT a required check, for
+  # the same reason as ios.
+  android:
+    name: android
+    needs: mobile-changes
+    if: needs.mobile-changes.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - name: Install the Android platform and build tools
+        run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: ./.github/actions/setup
+      # UL-491: fails when the committed Kotlin client no longer matches the API's OpenAPI document.
+      # openapi-generator runs in Docker, which the Ubuntu runner has.
+      - run: pnpm check:mobile --platform android
+      - run: make -C apps/android check
+
   # Required check: FSD layers and slice boundaries in apps/web (D-19).
   steiger:
     name: steiger

@@ -149,6 +149,39 @@ export class SessionRepository {
   }
 
   /**
+   * Inserts an email-link sign-in's second-factor session only while the exact enabled setting
+   * whose factor was verified is still enabled, read under the user-row lock. Unlike a password
+   * login there is no verified password hash to bind to: possession of the mailbox was the first
+   * factor, and the ciphertext check is what prevents a concurrent disable/re-enable race from
+   * turning a factor verified for the old setting into a session under the new one.
+   */
+  async createIfTwoFactorUnchanged(
+    data: CreateSessionData,
+    fillLocale: Locale | undefined,
+    verifiedTwoFactorSecret: string,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const [user] = await tx.$queryRaw<
+        { totp_enabled_at: Date | null; totp_secret_encrypted: string | null }[]
+      >`
+        SELECT totp_enabled_at, totp_secret_encrypted FROM users
+        WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
+      if (!user) return false;
+      if (user.totp_enabled_at === null || user.totp_secret_encrypted !== verifiedTwoFactorSecret) {
+        return false;
+      }
+      if (fillLocale) {
+        await tx.user.updateMany({
+          where: { id: data.userId, locale: null },
+          data: { locale: fillLocale },
+        });
+      }
+      await tx.session.create({ data });
+      return true;
+    });
+  }
+
+  /**
    * Inserts an OAuth sign-in's session only while the external-account link that authorized the
    * ticket still belongs to the same active user. The external-account row is locked in the same
    * transaction, so a concurrent unlink is ordered either before this insert (the row is gone and

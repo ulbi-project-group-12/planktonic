@@ -6,7 +6,8 @@
 // git cannot diff the two commits: the job fails visibly instead of guessing.
 //
 // A path counts when it is under one of COVERED_PREFIXES or is one of COVERED_FILES, unless it is
-// Markdown (docs never change what the browser sees). The diff is read so that every path counts:
+// Markdown (docs never change what the browser sees) or belongs to a native app (UL-490: the
+// browser run never builds apps/ios or apps/android; scripts/mobile-changed.mjs gates their jobs). The diff is read so that every path counts:
 // - `--no-renames`: a file moved out of `apps/` shows both its old and its new path;
 // - `-z`: paths come out raw and NUL-separated. Without it a path with non-ASCII characters is
 //   quoted and escaped (`"e2e/\320\277..."`, which does not match `e2e/`); `core.quotePath=false`
@@ -29,6 +30,9 @@ export const COVERED_FILES = new Set([
   '.nvmrc',
 ]);
 
+/** Native apps under apps/: the browser run neither builds nor starts them. */
+export const EXCLUDED_PREFIXES = ['apps/ios/', 'apps/android/'];
+
 /** @param {string} path */
 function isMarkdown(path) {
   return path.toLowerCase().endsWith('.md');
@@ -40,6 +44,7 @@ function isMarkdown(path) {
  */
 export function coversE2e(path) {
   if (isMarkdown(path)) return false;
+  if (EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix))) return false;
   return COVERED_FILES.has(path) || COVERED_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
 

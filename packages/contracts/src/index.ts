@@ -225,6 +225,7 @@ export {
 } from './auth/login.js';
 export {
   BackupCodeSchema,
+  type LoginTwoFactorRequiredResponse,
   LoginTwoFactorRequiredResponseSchema,
   TwoFactorCodeSchema,
   type TwoFactorDisableRequest,

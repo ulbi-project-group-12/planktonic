@@ -183,7 +183,7 @@ export class TwoFactorController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Complete a password sign-in with a second factor',
+    summary: 'Complete sign-in with a second factor',
     operationId: 'Auth_twoFactorLogin',
   })
   @ApiZodResponse(200, 'Access token issued', LoginResponseSchema)
@@ -196,7 +196,7 @@ export class TwoFactorController {
     @Req() request: { headers: { 'user-agent'?: string; 'accept-language'?: string } },
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): unknown },
   ): Promise<LoginResponse> {
-    const { accessToken, refreshToken } = await withTwoFactorRetryAfter(response, () =>
+    const { accessToken, refreshToken, next } = await withTwoFactorRetryAfter(response, () =>
       this.twoFactor.completeLogin(
         body,
         ip,
@@ -206,6 +206,6 @@ export class TwoFactorController {
     );
     const secure = process.env.NODE_ENV === 'production';
     response.setHeader('Set-Cookie', refreshCookieValue(refreshToken, secure));
-    return { accessToken };
+    return next ? { accessToken, next } : { accessToken };
   }
 }

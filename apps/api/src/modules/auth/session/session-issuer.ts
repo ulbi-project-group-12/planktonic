@@ -89,6 +89,25 @@ export class SessionIssuer {
   }
 
   /**
+   * An email-link second-factor session: written only while the exact enabled two-factor setting
+   * whose factor was verified is still enabled (SessionRepository.createIfTwoFactorUnchanged).
+   */
+  async issueForEmailLink(
+    userId: string,
+    userAgent: string | undefined,
+    fillLocale: Locale | undefined,
+    verifiedTwoFactorSecret: string,
+  ): Promise<IssuedSession | null> {
+    const { row, ...session } = await this.prepare(userId, userAgent);
+    const created = await this.sessionRepository.createIfTwoFactorUnchanged(
+      row,
+      fillLocale,
+      verifiedTwoFactorSecret,
+    );
+    return created ? session : null;
+  }
+
+  /**
    * An external-account login's session: written only while the exact provider link row that
    * authorized the sign-in ticket still belongs to this active user. `null` when the link or
    * the account was revoked between the OAuth callback and the ticket completion — including an

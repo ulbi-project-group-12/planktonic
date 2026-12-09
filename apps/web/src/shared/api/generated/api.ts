@@ -113,6 +113,7 @@ import type {
   AuthUnlinkGithub409,
   AuthVerifyEmailLink200,
   AuthVerifyEmailLink400,
+  AuthVerifyEmailLink401,
   AuthVerifyEmailLink429,
   AuthVerifyEmailLink503,
   AuthVerifyEmailLinkBody,
@@ -884,7 +885,7 @@ export const getAuthVerifyEmailLinkUrl = () => {
 };
 
 /**
- * Spends the link: a session starts as with a password (access token + refresh cookie).
+ * Spends the link. A session starts as with a password, or a second-factor ticket is returned when the account has two-factor authentication enabled.
  * @summary Sign in with the link token or the emailed code
  */
 export const authVerifyEmailLink = async (
@@ -921,7 +922,12 @@ export const authVerifyEmailLink = async (
 export const getAuthVerifyEmailLinkMutationKey = () => ['authVerifyEmailLink'] as const;
 
 export const getAuthVerifyEmailLinkMutationOptions = <
-  TError = ErrorType<AuthVerifyEmailLink400 | AuthVerifyEmailLink429 | AuthVerifyEmailLink503>,
+  TError = ErrorType<
+    | AuthVerifyEmailLink400
+    | AuthVerifyEmailLink401
+    | AuthVerifyEmailLink429
+    | AuthVerifyEmailLink503
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -961,16 +967,21 @@ export type AuthVerifyEmailLinkMutationResult = NonNullable<
 >;
 export type AuthVerifyEmailLinkMutationBody = AuthVerifyEmailLinkBody;
 export type AuthVerifyEmailLinkMutationError = ErrorType<
-  AuthVerifyEmailLink400 | AuthVerifyEmailLink429 | AuthVerifyEmailLink503
+  AuthVerifyEmailLink400 | AuthVerifyEmailLink401 | AuthVerifyEmailLink429 | AuthVerifyEmailLink503
 >;
 export type AuthVerifyEmailLinkMutationVariables = { data: AuthVerifyEmailLinkBody };
 
 /**
- * Spends the link: a session starts as with a password (access token + refresh cookie).
+ * Spends the link. A session starts as with a password, or a second-factor ticket is returned when the account has two-factor authentication enabled.
  * @summary Sign in with the link token or the emailed code
  */
 export const useAuthVerifyEmailLink = <
-  TError = ErrorType<AuthVerifyEmailLink400 | AuthVerifyEmailLink429 | AuthVerifyEmailLink503>,
+  TError = ErrorType<
+    | AuthVerifyEmailLink400
+    | AuthVerifyEmailLink401
+    | AuthVerifyEmailLink429
+    | AuthVerifyEmailLink503
+  >,
   TContext = unknown,
 >(
   options?: {
@@ -2082,7 +2093,7 @@ export const getAuthTwoFactorLoginUrl = () => {
 };
 
 /**
- * @summary Complete a password sign-in with a second factor
+ * @summary Complete sign-in with a second factor
  */
 export const authTwoFactorLogin = async (
   authTwoFactorLoginBody: AuthTwoFactorLoginBody,
@@ -2162,7 +2173,7 @@ export type AuthTwoFactorLoginMutationError = ErrorType<
 >;
 export type AuthTwoFactorLoginMutationVariables = { data: AuthTwoFactorLoginBody };
 
-/** @summary Complete a password sign-in with a second factor */
+/** @summary Complete sign-in with a second factor */
 export const useAuthTwoFactorLogin = <
   TError = ErrorType<AuthTwoFactorLogin400 | AuthTwoFactorLogin401 | AuthTwoFactorLogin429>,
   TContext = unknown,
