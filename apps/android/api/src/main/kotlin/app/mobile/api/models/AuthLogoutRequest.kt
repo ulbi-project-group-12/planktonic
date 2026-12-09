@@ -29,7 +29,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
-<<<<<<<< HEAD:apps/android/api/src/main/kotlin/app/mobile/api/models/AuthLogoutRequest.kt
  * @param refreshToken
  */
 @Serializable
@@ -38,20 +37,6 @@ data class AuthLogoutRequest (
 
     @SerialName(value = "refreshToken")
     val refreshToken: kotlin.String? = null
-========
- * @param minVersion
- * @param storeUrl
- */
-@Serializable
-
-data class MobilePlatformConfig (
-
-    @SerialName(value = "minVersion")
-    val minVersion: kotlin.String,
-
-    @Contextual @SerialName(value = "storeUrl")
-    val storeUrl: java.net.URI?
->>>>>>>> origin/main:apps/android/api/src/main/kotlin/app/mobile/api/models/MobilePlatformConfig.kt
 
 ) {
 
