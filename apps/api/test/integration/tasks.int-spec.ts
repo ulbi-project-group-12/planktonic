@@ -915,20 +915,83 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
     expect(conflict.task.sourceMessage).toEqual(detailSource);
   });
 
-  it('lets exactly one of two parallel edits at the same version win', async () => {
+  it('pins the sourceMessage key as null in success and conflict payloads of a source-less task', async () => {
     const { workspace } = await fixture();
-    await createTask(workspace.slug, 'Original');
+    const created = await createTask(workspace.slug, 'Source-less task');
+    expect(created.status).toBe(201);
+
+    const updated = await patchTask(workspace.slug, 'WEB-1', {
+      version: 1,
+      title: 'Edited source-less task',
+    });
+    expect(updated.status).toBe(200);
+    // Key presence matters: clients replace their canonical card state with the detail
+    // payload, so a source-less task must carry an explicit null, not a missing key.
+    const updatedBody = (await updated.json()) as Record<string, unknown>;
+    expect(updatedBody).toHaveProperty('sourceMessage', null);
+
+    const stale = await patchTask(workspace.slug, 'WEB-1', {
+      version: 1,
+      title: 'Stale edit',
+    });
+    expect(stale.status).toBe(409);
+    const conflictBody = (await stale.json()) as { task: Record<string, unknown> };
+    expect(conflictBody.task).toHaveProperty('sourceMessage', null);
+  });
+
+  it('lets exactly one of two parallel edits at the same version win', async () => {
+    const { workspace, project } = await fixture();
+    const created = await createTask(workspace.slug, 'Original');
+    expect(created.status).toBe(201);
+
+    // Two distinct project members: their membership rows differ, so the membership-fact
+    // lock cannot serialize the race — only the task row lock and the version-guarded
+    // update decide the winner.
+    const firstUser = await createUser('First editor', 'race-first@users.invalid');
+    const secondUser = await createUser('Second editor', 'race-second@users.invalid');
+    for (const user of [firstUser, secondUser]) {
+      await stand.prisma.workspaceMember.create({
+        data: { workspaceId: workspace.id, userId: user.id, role: 'MEMBER' },
+      });
+      await stand.prisma.projectMember.create({
+        data: { projectId: project.id, userId: user.id, role: 'MEMBER' },
+      });
+    }
 
     const [first, second] = await Promise.all([
-      patchTask(workspace.slug, 'WEB-1', { version: 1, title: 'First winner candidate' }),
-      patchTask(workspace.slug, 'WEB-1', { version: 1, title: 'Second winner candidate' }),
+      patchTask(
+        workspace.slug,
+        'WEB-1',
+        { version: 1, title: 'First winner candidate' },
+        firstUser.id,
+      ),
+      patchTask(
+        workspace.slug,
+        'WEB-1',
+        { version: 1, title: 'Second winner candidate' },
+        secondUser.id,
+      ),
     ]);
 
     expect([first.status, second.status].sort()).toEqual([200, 409]);
     const stored = await stand.prisma.task.findFirstOrThrow();
     expect(stored.version).toBe(2);
     expect(stored.title).toBeOneOf(['First winner candidate', 'Second winner candidate']);
-    expect(await stand.prisma.taskEvent.count()).toBe(1);
+
+    // The single recorded event belongs to the winner of the race: its `after` is exactly
+    // the title the stored row ended up with, and both responses agree with the row.
+    const events = await stand.prisma.taskEvent.findMany();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ kind: 'TITLE', before: 'Original', after: stored.title });
+
+    const winner = first.status === 200 ? first : second;
+    expect(TaskResponseSchema.parse(await winner.json())).toMatchObject({
+      title: stored.title,
+      version: 2,
+    });
+    const loser = first.status === 409 ? first : second;
+    const conflict = TaskVersionConflictResponseSchema.parse(await loser.json());
+    expect(conflict.task).toMatchObject({ title: stored.title, version: 2 });
   });
 
   it('validates the patch body', async () => {
