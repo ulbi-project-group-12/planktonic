@@ -222,8 +222,10 @@ it.each(['token', 'code'] as const)(
     const challenged = await post('/auth/email-link/verify', proof, { instance: 1 });
     expect(challenged.status).toBe(401);
     expect(challenged.headers.get('set-cookie')).toBeNull();
-    const challenge = LoginTwoFactorRequiredResponseSchema.parse(await challenged.json());
-    expect(challenge).not.toHaveProperty('next');
+    // The schema strips unknown keys, so the raw body is what proves the invite path stayed hidden.
+    const challengedBody: unknown = await challenged.json();
+    expect(challengedBody).not.toHaveProperty('next');
+    const challenge = LoginTwoFactorRequiredResponseSchema.parse(challengedBody);
     expect(await stand.prisma.session.count({ where: { userId } })).toBe(0);
     const row = await stand.prisma.twoFactorLoginChallenge.findFirstOrThrow({
       where: { userId },
