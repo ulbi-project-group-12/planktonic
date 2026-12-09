@@ -1,11 +1,17 @@
 'use client';
 
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import type { MouseEvent } from 'react';
+import { useCallback, useRef, type MouseEvent } from 'react';
 import { useStore } from 'zustand';
 import { sessionStore } from '@/shared/api';
-import { type Locale, localeName, LOCALES, setLocaleHref } from '@/shared/i18n';
+import {
+  type Locale,
+  localeName,
+  LOCALES,
+  rememberVisitorLocale,
+  setLocaleHref,
+} from '@/shared/i18n';
 import { cn } from '@/shared/lib';
 import { toast } from '@/shared/ui/toast';
 import { useSaveLocale } from '../model/use-save-locale';
@@ -32,7 +38,8 @@ interface LocaleSwitcherProps {
 export function LocaleSwitcher({ returnTo, className }: LocaleSwitcherProps) {
   const signedIn = useStore(sessionStore, (state) => state.accessToken !== undefined);
   if (signedIn) return <ProfileLocaleLinks returnTo={returnTo} className={className} />;
-  if (returnTo !== undefined) return <LocaleLinks returnTo={returnTo} className={className} />;
+  if (returnTo !== undefined)
+    return <VisitorLocaleLinks returnTo={returnTo} className={className} />;
   return <CurrentPageLocaleLinks className={className} />;
 }
 
@@ -52,7 +59,41 @@ function useCurrentPage(): string {
 }
 
 function CurrentPageLocaleLinks({ className }: { className?: string }) {
-  return <LocaleLinks returnTo={useCurrentPage()} className={className} />;
+  return <VisitorLocaleLinks returnTo={useCurrentPage()} className={className} />;
+}
+
+/**
+ * A guest has no profile to update, but the choice is still a cookie write plus a refresh of
+ * the server-rendered page. Unlike a navigation through `/set-locale`, `router.refresh()`
+ * preserves client state — importantly the email-link sign-in step and its second-factor
+ * ticket. The real links below remain the no-JS/modifier-click fallback.
+ */
+function useVisitorLocaleChoice() {
+  const router = useRouter();
+  const current = useLocale();
+  // The language of the last refresh asked for. While a refresh for another language is still
+  // on its way, the page on screen is not what it will render, so picking the language on
+  // screen again has to refresh too (en → ru → en before the first refresh lands).
+  const requestedRef = useRef<Locale>(current);
+  return useCallback(
+    (locale: Locale, event: MouseEvent<HTMLAnchorElement>) => {
+      if (!isPlainClick(event)) return;
+      event.preventDefault();
+      // Written even for the language on screen: another tab may have stored a different one
+      // since this page rendered, and the last click is the choice to keep.
+      rememberVisitorLocale(locale);
+      if (locale === current && locale === requestedRef.current) return;
+      requestedRef.current = locale;
+      router.refresh();
+    },
+    [current, router],
+  );
+}
+
+function VisitorLocaleLinks({ returnTo, className }: { returnTo: string; className?: string }) {
+  return (
+    <LocaleLinks returnTo={returnTo} className={className} onChoose={useVisitorLocaleChoice()} />
+  );
 }
 
 /** A plain click on a link, not one meant to open it elsewhere. */

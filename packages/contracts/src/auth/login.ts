@@ -18,6 +18,10 @@ export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 
 export const LoginResponseSchema = z.object({
   accessToken: z.string().min(1),
+  next: z.string().optional().meta({
+    description:
+      'The in-app path kept with the sign-in challenge, returned only after every required factor.',
+  }),
 });
 
 export type LoginResponse = z.infer<typeof LoginResponseSchema>;

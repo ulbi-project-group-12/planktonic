@@ -8,3 +8,9 @@ coverage/
 .devin/
 infra/edge/routes.yml
 .kimi-code/
+# Native app build output (their nested .gitignore files are not read by prettier).
+apps/android/.gradle/
+apps/android/.kotlin/
+apps/android/**/build/
+apps/ios/**/.build/
+apps/ios/**/.swiftpm/

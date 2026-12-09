@@ -8,6 +8,7 @@ import {
   type EmailLinkRequestResponse,
   type EmailLinkVerifyRequest,
   errorMessage,
+  type LoginTwoFactorRequiredResponse,
 } from '@app/contracts';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
@@ -23,6 +24,7 @@ import {
   type PreparedSession,
   SessionIssuer,
 } from '../session/session-issuer.js';
+import { prepareEmailLinkLoginChallenge } from '../two-factor/login-challenge.js';
 import { EmailLinkRepository } from './email-link.repository.js';
 import { safeNextPath } from './next-path.js';
 import {
@@ -65,6 +67,8 @@ const USER_AGENT_MAX_LENGTH = 512;
 interface Spent {
   session: PreparedSession;
   nextPath: string | null;
+  access: 'session' | 'two_factor_challenge';
+  twoFactorTicket: string;
 }
 
 export interface RequestContext {
@@ -213,10 +217,21 @@ export class EmailLinkService {
         : await this.spendCode(body.email, body.code, refreshSecret, context);
     if (!spent) throw apiError(400, 'auth.email_link_invalid');
 
-    const { accessToken, refreshToken, sessionId } = spent.session;
-    const session = { accessToken, refreshToken, sessionId };
     // Checked when stored and again here, so a row written under older rules cannot redirect.
     const next = safeNextPath(spent.nextPath ?? undefined);
+    if (spent.access === 'two_factor_challenge') {
+      const challenge: LoginTwoFactorRequiredResponse = {
+        statusCode: 401,
+        code: 'auth.two_factor_required',
+        message: 'Two-factor authentication required',
+        error: 'Unauthorized',
+        twoFactorTicket: spent.twoFactorTicket,
+      };
+      throw new HttpException(challenge, 401);
+    }
+
+    const { accessToken, refreshToken, sessionId } = spent.session;
+    const session = { accessToken, refreshToken, sessionId };
     return next ? { ...session, next } : session;
   }
 
@@ -224,14 +239,16 @@ export class EmailLinkService {
     const link = await this.repository.findByTokenHash(hashLinkToken(token));
     if (!link) return null;
     const session = await this.sessions.prepare(link.userId, context.userAgent);
+    const { ticket, challenge } = prepareEmailLinkLoginChallenge(link.userId);
     const spent = await this.repository.claim(
       link.id,
       session.row,
       requestLocale(context.acceptLanguage),
+      challenge,
     );
     if (!spent) return null;
     this.logger.log(`Sign-in link used user=${link.userId} link=${link.id} via=token`);
-    return { session, nextPath: spent.nextPath };
+    return { session, nextPath: spent.nextPath, access: spent.access, twoFactorTicket: ticket };
   }
 
   private async spendCode(
@@ -243,8 +260,10 @@ export class EmailLinkService {
     const userId = (await this.repository.findActiveUserByEmail(email))?.id;
     if (!userId) return null;
     const session = await this.sessions.prepare(userId, context.userAgent);
+    const { ticket, challenge } = prepareEmailLinkLoginChallenge(userId);
     const result = await this.repository.spendCode(userId, {
       session: session.row,
+      challenge,
       locale: requestLocale(context.acceptLanguage),
       maxAttemptsPerLink: EMAIL_LINK_LIMITS.codeAttemptsPerLink,
       maxWrongPerDay: EMAIL_LINK_LIMITS.wrongCodesPerDay,
@@ -256,7 +275,12 @@ export class EmailLinkService {
     switch (result.outcome) {
       case 'used':
         this.logger.log(`Sign-in link used user=${userId} link=${result.linkId} via=code`);
-        return { session, nextPath: result.nextPath };
+        return {
+          session,
+          nextPath: result.nextPath,
+          access: result.access,
+          twoFactorTicket: ticket,
+        };
       case 'wrong':
         this.logger.log(`Wrong sign-in code link=${result.linkId}`);
         return null;
