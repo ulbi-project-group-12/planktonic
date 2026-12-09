@@ -54,6 +54,34 @@ describe('MessageResponse', () => {
       false,
     );
   });
+
+  it('carries the task plaques only as key, title and a known status, optionally', () => {
+    // Without the field the message parses as before: POST/PATCH answers never fill it (UL-284).
+    expect(MessageResponse.safeParse(message).success).toBe(true);
+    const withTasks = {
+      ...message,
+      tasks: [
+        { key: 'WEB-12', projectKey: 'WEB', title: 'Fix the login page', status: 'TODO' },
+        {
+          key: 'OPS-3',
+          projectKey: 'OPS',
+          title: 'Second task of the same message',
+          status: 'IN_PROGRESS',
+        },
+      ],
+    };
+    expect(MessageResponse.safeParse(withTasks).success).toBe(true);
+    expect(
+      MessageResponse.safeParse({ ...message, tasks: [{ key: 'WEB-12', title: 'x' }] }).success,
+    ).toBe(false);
+    expect(
+      MessageResponse.safeParse({
+        ...message,
+        tasks: [{ key: 'WEB-12', projectKey: 'WEB', title: 'x', status: 'ARCHIVED' }],
+      }).success,
+    ).toBe(false);
+    expect(MessageResponse.safeParse({ ...message, tasks: 'WEB-12' }).success).toBe(false);
+  });
 });
 
 describe('ChannelMessageParams', () => {

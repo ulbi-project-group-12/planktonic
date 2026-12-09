@@ -130,6 +130,40 @@ export class TasksRepository {
   }
 
   /**
+   * Every task created from any of the given messages, in one query (UL-284): the history page
+   * carries up to 100 messages, and a plaque per message must not cost a query per message.
+   * `projectId` and `workspaceId` ride along because the access filter needs them per task.
+   */
+  findBySourceMessages(messageIds: string[]): Promise<
+    {
+      id: string;
+      number: number;
+      title: string;
+      sourceMessageId: string | null;
+      projectId: string;
+      project: { key: string; workspaceId: string };
+      column: { category: ColumnCategory };
+    }[]
+  > {
+    if (messageIds.length === 0) return Promise.resolve([]);
+    return this.prisma.task.findMany({
+      where: { sourceMessageId: { in: messageIds } },
+      // Without ORDER BY Postgres owes no order, and the plaques of one message would shuffle
+      // between reads (UL-284): creation order is what a reader expects them in.
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        number: true,
+        title: true,
+        sourceMessageId: true,
+        projectId: true,
+        project: { select: { key: true, workspaceId: true } },
+        column: { select: { category: true } },
+      },
+    });
+  }
+
+  /**
    * Creates a task in the TODO column. The membership facts are re-read under row locks, then
    * the project row itself hands out the number (`UPDATE ... RETURNING task_seq`) in the same
    * transaction — concurrent creators serialize on that one row and can neither reuse nor skip a

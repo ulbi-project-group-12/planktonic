@@ -20,6 +20,7 @@ import {
   MESSAGES_PAGE_LIMIT,
   MessageNewEvent,
   type MessageResponse,
+  type MessageTask,
   MessageUpdatedEvent,
   resetFeed,
   syncedSeq,
@@ -1069,7 +1070,16 @@ function applyMessageChange(
     if (cached === undefined || isStaleCopy(cached, message)) return page;
     return {
       ...page,
-      messages: page.messages.map((item) => (item.id === message.id ? message : item)),
+      // `tasks` rides only on history reads (UL-284): a mutation answer never carries it, so a
+      // wholesale replacement would drop the plaques on every edit or delete. The cached list
+      // survives the replacement; a stale one is re-read with the next history page anyway.
+      messages: page.messages.map((item) =>
+        item.id === message.id
+          ? message.tasks === undefined && item.tasks !== undefined
+            ? { ...message, tasks: item.tasks }
+            : message
+          : item,
+      ),
     };
   });
   return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
@@ -1112,6 +1122,52 @@ export function applyMessageUpdatedEvent(
   queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (current) =>
     current ? applyMessageChange(current, message) : current,
   );
+}
+
+/**
+ * Attaches the plaque of a task just created from a message to the cached feed row, in place
+ * (UL-284): the creator sees the plaque at once, without invalidating the feed and losing the
+ * reading position. A row outside the loaded pages stays without the plaque until the next
+ * read — exactly what the other participants see. A key already present (a double answer, a
+ * repeated dialog submit) is not duplicated. A cached read still in flight started before the
+ * task existed and would land without it, overwriting the plaque with an equal-version copy, so
+ * it is cancelled first — the same guard as `replaceMessageInCache`. Reads started afterwards
+ * bring the plaque from the server itself.
+ */
+export async function appendTaskToMessage(
+  queryClient: QueryClient,
+  channelId: string,
+  messageId: string,
+  task: MessageTask,
+): Promise<void> {
+  const queryKey = messagesQueryKey(channelId);
+  // The cancel guard applies only when the row is actually loaded: with the row absent nothing
+  // is written anyway, and killing the inflight first read would leave the feed on a spinner
+  // until the next refocus or interval refetch.
+  const loaded = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+  const rowPresent =
+    loaded?.pages.some((page) => page.messages.some((message) => message.id === messageId)) ??
+    false;
+  if (rowPresent) await queryClient.cancelQueries({ queryKey });
+  queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
+    if (!current) return current;
+    const pages = current.pages.map((page) => {
+      if (!page.messages.some((message) => message.id === messageId)) return page;
+      const messages = page.messages.map((message) => {
+        if (message.id !== messageId) return message;
+        const existing = message.tasks ?? [];
+        if (existing.some((plaque) => plaque.key === task.key)) return message;
+        return { ...message, tasks: [...existing, task] };
+      });
+      // A duplicate plaque (a double answer, a repeated dialog submit) keeps the row as it is.
+      return messages.every((row, index) => row === page.messages[index])
+        ? page
+        : { ...page, messages };
+    });
+    return pages.some((page, index) => page !== current.pages[index])
+      ? { ...current, pages }
+      : current;
+  });
 }
 
 /**

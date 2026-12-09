@@ -11,6 +11,7 @@ import {
   type MessageResponse,
 } from '@app/contracts';
 import {
+  appendTaskToMessage,
   applyMessageDeletedEvent,
   applyMessageNewEvent,
   applyMessageUpdatedEvent,
@@ -2647,5 +2648,115 @@ describe('useDeleteMessage', () => {
     await waitFor(() => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
     });
+  });
+});
+
+describe('appendTaskToMessage (UL-284)', () => {
+  const plaque = {
+    key: 'WEB-7',
+    projectKey: 'WEB',
+    title: 'Fix the login page',
+    status: 'TODO' as const,
+  };
+
+  it('attaches the plaque to the cached row wherever in the pages it sits', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), {
+      pages: [
+        { messages: [msg(3)], hasMore: true },
+        { messages: [msg(1), msg(2)], hasMore: true, offset: -2 },
+      ],
+      pageParams: [null, { beforeSeq: '3', endOffset: -2 }],
+    });
+
+    await appendTaskToMessage(queryClient, CHANNEL, msg(1).id, plaque);
+
+    const data =
+      queryClient.getQueryData<InfiniteData<MessagesList200 & { offset?: number }>>(queryKey());
+    expect(data?.pages[0]?.messages).toEqual([msg(3)]);
+    expect(data?.pages[1]?.messages[0]?.tasks).toEqual([plaque]);
+    expect(data?.pages[1]?.messages[1]?.tasks).toBeUndefined();
+  });
+
+  it('adds a second task to a row that already carries one', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [{ ...msg(1), tasks: [plaque] }], hasMore: false }),
+    );
+
+    await appendTaskToMessage(queryClient, CHANNEL, msg(1).id, { ...plaque, key: 'WEB-8' });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]?.tasks?.map((task) => task.key)).toEqual(['WEB-7', 'WEB-8']);
+  });
+
+  it('does not duplicate a plaque, change the data identity for an unknown id or touch an empty cache', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const withPlaque = feedData({ messages: [{ ...msg(1), tasks: [plaque] }], hasMore: false });
+    queryClient.setQueryData(queryKey(), withPlaque);
+
+    await appendTaskToMessage(queryClient, CHANNEL, msg(1).id, plaque);
+    expect(queryClient.getQueryData(queryKey())).toBe(withPlaque);
+
+    await appendTaskToMessage(queryClient, CHANNEL, msg(99).id, { ...plaque, key: 'WEB-9' });
+    expect(queryClient.getQueryData(queryKey())).toBe(withPlaque);
+
+    await appendTaskToMessage(queryClient, OTHER_CHANNEL, msg(1).id, { ...plaque, key: 'WEB-9' });
+    expect(queryClient.getQueryData(queryKey(OTHER_CHANNEL))).toBeUndefined();
+  });
+
+  it('cancels a read in flight before writing: its stale answer cannot wipe the plaque', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const cancelQueries = vi.spyOn(queryClient, 'cancelQueries');
+
+    await appendTaskToMessage(queryClient, CHANNEL, msg(1).id, plaque);
+
+    // The same guard as replaceMessageInCache: the inflight read started before the task
+    // existed, so its equal-version answer would overwrite the plaque without it.
+    expect(cancelQueries).toHaveBeenCalledWith({ queryKey: queryKey() });
+  });
+
+  it('keeps the inflight read when the row is not loaded: nothing is written to protect', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(2)], hasMore: false }));
+    const cancelQueries = vi.spyOn(queryClient, 'cancelQueries');
+
+    await appendTaskToMessage(queryClient, CHANNEL, msg(1).id, plaque);
+
+    // A late onCreated after jump-to-latest must not kill the fresh first read: nothing is
+    // written without the row, and cancelling would strand the feed on the spinner.
+    expect(cancelQueries).not.toHaveBeenCalled();
+  });
+
+  it('survives an edit of the message: the mutation answer never carries the plaques', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [{ ...msg(1), tasks: [plaque] }, msg(2)], hasMore: false }),
+    );
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated() });
+
+    const row =
+      queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0]?.messages[0];
+    expect(row?.body).toBe('edited');
+    expect(row?.tasks).toEqual([plaque]);
+  });
+
+  it('survives the soft delete of the message: the plaque links to the task, not to the text', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [{ ...msg(1), tasks: [plaque] }], hasMore: false }),
+    );
+
+    applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted() });
+
+    const row =
+      queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0]?.messages[0];
+    expect(row?.deletedAt).not.toBeNull();
+    expect(row?.tasks).toEqual([plaque]);
   });
 });

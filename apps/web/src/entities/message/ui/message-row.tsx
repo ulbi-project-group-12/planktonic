@@ -4,6 +4,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { MoreHorizontal } from 'lucide-react';
 import type { MessageResponse } from '@app/contracts';
 import { cn } from '@/shared/lib';
+import { MessageTasks } from './message-tasks';
 import {
   Avatar,
   Button,
@@ -19,6 +20,8 @@ type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
   seq?: string;
   deletedAt?: MessageResponse['deletedAt'];
   deletedByModerator?: MessageResponse['deletedByModerator'];
+  /** Plaques of the tasks created from this message (UL-284); only the history carries them. */
+  tasks?: MessageResponse['tasks'];
 };
 
 interface MessageActionContext {
@@ -40,6 +43,8 @@ interface MessageRowAction {
 interface MessageRowProps {
   message: MessageRowMessage;
   authorName: string;
+  /** Workspace of the feed: the plaque links key on it. Required for the plaques to show. */
+  workspaceSlug?: string;
   authorAvatarUrl?: string;
   isOwnMessage?: boolean;
   permissions?: Readonly<Record<string, unknown>>;
@@ -64,6 +69,7 @@ function actionIsVisible(action: MessageRowAction, context: MessageActionContext
 const MessageRow = memo(function MessageRow({
   message,
   authorName,
+  workspaceSlug,
   authorAvatarUrl,
   isOwnMessage = false,
   permissions = {},
@@ -114,6 +120,9 @@ const MessageRow = memo(function MessageRow({
              them as line breaks in paragraphs and list items alike. */
           <Markdown content={message.body} softBreaks className="mt-0.5 wrap-anywhere" />
         )}
+        {message.tasks !== undefined && workspaceSlug !== undefined ? (
+          <MessageTasks workspaceSlug={workspaceSlug} tasks={message.tasks} />
+        ) : null}
         {children ? <div className="mt-1 flex flex-col gap-1">{children}</div> : null}
       </div>
       {visibleActions.length > 0 ? (
