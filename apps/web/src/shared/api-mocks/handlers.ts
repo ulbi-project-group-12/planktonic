@@ -12,14 +12,19 @@ import {
   GetMessagesQuery,
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
+  CreateTaskRequestSchema,
   type InviteRole,
   type DirectMessagePeer,
   OpenDirectMessageRequestSchema,
+  ProjectKeyParamsSchema,
   ChangeWorkspaceMemberRoleRequestSchema,
+  TaskKeyParamsSchema,
+  type TaskResponse,
   UpdateChannelMemberRoleRequestSchema,
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
   UpdateProjectRequestSchema,
+  UpdateTaskRequestSchema,
   UpdateMessageBody,
   toValidationIssue,
   type ValidationErrorResponse,
@@ -195,6 +200,7 @@ function mockInviteIsActive(invite: MockInvite): boolean {
 const WORKSPACES_KEY = 'api-mocks.workspaces';
 const INVITES_KEY = 'api-mocks.invites';
 const PROJECTS_KEY = 'api-mocks.projects';
+const TASKS_KEY = 'api-mocks.tasks';
 const CHANNELS_KEY = 'api-mocks.channels';
 const MESSAGES_KEY = 'api-mocks.messages';
 const MEMBERS_KEY = 'api-mocks.members';
@@ -569,6 +575,231 @@ function createProjectHandlers(
       },
     ),
   ];
+}
+
+type MockTask = TaskResponse & { workspaceSlug: string; projectKey: string };
+
+/**
+ * Stateful project tasks (UL-461): POST allocates the project-local number (`WEB-1`, `WEB-2`,
+ * ...) and PATCH updates title/description under the task's optimistic version, answering the
+ * exact 409 contract with the current task when the client's version is stale. A patch whose
+ * normalized values equal the stored ones is a no-op: the version does not move, like the api.
+ * The map follows the message-mock persistence pattern (`api-mocks.tasks` in localStorage), so
+ * a browser page reload keeps the board. Permission modelling is intentionally not expanded:
+ * like the project mocks, every caller may write once the workspace/project exists — a test
+ * that needs a 403 overrides the handler. `sourceMessageId` is accepted but never resolved:
+ * the UL-283 source block is outside this mock slice, so detail responses always carry
+ * `sourceMessage: null` and a test that needs a real block overrides the handler, as the
+ * existing task-card tests already do.
+ */
+function createTaskHandlers(
+  workspaces: Map<string, MockWorkspace>,
+  projects: Map<string, MockProject>,
+  user: typeof currentUser,
+) {
+  const tasksByProject = loadMap<MockTask[]>(TASKS_KEY);
+  const saveTasks = () => {
+    saveMap(TASKS_KEY, tasksByProject);
+  };
+  const storeId = (slug: string, key: string) => `${slug}#${key}`;
+  // The api answers `project.not_found` for a missing workspace too: an invisible project is
+  // "not found" (ADR-0002 §0), so neither route reveals that the workspace exists.
+  const findProject = (slug: string, key: string) =>
+    workspaces.has(slug) ? projects.get(storeId(slug, key)) : undefined;
+  const projectNotFound = () =>
+    HttpResponse.json(
+      {
+        statusCode: 404,
+        code: 'project.not_found',
+        message: 'Project not found',
+        error: 'Not Found',
+      },
+      { status: 404 },
+    );
+  const taskNotFound = () =>
+    HttpResponse.json(
+      {
+        statusCode: 404,
+        code: 'task.not_found',
+        message: 'Task not found',
+        error: 'Not Found',
+      },
+      { status: 404 },
+    );
+
+  /**
+   * The public shape — the mock's internal workspaceSlug/projectKey never leave the mock. The
+   * author's name resolves from the live profile on every read, like the api's `author` relation:
+   * a rename after the POST shows up in later GETs. Other authors keep their stored name.
+   */
+  const toTaskResponse = (task: MockTask): TaskResponse => ({
+    id: task.id,
+    key: task.key,
+    number: task.number,
+    title: task.title,
+    description: task.description,
+    status: task.status,
+    author: task.author.id === user.id ? { id: user.id, name: user.name } : task.author,
+    version: task.version,
+    createdAt: task.createdAt,
+  });
+  // The detail representation (GET one, PATCH answers, the 409's task) resolves the source
+  // block per requesting user; the mock links no messages, so it is always null there.
+  const toDetailedTaskResponse = (task: MockTask): TaskResponse => ({
+    ...toTaskResponse(task),
+    sourceMessage: null,
+  });
+  /**
+   * The project-local number part of a composite task key under this route's project, like the
+   * api's `taskNumberForProject`: a well-formed key of another project is a missing task here.
+   */
+  const numberForProject = (projectKey: string, taskKey: string): number | undefined => {
+    if (!taskKey.startsWith(`${projectKey}-`)) return undefined;
+    return Number.parseInt(taskKey.slice(taskKey.indexOf('-') + 1), 10);
+  };
+  const findTask = (slug: string, key: string, taskKey: string) => {
+    const number = numberForProject(key, taskKey);
+    if (number === undefined) return undefined;
+    return (tasksByProject.get(storeId(slug, key)) ?? []).find((task) => task.number === number);
+  };
+
+  return [
+    http.post<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks',
+      async ({ params, request }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const parsed = CreateTaskRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) {
+          return validationFailed(parsed.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        const id = storeId(slug, key);
+        const list = tasksByProject.get(id) ?? [];
+        const number = Math.max(0, ...list.map((task) => task.number)) + 1;
+        const task: MockTask = {
+          id: uuidv7(),
+          key: `${key}-${String(number)}`,
+          number,
+          title: parsed.data.title,
+          description: parsed.data.description,
+          status: 'TODO',
+          // Only the author's id matters for later reads: `toTaskResponse` resolves the name from
+          // the mutable per-set user each time, exactly like the api reading the live user row.
+          author: { id: user.id, name: user.name },
+          version: 1,
+          createdAt: new Date().toISOString(),
+          workspaceSlug: slug,
+          projectKey: key,
+        };
+        tasksByProject.set(id, [...list, task]);
+        saveTasks();
+        // Like the real create response for a task without a resolved source: no sourceMessage.
+        return HttpResponse.json(toTaskResponse(task), { status: 201 });
+      },
+    ),
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks',
+      ({ params }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        const items = [...(tasksByProject.get(storeId(slug, key)) ?? [])]
+          .sort((a, b) => a.number - b.number)
+          // The list pays no per-row channel access check: sourceMessage stays out entirely.
+          .map(toTaskResponse);
+        return HttpResponse.json(items);
+      },
+    ),
+    http.get<{ slug: string; key: string; taskKey: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks/:taskKey',
+      ({ params }) => {
+        const parsedParams = TaskKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { slug, key, taskKey } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        const task = findTask(slug, key, taskKey);
+        if (!task) return taskNotFound();
+        return HttpResponse.json(toDetailedTaskResponse(task));
+      },
+    ),
+    http.patch<{ slug: string; key: string; taskKey: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks/:taskKey',
+      async ({ params, request }) => {
+        const parsedParams = TaskKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const parsed = UpdateTaskRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) {
+          return validationFailed(parsed.error.issues);
+        }
+        const { slug, key, taskKey } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        const id = storeId(slug, key);
+        const list = tasksByProject.get(id) ?? [];
+        const task = findTask(slug, key, taskKey);
+        if (!task) return taskNotFound();
+        if (task.version !== parsed.data.version) {
+          return HttpResponse.json(
+            {
+              statusCode: 409,
+              code: 'task.version_conflict',
+              message: 'The task has been changed by someone else',
+              error: 'Conflict',
+              task: toDetailedTaskResponse(task),
+            },
+            { status: 409 },
+          );
+        }
+        const title = parsed.data.title ?? task.title;
+        const description = parsed.data.description ?? task.description;
+        // A no-op writes nothing and does not increment the version: it represents a state
+        // change, and incrementing it would conflict other editors even though nothing changed.
+        if (title === task.title && description === task.description) {
+          return HttpResponse.json(toDetailedTaskResponse(task));
+        }
+        const updated: MockTask = { ...task, title, description, version: task.version + 1 };
+        tasksByProject.set(
+          id,
+          list.map((item) => (item.number === task.number ? updated : item)),
+        );
+        saveTasks();
+        return HttpResponse.json(toDetailedTaskResponse(updated));
+      },
+    ),
+  ];
+}
+
+/**
+ * The api exception filter's exact generic 500 envelope for the task PATCH — without the
+ * `error` field Nest adds to its own exceptions, because an unexpected error never reaches one.
+ * A 5xx is not documented in OpenAPI (like other endpoints), so tests that need the failure
+ * path apply this override explicitly: `server.use(mockTaskUpdateServerError())`.
+ */
+export function mockTaskUpdateServerError() {
+  return http.patch('*/api/workspaces/:slug/projects/:key/tasks/:taskKey', () =>
+    HttpResponse.json(
+      {
+        statusCode: 500,
+        code: 'server.internal',
+        message: 'Internal server error',
+      },
+      { status: 500 },
+    ),
+  );
 }
 
 /** Seeded colleagues of every mock workspace; the caller's own row is added per session. */
@@ -1816,6 +2047,7 @@ export function createApiHandlers() {
     getHealthReadyMockHandler(),
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces, projects),
+    ...createTaskHandlers(workspaces, projects, user),
     ...createChannelHandlers(workspaces, projects, channels, channelRosters),
     ...createChannelMemberHandlers(workspaces, channels, channelRosters),
     ...createMessageHandlers(channels, channelRosters),

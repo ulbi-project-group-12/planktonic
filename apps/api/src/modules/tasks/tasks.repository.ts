@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateTaskRequest } from '@app/contracts';
+import type { CreateTaskRequest, UpdateTaskRequest } from '@app/contracts';
 import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import {
   type ColumnCategory,
+  Prisma,
   type ProjectRole,
   type WsRole,
 } from '../../generated/prisma/client.js';
+import { TASK_PATCH_FIELDS, type TaskPatchData } from './task-patch-fields.js';
 
 export interface TaskRow {
   id: string;
@@ -26,6 +28,24 @@ const taskInclude = {
   author: { select: { id: true, name: true } },
   column: { select: { category: true } },
 } as const;
+
+export type UpdateTaskRepositoryResult =
+  | { status: 'updated'; task: TaskRow }
+  | { status: 'unchanged'; task: TaskRow }
+  | { status: 'conflict'; task: TaskRow }
+  | { status: 'project_not_found' }
+  | { status: 'task_not_found' }
+  | { status: 'forbidden' };
+
+export interface UpdateTaskAccess {
+  canRead: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean;
+  canWrite: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean;
+}
+
+interface TaskMembershipFacts {
+  workspaceRole: WsRole;
+  projectRole: ProjectRole | null;
+}
 
 /** Prisma access for project tasks (STACK §3.1). */
 @Injectable()
@@ -80,6 +100,36 @@ export class TasksRepository {
   }
 
   /**
+   * Membership facts every task write re-checks inside its transaction. The locks are the write
+   * path's guard against a concurrent membership or account change; keep their shape identical
+   * for create and patch so both operations serialize with membership administration in the same
+   * way.
+   */
+  private async readMembershipFacts(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    projectId: string,
+    userId: string,
+  ): Promise<TaskMembershipFacts | null> {
+    const workspaceMembers = await tx.$queryRaw<{ role: WsRole }[]>`
+      SELECT role FROM workspace_members
+      WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
+      FOR SHARE
+    `;
+    const workspaceRole = workspaceMembers[0]?.role;
+    if (workspaceRole === undefined) return null;
+
+    const projectMembers = await tx.$queryRaw<{ role: ProjectRole }[]>`
+      SELECT pm.role FROM project_members pm
+      JOIN users u ON u.id = pm.user_id
+      WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${userId}::uuid
+        AND u.deactivated_at IS NULL
+      FOR UPDATE OF pm FOR SHARE OF u
+    `;
+    return { workspaceRole, projectRole: projectMembers[0]?.role ?? null };
+  }
+
+  /**
    * Every task created from any of the given messages, in one query (UL-284): the history page
    * carries up to 100 messages, and a plaque per message must not cost a query per message.
    * `projectId` and `workspaceId` ride along because the access filter needs them per task.
@@ -130,22 +180,9 @@ export class TasksRepository {
     canWrite: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean,
   ): Promise<TaskRow | undefined | 'forbidden'> {
     return this.prisma.$transaction(async (tx) => {
-      const workspaceMembers = await tx.$queryRaw<{ role: WsRole }[]>`
-        SELECT role FROM workspace_members
-        WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
-        FOR SHARE
-      `;
-      if (workspaceMembers.length === 0) return undefined;
-
-      const projectMembers = await tx.$queryRaw<{ role: ProjectRole }[]>`
-        SELECT pm.role FROM project_members pm
-        JOIN users u ON u.id = pm.user_id
-        WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${userId}::uuid
-          AND u.deactivated_at IS NULL
-        FOR UPDATE OF pm FOR SHARE OF u
-      `;
-      const projectRole = projectMembers[0]?.role ?? null;
-      if (!canWrite(workspaceMembers[0]?.role ?? null, projectRole)) return 'forbidden';
+      const facts = await this.readMembershipFacts(tx, workspaceId, projectId, userId);
+      if (facts === null) return undefined;
+      if (!canWrite(facts.workspaceRole, facts.projectRole)) return 'forbidden';
 
       const [project] = await tx.$queryRaw<{ key: string; task_seq: number }[]>`
         UPDATE projects
@@ -201,6 +238,93 @@ export class TasksRepository {
         },
         include: taskInclude,
       });
+    });
+  }
+
+  /**
+   * Applies one optimistic-locking patch and writes its audit events atomically. The task row
+   * lock serializes concurrent editors, so the comparison uses the canonical pre-image; the
+   * conditional `updateMany` remains the database guard if that invariant is ever broken. A
+   * stale version is classified before no-op detection, and a payload whose values all equal the
+   * current row writes neither a state change nor an event.
+   */
+  async updateTask(
+    workspaceId: string,
+    projectId: string,
+    number: number,
+    input: UpdateTaskRequest,
+    userId: string,
+    access: UpdateTaskAccess,
+  ): Promise<UpdateTaskRepositoryResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const facts = await this.readMembershipFacts(tx, workspaceId, projectId, userId);
+      if (facts === null || !access.canRead(facts.workspaceRole, facts.projectRole)) {
+        return { status: 'project_not_found' };
+      }
+      if (!access.canWrite(facts.workspaceRole, facts.projectRole)) {
+        return { status: 'forbidden' };
+      }
+
+      const lockedRows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM tasks
+        WHERE project_id = ${projectId}::uuid AND number = ${number}
+        FOR UPDATE
+      `;
+      const locked = lockedRows[0];
+      if (locked === undefined) return { status: 'task_not_found' };
+      const task = await tx.task.findUniqueOrThrow({
+        where: { id: locked.id },
+        include: taskInclude,
+      });
+
+      if (task.version !== input.version) return { status: 'conflict', task };
+
+      const changes: {
+        field: (typeof TASK_PATCH_FIELDS)[number];
+        before: string;
+        after: string;
+      }[] = [];
+      for (const field of TASK_PATCH_FIELDS) {
+        const after = input[field.key];
+        if (after === undefined) continue;
+        const before = field.current(task);
+        if (!Object.is(before, after)) changes.push({ field, before, after });
+      }
+      if (changes.length === 0) return { status: 'unchanged', task };
+
+      const patch = changes.reduce<TaskPatchData>(
+        (update, { field, after }) => ({ ...update, ...field.write(after) }),
+        {},
+      );
+      const { count } = await tx.task.updateMany({
+        where: { id: task.id, projectId, number, version: input.version },
+        data: { ...patch, version: { increment: 1 } },
+      });
+      if (count !== 1) {
+        const current = await tx.task.findUnique({
+          where: { projectId_number: { projectId, number } },
+          include: taskInclude,
+        });
+        if (current === null) return { status: 'task_not_found' };
+        return { status: 'conflict', task: current };
+      }
+
+      await tx.taskEvent.createMany({
+        data: changes.map(({ field, before, after }) => ({
+          taskId: task.id,
+          actorType: 'USER' as const,
+          actorId: userId,
+          kind: field.eventKind,
+          before,
+          after,
+          deliveryId: null,
+        })),
+      });
+      const updated = await tx.task.findUniqueOrThrow({
+        where: { id: task.id },
+        include: taskInclude,
+      });
+      return { status: 'updated', task: updated };
     });
   }
 }

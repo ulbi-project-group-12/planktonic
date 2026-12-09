@@ -105,7 +105,8 @@ export const ERROR_MESSAGES = {
 
   'task.not_found': 'Task not found',
   'task.read_forbidden': 'Task read forbidden',
-  'task.write_forbidden': 'Task creation forbidden',
+  'task.write_forbidden': 'Task write forbidden',
+  'task.version_conflict': 'The task has been changed by someone else',
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',

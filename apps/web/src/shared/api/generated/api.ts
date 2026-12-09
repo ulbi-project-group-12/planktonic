@@ -280,6 +280,13 @@ import type {
   TaskList401,
   TaskList403,
   TaskList404,
+  TaskUpdate200,
+  TaskUpdate400,
+  TaskUpdate401,
+  TaskUpdate403,
+  TaskUpdate404,
+  TaskUpdate409,
+  TaskUpdateBody,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -5851,6 +5858,121 @@ export function useTaskList<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getTaskUpdateUrl = (slug: string, key: string, taskKey: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}`;
+};
+
+/**
+ * @summary Update mutable fields of a task
+ */
+export const taskUpdate = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  taskUpdateBody: TaskUpdateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskUpdate200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<TaskUpdate200>(getTaskUpdateUrl(slug, key, taskKey), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(taskUpdateBody),
+  });
+};
+
+export const getTaskUpdateMutationKey = () => ['taskUpdate'] as const;
+
+export const getTaskUpdateMutationOptions = <
+  TError = ErrorType<TaskUpdate400 | TaskUpdate401 | TaskUpdate403 | TaskUpdate404 | TaskUpdate409>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof taskUpdate>>,
+    TError,
+    TaskUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof taskUpdate>>,
+  TError,
+  TaskUpdateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTaskUpdateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof taskUpdate>>,
+    TaskUpdateMutationVariables
+  > = (props) => {
+    const { slug, key, taskKey, data } = props ?? {};
+
+    return taskUpdate(slug, key, taskKey, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TaskUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof taskUpdate>>>;
+export type TaskUpdateMutationBody = TaskUpdateBody;
+export type TaskUpdateMutationError = ErrorType<
+  TaskUpdate400 | TaskUpdate401 | TaskUpdate403 | TaskUpdate404 | TaskUpdate409
+>;
+export type TaskUpdateMutationVariables = {
+  slug: string;
+  key: string;
+  taskKey: string;
+  data: TaskUpdateBody;
+};
+
+/** @summary Update mutable fields of a task */
+export const useTaskUpdate = <
+  TError = ErrorType<TaskUpdate400 | TaskUpdate401 | TaskUpdate403 | TaskUpdate404 | TaskUpdate409>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof taskUpdate>>,
+      TError,
+      TaskUpdateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof taskUpdate>>,
+  TError,
+  TaskUpdateMutationVariables,
+  TContext
+> => {
+  return useMutation(getTaskUpdateMutationOptions(options), queryClient);
+};
 
 export const getTaskGetByKeyUrl = (slug: string, key: string, taskKey: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}`;

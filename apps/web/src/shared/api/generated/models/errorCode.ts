@@ -93,6 +93,7 @@ export const ErrorCode = {
   tasknot_found: 'task.not_found',
   taskread_forbidden: 'task.read_forbidden',
   taskwrite_forbidden: 'task.write_forbidden',
+  taskversion_conflict: 'task.version_conflict',
   tasksource_message_forbidden: 'task.source_message_forbidden',
   ticketkey_invalid: 'ticket.key_invalid',
   channelnot_found: 'channel.not_found',

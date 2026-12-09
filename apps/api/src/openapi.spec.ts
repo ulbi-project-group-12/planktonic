@@ -76,6 +76,7 @@ describe('pnpm openapi:export', () => {
       'patch /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_updateMemberRole',
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',
       'patch /api/workspaces/{slug}/projects/{key} Project_update',
+      'patch /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_update',
       'post /api/auth/email-link Auth_requestEmailLink',
       'post /api/auth/email-link/verify Auth_verifyEmailLink',
       'post /api/auth/github/complete Auth_githubComplete',
@@ -124,6 +125,41 @@ describe('pnpm openapi:export', () => {
         409: {},
       },
     });
+  });
+
+  it('documents task patching with optimistic locking', () => {
+    interface JsonSchema {
+      required?: string[];
+      properties?: Record<string, unknown>;
+    }
+    interface Operation {
+      requestBody?: {
+        content?: Record<string, { schema?: JsonSchema }>;
+      };
+      responses?: Record<string, { content?: Record<string, { schema?: JsonSchema }> }>;
+    }
+    const operation = document.paths['/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}']
+      ?.patch as unknown as Operation | undefined;
+
+    const requestSchema = operation?.requestBody?.content?.['application/json']?.schema;
+    expect(requestSchema?.required).toEqual(['version']);
+    expect(requestSchema?.properties?.version).toMatchObject({
+      type: 'integer',
+      minimum: 1,
+      maximum: 2147483647,
+    });
+    expect(Object.keys(requestSchema?.properties ?? {})).toEqual(
+      expect.arrayContaining(['title', 'description']),
+    );
+
+    expect(Object.keys(operation?.responses ?? {})).toEqual(
+      expect.arrayContaining(['200', '400', '401', '403', '404', '409']),
+    );
+    const conflictRequired =
+      operation?.responses?.['409']?.content?.['application/json']?.schema?.required;
+    expect(conflictRequired).toEqual(
+      expect.arrayContaining(['statusCode', 'code', 'message', 'error', 'task']),
+    );
   });
 
   it('takes bodies, queries and responses from the contracts', () => {
