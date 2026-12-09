@@ -17,8 +17,12 @@ fun productConst(name: String): String =
         ?: error("cannot read $name from packages/config/product.ts")
 
 val productDisplayName = productConst("PRODUCT_DISPLAY_NAME")
-// An application id segment may not contain a hyphen.
+// An application id segment must start with a letter and hold only letters, digits and underscores.
+// The slug (lowercase letters, digits, hyphens; scripts/check-product-name.mjs) has its hyphens
+// turned into underscores, and gets a leading "a" when it does not start with a letter, so "123-notes"
+// becomes "a123_notes". A slug that is already valid keeps its id.
 val productIdSegment = productConst("PRODUCT_SLUG").replace('-', '_')
+    .let { if (it.first().isLetter()) it else "a$it" }
 
 android {
     namespace = "app.mobile"

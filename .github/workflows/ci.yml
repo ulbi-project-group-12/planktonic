@@ -261,6 +261,7 @@ jobs:
             exit 0
           fi
           node scripts/mobile-changed.mjs HEAD^1 HEAD >> "$GITHUB_OUTPUT"
+      - run: node --test --test-reporter=tap scripts/mobile-changed.test.mjs scripts/gen-mobile.test.mjs
 
   # iOS app (UL-490): generated API client freshness and tests (UL-491), then the XcodeGen
   # project's simulator build. NOT a required check: it is skipped when
@@ -287,6 +288,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - run: xcodebuild -version
+      - run: node --test --test-reporter=tap apps/ios/scripts/product-xcconfig.test.mjs
       - uses: ./.github/actions/setup
       # A cold build of the pinned swift-openapi-generator takes minutes: keep the SwiftPM state.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
