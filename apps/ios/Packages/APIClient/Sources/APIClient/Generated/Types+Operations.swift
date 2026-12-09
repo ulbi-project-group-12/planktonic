@@ -639,7 +639,7 @@ public enum Operations {
     }
     /// Sign in with the link token or the emailed code
     ///
-    /// Spends the link: a session starts as with a password (access token + refresh cookie).
+    /// Spends the link. A session starts as with a password, or a second-factor ticket is returned when the account has two-factor authentication enabled.
     ///
     /// - Remark: HTTP `POST /api/auth/email-link/verify`.
     /// - Remark: Generated from `#/paths//api/auth/email-link/verify/post(Auth_verifyEmailLink)`.
@@ -1018,6 +1018,140 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/email-link/verify/POST/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/email-link/verify/POST/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/email-link/verify/POST/responses/401/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case auth_twoFactorRequired = "auth.two_factor_required"
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/email-link/verify/POST/responses/401/content/json/code`.
+                        public var code: Operations.AuthVerifyEmailLink.Output.Unauthorized.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/auth/email-link/verify/POST/responses/401/content/json/error`.
+                        @frozen public enum _ErrorPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case unauthorized = "Unauthorized"
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/email-link/verify/POST/responses/401/content/json/error`.
+                        public var error: Operations.AuthVerifyEmailLink.Output.Unauthorized.Body.JsonPayload._ErrorPayload
+                        /// - Remark: Generated from `#/paths/api/auth/email-link/verify/POST/responses/401/content/json/message`.
+                        @frozen public enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case twoFactorAuthenticationRequired = "Two-factor authentication required"
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/email-link/verify/POST/responses/401/content/json/message`.
+                        public var message: Operations.AuthVerifyEmailLink.Output.Unauthorized.Body.JsonPayload.MessagePayload
+                        /// - Remark: Generated from `#/paths/api/auth/email-link/verify/POST/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/auth/email-link/verify/POST/responses/401/content/json/twoFactorTicket`.
+                        public var twoFactorTicket: Swift.String
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - statusCode:
+                        ///   - twoFactorTicket:
+                        public init(
+                            code: Operations.AuthVerifyEmailLink.Output.Unauthorized.Body.JsonPayload.CodePayload,
+                            error: Operations.AuthVerifyEmailLink.Output.Unauthorized.Body.JsonPayload._ErrorPayload,
+                            message: Operations.AuthVerifyEmailLink.Output.Unauthorized.Body.JsonPayload.MessagePayload,
+                            statusCode: Swift.Int,
+                            twoFactorTicket: Swift.String
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.statusCode = statusCode
+                            self.twoFactorTicket = twoFactorTicket
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case statusCode
+                            case twoFactorTicket
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.AuthVerifyEmailLink.Output.Unauthorized.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Operations.AuthVerifyEmailLink.Output.Unauthorized.Body.JsonPayload._ErrorPayload.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Operations.AuthVerifyEmailLink.Output.Unauthorized.Body.JsonPayload.MessagePayload.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            self.twoFactorTicket = try container.decode(
+                                Swift.String.self,
+                                forKey: .twoFactorTicket
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "statusCode",
+                                "twoFactorTicket"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/email-link/verify/POST/responses/401/content/application\/json`.
+                    case json(Operations.AuthVerifyEmailLink.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthVerifyEmailLink.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthVerifyEmailLink.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthVerifyEmailLink.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Two-factor authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/email-link/verify/post(Auth_verifyEmailLink)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.AuthVerifyEmailLink.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.AuthVerifyEmailLink.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
                             response: self
                         )
                     }
@@ -4477,15 +4611,25 @@ public enum Operations {
                     public struct JsonPayload: Codable, Hashable, Sendable {
                         /// - Remark: Generated from `#/paths/api/auth/login/POST/responses/200/content/json/accessToken`.
                         public var accessToken: Swift.String
+                        /// The in-app path kept with the sign-in challenge, returned only after every required factor.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/auth/login/POST/responses/200/content/json/next`.
+                        public var next: Swift.String?
                         /// Creates a new `JsonPayload`.
                         ///
                         /// - Parameters:
                         ///   - accessToken:
-                        public init(accessToken: Swift.String) {
+                        ///   - next: The in-app path kept with the sign-in challenge, returned only after every required factor.
+                        public init(
+                            accessToken: Swift.String,
+                            next: Swift.String? = nil
+                        ) {
                             self.accessToken = accessToken
+                            self.next = next
                         }
                         public enum CodingKeys: String, CodingKey {
                             case accessToken
+                            case next
                         }
                         public init(from decoder: any Swift.Decoder) throws {
                             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -4493,8 +4637,13 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .accessToken
                             )
+                            self.next = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .next
+                            )
                             try decoder.ensureNoAdditionalProperties(knownKeys: [
-                                "accessToken"
+                                "accessToken",
+                                "next"
                             ])
                         }
                     }
@@ -5107,7 +5256,7 @@ public enum Operations {
             }
         }
     }
-    /// Complete a password sign-in with a second factor
+    /// Complete sign-in with a second factor
     ///
     /// - Remark: HTTP `POST /api/auth/login/two-factor`.
     /// - Remark: Generated from `#/paths//api/auth/login/two-factor/post(Auth_twoFactorLogin)`.
@@ -5178,15 +5327,25 @@ public enum Operations {
                     public struct JsonPayload: Codable, Hashable, Sendable {
                         /// - Remark: Generated from `#/paths/api/auth/login/two-factor/POST/responses/200/content/json/accessToken`.
                         public var accessToken: Swift.String
+                        /// The in-app path kept with the sign-in challenge, returned only after every required factor.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/auth/login/two-factor/POST/responses/200/content/json/next`.
+                        public var next: Swift.String?
                         /// Creates a new `JsonPayload`.
                         ///
                         /// - Parameters:
                         ///   - accessToken:
-                        public init(accessToken: Swift.String) {
+                        ///   - next: The in-app path kept with the sign-in challenge, returned only after every required factor.
+                        public init(
+                            accessToken: Swift.String,
+                            next: Swift.String? = nil
+                        ) {
                             self.accessToken = accessToken
+                            self.next = next
                         }
                         public enum CodingKeys: String, CodingKey {
                             case accessToken
+                            case next
                         }
                         public init(from decoder: any Swift.Decoder) throws {
                             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -5194,8 +5353,13 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .accessToken
                             )
+                            self.next = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .next
+                            )
                             try decoder.ensureNoAdditionalProperties(knownKeys: [
-                                "accessToken"
+                                "accessToken",
+                                "next"
                             ])
                         }
                     }
@@ -12784,6 +12948,77 @@ public enum Operations {
                             public var id: Swift.String
                             /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/GET/responses/200/content/json/MessagesPayload/seq`.
                             public var seq: Swift.String
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/GET/responses/200/content/json/MessagesPayload/TasksPayload`.
+                            public struct TasksPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/GET/responses/200/content/json/MessagesPayload/TasksPayload/key`.
+                                public var key: Swift.String
+                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/GET/responses/200/content/json/MessagesPayload/TasksPayload/projectKey`.
+                                public var projectKey: Swift.String
+                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/GET/responses/200/content/json/MessagesPayload/TasksPayload/status`.
+                                @frozen public enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                    case todo = "TODO"
+                                    case inProgress = "IN_PROGRESS"
+                                    case review = "REVIEW"
+                                    case done = "DONE"
+                                }
+                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/GET/responses/200/content/json/MessagesPayload/TasksPayload/status`.
+                                public var status: Operations.MessagesList.Output.Ok.Body.JsonPayload.MessagesPayloadPayload.TasksPayloadPayload.StatusPayload
+                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/GET/responses/200/content/json/MessagesPayload/TasksPayload/title`.
+                                public var title: Swift.String
+                                /// Creates a new `TasksPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - key:
+                                ///   - projectKey:
+                                ///   - status:
+                                ///   - title:
+                                public init(
+                                    key: Swift.String,
+                                    projectKey: Swift.String,
+                                    status: Operations.MessagesList.Output.Ok.Body.JsonPayload.MessagesPayloadPayload.TasksPayloadPayload.StatusPayload,
+                                    title: Swift.String
+                                ) {
+                                    self.key = key
+                                    self.projectKey = projectKey
+                                    self.status = status
+                                    self.title = title
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case key
+                                    case projectKey
+                                    case status
+                                    case title
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.key = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .key
+                                    )
+                                    self.projectKey = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .projectKey
+                                    )
+                                    self.status = try container.decode(
+                                        Operations.MessagesList.Output.Ok.Body.JsonPayload.MessagesPayloadPayload.TasksPayloadPayload.StatusPayload.self,
+                                        forKey: .status
+                                    )
+                                    self.title = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .title
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "key",
+                                        "projectKey",
+                                        "status",
+                                        "title"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/GET/responses/200/content/json/MessagesPayload/tasks`.
+                            public typealias TasksPayload = [Operations.MessagesList.Output.Ok.Body.JsonPayload.MessagesPayloadPayload.TasksPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/GET/responses/200/content/json/MessagesPayload/tasks`.
+                            public var tasks: Operations.MessagesList.Output.Ok.Body.JsonPayload.MessagesPayloadPayload.TasksPayload?
                             /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/GET/responses/200/content/json/MessagesPayload/version`.
                             public var version: Swift.Int
                             /// Creates a new `MessagesPayloadPayload`.
@@ -12799,6 +13034,7 @@ public enum Operations {
                             ///   - editedAt:
                             ///   - id:
                             ///   - seq:
+                            ///   - tasks:
                             ///   - version:
                             public init(
                                 authorId: Swift.String,
@@ -12811,6 +13047,7 @@ public enum Operations {
                                 editedAt: Foundation.Date? = nil,
                                 id: Swift.String,
                                 seq: Swift.String,
+                                tasks: Operations.MessagesList.Output.Ok.Body.JsonPayload.MessagesPayloadPayload.TasksPayload? = nil,
                                 version: Swift.Int
                             ) {
                                 self.authorId = authorId
@@ -12823,6 +13060,7 @@ public enum Operations {
                                 self.editedAt = editedAt
                                 self.id = id
                                 self.seq = seq
+                                self.tasks = tasks
                                 self.version = version
                             }
                             public enum CodingKeys: String, CodingKey {
@@ -12836,6 +13074,7 @@ public enum Operations {
                                 case editedAt
                                 case id
                                 case seq
+                                case tasks
                                 case version
                             }
                             public init(from decoder: any Swift.Decoder) throws {
@@ -12880,6 +13119,10 @@ public enum Operations {
                                     Swift.String.self,
                                     forKey: .seq
                                 )
+                                self.tasks = try container.decodeIfPresent(
+                                    Operations.MessagesList.Output.Ok.Body.JsonPayload.MessagesPayloadPayload.TasksPayload.self,
+                                    forKey: .tasks
+                                )
                                 self.version = try container.decode(
                                     Swift.Int.self,
                                     forKey: .version
@@ -12895,6 +13138,7 @@ public enum Operations {
                                     "editedAt",
                                     "id",
                                     "seq",
+                                    "tasks",
                                     "version"
                                 ])
                             }
@@ -13450,6 +13694,77 @@ public enum Operations {
                         public var id: Swift.String
                         /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/POST/responses/201/content/json/seq`.
                         public var seq: Swift.String
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/POST/responses/201/content/json/TasksPayload`.
+                        public struct TasksPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/POST/responses/201/content/json/TasksPayload/key`.
+                            public var key: Swift.String
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/POST/responses/201/content/json/TasksPayload/projectKey`.
+                            public var projectKey: Swift.String
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/POST/responses/201/content/json/TasksPayload/status`.
+                            @frozen public enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case todo = "TODO"
+                                case inProgress = "IN_PROGRESS"
+                                case review = "REVIEW"
+                                case done = "DONE"
+                            }
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/POST/responses/201/content/json/TasksPayload/status`.
+                            public var status: Operations.MessagesCreate.Output.Created.Body.JsonPayload.TasksPayloadPayload.StatusPayload
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/POST/responses/201/content/json/TasksPayload/title`.
+                            public var title: Swift.String
+                            /// Creates a new `TasksPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - key:
+                            ///   - projectKey:
+                            ///   - status:
+                            ///   - title:
+                            public init(
+                                key: Swift.String,
+                                projectKey: Swift.String,
+                                status: Operations.MessagesCreate.Output.Created.Body.JsonPayload.TasksPayloadPayload.StatusPayload,
+                                title: Swift.String
+                            ) {
+                                self.key = key
+                                self.projectKey = projectKey
+                                self.status = status
+                                self.title = title
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case key
+                                case projectKey
+                                case status
+                                case title
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.key = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .key
+                                )
+                                self.projectKey = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .projectKey
+                                )
+                                self.status = try container.decode(
+                                    Operations.MessagesCreate.Output.Created.Body.JsonPayload.TasksPayloadPayload.StatusPayload.self,
+                                    forKey: .status
+                                )
+                                self.title = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .title
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "key",
+                                    "projectKey",
+                                    "status",
+                                    "title"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/POST/responses/201/content/json/tasks`.
+                        public typealias TasksPayload = [Operations.MessagesCreate.Output.Created.Body.JsonPayload.TasksPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/POST/responses/201/content/json/tasks`.
+                        public var tasks: Operations.MessagesCreate.Output.Created.Body.JsonPayload.TasksPayload?
                         /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/POST/responses/201/content/json/version`.
                         public var version: Swift.Int
                         /// Creates a new `JsonPayload`.
@@ -13465,6 +13780,7 @@ public enum Operations {
                         ///   - editedAt:
                         ///   - id:
                         ///   - seq:
+                        ///   - tasks:
                         ///   - version:
                         public init(
                             authorId: Swift.String,
@@ -13477,6 +13793,7 @@ public enum Operations {
                             editedAt: Foundation.Date? = nil,
                             id: Swift.String,
                             seq: Swift.String,
+                            tasks: Operations.MessagesCreate.Output.Created.Body.JsonPayload.TasksPayload? = nil,
                             version: Swift.Int
                         ) {
                             self.authorId = authorId
@@ -13489,6 +13806,7 @@ public enum Operations {
                             self.editedAt = editedAt
                             self.id = id
                             self.seq = seq
+                            self.tasks = tasks
                             self.version = version
                         }
                         public enum CodingKeys: String, CodingKey {
@@ -13502,6 +13820,7 @@ public enum Operations {
                             case editedAt
                             case id
                             case seq
+                            case tasks
                             case version
                         }
                         public init(from decoder: any Swift.Decoder) throws {
@@ -13546,6 +13865,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .seq
                             )
+                            self.tasks = try container.decodeIfPresent(
+                                Operations.MessagesCreate.Output.Created.Body.JsonPayload.TasksPayload.self,
+                                forKey: .tasks
+                            )
                             self.version = try container.decode(
                                 Swift.Int.self,
                                 forKey: .version
@@ -13561,6 +13884,7 @@ public enum Operations {
                                 "editedAt",
                                 "id",
                                 "seq",
+                                "tasks",
                                 "version"
                             ])
                         }
@@ -14367,6 +14691,77 @@ public enum Operations {
                         public var id: Swift.String
                         /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/PATCH/responses/200/content/json/seq`.
                         public var seq: Swift.String
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/PATCH/responses/200/content/json/TasksPayload`.
+                        public struct TasksPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/PATCH/responses/200/content/json/TasksPayload/key`.
+                            public var key: Swift.String
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/PATCH/responses/200/content/json/TasksPayload/projectKey`.
+                            public var projectKey: Swift.String
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/PATCH/responses/200/content/json/TasksPayload/status`.
+                            @frozen public enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case todo = "TODO"
+                                case inProgress = "IN_PROGRESS"
+                                case review = "REVIEW"
+                                case done = "DONE"
+                            }
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/PATCH/responses/200/content/json/TasksPayload/status`.
+                            public var status: Operations.MessagesUpdate.Output.Ok.Body.JsonPayload.TasksPayloadPayload.StatusPayload
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/PATCH/responses/200/content/json/TasksPayload/title`.
+                            public var title: Swift.String
+                            /// Creates a new `TasksPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - key:
+                            ///   - projectKey:
+                            ///   - status:
+                            ///   - title:
+                            public init(
+                                key: Swift.String,
+                                projectKey: Swift.String,
+                                status: Operations.MessagesUpdate.Output.Ok.Body.JsonPayload.TasksPayloadPayload.StatusPayload,
+                                title: Swift.String
+                            ) {
+                                self.key = key
+                                self.projectKey = projectKey
+                                self.status = status
+                                self.title = title
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case key
+                                case projectKey
+                                case status
+                                case title
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.key = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .key
+                                )
+                                self.projectKey = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .projectKey
+                                )
+                                self.status = try container.decode(
+                                    Operations.MessagesUpdate.Output.Ok.Body.JsonPayload.TasksPayloadPayload.StatusPayload.self,
+                                    forKey: .status
+                                )
+                                self.title = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .title
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "key",
+                                    "projectKey",
+                                    "status",
+                                    "title"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/PATCH/responses/200/content/json/tasks`.
+                        public typealias TasksPayload = [Operations.MessagesUpdate.Output.Ok.Body.JsonPayload.TasksPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/PATCH/responses/200/content/json/tasks`.
+                        public var tasks: Operations.MessagesUpdate.Output.Ok.Body.JsonPayload.TasksPayload?
                         /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/PATCH/responses/200/content/json/version`.
                         public var version: Swift.Int
                         /// Creates a new `JsonPayload`.
@@ -14382,6 +14777,7 @@ public enum Operations {
                         ///   - editedAt:
                         ///   - id:
                         ///   - seq:
+                        ///   - tasks:
                         ///   - version:
                         public init(
                             authorId: Swift.String,
@@ -14394,6 +14790,7 @@ public enum Operations {
                             editedAt: Foundation.Date? = nil,
                             id: Swift.String,
                             seq: Swift.String,
+                            tasks: Operations.MessagesUpdate.Output.Ok.Body.JsonPayload.TasksPayload? = nil,
                             version: Swift.Int
                         ) {
                             self.authorId = authorId
@@ -14406,6 +14803,7 @@ public enum Operations {
                             self.editedAt = editedAt
                             self.id = id
                             self.seq = seq
+                            self.tasks = tasks
                             self.version = version
                         }
                         public enum CodingKeys: String, CodingKey {
@@ -14419,6 +14817,7 @@ public enum Operations {
                             case editedAt
                             case id
                             case seq
+                            case tasks
                             case version
                         }
                         public init(from decoder: any Swift.Decoder) throws {
@@ -14463,6 +14862,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .seq
                             )
+                            self.tasks = try container.decodeIfPresent(
+                                Operations.MessagesUpdate.Output.Ok.Body.JsonPayload.TasksPayload.self,
+                                forKey: .tasks
+                            )
                             self.version = try container.decode(
                                 Swift.Int.self,
                                 forKey: .version
@@ -14478,6 +14881,7 @@ public enum Operations {
                                 "editedAt",
                                 "id",
                                 "seq",
+                                "tasks",
                                 "version"
                             ])
                         }
@@ -15252,6 +15656,77 @@ public enum Operations {
                         public var id: Swift.String
                         /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/DELETE/responses/200/content/json/seq`.
                         public var seq: Swift.String
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/DELETE/responses/200/content/json/TasksPayload`.
+                        public struct TasksPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/DELETE/responses/200/content/json/TasksPayload/key`.
+                            public var key: Swift.String
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/DELETE/responses/200/content/json/TasksPayload/projectKey`.
+                            public var projectKey: Swift.String
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/DELETE/responses/200/content/json/TasksPayload/status`.
+                            @frozen public enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case todo = "TODO"
+                                case inProgress = "IN_PROGRESS"
+                                case review = "REVIEW"
+                                case done = "DONE"
+                            }
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/DELETE/responses/200/content/json/TasksPayload/status`.
+                            public var status: Operations.MessagesDelete.Output.Ok.Body.JsonPayload.TasksPayloadPayload.StatusPayload
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/DELETE/responses/200/content/json/TasksPayload/title`.
+                            public var title: Swift.String
+                            /// Creates a new `TasksPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - key:
+                            ///   - projectKey:
+                            ///   - status:
+                            ///   - title:
+                            public init(
+                                key: Swift.String,
+                                projectKey: Swift.String,
+                                status: Operations.MessagesDelete.Output.Ok.Body.JsonPayload.TasksPayloadPayload.StatusPayload,
+                                title: Swift.String
+                            ) {
+                                self.key = key
+                                self.projectKey = projectKey
+                                self.status = status
+                                self.title = title
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case key
+                                case projectKey
+                                case status
+                                case title
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.key = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .key
+                                )
+                                self.projectKey = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .projectKey
+                                )
+                                self.status = try container.decode(
+                                    Operations.MessagesDelete.Output.Ok.Body.JsonPayload.TasksPayloadPayload.StatusPayload.self,
+                                    forKey: .status
+                                )
+                                self.title = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .title
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "key",
+                                    "projectKey",
+                                    "status",
+                                    "title"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/DELETE/responses/200/content/json/tasks`.
+                        public typealias TasksPayload = [Operations.MessagesDelete.Output.Ok.Body.JsonPayload.TasksPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/DELETE/responses/200/content/json/tasks`.
+                        public var tasks: Operations.MessagesDelete.Output.Ok.Body.JsonPayload.TasksPayload?
                         /// - Remark: Generated from `#/paths/api/channels/{channelId}/messages/{messageId}/DELETE/responses/200/content/json/version`.
                         public var version: Swift.Int
                         /// Creates a new `JsonPayload`.
@@ -15267,6 +15742,7 @@ public enum Operations {
                         ///   - editedAt:
                         ///   - id:
                         ///   - seq:
+                        ///   - tasks:
                         ///   - version:
                         public init(
                             authorId: Swift.String,
@@ -15279,6 +15755,7 @@ public enum Operations {
                             editedAt: Foundation.Date? = nil,
                             id: Swift.String,
                             seq: Swift.String,
+                            tasks: Operations.MessagesDelete.Output.Ok.Body.JsonPayload.TasksPayload? = nil,
                             version: Swift.Int
                         ) {
                             self.authorId = authorId
@@ -15291,6 +15768,7 @@ public enum Operations {
                             self.editedAt = editedAt
                             self.id = id
                             self.seq = seq
+                            self.tasks = tasks
                             self.version = version
                         }
                         public enum CodingKeys: String, CodingKey {
@@ -15304,6 +15782,7 @@ public enum Operations {
                             case editedAt
                             case id
                             case seq
+                            case tasks
                             case version
                         }
                         public init(from decoder: any Swift.Decoder) throws {
@@ -15348,6 +15827,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .seq
                             )
+                            self.tasks = try container.decodeIfPresent(
+                                Operations.MessagesDelete.Output.Ok.Body.JsonPayload.TasksPayload.self,
+                                forKey: .tasks
+                            )
                             self.version = try container.decode(
                                 Swift.Int.self,
                                 forKey: .version
@@ -15363,6 +15846,7 @@ public enum Operations {
                                 "editedAt",
                                 "id",
                                 "seq",
+                                "tasks",
                                 "version"
                             ])
                         }
