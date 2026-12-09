@@ -16,8 +16,25 @@ set -eu
 source_file=$1
 out=$2
 
+# Prints the value of `export const <name> = <string literal>;`. Prettier writes single quotes, but
+# keeps double quotes when that needs fewer escapes ("O'Brien Chat"), so both are read. The only
+# escapes accepted are \' \" and \\; anything else (\n, \u…, a template literal, an expression)
+# prints nothing, so the caller stops with an error instead of writing a wrong name.
 read_const() {
-  sed -n "s/^export const $1 = '\(.*\)';\$/\1/p" "$source_file"
+  literal=$(sed -n "s/^export const $1 = \(.*\);\$/\1/p" "$source_file")
+  case "$literal" in
+    \'*\') quote=\' ;;
+    \"*\") quote=\" ;;
+    *) return 0 ;;
+  esac
+  body=${literal#?}
+  body=${body%?}
+  # Drop the accepted escapes; what is left must hold no backslash and no closing quote.
+  rest=$(printf '%s' "$body" | sed -e "s/\\\\['\"\\\\]//g")
+  case "$rest" in
+    *\\* | *"$quote"*) return 0 ;;
+  esac
+  printf '%s' "$body" | sed -e 's/\\\(.\)/\1/g'
 }
 
 escape() {
@@ -27,7 +44,7 @@ escape() {
 name=$(read_const PRODUCT_DISPLAY_NAME)
 slug=$(read_const PRODUCT_SLUG)
 if [ -z "$name" ] || [ -z "$slug" ]; then
-  echo "cannot read PRODUCT_DISPLAY_NAME and PRODUCT_SLUG from $source_file" >&2
+  echo "cannot read PRODUCT_DISPLAY_NAME and PRODUCT_SLUG from $source_file (each must be one quoted string)" >&2
   exit 1
 fi
 case "$name" in
