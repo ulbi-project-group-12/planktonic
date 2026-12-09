@@ -68,6 +68,11 @@ describe('product-xcconfig.sh', () => {
     assert.throws(() => generate(' Acme', 'acme'));
   });
 
+  it('rejects a trailing backslash, which would continue the xcconfig line', () => {
+    assert.throws(() => generateFrom(`'Acme\\\\'`, 'acme'), /must not end with a backslash/);
+    assert.throws(() => generateFrom(`"Acme \\\\"`, 'acme'), /must not end with a backslash/);
+  });
+
   it('reads a double-quoted name, as prettier writes one with an apostrophe', () => {
     const out = generateFrom(`"O'Brien Chat"`, 'acme');
     assert.equal(value(out, 'APP_DISPLAY_NAME'), "O'Brien Chat");
