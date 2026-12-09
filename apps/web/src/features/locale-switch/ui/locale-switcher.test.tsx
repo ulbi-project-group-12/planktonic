@@ -85,6 +85,22 @@ describe('LocaleSwitcher', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it('refreshes again when the language on screen is picked back before a refresh lands', async () => {
+    // `refresh` never re-renders here, so the page stays English: the Russian refresh is pending.
+    const user = userEvent.setup();
+    renderWithIntl(<LocaleSwitcher />);
+
+    await user.click(screen.getByRole('link', { name: 'Русский' }));
+    await user.click(screen.getByRole('link', { name: 'English' }));
+
+    expect(document.cookie).toContain('locale=en');
+    expect(refresh).toHaveBeenCalledTimes(2);
+
+    // Back on the language already asked for: nothing new to render.
+    await user.click(screen.getByRole('link', { name: 'English' }));
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the query already in the server HTML, before hydration and without JS', () => {
     search = 'next=%2Fworkspaces%2Facme&token=abc';
     const html = renderToString(

@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, type MouseEvent } from 'react';
+import { useCallback, useRef, type MouseEvent } from 'react';
 import { useStore } from 'zustand';
 import { sessionStore } from '@/shared/api';
 import {
@@ -71,6 +71,10 @@ function CurrentPageLocaleLinks({ className }: { className?: string }) {
 function useVisitorLocaleChoice() {
   const router = useRouter();
   const current = useLocale();
+  // The language of the last refresh asked for. While a refresh for another language is still
+  // on its way, the page on screen is not what it will render, so picking the language on
+  // screen again has to refresh too (en → ru → en before the first refresh lands).
+  const requestedRef = useRef<Locale>(current);
   return useCallback(
     (locale: Locale, event: MouseEvent<HTMLAnchorElement>) => {
       if (!isPlainClick(event)) return;
@@ -78,7 +82,8 @@ function useVisitorLocaleChoice() {
       // Written even for the language on screen: another tab may have stored a different one
       // since this page rendered, and the last click is the choice to keep.
       rememberVisitorLocale(locale);
-      if (locale === current) return;
+      if (locale === current && locale === requestedRef.current) return;
+      requestedRef.current = locale;
       router.refresh();
     },
     [current, router],
