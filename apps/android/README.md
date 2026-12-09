@@ -12,7 +12,7 @@ arrive with the later phase A tickets.
   (`sdkmanager "platforms;android-37.1" "build-tools;36.0.0"`, or Android Studio → SDK Manager). The
   Makefile looks in `$ANDROID_HOME`, else `~/Library/Android/sdk`, and writes the git-ignored
   `local.properties` for Gradle.
-- Gradle itself is not needed: the wrapper (`./gradlew`) downloads the pinned 9.9.3 distribution and
+- Gradle itself is not needed: the wrapper (`./gradlew`) downloads the pinned 9.9.2 distribution and
   checks its SHA-256.
 - GNU Make for the commands below (macOS and Linux ship it).
 
