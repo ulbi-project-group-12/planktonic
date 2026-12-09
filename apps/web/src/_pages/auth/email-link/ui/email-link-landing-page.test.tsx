@@ -59,6 +59,93 @@ describe('EmailLinkLandingPage', () => {
     expect(sessionStore.getState().accessToken).toBe('link-access-token');
   });
 
+  it('continues to the shared second-factor step when the account requires it', async () => {
+    let completed: unknown;
+    server.use(
+      http.post('*/api/auth/email-link/verify', () =>
+        HttpResponse.json(
+          {
+            statusCode: 401,
+            code: 'auth.two_factor_required',
+            message: 'Two-factor authentication required',
+            error: 'Unauthorized',
+            twoFactorTicket: 'email-link-two-factor-ticket-with-enough-length',
+          },
+          { status: 401 },
+        ),
+      ),
+      http.post('*/api/auth/login/two-factor', async ({ request }) => {
+        completed = await request.json();
+        return HttpResponse.json({
+          accessToken: 'link-access-token',
+          next: '/invite/secret-token',
+        });
+      }),
+    );
+    openLink(`#${TOKEN}`);
+    const user = userEvent.setup();
+    renderWithApi(<EmailLinkLandingPage />, { locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+
+    const factor = await screen.findByLabelText('Authentication code');
+    expect(screen.getByRole('heading', { name: 'One more step' })).toBeVisible();
+    expect(
+      screen.getByText(/The sign-in link was accepted\. Now enter the authenticator code/),
+    ).toBeVisible();
+    expect(sessionStore.getState().accessToken).toBeUndefined();
+    await user.type(factor, '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/invite/secret-token');
+    });
+    expect(completed).toEqual({
+      ticket: 'email-link-two-factor-ticket-with-enough-length',
+      code: '123456',
+    });
+    expect(sessionStore.getState().accessToken).toBe('link-access-token');
+  });
+
+  it('offers a new letter once the second-factor step has expired, without spending the link again', async () => {
+    const verify = vi.fn(() =>
+      HttpResponse.json(
+        {
+          statusCode: 401,
+          code: 'auth.two_factor_required',
+          message: 'Two-factor authentication required',
+          error: 'Unauthorized',
+          twoFactorTicket: 'email-link-two-factor-ticket-with-enough-length',
+        },
+        { status: 401 },
+      ),
+    );
+    server.use(
+      http.post('*/api/auth/email-link/verify', verify),
+      http.post('*/api/auth/login/two-factor', () =>
+        HttpResponse.json(
+          {
+            statusCode: 401,
+            code: 'auth.two_factor_challenge_invalid',
+            message: 'The sign-in step has expired',
+            error: 'Unauthorized',
+          },
+          { status: 401 },
+        ),
+      ),
+    );
+    openLink(`#${TOKEN}`);
+    const user = userEvent.setup();
+    renderWithApi(<EmailLinkLandingPage />, { locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+    await user.type(await screen.findByLabelText('Authentication code'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+    expect(await screen.findByText('Couldn’t sign in')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Request a new email' }));
+    expect(push).toHaveBeenCalledWith('/login/email');
+    expect(verify).toHaveBeenCalledTimes(1);
+  });
+
   it('returns to the invite the api kept with the link, but never to another site', async () => {
     let next = '/invite/secret-token';
     server.use(

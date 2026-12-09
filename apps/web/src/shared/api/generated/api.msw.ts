@@ -103,6 +103,7 @@ import type {
   AuthUnlinkGithub409,
   AuthVerifyEmailLink200,
   AuthVerifyEmailLink400,
+  AuthVerifyEmailLink401,
   AuthVerifyEmailLink429,
   AuthVerifyEmailLink503,
   AuthVerifyEmailLinkBody,
@@ -378,6 +379,10 @@ export const getAuthLoginResponseMock = (
   overrideResponse: Partial<Extract<AuthLogin200, object>> = {},
 ): AuthLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -385,6 +390,10 @@ export const getAuthLoginResponseMock200 = (
   overrideResponse: Partial<Extract<AuthLogin200, object>> = {},
 ): AuthLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -651,6 +660,17 @@ export const getAuthVerifyEmailLinkResponseMock400 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthVerifyEmailLinkResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthVerifyEmailLink401, object>> = {},
+): AuthVerifyEmailLink401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  code: faker.helpers.arrayElement(['auth.two_factor_required'] as const),
+  message: faker.helpers.arrayElement(['Two-factor authentication required'] as const),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  twoFactorTicket: faker.string.alpha({ length: { min: 32, max: 32 } }),
   ...overrideResponse,
 });
 
@@ -1306,6 +1326,10 @@ export const getAuthTwoFactorLoginResponseMock = (
   overrideResponse: Partial<Extract<AuthTwoFactorLogin200, object>> = {},
 ): AuthTwoFactorLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -1313,6 +1337,10 @@ export const getAuthTwoFactorLoginResponseMock200 = (
   overrideResponse: Partial<Extract<AuthTwoFactorLogin200, object>> = {},
 ): AuthTwoFactorLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -6441,6 +6469,30 @@ export const getAuthVerifyEmailLinkMockHandler400 = (
             : overrideResponse
           : getAuthVerifyEmailLinkResponseMock400(),
         { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthVerifyEmailLinkMockHandler401 = (
+  overrideResponse?:
+    | AuthVerifyEmailLink401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
+      ) => Promise<AuthVerifyEmailLink401> | AuthVerifyEmailLink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthVerifyEmailLinkBody>(
+    '*/api/auth/email-link/verify',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthVerifyEmailLinkResponseMock401(),
+        { status: 401 },
       );
     },
     options,

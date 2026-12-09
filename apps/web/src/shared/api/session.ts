@@ -242,9 +242,18 @@ export async function signIn(credentials: LoginRequest): Promise<PasswordSignInR
   }
 }
 
-/** Completes the password login's second step and starts the session like any other sign-in. */
-export async function completeTwoFactorSignIn(ticket: string, code: string): Promise<void> {
-  await startSession(() => authTwoFactorLogin({ ticket, code }));
+export type TwoFactorSignInCompletion = { accepted: true; next?: string } | { accepted: false };
+
+/** Completes the shared second step of sign-in and starts the session like any other sign-in. */
+export async function completeTwoFactorSignIn(
+  ticket: string,
+  code: string,
+): Promise<TwoFactorSignInCompletion> {
+  const result = await startSession(() => authTwoFactorLogin({ ticket, code }));
+  if (!result.accepted) return { accepted: false };
+  const parsed = LoginResponseSchema.safeParse(result.body);
+  const next = parsed.success ? parsed.data.next : undefined;
+  return next ? { accepted: true, next } : { accepted: true };
 }
 
 /**
@@ -253,26 +262,45 @@ export async function completeTwoFactorSignIn(ticket: string, code: string): Pro
  * through `routes.afterLogin`.
  */
 export async function signInWithEmailLink(proof: EmailLinkVerifyRequest): Promise<EmailLinkSignIn> {
-  const result = await startSession(() => authVerifyEmailLink(proof));
-  if (!result.accepted) return { accepted: false };
-  const parsed = EmailLinkVerifyResponseSchema.safeParse(result.body);
-  return parsed.success && parsed.data.next
-    ? { accepted: true, next: parsed.data.next }
-    : { accepted: true };
+  try {
+    const result = await startSession(() => authVerifyEmailLink(proof));
+    if (!result.accepted) return { accepted: false };
+    const parsed = EmailLinkVerifyResponseSchema.safeParse(result.body);
+    return parsed.success && parsed.data.next
+      ? { accepted: true, next: parsed.data.next }
+      : { accepted: true };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.safeParse(error.body);
+      if (challenge.success) {
+        return {
+          accepted: true,
+          kind: 'two_factor_required',
+          ticket: challenge.data.twoFactorTicket,
+        };
+      }
+    }
+    throw error;
+  }
 }
 
 /**
  * `accepted: false`: the api answered, but a sign-out in another tab (or a newer sign-in) won
  * the race, so this tab keeps no session and the caller must not carry on as if signed in.
  */
-export type EmailLinkSignIn = { accepted: true; next?: string } | { accepted: false };
+export type EmailLinkSignIn =
+  | { accepted: true; kind?: undefined; next?: string }
+  | { accepted: true; kind: 'two_factor_required'; ticket: string }
+  | { accepted: false };
 
 /**
  * Signs in with the one-time ticket of the GitHub flow's redirect (UL-160). Resolves with the
  * return address the api kept with the flow's state (`/invite/…`), unchecked: callers pass it
  * through `routes.afterLogin`.
  */
-export async function signInWithGithub(ticket: GithubCompleteRequest): Promise<EmailLinkSignIn> {
+export async function signInWithGithub(
+  ticket: GithubCompleteRequest,
+): Promise<{ accepted: true; next?: string } | { accepted: false }> {
   const result = await startSession(() => authGithubComplete(ticket));
   if (!result.accepted) return { accepted: false };
   const parsed = GithubCompleteResponseSchema.safeParse(result.body);

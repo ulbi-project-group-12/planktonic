@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { EMAIL_LINK_CODE_PATTERN } from '@app/contracts';
 import { useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input } from '@/shared/ui';
+import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { useEmailLinkSignIn, useRequestEmailLink } from '../api/email-link';
 import { destinationAfterSignIn } from '@/shared/lib/after-sign-in';
 import { linkNext } from '../model/link-next';
@@ -15,12 +16,25 @@ import { classifyFailure, type EmailLinkFailure, retryText } from '../model/erro
 /** A new letter can be asked for after this pause; the server's own limit stays the real one. */
 const RESEND_PAUSE_SECONDS = 60;
 
+export interface EmailLinkTwoFactorChallenge {
+  ticket: string;
+  next?: string;
+}
+
 /** "Check your email": the code field, a new letter after a pause, or another address. */
 export function CheckEmail({
   email,
   next,
+  twoFactor,
+  onTwoFactor,
   onChangeEmail,
-}: Readonly<{ email: string; next?: string; onChangeEmail: () => void }>) {
+}: Readonly<{
+  email: string;
+  next?: string;
+  twoFactor?: EmailLinkTwoFactorChallenge;
+  onTwoFactor: (challenge: EmailLinkTwoFactorChallenge) => void;
+  onChangeEmail: () => void;
+}>) {
   const t = useTranslations('auth');
   const tCommon = useTranslations('common');
   const apiErrorText = useApiErrorText();
@@ -72,14 +86,28 @@ export function CheckEmail({
       const result = await signIn.mutateAsync({ email, code: value });
       // A sign-out in another tab won the race: this tab has no session, so nothing to go to.
       if (!result.accepted) return;
-      setSignedIn(true);
-      const destination = await destinationAfterSignIn(queryClient, result.next ?? next);
-      if (mountedRef.current) router.push(destination);
+      if (result.kind === 'two_factor_required') {
+        // "Use a different email" unmounted this form meanwhile: a late challenge for the old
+        // address must not replace the code step of the new one.
+        if (!mountedRef.current) return;
+        onTwoFactor({
+          ticket: result.ticket,
+          ...(next ? { next } : {}),
+        });
+        return;
+      }
+      await finishSignIn(result.next ?? next);
     } catch (error) {
       const kind = classifyFailure(error);
       if (kind.kind === 'invalid') setCodeError(t('emailLink.sent.codeRejected'));
       else setFailure(kind);
     }
+  };
+
+  const finishSignIn = async (returnTo?: string) => {
+    setSignedIn(true);
+    const destination = await destinationAfterSignIn(queryClient, returnTo);
+    if (mountedRef.current) router.push(destination);
   };
 
   const onResend = async () => {
@@ -125,6 +153,19 @@ export function CheckEmail({
     if (resent) return <Alert palette="success" title={t('emailLink.sent.resent')} />;
     return null;
   })();
+
+  if (twoFactor) {
+    return (
+      <TwoFactorSignInForm
+        ticket={twoFactor.ticket}
+        onSignedIn={(result) => finishSignIn(result.next ?? twoFactor.next)}
+        // The challenge lives five minutes and the code from the letter is spent: the way out is
+        // a new letter, not this ticket again.
+        onBack={onChangeEmail}
+        backLabel={t('login.twoFactor.requestNewEmail')}
+      />
+    );
+  }
 
   return (
     <div className="flex w-full flex-col gap-5">

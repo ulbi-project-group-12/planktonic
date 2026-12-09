@@ -19,6 +19,7 @@ import {
   type EmailLinkVerifyRequest,
   EmailLinkVerifyRequestSchema,
   HttpErrorResponse,
+  LoginTwoFactorRequiredResponseSchema,
   type EmailLinkVerifyResponse,
   EmailLinkVerifyResponseSchema,
   ValidationErrorResponse,
@@ -102,7 +103,7 @@ export class EmailLinkController {
   @ApiOperation({
     summary: 'Sign in with the link token or the emailed code',
     description:
-      'Spends the link: a session starts as with a password (access token + refresh cookie).',
+      'Spends the link. A session starts as with a password, or a second-factor ticket is returned when the account has two-factor authentication enabled.',
     operationId: 'Auth_verifyEmailLink',
   })
   @ApiZodResponse(
@@ -111,6 +112,7 @@ export class EmailLinkController {
     EmailLinkVerifyResponseSchema,
   )
   @ApiZodResponse(400, 'Invalid, used or expired link or code', HttpErrorResponse)
+  @ApiZodResponse(401, 'Two-factor authentication required', LoginTwoFactorRequiredResponseSchema)
   @ApiZodResponse(429, 'Too many attempts from this client', EmailLinkRateLimitResponseSchema)
   @ApiZodResponse(503, 'Sign-in is unavailable', HttpErrorResponse)
   verify(

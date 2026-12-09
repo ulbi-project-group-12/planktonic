@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import type { TwoFactorLoginChallengeKind } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import type { LoginChallengeInsert } from './login-challenge.js';
 
 export interface TwoFactorUser {
   id: string;
@@ -15,7 +17,9 @@ export interface TwoFactorUser {
 export interface TwoFactorChallenge {
   id: string;
   userId: string;
-  passwordHash: string;
+  kind: TwoFactorLoginChallengeKind;
+  passwordHash: string | null;
+  nextPath: string | null;
   expiresAt: Date;
   consumedAt: Date | null;
   user: { email: string; deactivatedAt: Date | null };
@@ -23,7 +27,34 @@ export interface TwoFactorChallenge {
 
 const MAX_LIVE_LOGIN_CHALLENGES = 10;
 
-type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+export type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+
+/**
+ * Writes a login challenge inside the caller's transaction while keeping at most ten live ones
+ * per user. Spent and expired rows are deleted rather than kept as audit noise: password rows
+ * duplicate the password hash of their login.
+ */
+export async function insertLoginChallenge(tx: Tx, challenge: LoginChallengeInsert): Promise<void> {
+  const now = new Date();
+  await tx.twoFactorLoginChallenge.deleteMany({
+    where: {
+      userId: challenge.userId,
+      OR: [{ consumedAt: { not: null } }, { expiresAt: { lte: now } }],
+    },
+  });
+  const live = await tx.twoFactorLoginChallenge.findMany({
+    where: { userId: challenge.userId, consumedAt: null, expiresAt: { gt: now } },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true },
+  });
+  const excess = live.length + 1 - MAX_LIVE_LOGIN_CHALLENGES;
+  if (excess > 0) {
+    await tx.twoFactorLoginChallenge.deleteMany({
+      where: { id: { in: live.slice(0, excess).map(({ id }) => id) } },
+    });
+  }
+  await tx.twoFactorLoginChallenge.create({ data: challenge });
+}
 
 /**
  * Locks the user row and reports whether 2FA is enabled with exactly `ciphertext`. Every setup
@@ -172,41 +203,10 @@ export class TwoFactorRepository {
     });
   }
 
-  /**
-   * Starts a challenge while keeping at most ten live ones per user. Spent and expired rows are
-   * deleted rather than kept as audit noise: every row duplicates the password hash of its login.
-   */
-  createLoginChallenge(
-    userId: string,
-    ticket: string,
-    passwordHash: string,
-    expiresAt: Date,
-  ): Promise<void> {
+  createLoginChallenge(challenge: LoginChallengeInsert): Promise<void> {
     return this.prisma
       .$transaction(async (tx) => {
-        const now = new Date();
-        await tx.twoFactorLoginChallenge.deleteMany({
-          where: { userId, OR: [{ consumedAt: { not: null } }, { expiresAt: { lte: now } }] },
-        });
-        const live = await tx.twoFactorLoginChallenge.findMany({
-          where: { userId, consumedAt: null, expiresAt: { gt: now } },
-          orderBy: { createdAt: 'asc' },
-          select: { id: true },
-        });
-        const excess = live.length + 1 - MAX_LIVE_LOGIN_CHALLENGES;
-        if (excess > 0) {
-          await tx.twoFactorLoginChallenge.deleteMany({
-            where: { id: { in: live.slice(0, excess).map(({ id }) => id) } },
-          });
-        }
-        await tx.twoFactorLoginChallenge.create({
-          data: {
-            userId,
-            tokenHash: createHash('sha256').update(ticket).digest('hex'),
-            passwordHash,
-            expiresAt,
-          },
-        });
+        await insertLoginChallenge(tx, challenge);
       })
       .then(() => undefined);
   }
@@ -217,7 +217,9 @@ export class TwoFactorRepository {
       select: {
         id: true,
         userId: true,
+        kind: true,
         passwordHash: true,
+        nextPath: true,
         expiresAt: true,
         consumedAt: true,
         user: { select: { email: true, deactivatedAt: true } },

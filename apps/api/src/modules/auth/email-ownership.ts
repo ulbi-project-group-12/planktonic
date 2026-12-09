@@ -17,8 +17,8 @@ export const UNUSABLE_PASSWORD_HASH = '!';
  * (UL-161: enabled or pending TOTP secret, recovery codes, login challenges) is the registrant's
  * too and goes with the password: otherwise the now passwordless account would keep a factor it
  * can never disable (that needs the password), and a pending setup could still be confirmed.
- * Email-link sign-in with a second factor is UL-483. Once the address is
- * verified this changes nothing: access created after that is the owner's own.
+ * Once the address is verified this changes nothing: access created after that is the owner's
+ * own, and email-link sign-in asks for its second factor when one is enabled (UL-483).
  * Returns true when this call was the first proof. The caller must hold the user row's lock.
  *
  * Confirming from the registration letter (UL-158) does NOT come here — see

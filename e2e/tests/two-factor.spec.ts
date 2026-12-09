@@ -3,6 +3,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { submitPasswordLogin, userMenu } from '../support/login.js';
 import { verificationLinkOf } from '../support/mailpit.js';
 import { t } from '../support/messages.js';
+import { resetVerificationLetterQuota } from '../support/rate-limits.js';
 import { currentTotp } from '../support/totp.js';
 
 // The test changes the sign-in path of its own throwaway account, so it starts as a guest and
@@ -16,6 +17,8 @@ async function registerFreshUser(request: APIRequestContext) {
     email: `e2e-tfa-${id}@users.invalid`,
     password: `e2e-passphrase-${id}`,
   };
+  // The suite registers more accounts than one client's letter quota allows; see the helper.
+  await resetVerificationLetterQuota();
   const response = await request.post('/api/auth/register', {
     data: { ...user, confirmPassword: user.password },
   });

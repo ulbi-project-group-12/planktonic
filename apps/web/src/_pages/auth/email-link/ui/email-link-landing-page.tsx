@@ -4,11 +4,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Link2Off } from 'lucide-react';
+import { Link2, Link2Off } from 'lucide-react';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Spinner } from '@/shared/ui';
+import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { useEmailLinkSignIn } from '../api/email-link';
 import { destinationAfterSignIn } from '@/shared/lib/after-sign-in';
 import { classifyFailure, type EmailLinkFailure, retryText } from '../model/errors';
@@ -31,6 +32,7 @@ export function EmailLinkLandingPage() {
   const signIn = useEmailLinkSignIn();
   const [link, setLink] = useState<LinkState>({ status: 'reading' });
   const [failure, setFailure] = useState<EmailLinkFailure>();
+  const [twoFactor, setTwoFactor] = useState<{ ticket: string }>();
   const readRef = useRef(false);
   // Set once the session is accepted: the page is leaving.
   const [signedIn, setSignedIn] = useState(false);
@@ -94,6 +96,12 @@ export function EmailLinkLandingPage() {
     );
   }
 
+  const finishSignIn = async (next?: string) => {
+    setSignedIn(true);
+    const destination = await destinationAfterSignIn(queryClient, next);
+    if (isActive()) router.push(destination);
+  };
+
   const onSignIn = async () => {
     setFailure(undefined);
     try {
@@ -102,19 +110,41 @@ export function EmailLinkLandingPage() {
       const result = await signIn.mutateAsync({ token: link.token });
       // A sign-out in another tab won the race: this tab has no session, so nothing to go to.
       if (!result.accepted || !isActive()) return;
-      setSignedIn(true);
-      const destination = await destinationAfterSignIn(queryClient, result.next);
-      if (isActive()) router.push(destination);
+      if (result.kind === 'two_factor_required') {
+        setTwoFactor({ ticket: result.ticket });
+        return;
+      }
+      await finishSignIn(result.next);
     } catch (error) {
       if (isActive()) setFailure(classifyFailure(error));
     }
   };
+
+  if (twoFactor) {
+    return (
+      <EmailLinkCard
+        title={t('login.twoFactor.title')}
+        subtitle={t('login.twoFactor.linkSubtitle')}
+      >
+        <TwoFactorSignInForm
+          ticket={twoFactor.ticket}
+          onSignedIn={(result) => finishSignIn(result.next)}
+          // The link is spent and the challenge lives five minutes: the way out is a new letter.
+          onBack={() => {
+            router.push(routes.emailLinkSignIn());
+          }}
+          backLabel={t('login.twoFactor.requestNewEmail')}
+        />
+      </EmailLinkCard>
+    );
+  }
 
   return (
     <EmailLinkCard
       title={t('emailLink.landing.title', { product: PRODUCT_DISPLAY_NAME })}
       subtitle={t('emailLink.landing.subtitle')}
     >
+      <Link2 className="mx-auto size-10 text-brand-primary dark:text-brand-text" aria-hidden />
       {failure?.kind === 'rateLimited' ? (
         <Alert
           palette="warning"
