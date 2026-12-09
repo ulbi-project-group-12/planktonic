@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AuthRepository } from '../auth.repository.js';
 import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import { SessionRepository } from '../session/session.repository.js';
-import { RefreshService } from './refresh.service.js';
+import { REFRESH_RETRY_GRACE_SECONDS, RefreshService } from './refresh.service.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const refreshSecret = 'test-only-refresh-token-signing-secret';
@@ -21,6 +21,9 @@ async function setup(
   const findActiveByIdWithUser = vi.fn<SessionRepository['findActiveByIdWithUser']>();
   const findActiveById = vi.fn<AuthRepository['findActiveById']>();
   const rotateRefreshToken = vi.fn<SessionRepository['rotateRefreshToken']>();
+  const rotateWithinGrace = vi
+    .fn<SessionRepository['rotateWithinGrace']>()
+    .mockResolvedValue(false);
   const revoke = vi.fn<SessionRepository['revoke']>().mockResolvedValue({ count: 1 });
   const disconnectSession = vi.fn<SessionSockets['disconnectSession']>();
   const isRevokedOwned = vi.fn<SessionRepository['isRevokedOwned']>().mockResolvedValue(false);
@@ -41,7 +44,13 @@ async function setup(
       { provide: ConfigService, useValue: { get: config.get } },
       {
         provide: SessionRepository,
-        useValue: { findActiveByIdWithUser, rotateRefreshToken, revoke, isRevokedOwned },
+        useValue: {
+          findActiveByIdWithUser,
+          rotateRefreshToken,
+          rotateWithinGrace,
+          revoke,
+          isRevokedOwned,
+        },
       },
       { provide: AuthRepository, useValue: { findActiveById } },
       { provide: SessionSockets, useValue: { disconnectSession } },
@@ -53,6 +62,7 @@ async function setup(
     findActiveByIdWithUser,
     findActiveById,
     rotateRefreshToken,
+    rotateWithinGrace,
     revoke,
     disconnectSession,
     isRevokedOwned,
@@ -139,6 +149,9 @@ describe('RefreshService.refresh', () => {
       id: sessionId,
       userId: '019a8f00-0000-7000-8000-000000000003',
       refreshTokenHash: 'hash',
+      previousRefreshTokenHash: null,
+      refreshRotatedAt: null,
+      client: 'WEB' as const,
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       createdAt: new Date(),
       lastUsedAt: new Date(),
@@ -166,6 +179,9 @@ describe('RefreshService.refresh', () => {
       id: sessionId,
       userId,
       refreshTokenHash: 'hash',
+      previousRefreshTokenHash: null,
+      refreshRotatedAt: null,
+      client: 'WEB' as const,
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       createdAt: new Date(),
       lastUsedAt: new Date(),
@@ -197,6 +213,9 @@ describe('RefreshService.refresh', () => {
       id: sessionId,
       userId,
       refreshTokenHash: 'different-hash',
+      previousRefreshTokenHash: null,
+      refreshRotatedAt: null,
+      client: 'WEB' as const,
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       createdAt: new Date(),
       lastUsedAt: new Date(),
@@ -237,6 +256,9 @@ describe('RefreshService.refresh', () => {
       id: sessionId,
       userId,
       refreshTokenHash: tokenHash,
+      previousRefreshTokenHash: null,
+      refreshRotatedAt: null,
+      client: 'WEB' as const,
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       createdAt: new Date(),
       lastUsedAt: new Date(),
@@ -286,6 +308,9 @@ describe('RefreshService.refresh', () => {
       id: sessionId,
       userId,
       refreshTokenHash: tokenHash,
+      previousRefreshTokenHash: null,
+      refreshRotatedAt: null,
+      client: 'WEB' as const,
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       createdAt: new Date(),
       lastUsedAt: new Date(),
@@ -315,5 +340,155 @@ describe('RefreshService.refresh', () => {
 
     await expect(service.refresh(token)).rejects.toBeInstanceOf(UnauthorizedException);
     expect(revoke).toHaveBeenCalledWith(sessionId, expect.any(Date));
+  });
+});
+
+describe('RefreshService native clients (UL-492)', () => {
+  const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+  const user = {
+    id: userId,
+    name: 'Ada',
+    email: 'ada@example.com',
+    tz: 'Europe/Moscow',
+    locale: null,
+    emailVerifiedAt: null,
+  };
+
+  function sessionRow(overrides: {
+    refreshTokenHash: string;
+    previousRefreshTokenHash?: string | null;
+    refreshRotatedAt?: Date | null;
+    client?: 'WEB' | 'IOS' | 'ANDROID';
+  }) {
+    return {
+      id: sessionId,
+      userId,
+      previousRefreshTokenHash: null,
+      refreshRotatedAt: null,
+      client: 'IOS' as const,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      createdAt: new Date(),
+      lastUsedAt: new Date(),
+      revokedAt: null,
+      browser: null,
+      os: null,
+      user: { ...user, passwordHash: '!', deactivatedAt: null },
+      ...overrides,
+    };
+  }
+
+  it('rotates a native session from a body token and reports the client', async () => {
+    const h = await setup();
+    const token = makeRefreshToken(h.jwt);
+    h.findActiveByIdWithUser.mockResolvedValue(sessionRow({ refreshTokenHash: sha(token) }));
+    h.findActiveById.mockResolvedValue(user);
+    h.rotateRefreshToken.mockResolvedValue(true);
+
+    const result = await h.service.refresh(token, true);
+
+    expect(result.client).toBe('IOS');
+    expect(result.refreshToken).not.toBe(token);
+    expect(h.rotateWithinGrace).not.toHaveBeenCalled();
+  });
+
+  it('refuses a web session token sent in the body, without ending the session', async () => {
+    const h = await setup();
+    const token = makeRefreshToken(h.jwt);
+    h.findActiveByIdWithUser.mockResolvedValue(
+      sessionRow({ refreshTokenHash: sha(token), client: 'WEB' }),
+    );
+
+    await expect(h.service.refresh(token, true)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(h.revoke).not.toHaveBeenCalled();
+    expect(h.rotateRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it('refuses a native session token sent as the cookie, without ending the session', async () => {
+    const h = await setup();
+    const token = makeRefreshToken(h.jwt);
+    h.findActiveByIdWithUser.mockResolvedValue(sessionRow({ refreshTokenHash: sha(token) }));
+
+    await expect(h.service.refresh(token)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(h.revoke).not.toHaveBeenCalled();
+  });
+
+  it('accepts the replaced token once more inside the retry window', async () => {
+    const h = await setup();
+    const previous = makeRefreshToken(h.jwt);
+    h.findActiveByIdWithUser.mockResolvedValue(
+      sessionRow({
+        refreshTokenHash: 'current-hash',
+        previousRefreshTokenHash: sha(previous),
+        refreshRotatedAt: new Date(Date.now() - 5_000),
+      }),
+    );
+    h.findActiveById.mockResolvedValue(user);
+    h.rotateRefreshToken.mockResolvedValue(false);
+    h.rotateWithinGrace.mockResolvedValue(true);
+
+    const result = await h.service.refresh(previous, true);
+
+    expect(result.refreshToken).toBeTruthy();
+    expect(h.rotateWithinGrace).toHaveBeenCalledWith(
+      sessionId,
+      sha(previous),
+      expect.any(String),
+      expect.any(Date),
+      expect.any(Date),
+    );
+    expect(h.revoke).not.toHaveBeenCalled();
+  });
+
+  it('ends the session for the replaced token after the retry window', async () => {
+    const h = await setup();
+    const previous = makeRefreshToken(h.jwt);
+    h.findActiveByIdWithUser.mockResolvedValue(
+      sessionRow({
+        refreshTokenHash: 'current-hash',
+        previousRefreshTokenHash: sha(previous),
+        refreshRotatedAt: new Date(Date.now() - (REFRESH_RETRY_GRACE_SECONDS + 1) * 1000),
+      }),
+    );
+
+    h.findActiveById.mockResolvedValue(user);
+
+    await expect(h.service.refresh(previous, true)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(h.revoke).toHaveBeenCalledWith(sessionId, expect.any(Date));
+    expect(h.rotateRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it('gives a web session no retry window', async () => {
+    const h = await setup();
+    const previous = makeRefreshToken(h.jwt);
+    h.findActiveByIdWithUser.mockResolvedValue(
+      sessionRow({
+        refreshTokenHash: 'current-hash',
+        previousRefreshTokenHash: sha(previous),
+        refreshRotatedAt: new Date(),
+        client: 'WEB',
+      }),
+    );
+
+    h.findActiveById.mockResolvedValue(user);
+
+    await expect(h.service.refresh(previous)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(h.revoke).toHaveBeenCalledWith(sessionId, expect.any(Date));
+  });
+
+  it('ends the session for an older token than the replaced one', async () => {
+    const h = await setup();
+    const older = makeRefreshToken(h.jwt);
+    h.findActiveByIdWithUser.mockResolvedValue(
+      sessionRow({
+        refreshTokenHash: 'current-hash',
+        previousRefreshTokenHash: 'previous-hash',
+        refreshRotatedAt: new Date(),
+      }),
+    );
+
+    h.findActiveById.mockResolvedValue(user);
+
+    await expect(h.service.refresh(older, true)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(h.revoke).toHaveBeenCalledWith(sessionId, expect.any(Date));
   });
 });

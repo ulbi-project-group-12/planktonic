@@ -61,7 +61,7 @@ it('documents the refresh request and responses', async () => {
         },
       },
     });
-    expect(Object.keys(refresh?.responses ?? {}).sort()).toEqual(['200', '401', '503']);
+    expect(Object.keys(refresh?.responses ?? {}).sort()).toEqual(['200', '400', '401', '503']);
   } finally {
     await app.close();
   }

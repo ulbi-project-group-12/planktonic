@@ -1,3 +1,4 @@
+import type { SessionClient } from '../session/session-client.js';
 import { randomUUIDv7 } from 'node:crypto';
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -75,6 +76,8 @@ export interface RequestContext {
   ip: string;
   userAgent?: string;
   acceptLanguage?: string;
+  /** Who gets the session's refresh token (UL-492); the web when unset. */
+  client?: SessionClient;
 }
 
 function buckets(
@@ -238,7 +241,7 @@ export class EmailLinkService {
   private async spendToken(token: string, context: RequestContext): Promise<Spent | null> {
     const link = await this.repository.findByTokenHash(hashLinkToken(token));
     if (!link) return null;
-    const session = await this.sessions.prepare(link.userId, context.userAgent);
+    const session = await this.sessions.prepare(link.userId, context.userAgent, context.client);
     const { ticket, challenge } = prepareEmailLinkLoginChallenge(link.userId);
     const spent = await this.repository.claim(
       link.id,
@@ -259,7 +262,7 @@ export class EmailLinkService {
   ): Promise<Spent | null> {
     const userId = (await this.repository.findActiveUserByEmail(email))?.id;
     if (!userId) return null;
-    const session = await this.sessions.prepare(userId, context.userAgent);
+    const session = await this.sessions.prepare(userId, context.userAgent, context.client);
     const { ticket, challenge } = prepareEmailLinkLoginChallenge(userId);
     const result = await this.repository.spendCode(userId, {
       session: session.row,

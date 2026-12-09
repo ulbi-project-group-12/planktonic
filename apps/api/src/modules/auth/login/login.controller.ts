@@ -22,7 +22,9 @@ import { z } from 'zod';
 import { requestLocale } from '../../../core/i18n/request-locale.js';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import { Public } from '../decorators/public.decorator.js';
-import { refreshCookieValue } from '../session/session.cookie.js';
+import type { RequestHeaders } from '../../../core/client/client-platform.js';
+import { deliverRefreshToken } from '../session/refresh-delivery.js';
+import { requestSessionClient } from '../session/session-client.js';
 import { LoginService } from './login.service.js';
 
 const invalidCredentialsResponse = z.object({
@@ -53,19 +55,20 @@ export class LoginController {
   async login(
     @Body({ schema: LoginRequestSchema }) body: LoginRequest,
     @Ip() ip: string,
-    @Req() request: { headers: { 'user-agent'?: string; 'accept-language'?: string } },
+    @Req()
+    request: { headers: RequestHeaders & { 'user-agent'?: string; 'accept-language'?: string } },
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): unknown },
   ): Promise<LoginResponse> {
+    const client = requestSessionClient(request.headers);
     try {
       const { accessToken, refreshToken } = await this.loginService.login(
         body,
         ip,
         request.headers['user-agent'],
         requestLocale(request.headers['accept-language']),
+        client,
       );
-      const secure = process.env.NODE_ENV === 'production';
-      response.setHeader('Set-Cookie', refreshCookieValue(refreshToken, secure));
-      return { accessToken };
+      return { accessToken, ...deliverRefreshToken(response, client, refreshToken) };
     } catch (error) {
       // RFC 6585: a 429 names the wait in Retry-After, for clients that do not read the body.
       if (error instanceof HttpException && error.getStatus() === 429) {

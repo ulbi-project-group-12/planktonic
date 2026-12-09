@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import type { SessionClient } from './session-client.js';
 import { lockExternalAccountUserProvider } from '../external-account-lock.repository.js';
 
 /** The join row as postgres returns it, before camelCase mapping. */
@@ -10,6 +11,9 @@ interface ActiveSessionJoinRow {
   browser: string | null;
   os: string | null;
   refresh_token_hash: string;
+  previous_refresh_token_hash: string | null;
+  refresh_rotated_at: Date | null;
+  client: SessionClient;
   created_at: Date;
   last_used_at: Date;
   expires_at: Date;
@@ -31,6 +35,9 @@ export interface ActiveSessionWithUser {
   browser: string | null;
   os: string | null;
   refreshTokenHash: string;
+  previousRefreshTokenHash: string | null;
+  refreshRotatedAt: Date | null;
+  client: SessionClient;
   createdAt: Date;
   lastUsedAt: Date;
   expiresAt: Date;
@@ -54,6 +61,8 @@ export interface CreateSessionData {
   os: string | null;
   refreshTokenHash: string;
   expiresAt: Date;
+  /** Omitted: the web (the column's default). */
+  client?: SessionClient;
 }
 
 @Injectable()
@@ -238,8 +247,9 @@ export class SessionRepository {
    */
   async findActiveByIdWithUser(id: string): Promise<ActiveSessionWithUser | null> {
     const rows = await this.prisma.$queryRaw<ActiveSessionJoinRow[]>`
-      SELECT s.id, s.user_id, s.browser, s.os, s.refresh_token_hash, s.created_at, s.last_used_at,
-             s.expires_at, s.revoked_at,
+      SELECT s.id, s.user_id, s.browser, s.os, s.refresh_token_hash,
+             s.previous_refresh_token_hash, s.refresh_rotated_at, s.client,
+             s.created_at, s.last_used_at, s.expires_at, s.revoked_at,
              u.id AS u_id, u.name AS u_name, u.email AS u_email, u.tz AS u_tz, u.locale AS u_locale,
              u.password_hash AS u_password_hash,
              u.email_verified_at AS u_email_verified_at, u.deactivated_at AS u_deactivated_at
@@ -253,6 +263,9 @@ export class SessionRepository {
       browser: row.browser,
       os: row.os,
       refreshTokenHash: row.refresh_token_hash,
+      previousRefreshTokenHash: row.previous_refresh_token_hash,
+      refreshRotatedAt: row.refresh_rotated_at,
+      client: row.client,
       createdAt: row.created_at,
       lastUsedAt: row.last_used_at,
       expiresAt: row.expires_at,
@@ -327,23 +340,60 @@ export class SessionRepository {
     return rows.map((row) => row.id);
   }
 
+  /**
+   * Replaces the current refresh token `oldHash` with `newHash` in one conditional statement, so
+   * of two requests with the same token only one wins. The replaced token and the time are kept
+   * for the native apps' retry window (`rotateWithinGrace`).
+   */
   async rotateRefreshToken(
     id: string,
     oldHash: string,
     newHash: string,
     now: Date,
   ): Promise<boolean> {
-    const [result] = await this.prisma.$transaction([
-      this.prisma.session.updateMany({
-        where: {
-          id,
-          revokedAt: null,
-          expiresAt: { gt: now },
-          refreshTokenHash: oldHash,
-        },
-        data: { refreshTokenHash: newHash, lastUsedAt: now },
-      }),
-    ]);
+    const result = await this.prisma.session.updateMany({
+      where: {
+        id,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        refreshTokenHash: oldHash,
+      },
+      data: {
+        refreshTokenHash: newHash,
+        previousRefreshTokenHash: oldHash,
+        refreshRotatedAt: now,
+        lastUsedAt: now,
+      },
+    });
+    return result.count > 0;
+  }
+
+  /**
+   * The retry window of a native session (UL-492): the token the last rotation replaced is
+   * accepted once more while that rotation is newer than `graceStart`, and the current token is
+   * replaced again. The token the lost response carried stops working, so if it was really
+   * received (two refreshes in flight), presenting it later ends the session as reuse. The window
+   * stays anchored to the first rotation: repeating the old token never extends it. Web sessions
+   * never match.
+   */
+  async rotateWithinGrace(
+    id: string,
+    previousHash: string,
+    newHash: string,
+    now: Date,
+    graceStart: Date,
+  ): Promise<boolean> {
+    const result = await this.prisma.session.updateMany({
+      where: {
+        id,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        client: { not: 'WEB' },
+        previousRefreshTokenHash: previousHash,
+        refreshRotatedAt: { gte: graceStart },
+      },
+      data: { refreshTokenHash: newHash, lastUsedAt: now },
+    });
     return result.count > 0;
   }
 

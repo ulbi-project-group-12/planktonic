@@ -5,15 +5,25 @@ import { JwtService } from '@nestjs/jwt';
 import type { Env } from '../../../core/config/env.js';
 import { AuthRepository } from '../auth.repository.js';
 import { SessionSockets } from '../../../core/realtime/session-sockets.js';
+import { SessionClient } from '../session/session-client.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { apiError } from '../../../core/errors/api-error.js';
 
 const REFRESH_TTL_DAYS = 7;
 
+/**
+ * How long a native app may repeat the refresh whose response it lost (UL-492, docs/adr/0007).
+ * Long enough for a mobile retry after a dropped connection, short enough that a token copied off
+ * the device is of little use once the app has moved on. Web sessions get no window.
+ */
+export const REFRESH_RETRY_GRACE_SECONDS = 30;
+
 export interface RefreshResult {
   accessToken: string;
   refreshToken: string;
   sessionId: string;
+  /** Who the session was issued to: decides cookie or body for the new token. */
+  client: SessionClient;
 }
 
 @Injectable()
@@ -27,7 +37,13 @@ export class RefreshService {
     @Optional() private readonly sockets?: SessionSockets,
   ) {}
 
-  async refresh(refreshToken: string | undefined): Promise<RefreshResult> {
+  /**
+   * `fromBody`: the token came in the request body (a native app, `X-Client`), not the cookie. A
+   * session is refreshed only through the channel it was issued for: a web token never moves to
+   * the body, where the new one would no longer be httpOnly, and a native token never turns into
+   * a cookie. A mismatch is a plain 401 and ends nothing, it is not proof of theft.
+   */
+  async refresh(refreshToken: string | undefined, fromBody = false): Promise<RefreshResult> {
     const accessSecret = this.config.get('JWT_ACCESS_SECRET', { infer: true });
     const refreshSecret = this.config.get('JWT_REFRESH_SECRET', { infer: true });
     if (!accessSecret || !refreshSecret) {
@@ -64,19 +80,31 @@ export class RefreshService {
       throw new UnauthorizedException();
     }
 
+    if (fromBody !== (session.client !== SessionClient.WEB)) {
+      throw new UnauthorizedException();
+    }
+
     const user = await this.authRepository.findActiveById(payload.sub);
     if (!user) {
       throw new UnauthorizedException();
     }
 
     const refreshTokenHash = createHash('sha256').update(refreshToken).digest('hex');
-    if (session.refreshTokenHash !== refreshTokenHash) {
-      await this.revoke(session.id, new Date());
+    const now = new Date();
+    // The current token rotates. A native session may also present the token the last rotation
+    // replaced, within REFRESH_RETRY_GRACE_SECONDS (a response lost on the network); anything
+    // else is a token of this session that was already used, which ends the whole session.
+    const inGrace =
+      session.client !== SessionClient.WEB &&
+      session.previousRefreshTokenHash === refreshTokenHash &&
+      session.refreshRotatedAt !== null &&
+      now.getTime() - session.refreshRotatedAt.getTime() <= REFRESH_RETRY_GRACE_SECONDS * 1000;
+    if (session.refreshTokenHash !== refreshTokenHash && !inGrace) {
+      await this.revoke(session.id, now);
       throw new UnauthorizedException();
     }
 
     const jti = randomUUID();
-    const now = new Date();
     const expiresAt = new Date(now.getTime() + REFRESH_TTL_DAYS * 24 * 60 * 60 * 1000);
     const newRefreshToken = await this.jwt.signAsync(
       { sub: session.userId, sid: session.id, jti, exp: Math.floor(expiresAt.getTime() / 1000) },
@@ -84,14 +112,26 @@ export class RefreshService {
     );
     const newRefreshTokenHash = createHash('sha256').update(newRefreshToken).digest('hex');
 
-    const rotated = await this.sessionRepository.rotateRefreshToken(
-      session.id,
-      refreshTokenHash,
-      newRefreshTokenHash,
-      now,
-    );
+    const graceStart = new Date(now.getTime() - REFRESH_RETRY_GRACE_SECONDS * 1000);
+    const rotated =
+      (await this.sessionRepository.rotateRefreshToken(
+        session.id,
+        refreshTokenHash,
+        newRefreshTokenHash,
+        now,
+      )) ||
+      // A native session whose concurrent request rotated this token a moment ago lands here too,
+      // which is the same lost-response case. The statement re-checks every condition itself.
+      (session.client !== SessionClient.WEB &&
+        (await this.sessionRepository.rotateWithinGrace(
+          session.id,
+          refreshTokenHash,
+          newRefreshTokenHash,
+          now,
+          graceStart,
+        )));
     if (!rotated) {
-      // A concurrent request already consumed this token; treat it as reuse.
+      // A concurrent request already consumed this token (web), or the window closed: reuse.
       await this.revoke(session.id, now);
       throw new UnauthorizedException();
     }
@@ -101,7 +141,12 @@ export class RefreshService {
       { secret: accessSecret, algorithm: 'HS256', expiresIn: '15m' },
     );
 
-    return { accessToken, refreshToken: newRefreshToken, sessionId: session.id };
+    return {
+      accessToken,
+      refreshToken: newRefreshToken,
+      sessionId: session.id,
+      client: session.client,
+    };
   }
 
   /**

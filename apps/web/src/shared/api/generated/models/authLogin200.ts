@@ -8,6 +8,12 @@
 export type AuthLogin200 = {
   /** @minLength 1 */
   accessToken: string;
+  /**
+   * Native apps only (`X-Client: ios|android`): the new refresh token. The web gets it as the httpOnly cookie instead. Each refresh replaces it.
+   * @minLength 1
+   * @maxLength 4096
+   */
+  refreshToken?: string;
   /** The in-app path kept with the sign-in challenge, returned only after every required factor. */
   next?: string;
 };
