@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
+import { TaskStatusChip } from '@/entities/task';
 import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
 
@@ -10,13 +11,6 @@ interface TaskCardProps {
   task: TaskResponse;
   workspaceSlug: string;
 }
-
-const statusTranslationKey = {
-  TODO: 'todo',
-  IN_PROGRESS: 'inProgress',
-  REVIEW: 'review',
-  DONE: 'done',
-} as const;
 
 /**
  * Task card widget (UL-276), read-only: key, title, description, author, status and creation
@@ -40,13 +34,15 @@ export function TaskCard({ task, workspaceSlug }: TaskCardProps) {
       </header>
 
       <div className="flex flex-wrap gap-x-8 gap-y-3">
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col items-center gap-1 text-center">
           <Typography size="caption" color="text-secondary">
             {t('view.status')}
           </Typography>
-          <Typography as="p">{t(`status.${statusTranslationKey[task.status]}`)}</Typography>
+          <div>
+            <TaskStatusChip status={task.status} />
+          </div>
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col items-center gap-1 text-center">
           <Typography size="caption" color="text-secondary">
             {t('view.author')}
           </Typography>
@@ -54,7 +50,7 @@ export function TaskCard({ task, workspaceSlug }: TaskCardProps) {
             {task.author.name}
           </Typography>
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col items-center gap-1 text-center">
           <Typography size="caption" color="text-secondary">
             {t('view.created')}
           </Typography>
