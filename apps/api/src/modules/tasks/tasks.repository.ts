@@ -98,6 +98,9 @@ export class TasksRepository {
     if (messageIds.length === 0) return Promise.resolve([]);
     return this.prisma.task.findMany({
       where: { sourceMessageId: { in: messageIds } },
+      // Without ORDER BY Postgres owes no order, and the plaques of one message would shuffle
+      // between reads (UL-284): creation order is what a reader expects them in.
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
         number: true,
