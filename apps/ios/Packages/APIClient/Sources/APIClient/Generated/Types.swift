@@ -18,7 +18,7 @@ public protocol APIProtocol: Sendable {
     func authRequestEmailLink(_ input: Operations.AuthRequestEmailLink.Input) async throws -> Operations.AuthRequestEmailLink.Output
     /// Sign in with the link token or the emailed code
     ///
-    /// Spends the link: a session starts as with a password (access token + refresh cookie).
+    /// Spends the link. A session starts as with a password, or a second-factor ticket is returned when the account has two-factor authentication enabled.
     ///
     /// - Remark: HTTP `POST /api/auth/email-link/verify`.
     /// - Remark: Generated from `#/paths//api/auth/email-link/verify/post(Auth_verifyEmailLink)`.
@@ -75,7 +75,7 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/auth/login`.
     /// - Remark: Generated from `#/paths//api/auth/login/post(Auth_login)`.
     func authLogin(_ input: Operations.AuthLogin.Input) async throws -> Operations.AuthLogin.Output
-    /// Complete a password sign-in with a second factor
+    /// Complete sign-in with a second factor
     ///
     /// - Remark: HTTP `POST /api/auth/login/two-factor`.
     /// - Remark: Generated from `#/paths//api/auth/login/two-factor/post(Auth_twoFactorLogin)`.
@@ -349,6 +349,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/get(Task_getByKey)`.
     func taskGetByKey(_ input: Operations.TaskGetByKey.Input) async throws -> Operations.TaskGetByKey.Output
+    /// Update mutable fields of a task
+    ///
+    /// - Remark: HTTP `PATCH /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/patch(Task_update)`.
+    func taskUpdate(_ input: Operations.TaskUpdate.Input) async throws -> Operations.TaskUpdate.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -370,7 +375,7 @@ extension APIProtocol {
     }
     /// Sign in with the link token or the emailed code
     ///
-    /// Spends the link: a session starts as with a password (access token + refresh cookie).
+    /// Spends the link. A session starts as with a password, or a second-factor ticket is returned when the account has two-factor authentication enabled.
     ///
     /// - Remark: HTTP `POST /api/auth/email-link/verify`.
     /// - Remark: Generated from `#/paths//api/auth/email-link/verify/post(Auth_verifyEmailLink)`.
@@ -469,7 +474,7 @@ extension APIProtocol {
             body: body
         ))
     }
-    /// Complete a password sign-in with a second factor
+    /// Complete sign-in with a second factor
     ///
     /// - Remark: HTTP `POST /api/auth/login/two-factor`.
     /// - Remark: Generated from `#/paths//api/auth/login/two-factor/post(Auth_twoFactorLogin)`.
@@ -1151,6 +1156,21 @@ extension APIProtocol {
         try await taskGetByKey(Operations.TaskGetByKey.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// Update mutable fields of a task
+    ///
+    /// - Remark: HTTP `PATCH /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/patch(Task_update)`.
+    public func taskUpdate(
+        path: Operations.TaskUpdate.Input.Path,
+        headers: Operations.TaskUpdate.Input.Headers = .init(),
+        body: Operations.TaskUpdate.Input.Body
+    ) async throws -> Operations.TaskUpdate.Output {
+        try await taskUpdate(Operations.TaskUpdate.Input(
+            path: path,
+            headers: headers,
+            body: body
         ))
     }
 }
