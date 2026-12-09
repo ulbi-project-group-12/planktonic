@@ -1141,7 +1141,14 @@ export async function appendTaskToMessage(
   task: MessageTask,
 ): Promise<void> {
   const queryKey = messagesQueryKey(channelId);
-  await queryClient.cancelQueries({ queryKey });
+  // The cancel guard applies only when the row is actually loaded: with the row absent nothing
+  // is written anyway, and killing the inflight first read would leave the feed on a spinner
+  // until the next refocus or interval refetch.
+  const loaded = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+  const rowPresent =
+    loaded?.pages.some((page) => page.messages.some((message) => message.id === messageId)) ??
+    false;
+  if (rowPresent) await queryClient.cancelQueries({ queryKey });
   queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
     if (!current) return current;
     const pages = current.pages.map((page) => {

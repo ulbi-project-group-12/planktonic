@@ -2718,6 +2718,18 @@ describe('appendTaskToMessage (UL-284)', () => {
     expect(cancelQueries).toHaveBeenCalledWith({ queryKey: queryKey() });
   });
 
+  it('keeps the inflight read when the row is not loaded: nothing is written to protect', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(2)], hasMore: false }));
+    const cancelQueries = vi.spyOn(queryClient, 'cancelQueries');
+
+    await appendTaskToMessage(queryClient, CHANNEL, msg(1).id, plaque);
+
+    // A late onCreated after jump-to-latest must not kill the fresh first read: nothing is
+    // written without the row, and cancelling would strand the feed on the spinner.
+    expect(cancelQueries).not.toHaveBeenCalled();
+  });
+
   it('survives an edit of the message: the mutation answer never carries the plaques', () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(
