@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ListChecks } from 'lucide-react';
 import type { MessageTask } from '@app/contracts';
-import { TaskStatusChip } from '@/entities/task';
+import { TaskStatusChip } from '@/entities/task/@x/message';
 import { routes } from '@/shared/config';
 
 interface MessageTasksProps {
