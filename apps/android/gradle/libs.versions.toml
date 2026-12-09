@@ -1,9 +1,8 @@
-# Exact versions only, none younger than 14 days (STACK §15). The same versions as the lead's
-# other native project, which already builds on this toolchain.
+# Exact versions only, none younger than 14 days (STACK §15).
 [versions]
-agp = "9.5.3"
-kotlin = "2.5.0"
-compose-bom = "2026.12.00"
+agp = "9.5.2"
+kotlin = "2.4.21"
+compose-bom = "2026.11.01"
 activity-compose = "1.13.0"
 
 [libraries]
