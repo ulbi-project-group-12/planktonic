@@ -10,7 +10,8 @@
 # Every `//` is broken up as `/$()/` (`$()` expands to nothing), which keeps it in the name. A `$`
 # cannot be kept: Xcode has no literal-dollar escape that survives into Info.plist (`$$`, `\$` and
 # `$(DOLLAR)` were all tried on a real build), so a name with `$` is rejected instead of being
-# changed silently. Surrounding whitespace would be trimmed by Xcode, so it is rejected too.
+# changed silently. Surrounding whitespace would be trimmed by Xcode, and a trailing backslash would
+# continue the line, so both are rejected too.
 set -eu
 
 source_file=$1
@@ -51,6 +52,13 @@ case "$name" in
   ' '* | *' ') echo "PRODUCT_DISPLAY_NAME must not start or end with a space" >&2; exit 1 ;;
   *'$'*) echo "PRODUCT_DISPLAY_NAME must not contain \$: Xcode would expand it as a build setting" >&2; exit 1 ;;
 esac
+# A trailing backslash continues the xcconfig line: the next setting would be read into the value
+# (the build still passes, with APP_SLUG swallowed into the name and an empty bundle id segment).
+for value in "$name" "$slug"; do
+  case "$value" in
+    *'\') echo "PRODUCT_DISPLAY_NAME and PRODUCT_SLUG must not end with a backslash: xcconfig would join the next line" >&2; exit 1 ;;
+  esac
+done
 
 mkdir -p "$(dirname "$out")"
 tmp=$(mktemp)
