@@ -21,8 +21,8 @@ function single(value: string | string[] | undefined): string | undefined {
 /**
  * The native app a request comes from, from its `X-Client` header (UL-493, UL-492): `ios`,
  * `android`, or `null` when the header is absent (the web). Every place that treats native apps
- * differently (the minimum-version check, refresh tokens in the body instead of a cookie) asks
- * this one function, so they cannot disagree about who is a native app.
+ * differently asks this one function, so they cannot disagree about who is a native app: the
+ * minimum-version check now, refresh tokens in the body instead of a cookie once UL-492 lands.
  *
  * Any other value, a repeated header included, is a 400 rather than "the web": an app that
  * misspells its platform would otherwise get cookies it cannot keep and skip the version check.

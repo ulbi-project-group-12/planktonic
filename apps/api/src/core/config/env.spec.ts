@@ -513,12 +513,31 @@ describe('native app settings (UL-493)', () => {
     },
   );
 
-  it.each(['http://apps.apple.com/app/id1', 'apps.apple.com'])(
-    'rejects the store page %s, naming the variable',
-    (value) => {
-      expect(errorOf({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: value })).toContain(
-        'MOBILE_STORE_URL_IOS',
-      );
-    },
-  );
+  it.each([
+    'http://apps.apple.com/app/id1',
+    'apps.apple.com',
+    'https://apps.apple.com/app/my app/id1',
+    'https://apps.apple.com/app/id1\t',
+    ' https://apps.apple.com/app/id1',
+  ])('rejects the store page %s, naming the variable', (value) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: value })).toContain(
+      'MOBILE_STORE_URL_IOS',
+    );
+  });
+
+  it('names whitespace in a store page as the reason', () => {
+    expect(
+      errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        MOBILE_STORE_URL_ANDROID: 'https://play.google.com/store/apps/details?id=a b',
+      }),
+    ).toContain('MOBILE_STORE_URL_ANDROID: must be an https URL without spaces');
+  });
+
+  it('keeps a percent-encoded space in a store page', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' }),
+    ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
+  });
 });

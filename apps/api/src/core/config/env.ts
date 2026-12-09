@@ -10,6 +10,21 @@ import { productNameFromFile } from '../mail/product-name.js';
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
 
 /**
+ * An app store page (UL-493). `z.url` accepts whitespace inside or around the address, which the
+ * native clients parse differently (Kotlin `java.net.URI` rejects it), so any whitespace is
+ * refused here rather than sent in the 426 and GET /api/config/mobile.
+ */
+const storeUrl = () =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .regex(/^\S+$/, { message: 'must be an https URL without spaces' })
+      .pipe(z.url({ protocol: /^https$/ }))
+      .optional(),
+  );
+
+/**
  * Decodes TWO_FACTOR_ENCRYPTION_KEY: standard base64 of exactly 32 bytes, as printed by
  * `openssl rand -base64 32`. Returns null for anything else, so no caller echoes the value.
  */
@@ -147,8 +162,8 @@ export const envSchema = z.object({
   ),
   // The apps' store pages, sent with the 426 and by GET /api/config/mobile so an outdated app can
   // open them. Unset until the app is listed: the app then shows its own update text.
-  MOBILE_STORE_URL_IOS: z.preprocess(emptyAsUnset, z.url({ protocol: /^https$/ }).optional()),
-  MOBILE_STORE_URL_ANDROID: z.preprocess(emptyAsUnset, z.url({ protocol: /^https$/ }).optional()),
+  MOBILE_STORE_URL_IOS: storeUrl(),
+  MOBILE_STORE_URL_ANDROID: storeUrl(),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(
