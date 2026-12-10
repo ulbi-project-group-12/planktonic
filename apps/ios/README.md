@@ -92,6 +92,22 @@ and channel. A large iPhone in landscape keeps its tabs: three columns need a re
 the iPad menu bar and when ⌘ is held. ⌘N replaces File › New Window. Bars and
 sheets keep their system backgrounds, so Liquid Glass applies with no extra code.
 
+## Channel feed
+
+`MessageFeed` (AppCore) owns one channel's messages.
+
+- **History.** It opens on the newest page and loads older pages with `beforeSeq` as you scroll up.
+- **Sending.** It sends optimistically. A message shows at once as "sending" and becomes "sent" only once the server's `201` arrives with its `seq`.
+  - A failed message stays in the outbox with Retry and Delete.
+  - Retry sends the same `clientMsgId` (a UUIDv7 made once per message), so the server never stores the message twice.
+- **Lifetime.** The outbox and the draft live in memory per channel, for as long as the workspace stays open. There is no local database yet.
+- **Live updates.** UL-506 will add live updates. Until then the feed reloads when the app returns to the foreground.
+- **Markdown.** `MessageMarkdown` renders a message with the web's chat rules (`apps/web/src/shared/ui/markdown`):
+  - GitHub-flavoured Markdown.
+  - A newline is a line break.
+  - Links are kept only for `http`, `https` and `mailto`.
+  - Images are shown as links and never loaded.
+
 ## Universal Links
 
 The sign-in letter links to `https://<host>/login/link#<token>` (UL-501). The token travels in the

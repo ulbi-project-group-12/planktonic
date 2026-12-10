@@ -110,7 +110,7 @@ private struct TabShell: View {
                         onCreateWorkspace: onCreateWorkspace
                     )
                     .navigationDestination(for: String.self) { channelID in
-                        ChannelPlaceholder(directory: directory, channelID: channelID)
+                        ChannelFeedView(directory: directory, channelID: channelID, user: user)
                     }
                 }
             }
@@ -172,7 +172,7 @@ private struct SplitShell: View {
         } detail: {
             if navigation.section == .chats {
                 if let channelID = navigation.channelID {
-                    ChannelPlaceholder(directory: directory, channelID: channelID)
+                    ChannelFeedView(directory: directory, channelID: channelID, user: user)
                 } else {
                     ContentUnavailableView("Select a channel", systemImage: "bubble.left.and.bubble.right")
                 }
@@ -282,17 +282,6 @@ private struct ChannelRow: View {
         }
         .badge(unreadCount ?? 0)
         .hoverEffect(.highlight)
-    }
-}
-
-/// A channel's feed, until UL-505.
-private struct ChannelPlaceholder: View {
-    let directory: ChannelDirectory
-    let channelID: String
-
-    var body: some View {
-        ContentUnavailableView("The channel feed is coming soon.", systemImage: "text.bubble")
-            .navigationTitle(directory.title(for: channelID) ?? "")
     }
 }
 

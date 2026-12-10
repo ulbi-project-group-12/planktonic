@@ -76,6 +76,9 @@ public final class ChannelDirectory {
     public private(set) var loadFailure: WorkspaceFailure?
 
     private let client: Client
+    /// Open feeds by channel id: the outbox and the draft outlive the screen (UL-505). Not
+    /// observed: a view asks for its feed while it draws.
+    @ObservationIgnored private var feeds: [String: MessageFeed] = [:]
     /// An answer for an older load (another workspace, or a sign-out since) is dropped.
     private var generation = 0
 
@@ -102,6 +105,7 @@ public final class ChannelDirectory {
             // Never show one workspace's channels under another's name.
             projects = []
             conversations = []
+            feeds = [:]
             workspaceSlug = slug
             loadedSlug = nil
             loadFailure = nil
@@ -154,9 +158,19 @@ public final class ChannelDirectory {
         }
     }
 
+    /// The feed of [channelID] in the current workspace, made once and kept while the workspace is.
+    public func feed(for channelID: String, authorID: String) -> MessageFeed? {
+        guard let workspaceSlug else { return nil }
+        if let feed = feeds[channelID] { return feed }
+        let feed = MessageFeed(client: client, workspaceSlug: workspaceSlug, channelID: channelID, authorID: authorID)
+        feeds[channelID] = feed
+        return feed
+    }
+
     /// Signed out, or no workspace: nothing to list.
     public func reset() {
         generation += 1
+        feeds = [:]
         projects = []
         conversations = []
         workspaceSlug = nil

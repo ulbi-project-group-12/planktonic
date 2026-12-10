@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "(edited)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(изменено)"
+          }
+        }
+      }
+    },
     "A new letter is on its way.": {
       "localizations": {
         "ru": {
@@ -121,6 +131,16 @@
         }
       }
     },
+    "Choose a channel": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите канал"
+          }
+        }
+      }
+    },
     "Close": {
       "localizations": {
         "ru": {
@@ -217,6 +237,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Тёмная"
+          }
+        }
+      }
+    },
+    "Delete": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить"
           }
         }
       }
@@ -381,6 +411,47 @@
         }
       }
     },
+    "Member": {
+      "comment": "The author of a message whose name is not known",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Участник"
+          }
+        }
+      }
+    },
+    "Message": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщение"
+          }
+        }
+      }
+    },
+    "Message deleted": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщение удалено"
+          }
+        }
+      }
+    },
+    "Message deleted by a moderator": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщение удалено модератором"
+          }
+        }
+      }
+    },
     "Name": {
       "localizations": {
         "ru": {
@@ -441,12 +512,32 @@
         }
       }
     },
+    "No messages yet": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщений пока нет"
+          }
+        }
+      }
+    },
     "Not now": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Не сейчас"
+          }
+        }
+      }
+    },
+    "Not sent": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не отправлено"
           }
         }
       }
@@ -511,6 +602,16 @@
         }
       }
     },
+    "Retry": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторить"
+          }
+        }
+      }
+    },
     "Search": {
       "localizations": {
         "ru": {
@@ -541,6 +642,16 @@
         }
       }
     },
+    "Send": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправить"
+          }
+        }
+      }
+    },
     "Send the letter": {
       "localizations": {
         "ru": {
@@ -557,6 +668,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отправить письмо ещё раз"
+          }
+        }
+      }
+    },
+    "Sending": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправляется"
           }
         }
       }
@@ -681,16 +802,6 @@
         }
       }
     },
-    "The channel feed is coming soon.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Лента канала скоро появится."
-          }
-        }
-      }
-    },
     "The password is too short.": {
       "localizations": {
         "ru": {
@@ -767,6 +878,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сборка не настроена"
+          }
+        }
+      }
+    },
+    "This channel is not available to you.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот канал вам недоступен."
           }
         }
       }
@@ -1077,6 +1198,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Неверный email или пароль."
+          }
+        }
+      }
+    },
+    "You": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы"
           }
         }
       }
