@@ -40,6 +40,7 @@ struct MobileApp: App {
                     }
                 }
         }
+        .commands { NavigationCommands() }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // At launch and on every return to the foreground: the minimum can rise meanwhile.
             guard phase == .active, case .ready(_, let gate, let session, _) = model else { return }

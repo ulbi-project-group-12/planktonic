@@ -36,6 +36,11 @@ struct AppNavigationTests {
 
         navigation.section = .search
         navigation.requestCompose()
+        // No workspace yet: nothing to write in.
+        #expect(navigation.section == .search)
+        #expect(navigation.composeRequests == 0)
+        navigation.canCompose = true
+        navigation.requestCompose()
         #expect(navigation.section == .chats)
         #expect(navigation.composeRequests == 1)
     }

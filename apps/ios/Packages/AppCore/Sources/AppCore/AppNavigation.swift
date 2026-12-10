@@ -18,10 +18,13 @@ public final class AppNavigation {
     public var showsChannelSwitcher = false
     /// ⌘N: bumped on each request for a new message; the composer (UL-505) follows it.
     public private(set) var composeRequests = 0
+    /// A new message needs a workspace; the toolbar button and ⌘N follow this.
+    public var canCompose = false
 
     public init() {}
 
-    /// The iPhone chats stack: empty (the list) or the open channel.
+    /// The iPhone chats stack: empty (the list) or the open channel. One level for now; a thread
+    /// (UL-505) will need the whole path kept here.
     public var chatsPath: [String] {
         get { channelID.map { [$0] } ?? [] }
         set { channelID = newValue.last }
@@ -45,6 +48,7 @@ public final class AppNavigation {
     }
 
     public func requestCompose() {
+        guard canCompose else { return }
         section = .chats
         composeRequests += 1
     }

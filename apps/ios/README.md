@@ -87,7 +87,9 @@ shrinks while a list scrolls down. A regular width gets a three-column `Navigati
 sidebar, the section's list, then the channel.
 
 Both layouts draw one `AppNavigation` (in AppCore), so rotating or resizing keeps the open section
-and channel. ⌘N starts a new message and ⌘K jumps to a channel; holding ⌘ lists both. Bars and
+and channel. A large iPhone in landscape keeps its tabs: three columns need a regular height too.
+⌘N starts a new message and ⌘K jumps to a channel. Both are scene menu commands, so they show in
+the iPad menu bar and when ⌘ is held. ⌘N replaces File › New Window. Bars and
 sheets keep their system backgrounds, so Liquid Glass applies with no extra code.
 
 ## Universal Links

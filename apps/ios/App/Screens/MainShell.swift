@@ -14,12 +14,19 @@ struct MainShell: View {
     let workspaces: WorkspaceStore
     let user: CurrentUser?
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var navigation = AppNavigation()
     @State private var showsCreate = false
 
+    /// Three columns need room both ways: a large iPhone in landscape is regular wide but compact
+    /// tall, and keeps its tabs.
+    private var columns: Bool { sizeClass == .regular && verticalSizeClass == .regular }
+
     var body: some View {
-        Group {
-            if sizeClass == .regular {
+        // A real container, not a Group: the modifiers below must stay on this view, so a layout
+        // switch neither reruns `.task` nor dismisses an open sheet.
+        ZStack {
+            if columns {
                 SplitShell(
                     configuration: configuration, session: session, workspaces: workspaces, user: user,
                     navigation: navigation
@@ -31,13 +38,18 @@ struct MainShell: View {
                 ) { showsCreate = true }
             }
         }
-        .background { KeyboardShortcuts(navigation: navigation) }
+        // ⌘N and ⌘K are menu commands of the scene (MobileApp `.commands`).
+        .focusedSceneValue(\.appNavigation, navigation)
         .task {
             await session.refreshProfile()
             await workspaces.load()
             await openDestination()
         }
-        .onChange(of: workspaces.currentSlug) { navigation.workspaceChanged() }
+        .onChange(of: workspaces.currentSlug, initial: true) { old, new in
+            navigation.canCompose = new != nil
+            // Another workspace, not the first settling of the list at launch.
+            if old != nil, old != new { navigation.workspaceChanged() }
+        }
         .sheet(isPresented: $showsCreate) {
             CreateWorkspaceSheet(workspaces: workspaces)
         }
@@ -78,7 +90,8 @@ private struct TabShell: View {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: AppSection.chats) {
                 NavigationStack(path: $navigation.chatsPath) {
                     ChannelListColumn(
-                        workspaces: workspaces, navigation: navigation, onCreateWorkspace: onCreateWorkspace
+                        workspaces: workspaces, navigation: navigation, showsWorkspaceSwitcher: true,
+                        onCreateWorkspace: onCreateWorkspace
                     )
                     .navigationDestination(for: String.self) { channelID in
                         ChannelPlaceholder(channelID: channelID)
@@ -136,18 +149,25 @@ private struct SplitShell: View {
         } content: {
             switch navigation.section {
             case .chats:
+                // The switcher is in the sidebar here.
                 ChannelListColumn(
-                    workspaces: workspaces, navigation: navigation, onCreateWorkspace: onCreateWorkspace)
+                    workspaces: workspaces, navigation: navigation, showsWorkspaceSwitcher: false,
+                    onCreateWorkspace: onCreateWorkspace)
             case .tasks, .search:
                 SectionPlaceholder(section: navigation.section)
             case .profile:
                 ProfileView(configuration: configuration, session: session, user: user)
             }
         } detail: {
-            if navigation.section == .chats, let channelID = navigation.channelID {
-                ChannelPlaceholder(channelID: channelID)
+            if navigation.section == .chats {
+                if let channelID = navigation.channelID {
+                    ChannelPlaceholder(channelID: channelID)
+                } else {
+                    ContentUnavailableView("Select a channel", systemImage: "bubble.left.and.bubble.right")
+                }
             } else {
-                ContentUnavailableView("Select a channel", systemImage: "bubble.left.and.bubble.right")
+                // Tasks, search and profile use two columns for now.
+                Color.clear
             }
         }
     }
@@ -158,8 +178,9 @@ private struct SplitShell: View {
 private struct ChannelListColumn: View {
     let workspaces: WorkspaceStore
     let navigation: AppNavigation
+    /// Not from the size class: a split view reports its columns as compact.
+    let showsWorkspaceSwitcher: Bool
     let onCreateWorkspace: () -> Void
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         ScrollView {
@@ -171,8 +192,7 @@ private struct ChannelListColumn: View {
         .navigationTitle(workspaces.current?.name ?? String(localized: "Chats"))
         .refreshable { await workspaces.load() }
         .toolbar {
-            // On iPad the switcher lives in the sidebar.
-            if sizeClass != .regular {
+            if showsWorkspaceSwitcher {
                 ToolbarItem(placement: .topBarLeading) {
                     WorkspaceSwitcher(workspaces: workspaces, onCreate: onCreateWorkspace)
                 }
@@ -183,7 +203,7 @@ private struct ChannelListColumn: View {
                 } label: {
                     Label("New message", systemImage: "square.and.pencil")
                 }
-                .disabled(workspaces.current == nil)
+                .disabled(!navigation.canCompose)
             }
         }
     }
@@ -227,21 +247,26 @@ private struct ChannelSwitcherSheet: View {
     }
 }
 
-/// Hardware keyboard commands of every layout (iPad, or an iPhone with a keyboard): ⌘N writes a
-/// new message, ⌘K jumps to a channel. Holding ⌘ lists them.
-private struct KeyboardShortcuts: View {
-    let navigation: AppNavigation
+extension FocusedValues {
+    /// The navigation of the focused window, for its menu commands.
+    @Entry var appNavigation: AppNavigation?
+}
 
-    var body: some View {
-        VStack {
-            Button("New message") { navigation.requestCompose() }
+/// Hardware keyboard commands (UL-535): ⌘N writes a new message, ⌘K jumps to a channel. They
+/// take the place of File › New Window: ⌘N is the messenger's own, as in Mail and Slack. As
+/// menu commands they show in the iPad menu bar and in the list that holding ⌘ brings up.
+struct NavigationCommands: Commands {
+    @FocusedValue(\.appNavigation) private var navigation
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New message") { navigation?.requestCompose() }
                 .keyboardShortcut("n", modifiers: .command)
-            Button("Go to channel") { navigation.showsChannelSwitcher = true }
+                .disabled(navigation?.canCompose != true)
+            Button("Go to channel") { navigation?.showsChannelSwitcher = true }
                 .keyboardShortcut("k", modifiers: .command)
+                .disabled(navigation == nil)
         }
-        .opacity(0)
-        .frame(width: 0, height: 0)
-        .accessibilityHidden(true)
     }
 }
 
