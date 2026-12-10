@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { GithubOAuthStore } from '../github/github.store.js';
 import type { AppleIdentity } from './apple-identity-token.verifier.js';
 import { decryptAppleToken, encryptAppleToken, sha256Hex } from './apple.secrets.js';
-import { appleDisplayName, AppleSignInService } from './apple.service.js';
+import { appleDisplayName, appleFallbackName, AppleSignInService } from './apple.service.js';
+import type { AppleCodeExchange } from './apple.client.js';
 
 const NONCE = 'n'.repeat(43);
 const NONCE_KEY = `oauth:apple:nonce:${sha256Hex(NONCE)}`;
@@ -42,7 +43,9 @@ function harness(env: Record<string, string | undefined> = {}) {
     verify: vi.fn((): Promise<AppleIdentity | null> => Promise.resolve(IDENTITY)),
   };
   const client = {
-    exchangeCode: vi.fn((): Promise<string | null> => Promise.resolve('apple-refresh')),
+    exchangeCode: vi.fn((): Promise<AppleCodeExchange> =>
+      Promise.resolve({ kind: 'exchanged', refreshToken: 'apple-refresh', sub: IDENTITY.sub }),
+    ),
     revoke: vi.fn((): Promise<'revoked' | 'failed'> => Promise.resolve('revoked')),
   };
   const repository = {
@@ -59,6 +62,7 @@ function harness(env: Record<string, string | undefined> = {}) {
         Promise.resolve([]),
     ),
     deleteRefreshToken: vi.fn(() => Promise.resolve()),
+    hasLink: vi.fn(() => Promise.resolve(false)),
   };
   const issued = { accessToken: 'a', refreshToken: 'r', sessionId: 's' };
   const sessionIssuer = {
@@ -166,8 +170,9 @@ describe('AppleSignInService', () => {
 
     await h.signIn({ identityToken: 't', authorizationCode: 'c' });
 
+    // No shared name: the relay alias names the account, never the relay domain.
     expect(h.repository.createUserWithLink).toHaveBeenCalledWith(
-      expect.objectContaining({ email: 'x7k2@privaterelay.appleid.com' }),
+      expect.objectContaining({ email: 'x7k2@privaterelay.appleid.com', name: 'x7k2' }),
     );
   });
 
@@ -198,16 +203,48 @@ describe('AppleSignInService', () => {
     expect(h.client.exchangeCode).toHaveBeenCalledWith('auth-code', SERVICES, REDIRECT);
   });
 
-  it('still signs in when the code exchange fails or is refused', async () => {
+  it('still signs in when Apple cannot be asked, with nothing stored', async () => {
     const h = harness();
     h.data.set(NONCE_KEY, '1');
-    h.client.exchangeCode.mockRejectedValueOnce(new Error('timeout'));
-    expect((await h.signIn()).accessToken).toBe('a');
+    h.client.exchangeCode.mockResolvedValue({ kind: 'unavailable', reason: 'HTTP 502' });
 
-    h.data.set(NONCE_KEY, '1');
-    h.client.exchangeCode.mockResolvedValueOnce(null);
     expect((await h.signIn()).accessToken).toBe('a');
     expect(h.repository.saveRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it('refuses a code Apple rejects before touching any account', async () => {
+    const h = harness();
+    h.data.set(NONCE_KEY, '1');
+    h.client.exchangeCode.mockResolvedValue({ kind: 'rejected' });
+
+    expect(await failure(h.signIn())).toMatchObject({
+      status: 401,
+      body: { code: 'auth.external_token_invalid' },
+    });
+    expect(h.repository.findLinkWithUser).not.toHaveBeenCalled();
+    expect(h.repository.createUserWithLink).not.toHaveBeenCalled();
+  });
+
+  it('refuses a code from another Apple account than the token', async () => {
+    const h = harness();
+    h.data.set(NONCE_KEY, '1');
+    h.client.exchangeCode.mockResolvedValue({
+      kind: 'exchanged',
+      refreshToken: 'someone-elses',
+      sub: '009999.other.0001',
+    });
+
+    expect((await failure(h.signIn())).status).toBe(401);
+    expect(h.repository.saveRefreshToken).not.toHaveBeenCalled();
+    expect(h.repository.createUserWithLink).not.toHaveBeenCalled();
+  });
+
+  it('still signs in when the token cannot be stored', async () => {
+    const h = harness();
+    h.data.set(NONCE_KEY, '1');
+    h.repository.saveRefreshToken.mockRejectedValue(new Error('unique violation'));
+
+    expect((await h.signIn()).accessToken).toBe('a');
   });
 
   it('exchanges the code before the second-factor challenge', async () => {
@@ -254,7 +291,7 @@ describe('AppleSignInService', () => {
       status: 403,
       body: { code: 'auth.external_no_verified_email' },
     });
-    expect(h.client.exchangeCode).not.toHaveBeenCalled();
+    expect(h.repository.saveRefreshToken).not.toHaveBeenCalled();
   });
 
   it('is unavailable without a configured client id', async () => {
@@ -282,7 +319,11 @@ describe('AppleSignInService', () => {
       ]);
       h.client.revoke.mockResolvedValueOnce('revoked').mockResolvedValueOnce('failed');
 
-      expect(await h.service.revokeForUser('u')).toEqual({ revoked: 1, failed: 1 });
+      expect(await h.service.revokeForUser('u')).toEqual({
+        revoked: 1,
+        failed: 1,
+        unrecorded: false,
+      });
 
       expect(h.client.revoke).toHaveBeenNthCalledWith(1, 'r1', BUNDLE);
       expect(h.client.revoke).toHaveBeenNthCalledWith(2, 'r2', SERVICES);
@@ -297,15 +338,41 @@ describe('AppleSignInService', () => {
       ]);
       h.client.revoke.mockRejectedValueOnce(new Error('network'));
 
-      expect(await h.service.revokeForUser('u')).toEqual({ revoked: 0, failed: 2 });
+      expect(await h.service.revokeForUser('u')).toEqual({
+        revoked: 0,
+        failed: 2,
+        unrecorded: false,
+      });
       expect(h.repository.deleteRefreshToken).not.toHaveBeenCalled();
     });
 
     it('does nothing for a user without Apple', async () => {
       const h = harness({ TWO_FACTOR_ENCRYPTION_KEY: undefined });
-      expect(await h.service.revokeForUser('u')).toEqual({ revoked: 0, failed: 0 });
+      expect(await h.service.revokeForUser('u')).toEqual({
+        revoked: 0,
+        failed: 0,
+        unrecorded: false,
+      });
       expect(h.client.revoke).not.toHaveBeenCalled();
     });
+
+    it('reports an Apple link that has no token to revoke', async () => {
+      const h = harness();
+      h.repository.hasLink.mockResolvedValue(true);
+      expect(await h.service.revokeForUser('u')).toEqual({
+        revoked: 0,
+        failed: 0,
+        unrecorded: true,
+      });
+    });
+  });
+});
+
+describe('appleFallbackName', () => {
+  it('takes the local part of the address only', () => {
+    expect(appleFallbackName('x7k2@privaterelay.appleid.com')).toBe('x7k2');
+    expect(appleFallbackName('ada.lovelace@example.com')).toBe('ada.lovelace');
+    expect(appleFallbackName(null)).toBeNull();
   });
 });
 

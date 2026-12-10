@@ -40,6 +40,13 @@ export class AppleAccountRepository extends ExternalAccountRepository {
     });
   }
 
+  /** True when the user has an Apple link. */
+  async hasLink(userId: string): Promise<boolean> {
+    return (
+      (await this.prisma.externalAccount.count({ where: { userId, provider: this.provider } })) > 0
+    );
+  }
+
   async deleteRefreshToken(id: string): Promise<void> {
     await this.prisma.appleRefreshToken.deleteMany({ where: { id } });
   }

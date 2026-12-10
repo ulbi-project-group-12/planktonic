@@ -19,7 +19,7 @@ import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js'
 import type { SessionClient } from '../session/session-client.js';
 import { TwoFactorService } from '../two-factor/two-factor.service.js';
 import { type AppleIdentity, AppleIdentityTokenVerifier } from './apple-identity-token.verifier.js';
-import { AppleAuthClient } from './apple.client.js';
+import { type AppleCodeExchange, AppleAuthClient } from './apple.client.js';
 import { APPLE_PROVIDER, AppleAccountRepository } from './apple.repository.js';
 import {
   decryptAppleToken,
@@ -53,6 +53,12 @@ const REFUSAL_CODES = {
 export interface AppleRevocationReport {
   revoked: number;
   failed: number;
+  /**
+   * The user has an Apple link but no stored token (an exchange that failed while Apple was
+   * unreachable, or a link from before the token was kept): nothing could be revoked here, and
+   * the deletion flow should say so rather than report a clean revocation.
+   */
+  unrecorded: boolean;
 }
 
 function tooManyRequests(retryAfterMs: number): HttpException {
@@ -70,6 +76,16 @@ function deactivated(): HttpException {
   return apiError(401, 'auth.unauthorized', {
     message: 'The account is deactivated or no longer exists',
   });
+}
+
+/**
+ * The new account's name when Apple shared none (it does so once): the local part of the address,
+ * never its domain — for a relay address a random alias, for a real one what the person chose.
+ */
+export function appleFallbackName(email: string | null): string | null {
+  const local = email?.split('@')[0]?.trim();
+  if (!local) return null;
+  return local;
 }
 
 /** "Ada Lovelace" from the parts Apple shared on the first authorization, or null. */
@@ -145,12 +161,16 @@ export class AppleSignInService {
       ));
     if (!identity || !nonceValid) throw apiError(401, 'auth.external_token_invalid');
 
+    // The code must come from the same authorization as the token: Apple's answer names its
+    // `sub`. Exchanged before any account is touched, so a refused code changes nothing.
+    const exchange = await this.exchangeCode(identity, request.authorizationCode);
+
     const resolution = await resolveExternalLogin(
       this.repository,
       {
         providerAccountId: identity.sub,
         login: identity.verifiedEmail ?? identity.sub,
-        name: appleDisplayName(request.name),
+        name: appleDisplayName(request.name) ?? appleFallbackName(identity.verifiedEmail),
         namePrefix: 'a',
         emails: () =>
           Promise.resolve(
@@ -166,8 +186,10 @@ export class AppleSignInService {
       throw apiError(403, REFUSAL_CODES[resolution.reason]);
     }
 
-    // The code is single-use and lives five minutes: exchange it now, before a second-factor step.
-    await this.storeRefreshToken(resolution.userId, identity, request.authorizationCode);
+    // Kept before a second-factor step: the code is spent, and a later sign-in might not come.
+    if (exchange.kind === 'exchanged') {
+      await this.storeRefreshToken(resolution.userId, identity, exchange.refreshToken);
+    }
 
     const state = await this.repository.findSignInState(resolution.userId);
     if (!state) throw deactivated();
@@ -203,9 +225,12 @@ export class AppleSignInService {
    * it. A failed call keeps its row, so the caller can report or retry it.
    */
   async revokeForUser(userId: string): Promise<AppleRevocationReport> {
-    const report: AppleRevocationReport = { revoked: 0, failed: 0 };
+    const report: AppleRevocationReport = { revoked: 0, failed: 0, unrecorded: false };
     const tokens = await this.repository.findRefreshTokens(userId);
-    if (tokens.length === 0) return report;
+    if (tokens.length === 0) {
+      report.unrecorded = await this.repository.hasLink(userId);
+      return report;
+    }
     const key = this.encryptionKey();
     for (const stored of tokens) {
       let outcome: 'revoked' | 'failed';
@@ -227,24 +252,40 @@ export class AppleSignInService {
     return report;
   }
 
+  /**
+   * Exchanges the code. A code Apple refuses, or one from another authorization, fails the
+   * sign-in like an invalid token. Apple being unreachable does not: the identity is proven by the
+   * token, and a later sign-in stores the refresh token then.
+   */
+  private async exchangeCode(
+    identity: AppleIdentity,
+    code: string,
+  ): Promise<Extract<AppleCodeExchange, { kind: 'exchanged' | 'unavailable' }>> {
+    // Android's web flow must return to this same URL: Apple checks it against the authorization.
+    const redirectUri =
+      identity.audience === this.verifier.servicesId() ? this.webRedirectUri() : null;
+    const exchange = await this.client.exchangeCode(code, identity.audience, redirectUri);
+    if (exchange.kind === 'rejected') throw apiError(401, 'auth.external_token_invalid');
+    if (exchange.kind === 'exchanged' && exchange.sub !== identity.sub) {
+      throw apiError(401, 'auth.external_token_invalid');
+    }
+    if (exchange.kind === 'unavailable') {
+      this.logger.warn(`Apple code exchange unavailable (${exchange.reason}); no token stored`);
+    }
+    return exchange;
+  }
+
   private async storeRefreshToken(
     userId: string,
     identity: AppleIdentity,
-    code: string,
+    refreshToken: string,
   ): Promise<void> {
     const key = this.encryptionKey();
     if (!key) {
       this.logger.warn('Apple refresh token not stored: TWO_FACTOR_ENCRYPTION_KEY is not set');
       return;
     }
-    const redirectUri =
-      identity.audience === this.verifier.servicesId() ? this.webRedirectUri() : null;
     try {
-      const refreshToken = await this.client.exchangeCode(code, identity.audience, redirectUri);
-      if (!refreshToken) {
-        this.logger.warn('Apple refused the authorization code; no refresh token stored');
-        return;
-      }
       await this.repository.saveRefreshToken({
         userId,
         providerAccountId: identity.sub,
@@ -252,7 +293,7 @@ export class AppleSignInService {
         tokenEncrypted: encryptAppleToken(refreshToken, key),
       });
     } catch (error) {
-      this.logger.warn(`Apple code exchange failed: ${describe(error)}`);
+      this.logger.warn(`Apple refresh token not stored: ${describe(error)}`);
     }
   }
 

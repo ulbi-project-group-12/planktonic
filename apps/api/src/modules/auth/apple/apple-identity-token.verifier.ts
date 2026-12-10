@@ -12,6 +12,19 @@ const JWKS_TIMEOUT_MS = 5_000;
 /** Apple's private email relay: a working address that forwards to the person's real one. */
 const PRIVATE_RELAY_DOMAIN = '@privaterelay.appleid.com';
 
+/** The errors that mean the token itself is bad (as opposed to Apple being unreachable). */
+const TOKEN_FAULTS = [
+  errors.JWTClaimValidationFailed,
+  errors.JWTExpired,
+  errors.JWTInvalid,
+  errors.JWSInvalid,
+  errors.JWSSignatureVerificationFailed,
+  errors.JOSEAlgNotAllowed,
+  errors.JOSENotSupported,
+  errors.JWKSNoMatchingKey,
+  errors.JWKSMultipleMatchingKeys,
+];
+
 /** Apple sends these booleans as booleans or as the strings "true"/"false". */
 const AppleBoolean = z.union([z.boolean(), z.enum(['true', 'false'])]).optional();
 
@@ -79,12 +92,13 @@ export class AppleIdentityTokenVerifier {
         issuer: APPLE_ISSUER,
         audience: this.audiences(),
         algorithms: ['ES256'],
+        requiredClaims: ['exp', 'iat'],
       }));
     } catch (error) {
-      if (error instanceof errors.JWKSTimeout || !(error instanceof errors.JOSEError)) {
-        throw apiError(503, 'auth.external_unavailable');
-      }
-      return null;
+      // Only a fault of the token is the token's: anything else (Apple's key endpoint down or
+      // answering garbage, a timeout) is a 503, so a person is not told their sign-in was invalid.
+      if (TOKEN_FAULTS.some((fault) => error instanceof fault)) return null;
+      throw apiError(503, 'auth.external_unavailable');
     }
     const parsed = PayloadSchema.safeParse(payload);
     if (!parsed.success) return null;

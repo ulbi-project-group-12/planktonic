@@ -1,8 +1,9 @@
-import { decodeJwt, decodeProtectedHeader, exportPKCS8, generateKeyPair } from 'jose';
+import { decodeJwt, decodeProtectedHeader, exportPKCS8, generateKeyPair, UnsecuredJWT } from 'jose';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AppleAuthClient } from './apple.client.js';
 
 let pem: string;
+const ID_TOKEN = new UnsecuredJWT({}).setSubject('001234.abc.0001').encode();
 
 beforeAll(async () => {
   const pair = await generateKeyPair('ES256', { extractable: true });
@@ -23,7 +24,9 @@ class TestClient extends AppleAuthClient {
   }
 }
 
-function client(answer: () => Response = () => Response.json({ refresh_token: 'r1' })) {
+function client(
+  answer: () => Response = () => Response.json({ refresh_token: 'r1', id_token: ID_TOKEN }),
+) {
   return new TestClient(
     {
       APPLE_SIGNIN_TEAM_ID: 'TEAM123456',
@@ -51,10 +54,11 @@ describe('AppleAuthClient', () => {
 
   it('exchanges a native code without a redirect and a web code with one', async () => {
     const apple = client();
+    const exchanged = { kind: 'exchanged', refreshToken: 'r1', sub: '001234.abc.0001' };
 
-    expect(await apple.exchangeCode('code-1', 'app.ios', null)).toBe('r1');
-    expect(await apple.exchangeCode('code-2', 'app.web', 'https://app.example.com/login')).toBe(
-      'r1',
+    expect(await apple.exchangeCode('code-1', 'app.ios', null)).toEqual(exchanged);
+    expect(await apple.exchangeCode('code-2', 'app.web', 'https://app.example.com/login')).toEqual(
+      exchanged,
     );
 
     expect(apple.calls[0]?.url).toBe('https://appleid.apple.com/auth/token');
@@ -67,17 +71,43 @@ describe('AppleAuthClient', () => {
     expect(apple.calls[1]?.form.redirect_uri).toBe('https://app.example.com/login');
   });
 
-  it('answers null when Apple refuses the code or sends no refresh token', async () => {
+  it('tells a refused code apart from Apple or our credentials failing', async () => {
+    const exchange = (answer: () => Response) => client(answer).exchangeCode('c', 'app.ios', null);
+
     expect(
-      await client(() => Response.json({ error: 'invalid_grant' }, { status: 400 })).exchangeCode(
-        'c',
-        'app.ios',
-        null,
-      ),
-    ).toBeNull();
+      await exchange(() => Response.json({ error: 'invalid_grant' }, { status: 400 })),
+    ).toEqual({ kind: 'rejected' });
     expect(
-      await client(() => Response.json({ access_token: 'a' })).exchangeCode('c', 'app.ios', null),
-    ).toBeNull();
+      await exchange(() => Response.json({ error: 'invalid_client' }, { status: 400 })),
+    ).toEqual({ kind: 'unavailable', reason: 'invalid_client' });
+    expect(await exchange(() => new Response('oops', { status: 502 }))).toEqual({
+      kind: 'unavailable',
+      reason: 'HTTP 502',
+    });
+    expect(await exchange(() => Response.json({ refresh_token: 'r1' }))).toMatchObject({
+      kind: 'unavailable',
+    });
+    expect(
+      await exchange(() => {
+        throw new TypeError('fetch failed');
+      }),
+    ).toEqual({ kind: 'unavailable', reason: 'TypeError' });
+  });
+
+  it('refuses to start with a key that does not import', async () => {
+    const broken = new TestClient(
+      {
+        APPLE_SIGNIN_TEAM_ID: 'TEAM123456',
+        APPLE_SIGNIN_KEY_ID: 'KEY1234567',
+        APPLE_SIGNIN_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\\nAAAA\\n-----END PRIVATE KEY-----',
+      },
+      () => Response.json({}),
+    );
+    await expect(broken.onModuleInit()).rejects.toThrow('APPLE_SIGNIN_PRIVATE_KEY');
+    await expect(client().onModuleInit()).resolves.toBeUndefined();
+    await expect(
+      new TestClient({}, () => Response.json({})).onModuleInit(),
+    ).resolves.toBeUndefined();
   });
 
   it('revokes a refresh token', async () => {

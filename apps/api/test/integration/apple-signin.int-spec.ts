@@ -15,6 +15,7 @@ import { AppleSignInService } from '../../src/modules/auth/apple/apple.service.j
 import { useStand } from './support/stand.js';
 
 const BUNDLE = 'app.planktonic.ios';
+const DEFAULT_SUB = '001234.grace.0001';
 let privateKey: CryptoKey;
 let keys: JWTVerifyGetKey;
 
@@ -43,7 +44,14 @@ afterAll(() => {
   for (const spy of spies) spy.mockRestore();
 });
 beforeEach(() => {
-  exchangeCode.mockReset().mockResolvedValue('apple-refresh-token');
+  // Apple answers a code with the `sub` of its authorization; the test codes carry it (`c.<sub>`).
+  exchangeCode.mockReset().mockImplementation((code) =>
+    Promise.resolve({
+      kind: 'exchanged',
+      refreshToken: 'apple-refresh-token',
+      sub: code.slice('c.'.length),
+    }),
+  );
   revoke.mockReset().mockResolvedValue('revoked');
 });
 
@@ -81,7 +89,7 @@ function identityToken(claims: {
     nonce_supported: true,
   })
     .setProtectedHeader({ alg: 'ES256', kid: 'a1' })
-    .setSubject(claims.sub ?? '001234.grace.0001')
+    .setSubject(claims.sub ?? DEFAULT_SUB)
     .setIssuer('https://appleid.apple.com')
     .setAudience(BUNDLE)
     .setIssuedAt()
@@ -94,7 +102,7 @@ async function signIn(claims: Parameters<typeof identityToken>[0], name?: object
     '/auth/apple',
     {
       identityToken: await identityToken(claims),
-      authorizationCode: 'c.apple-code',
+      authorizationCode: `c.${claims.sub ?? DEFAULT_SUB}`,
       ...(name ? { name } : {}),
     },
     native,
@@ -118,7 +126,7 @@ it('creates the account named as Apple shared it and keeps the refresh token enc
   expect(
     await stand.prisma.externalAccount.findFirstOrThrow({ where: { userId: sub } }),
   ).toMatchObject({ provider: 'apple', providerAccountId: '001234.grace.0001' });
-  expect(exchangeCode).toHaveBeenCalledWith('c.apple-code', BUNDLE, null);
+  expect(exchangeCode).toHaveBeenCalledWith(`c.${DEFAULT_SUB}`, BUNDLE, null);
   const stored = await stand.prisma.appleRefreshToken.findFirstOrThrow({ where: { userId: sub } });
   expect(stored.clientId).toBe(BUNDLE);
   expect(stored.tokenEncrypted).not.toContain('apple-refresh-token');
@@ -199,21 +207,35 @@ it('revokes the stored authorization for the account deletion and forgets the to
 
   const report = await stand.apps[0]!.get(AppleSignInService).revokeForUser(sub);
 
-  expect(report).toEqual({ revoked: 1, failed: 0 });
+  expect(report).toEqual({ revoked: 1, failed: 0, unrecorded: false });
   expect(revoke).toHaveBeenCalledWith('apple-refresh-token', BUNDLE);
   expect(await stand.prisma.appleRefreshToken.count({ where: { userId: sub } })).toBe(0);
 });
 
-it('still signs in when Apple refuses the code, with nothing stored', async () => {
-  exchangeCode.mockResolvedValue(null);
-  const response = await signIn({
+it('refuses a code Apple rejects, and signs in without a token when Apple is down', async () => {
+  exchangeCode.mockResolvedValueOnce({ kind: 'rejected' });
+  const rejected = await signIn({
     nonce: await hashedNonce(),
     sub: 'nocode-sub',
     email: 'nc@example.com',
   });
-  expect(response.status).toBe(200);
+  expect(rejected.status).toBe(401);
+  expect(await stand.prisma.user.count({ where: { email: 'nc@example.com' } })).toBe(0);
+
+  exchangeCode.mockResolvedValueOnce({ kind: 'unavailable', reason: 'HTTP 502' });
+  const down = await signIn({
+    nonce: await hashedNonce(),
+    sub: 'nocode-sub',
+    email: 'nc@example.com',
+  });
+  expect(down.status).toBe(200);
   const { sub } = jwt.decode<{ sub: string }>(
-    LoginResponseSchema.parse(await response.json()).accessToken,
+    LoginResponseSchema.parse(await down.json()).accessToken,
   );
   expect(await stand.prisma.appleRefreshToken.count({ where: { userId: sub } })).toBe(0);
+  expect(await stand.apps[0]!.get(AppleSignInService).revokeForUser(sub)).toEqual({
+    revoked: 0,
+    failed: 0,
+    unrecorded: true,
+  });
 });
