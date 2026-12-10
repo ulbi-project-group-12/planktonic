@@ -594,12 +594,29 @@ describe('GitHub App (UL-312)', () => {
     ).toBe(pair.privateKey.trim());
   });
 
-  it('accepts a PKCS#8 key too', () => {
+  it('accepts a PKCS#8 key too, as its PKCS#1 form', () => {
     const pkcs8 = createPrivateKey(pair.privateKey).export({ type: 'pkcs8', format: 'pem' });
     expect(
       validateEnv({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_PRIVATE_KEY: pkcs8 })
         .GITHUB_APP_PRIVATE_KEY,
-    ).toContain('BEGIN PRIVATE KEY');
+    ).toBe(pair.privateKey.trim());
+  });
+
+  it.each([
+    ['double quotes', `"${pair.privateKey.trim().replace(/\n/g, '\\n')}"`],
+    ['single quotes', `'${pair.privateKey.trim()}'`],
+    [
+      'an openssl Bag Attributes header',
+      `Bag Attributes\n    friendlyName: dev\n${createPrivateKey(pair.privateKey).export({
+        type: 'pkcs8',
+        format: 'pem',
+      })}`,
+    ],
+  ])('hands the App the bare PKCS#1 PEM of a key in %s', (_label, value) => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_PRIVATE_KEY: value })
+        .GITHUB_APP_PRIVATE_KEY,
+    ).toBe(pair.privateKey.trim());
   });
 
   it.each(['', undefined])('leaves the integration off when none is set (%j)', (value) => {

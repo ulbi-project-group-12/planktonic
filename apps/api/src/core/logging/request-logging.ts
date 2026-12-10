@@ -150,6 +150,8 @@ export function createLogRedaction() {
     paths: [
       ...SENSITIVE_HEADERS.map((header) => `*.headers["${header}"]`),
       ...SENSITIVE_LOG_KEYS.flatMap((key) => [key, `*.${key}`]),
+      // An @octokit/app options object one level down (`{ app: { webhooks: { secret } } }`).
+      '*.webhooks.secret',
     ],
     censor: REDACTED,
   };
