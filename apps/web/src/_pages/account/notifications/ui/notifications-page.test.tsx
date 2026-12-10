@@ -12,7 +12,8 @@ describe('NotificationSettingsPage: working hours', () => {
 
     const toggle = await screen.findByRole('switch', { name: /только в рабочие часы/ });
     expect(toggle).not.toBeChecked();
-    expect(screen.getByText(/Europe\/Berlin/)).toBeInTheDocument();
+    // The zone comes from the profile request, which may land after the hours.
+    expect(await screen.findByText(/Europe\/Berlin/)).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Пн' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Сб' })).not.toBeChecked();
   });

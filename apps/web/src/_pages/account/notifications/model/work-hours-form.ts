@@ -1,4 +1,4 @@
-import { wallTimeMinutes, type WorkHours } from '@app/contracts';
+import { WallTime, wallTimeMinutes, type WorkHours } from '@app/contracts';
 
 /** ISO weekdays in the order the form shows them: Monday first. */
 export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
@@ -30,12 +30,16 @@ export function toForm(stored: WorkHours | null): WorkHoursForm {
   };
 }
 
-export type WorkHoursFormError = 'daysRequired' | 'endBeforeStart';
+export type WorkHoursFormError = 'daysRequired' | 'timeRequired' | 'endBeforeStart';
 
 /** Client-side checks, the same as the contract's; the API checks again. */
 export function validate(form: WorkHoursForm): WorkHoursFormError | null {
   if (!form.enabled) return null;
   if (form.days.length === 0) return 'daysRequired';
+  // A cleared time field is '', which would otherwise count as midnight.
+  if (!WallTime.safeParse(form.start).success || !WallTime.safeParse(form.end).success) {
+    return 'timeRequired';
+  }
   if (wallTimeMinutes(form.end) <= wallTimeMinutes(form.start)) return 'endBeforeStart';
   return null;
 }

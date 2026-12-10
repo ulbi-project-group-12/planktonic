@@ -42,10 +42,9 @@ export function WorkHoursSection() {
           <Skeleton className="h-10 w-full" />
         </div>
       ) : stored.data ? (
-        <WorkHoursEditor
-          key={JSON.stringify(stored.data.workHours)}
-          initial={stored.data.workHours}
-        />
+        // Mounted once per page: saving with the switch off keeps the hours on screen, so turning
+        // it on again restores them, and a background refetch does not drop unsaved edits.
+        <WorkHoursEditor initial={stored.data.workHours} />
       ) : (
         <Alert
           palette="danger"
@@ -131,6 +130,7 @@ function WorkHoursEditor({ initial }: { initial: WorkHours | null }) {
         <Field label={t('start')} disabled={!form.enabled} className="flex-1">
           <Input
             type="time"
+            required
             value={form.start}
             onChange={(event) => {
               update({ start: event.target.value });
@@ -140,6 +140,7 @@ function WorkHoursEditor({ initial }: { initial: WorkHours | null }) {
         <Field label={t('end')} disabled={!form.enabled} className="flex-1">
           <Input
             type="time"
+            required
             value={form.end}
             onChange={(event) => {
               update({ end: event.target.value });

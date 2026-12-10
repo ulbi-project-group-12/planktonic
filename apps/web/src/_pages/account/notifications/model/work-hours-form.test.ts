@@ -31,6 +31,8 @@ describe('work hours form', () => {
     expect(validate({ enabled: true, days: [1], start: '18:00', end: '09:00' })).toBe(
       'endBeforeStart',
     );
+    expect(validate({ enabled: true, days: [1], start: '', end: '18:00' })).toBe('timeRequired');
+    expect(validate({ enabled: true, days: [1], start: '09:00', end: '' })).toBe('timeRequired');
     expect(validate({ enabled: false, days: [], start: '18:00', end: '09:00' })).toBeNull();
     expect(validate({ enabled: true, days: [1], start: '09:00', end: '18:00' })).toBeNull();
   });
