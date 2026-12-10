@@ -6,6 +6,7 @@ import {
   READ_UPDATED_EVENT,
 } from '@app/contracts';
 import {
+  type AppSocket,
   createQueryClient,
   getAuthMeQueryKey,
   getChannelListDirectMessagesQueryKey,
@@ -78,7 +79,10 @@ function setup() {
     },
   ]);
   const socket = fakeSocket();
-  const unsubscribe = subscribeToUnread(queryClient, socket);
+  const unsubscribe = subscribeToUnread(
+    queryClient,
+    socket as unknown as Pick<AppSocket, 'on' | 'off'>,
+  );
   const list = () => queryClient.getQueryData<ListChannelsResponse>(listKey);
   const dms = () => queryClient.getQueryData<ListDirectMessagesResponse>(dmKey);
   return { socket, unsubscribe, list, dms };
