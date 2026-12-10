@@ -143,15 +143,19 @@ describe('POST /api/workspaces/:slug/channels/:channelId/voice/token (UL-441)', 
     expect(claims.exp! - claims.nbf!).toBe(VOICE_TOKEN_TTL_SECONDS);
     expect(claims.exp).toBeGreaterThanOrEqual(before + VOICE_TOKEN_TTL_SECONDS);
     expect(new Date(body.expiresAt).getTime()).toBe(claims.exp! * 1000);
-    expect(claims.video).toMatchObject({
+    // Exactly these grants: an added one (room admin, another room, ...) fails the test.
+    expect(claims.video).toEqual({
       room,
       roomJoin: true,
-      roomAdmin: false,
       roomCreate: false,
       roomList: false,
+      roomRecord: false,
+      roomAdmin: false,
+      hidden: false,
       canPublish: true,
       canSubscribe: true,
       canPublishData: false,
+      canUpdateOwnMetadata: false,
       canPublishSources: ['microphone', 'screen_share', 'screen_share_audio'],
     });
   });
@@ -174,6 +178,16 @@ describe('POST /api/workspaces/:slug/channels/:channelId/voice/token (UL-441)', 
     const response = await requestToken(admin.id, tokenPath(archivedChannel.id));
     expect(response.status).toBe(403);
     expect(HttpErrorResponse.parse(await response.json()).code).toBe('voice.channel_archived');
+  });
+
+  it('answers 404, not 403, to someone outside an archived private channel', async () => {
+    const { member, outsider, archivedChannel } = await setup();
+
+    for (const userId of [member.id, outsider.id]) {
+      const response = await requestToken(userId, tokenPath(archivedChannel.id));
+      expect(response.status).toBe(404);
+      expect(HttpErrorResponse.parse(await response.json()).code).toBe('channel.not_found');
+    }
   });
 
   it('answers 404 under another workspace slug and 401 without a session', async () => {

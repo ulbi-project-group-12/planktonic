@@ -133,29 +133,30 @@ A database health ping goes controller → service → an indicator in `src/core
 `src/core/config/env.ts` validates the environment with zod at startup. A failure names the
 variable and the rule, never the value, and the process exits 1.
 
-| Variable                     | Rule                                                           | Default                                                  |
-| ---------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
-| `NODE_ENV`                   | `development`, `test` or `production`                          | `development`                                            |
-| `API_PORT`                   | integer 1–65535                                                | `3001`                                                   |
-| `API_HOST`                   | interface to bind; image: `0.0.0.0`                            | `127.0.0.1`                                              |
-| `API_METRICS_ENABLED`        | `true` or `false`: metrics listener; image: `true`             | `false`                                                  |
-| `API_METRICS_PORT`           | integer 1–65535; not `API_PORT` while metrics are on           | `9464`                                                   |
-| `API_METRICS_HOST`           | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`                                              |
-| `API_LOG_LEVEL`              | pino level name or `silent` (the default in tests)             | `info`                                                   |
-| `API_BEHIND_TRAEFIK`         | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`                                                  |
-| `SENTRY_DSN`                 | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off                                                      |
-| `SENTRY_ENVIRONMENT`         | environment the events are filed under                         | `NODE_ENV`                                               |
-| `DATABASE_URL`               | `postgres://` or `postgresql://` URL                           | required                                                 |
-| `REDIS_URL`                  | Redis connection URL (`redis://` or `rediss://`)               | required                                                 |
-| `JWT_ACCESS_SECRET`          | at least 32 characters, signs access tokens                    | required                                                 |
-| `JWT_REFRESH_SECRET`         | at least 32 characters, not the access secret                  | required                                                 |
-| `TWO_FACTOR_ENCRYPTION_KEY`  | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key    | required in production; unset elsewhere: 2FA answers 503 |
-| `REALTIME_DEBUG`             | `true` or `false`: diagnostic room and ping endpoint           | `false`                                                  |
-| `QUEUE_DEBUG`                | `true` or `false`: `POST /api/debug/queue/ping` (worker check) | `false`                                                  |
-| `MOBILE_MIN_VERSION_IOS`     | `major.minor.patch`: lowest iOS app version served, else 426   | `0.0.0` (no minimum)                                     |
-| `MOBILE_MIN_VERSION_ANDROID` | `major.minor.patch`: lowest Android app version served         | `0.0.0` (no minimum)                                     |
-| `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the 426                    | none                                                     |
-| `MOBILE_STORE_URL_ANDROID`   | `https://` Google Play page sent with the 426                  | none                                                     |
+| Variable                                               | Rule                                                                                                               | Default                                                    |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| `NODE_ENV`                                             | `development`, `test` or `production`                                                                              | `development`                                              |
+| `API_PORT`                                             | integer 1–65535                                                                                                    | `3001`                                                     |
+| `API_HOST`                                             | interface to bind; image: `0.0.0.0`                                                                                | `127.0.0.1`                                                |
+| `API_METRICS_ENABLED`                                  | `true` or `false`: metrics listener; image: `true`                                                                 | `false`                                                    |
+| `API_METRICS_PORT`                                     | integer 1–65535; not `API_PORT` while metrics are on                                                               | `9464`                                                     |
+| `API_METRICS_HOST`                                     | metrics interface to bind; image: `0.0.0.0`                                                                        | `127.0.0.1`                                                |
+| `API_LOG_LEVEL`                                        | pino level name or `silent` (the default in tests)                                                                 | `info`                                                     |
+| `API_BEHIND_TRAEFIK`                                   | `true` or `false`: trust one proxy's `X-Forwarded-For`                                                             | `false`                                                    |
+| `SENTRY_DSN`                                           | http(s) DSN of the GlitchTip `api` project ([Errors](#errors))                                                     | off                                                        |
+| `SENTRY_ENVIRONMENT`                                   | environment the events are filed under                                                                             | `NODE_ENV`                                                 |
+| `DATABASE_URL`                                         | `postgres://` or `postgresql://` URL                                                                               | required                                                   |
+| `REDIS_URL`                                            | Redis connection URL (`redis://` or `rediss://`)                                                                   | required                                                   |
+| `JWT_ACCESS_SECRET`                                    | at least 32 characters, signs access tokens                                                                        | required                                                   |
+| `JWT_REFRESH_SECRET`                                   | at least 32 characters, not the access secret                                                                      | required                                                   |
+| `TWO_FACTOR_ENCRYPTION_KEY`                            | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key                                                        | required in production; unset elsewhere: 2FA answers 503   |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Voice rooms (UL-441): LiveKit server (`ws://`/`wss://`) and the key pair that signs join tokens; secret ≥ 32 chars | all three or none; unset: `POST …/voice/token` answers 503 |
+| `REALTIME_DEBUG`                                       | `true` or `false`: diagnostic room and ping endpoint                                                               | `false`                                                    |
+| `QUEUE_DEBUG`                                          | `true` or `false`: `POST /api/debug/queue/ping` (worker check)                                                     | `false`                                                    |
+| `MOBILE_MIN_VERSION_IOS`                               | `major.minor.patch`: lowest iOS app version served, else 426                                                       | `0.0.0` (no minimum)                                       |
+| `MOBILE_MIN_VERSION_ANDROID`                           | `major.minor.patch`: lowest Android app version served                                                             | `0.0.0` (no minimum)                                       |
+| `MOBILE_STORE_URL_IOS`                                 | `https://` App Store page sent with the 426                                                                        | none                                                       |
+| `MOBILE_STORE_URL_ANDROID`                             | `https://` Google Play page sent with the 426                                                                      | none                                                       |
 
 An empty value counts as unset. In development the api reads the repo-root `.env` only, found from
 the module's location rather than the current directory, so it works however the api is started.
