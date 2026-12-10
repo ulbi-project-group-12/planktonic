@@ -80,6 +80,27 @@
     "deleted": "The message was deleted.",
     "noAccess": "You can’t read the channel of this message."
   },
+  "edit": {
+    "action": "Edit",
+    "editTitle": "Edit title",
+    "editDescription": "Edit description",
+    "titleLabel": "Task title",
+    "descriptionLabel": "Task description",
+    "saveHint": "Enter to save, Esc to cancel",
+    "saveDescriptionHint": "Ctrl+Enter to save, Esc to cancel",
+    "saving": "Saving…",
+    "failed": "Couldn't save the {field}",
+    "failedHint": "Showing the saved value. Your version: “{value}”.",
+    "conflict": "Someone else changed the task",
+    "conflictHint": "Showing the current value. Your version: “{value}”. Retry saves it over.",
+    "empty": "empty",
+    "fieldNames": {
+      "title": "title",
+      "description": "description",
+      "priority": "priority",
+      "dueAt": "due date"
+    }
+  },
   "priority": {
     "low": "Low",
     "medium": "Medium",
@@ -90,9 +111,5 @@
     "none": "No due date",
     "overdue": "Overdue",
     "clear": "Remove"
-  },
-  "planning": {
-    "failed": "Couldn’t save the change",
-    "conflict": "Someone changed the task first — the card now shows the current version"
   }
 }

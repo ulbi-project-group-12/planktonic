@@ -1,17 +1,11 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { TaskView } from './task-view';
-
-const toastMock = vi.hoisted(() => vi.fn());
-vi.mock('@/shared/ui/toast', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/shared/ui/toast')>()),
-  toast: toastMock,
-}));
 
 const SLUG = 'task-planning';
 const KEY = 'WEB';
@@ -49,7 +43,6 @@ const view = <TaskView workspaceSlug={SLUG} projectKey={KEY} taskKey="WEB-12" />
 describe('task priority and deadline in the card (UL-279)', () => {
   beforeEach(() => {
     sessionStore.setState({ accessToken: undefined });
-    toastMock.mockClear();
   });
 
   it('picks a priority and sends it with the version the card shows', async () => {
@@ -118,7 +111,7 @@ describe('task priority and deadline in the card (UL-279)', () => {
     expect(screen.queryByText('Overdue')).not.toBeInTheDocument();
   });
 
-  it('shows the current task after a 409 and offers to try again', async () => {
+  it('shows the current task after a conflicting 409 and keeps the choice to retry', async () => {
     const fresh = { ...taskBody, priority: 'LOW', version: 7 };
     useTaskApi(taskBody, () =>
       HttpResponse.json(
@@ -140,12 +133,7 @@ describe('task priority and deadline in the card (UL-279)', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Priority' })).toHaveTextContent('Low');
     });
-    expect(toastMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        palette: 'danger',
-        title: expect.stringMatching(/Someone changed the task first/) as unknown,
-        action: expect.objectContaining({ label: 'Retry' }) as unknown,
-      }),
-    );
+    expect(await screen.findByText('Someone else changed the task')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 });
