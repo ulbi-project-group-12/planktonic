@@ -28,10 +28,7 @@ const stand = useStand({
   modules: [PlatformProbeModule],
 });
 
-async function createUser(
-  name: string,
-  { platformRole = null, twoFactor = true } = {},
-) {
+async function createUser(name: string, { platformRole = null, twoFactor = true } = {}) {
   return stand.prisma.user.create({
     data: {
       name,
@@ -114,7 +111,7 @@ describe('platform route access (ADR-0007 §2)', () => {
     const response = await call('/admin/probe', await authorization(stand.apps[0]!, admin.id));
 
     expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({ code: 'platform.2fa_required' });
+    await expect(response.json()).resolves.toMatchObject({ code: 'platform.two_factor_required' });
   });
 
   it('stops serving a revoked admin from the next request, with the same token', async () => {

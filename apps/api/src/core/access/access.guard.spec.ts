@@ -126,7 +126,7 @@ describe('AccessGuard', () => {
       expect(refusal).toBeInstanceOf(HttpException);
       expect((refusal as HttpException).getStatus()).toBe(403);
       expect((refusal as HttpException).getResponse()).toMatchObject({
-        code: 'platform.2fa_required',
+        code: 'platform.two_factor_required',
       });
     });
 

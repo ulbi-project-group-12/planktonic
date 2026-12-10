@@ -51,7 +51,7 @@ export class AccessGuard implements CanActivate {
     if (rule.kind === 'platform') {
       const verdict = await this.access.platformAccess(user, rule.permission);
       if (verdict === 'hidden') throw routeNotFound(request);
-      if (verdict === 'two_factor_required') throw apiError(403, 'platform.2fa_required');
+      if (verdict === 'two_factor_required') throw apiError(403, 'platform.two_factor_required');
       return true;
     }
 
