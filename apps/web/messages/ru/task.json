@@ -43,7 +43,8 @@
     "author": "Автор",
     "created": "Создана",
     "description": "Описание",
-    "noDescription": "Описания нет"
+    "noDescription": "Описания нет",
+    "statusesFailed": "Не удалось загрузить статусы проекта."
   },
   "columns": {
     "key": "Ключ",

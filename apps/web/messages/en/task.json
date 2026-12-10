@@ -43,7 +43,8 @@
     "author": "Author",
     "created": "Created",
     "description": "Description",
-    "noDescription": "No description"
+    "noDescription": "No description",
+    "statusesFailed": "Couldn’t load the statuses of this project."
   },
   "columns": {
     "key": "Key",

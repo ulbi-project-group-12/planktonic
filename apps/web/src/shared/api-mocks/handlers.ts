@@ -829,9 +829,10 @@ function createTaskHandlers(
         const title = parsed.data.title ?? task.title;
         const description = parsed.data.description ?? task.description;
         let column = columnOf(task);
-        if (parsed.data.columnId !== undefined && parsed.data.columnId !== column.id) {
+        const columnId = parsed.data.columnId?.toLowerCase();
+        if (columnId !== undefined && columnId !== column.id) {
           // Like the api: only a column of the task's own project is a status (UL-280).
-          const target = mockColumns(id).find((item) => item.id === parsed.data.columnId);
+          const target = mockColumns(id).find((item) => item.id === columnId);
           if (!target) {
             return HttpResponse.json(
               {

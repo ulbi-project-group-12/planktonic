@@ -407,5 +407,32 @@ describe('TaskPage', () => {
       expect(alert).toHaveTextContent('«Готово»');
       expect(statusButton()).toHaveTextContent('Сделать');
     });
+
+    it('offers a retry when the project columns cannot be loaded', async () => {
+      useTaskApi();
+      let fail = true;
+      server.use(
+        http.get(`/api/workspaces/${SLUG}/projects/${KEY}/columns`, () =>
+          fail
+            ? HttpResponse.json(
+                { statusCode: 500, code: 'server.internal', message: 'Internal server error' },
+                { status: 500 },
+              )
+            : HttpResponse.json(COLUMNS),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+
+      expect(await screen.findByText('Не удалось загрузить статусы проекта.')).toBeInTheDocument();
+      expect(statusButton()).toBeDisabled();
+      expect(statusButton()).toHaveTextContent('В работе');
+
+      fail = false;
+      await user.click(screen.getByRole('button', { name: 'Повторить' }));
+      await waitFor(() => {
+        expect(statusButton()).toBeEnabled();
+      });
+    });
   });
 });

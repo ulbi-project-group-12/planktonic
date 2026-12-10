@@ -309,9 +309,11 @@ export class TasksRepository {
         if (!Object.is(before, after)) changes.push({ field, before, after });
       }
       // The status (UL-280) is a column of the task's own project: a foreign or missing column
-      // is refused before anything is written, the same way for both.
+      // is refused before anything is written, the same way for both. Postgres renders uuids in
+      // lower case while the contract accepts any case: compare in lower case, or the current
+      // column spelled in capitals would bump the version for an event with equal sides.
       let statusChange: { from: TaskStatusColumn; to: TaskStatusColumn } | null = null;
-      if (input.columnId !== undefined && input.columnId !== task.column.id) {
+      if (input.columnId !== undefined && input.columnId.toLowerCase() !== task.column.id) {
         const to = await findProjectColumnForMove(tx, projectId, input.columnId);
         if (to === null) return { status: 'column_not_in_project' };
         statusChange = { from: task.column, to };

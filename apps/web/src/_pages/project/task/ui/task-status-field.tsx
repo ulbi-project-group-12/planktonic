@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo } from 'react';
+import { useEffect, useId, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import type { BoardColumn, TaskResponse } from '@app/contracts';
 import {
@@ -10,7 +10,8 @@ import {
   useBoardColumns,
   useTaskFieldMutation,
 } from '@/entities/task';
-import { Select, Typography } from '@/shared/ui';
+import { getApiErrorCode } from '@/shared/api';
+import { Button, Select, Typography } from '@/shared/ui';
 
 type StatusKey = Parameters<Parameters<typeof columnLabel>[1]>[0];
 
@@ -28,13 +29,17 @@ interface TaskStatusFieldProps {
  */
 export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusFieldProps) {
   const t = useTranslations('task');
+  const tCommon = useTranslations('common');
   const labelId = useId();
   const columns = useBoardColumns(workspaceSlug, projectKey);
   const current = task.column;
-  const known: readonly BoardColumn[] = useMemo(
-    () => columns.data ?? [current],
-    [columns.data, current],
-  );
+  // The cached list can miss the task's column (created after the list was read, UL-306): the
+  // column the task is in is always an option, so the field never shows a bare id.
+  const known: readonly BoardColumn[] = useMemo(() => {
+    const data = columns.data;
+    if (!data) return [current];
+    return data.some((column) => column.id === current.id) ? data : [...data, current];
+  }, [columns.data, current]);
   const field = useMemo(() => taskStatusField(known), [known]);
   const mutation = useTaskFieldMutation({
     workspaceSlug,
@@ -42,6 +47,14 @@ export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusF
     taskKey: task.key,
     field,
   });
+  // A refused column means the cached list is stale (the column is gone): read it again.
+  const state = mutation.state;
+  const staleColumns =
+    state.status === 'error' && getApiErrorCode(state.error)?.code === 'task.column_not_in_project';
+  const { refetch } = columns;
+  useEffect(() => {
+    if (staleColumns) void refetch();
+  }, [staleColumns, refetch]);
   const translate = (key: StatusKey) => t(`status.${key}`);
   const label = (columnId: string) => {
     const column = known.find((item) => item.id === columnId);
@@ -71,6 +84,24 @@ export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusF
           mutation.save(columnId, { version: task.version, value: task.column.id });
         }}
       />
+      {columns.isError && columns.data === undefined ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Typography size="caption" color="danger">
+            {t('view.statusesFailed')}
+          </Typography>
+          <Button
+            type="button"
+            variant="secondary"
+            size="s"
+            loading={columns.isFetching}
+            onClick={() => {
+              void refetch();
+            }}
+          >
+            {tCommon('actions.retry')}
+          </Button>
+        </div>
+      ) : null}
       <TaskFieldSaveStatus
         fieldName={t('edit.fieldNames.status')}
         state={mutation.state}

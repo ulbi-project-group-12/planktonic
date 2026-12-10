@@ -1167,6 +1167,13 @@ describe('task status (UL-280)', () => {
     expect(same.status).toBe(200);
     expect(TaskResponseSchema.parse(await same.json()).version).toBe(1);
 
+    const shouted = await patchTask(workspace.slug, 'WEB-1', {
+      version: 1,
+      columnId: todo.id.toUpperCase(),
+    });
+    expect(shouted.status).toBe(200);
+    expect(TaskResponseSchema.parse(await shouted.json()).version).toBe(1);
+
     const stale = await patchTask(workspace.slug, 'WEB-1', { version: 7, columnId: todo.id });
     expect(stale.status).toBe(409);
     expect(TaskVersionConflictResponseSchema.parse(await stale.json()).task.column.id).toBe(
