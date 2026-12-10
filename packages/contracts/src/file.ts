@@ -95,9 +95,10 @@ export const FileIdParams = z.object({ fileId: z.uuid() });
 export type FileIdParams = z.infer<typeof FileIdParams>;
 
 /**
- * Lifetime of a download link, in seconds (UL-264). A presigned GET is a pass without a name: it
- * cannot be revoked, so it lives only as long as a click needs, and the rights are checked on
- * every `GET /files/:fileId/download`, never baked into a long link.
+ * Default lifetime of a download link, in seconds (UL-264). A presigned GET is a pass without a
+ * name: it cannot be revoked, so it lives only as long as a click needs, and the rights are checked
+ * on every `GET /files/:fileId/download`, never baked into a long link. The api's
+ * `FILE_DOWNLOAD_URL_TTL_SECONDS` setting may shorten it (the e2e stand does, UL-273).
  */
 export const FILE_DOWNLOAD_URL_TTL_SECONDS = 120;
 

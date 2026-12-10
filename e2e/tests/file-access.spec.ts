@@ -179,22 +179,32 @@ test.describe('downloading a file of a private channel (UL-273)', () => {
     const content = `short-lived ${randomUUID()}`;
     const fileId = await sendFile(owner, channelId, content);
 
-    const issuedAt = Date.now();
+    const before = Date.now();
     const { url, expiresAt } = await linkOf(owner, fileId);
+    const after = Date.now();
     // The stand's lifetime, not the production 120 s: the setting reached the api.
-    const lifetime = new Date(expiresAt).getTime() - issuedAt;
-    expect(lifetime).toBeGreaterThan(0);
-    expect(lifetime).toBeLessThanOrEqual((LINK_TTL_SECONDS + 1) * 1000);
+    const expiry = new Date(expiresAt).getTime();
+    expect(expiry - before).toBeGreaterThanOrEqual(LINK_TTL_SECONDS * 1000);
+    expect(expiry - after).toBeLessThanOrEqual(LINK_TTL_SECONDS * 1000);
 
     const fresh = await fetch(url);
     expect(fresh.status).toBe(200);
     expect(await fresh.text()).toBe(content);
 
-    // Past the signed lifetime (plus a margin for the store's clock), the same link is refused.
-    await new Promise((resolve) => setTimeout(resolve, (LINK_TTL_SECONDS + 2) * 1000));
-    const expired = await fetch(url);
-    // SeaweedFS answers an expired signature with 403 AccessDenied; any refusal will do.
-    expect(expired.status).toBeGreaterThanOrEqual(400);
+    // Past the signed lifetime the same link is refused. Polled rather than one fixed sleep, so a
+    // store clock a little behind the runner costs a few seconds, not a failure.
+    await new Promise((resolve) => setTimeout(resolve, expiry - Date.now() + 500));
+    let expired = await fetch(url);
+    await expect
+      .poll(
+        async () => {
+          expired = await fetch(url);
+          return expired.status;
+        },
+        { timeout: 15_000, intervals: [500, 1000] },
+      )
+      // SeaweedFS answers an expired signature with 403 AccessDenied; any refusal will do.
+      .toBeGreaterThanOrEqual(400);
     expect(await expired.text()).not.toContain(content);
   });
 });
