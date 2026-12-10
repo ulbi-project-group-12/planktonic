@@ -1,7 +1,7 @@
 {
   "uid": "app-by-instance",
   "title": "App by instance",
-  "description": "UL-174: realtime connections, HTTP rate/duration/5xx and message send latency per api instance. Provisioned from infra/grafana/dashboards/app.json: edit there, not in the UI.",
+  "description": "UL-174: realtime connections, HTTP rate/duration/5xx and message send latency per api instance; BullMQ queues from the worker (UL-430). Provisioned from infra/grafana/dashboards/app.json: edit there, not in the UI.",
   "tags": ["app", "api"],
   "editable": false,
   "graphTooltip": 1,
@@ -200,7 +200,7 @@
       "id": 4,
       "type": "timeseries",
       "title": "Open connections per instance",
-      "description": "ws_connections: Socket.IO connections the instance holds now (a gauge: up on an admitted handshake, down on disconnect). Two lines of similar height mean Traefik spreads clients across the replicas. When an instance dies its line ends (the series goes stale, see 'Instance up') and the clients reconnect to the other one.",
+      "description": "ws_connections: Socket.IO connections the instance holds now (a gauge: up on an admitted handshake, down on disconnect). Two lines of similar height mean Traefik spreads clients across the replicas. When an instance dies its line ends (the series goes stale, see 'Instance up') and the clients reconnect to the other one. The alert 'API instance without WebSocket connections' (UL-430) links here: an instance that is up but stays at 0 while the others hold connections.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -559,6 +559,149 @@
       "fieldConfig": {
         "defaults": {
           "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["lastNotNull", "max"]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "row",
+      "title": "Queues (worker)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
+      "panels": []
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Waiting jobs per queue",
+      "description": "bullmq_queue_jobs{state=\"waiting\"} from the worker (UL-258): jobs ready to run that no worker took yet. Counted in Redis, so the same for every worker replica (max, not sum). A line that stays above 0 while 'Active' is 0, or that keeps rising, is what the alert 'Queue not processed for 10 minutes' (UL-430) fires on. No lines at all: the worker is not scraped or cannot read Redis.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 28
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "range": true,
+          "expr": "max by (queue) (bullmq_queue_jobs{job=\"worker\", state=\"waiting\"})",
+          "legendFormat": "{{queue}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["lastNotNull", "max"]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Active, delayed and failed jobs per queue",
+      "description": "bullmq_queue_jobs from the worker (UL-258). Active: running now. Delayed: retries waiting for their backoff and scheduled jobs. Failed: jobs that used up their attempts and stay in Redis until removed.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 28
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "range": true,
+          "expr": "max by (queue) (bullmq_queue_jobs{job=\"worker\", state=\"active\"})",
+          "legendFormat": "{{queue}} active"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "editorMode": "code",
+          "range": true,
+          "expr": "max by (queue) (bullmq_queue_jobs{job=\"worker\", state=\"delayed\"})",
+          "legendFormat": "{{queue}} delayed"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "editorMode": "code",
+          "range": true,
+          "expr": "max by (queue) (bullmq_queue_jobs{job=\"worker\", state=\"failed\"})",
+          "legendFormat": "{{queue}} failed"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,

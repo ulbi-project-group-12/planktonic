@@ -1,0 +1,148 @@
+# Unit tests of the query of the rule `queue-stuck` (infra/grafana/provisioning/alerting/
+# rules-app.yml), run by `pnpm check:alerts` with promtool. The query is the recording rule
+# grafana_rule:queue_stuck of the generated rules.yml, one sample per queue: the number of
+# waiting jobs of a stuck queue, 0 for a queue that is processed. Above 0 fires after 10
+# minutes. No sample at all (no queue metric from the worker) is No Data, which fires too.
+#
+# The gauge is read once a minute here; series run for 20 minutes.
+rule_files:
+  - rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Healthy: nothing waiting.
+  - interval: 1m
+    input_series:
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="waiting"}'
+        values: '0x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="active"}'
+        values: '0x20'
+    promql_expr_test:
+      - expr: grafana_rule:queue_stuck
+        eval_time: 20m
+        exp_samples:
+          - labels: 'grafana_rule:queue_stuck{queue="notifications"}'
+            value: 0
+
+  # Jobs wait and none is active: nobody takes them.
+  - interval: 1m
+    input_series:
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="waiting"}'
+        values: '5x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="active"}'
+        values: '0x20'
+    promql_expr_test:
+      - expr: grafana_rule:queue_stuck
+        eval_time: 20m
+        exp_samples:
+          - labels: 'grafana_rule:queue_stuck{queue="notifications"}'
+            value: 5
+
+  # A job is active, but the backlog grows by one a minute and is never empty: too slow.
+  - interval: 1m
+    input_series:
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="waiting"}'
+        values: '1+1x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="active"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: grafana_rule:queue_stuck
+        eval_time: 20m
+        exp_samples:
+          - labels: 'grafana_rule:queue_stuck{queue="notifications"}'
+            value: 21
+
+  # A backlog that drains is processed, however long it is.
+  - interval: 1m
+    input_series:
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="waiting"}'
+        values: '40-1x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="active"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: grafana_rule:queue_stuck
+        eval_time: 20m
+        exp_samples:
+          - labels: 'grafana_rule:queue_stuck{queue="notifications"}'
+            value: 0
+
+  # The backlog grows, but it was empty once in the last 10 minutes: bursts, not stuck.
+  - interval: 1m
+    input_series:
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="waiting"}'
+        values: '3+1x15 0 1 2 3 4'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="active"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: grafana_rule:queue_stuck
+        eval_time: 20m
+        exp_samples:
+          - labels: 'grafana_rule:queue_stuck{queue="notifications"}'
+            value: 0
+
+  # Delayed jobs (retries with backoff) are not waiting: not stuck.
+  - interval: 1m
+    input_series:
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="waiting"}'
+        values: '0x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="active"}'
+        values: '0x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="delayed"}'
+        values: '7x20'
+    promql_expr_test:
+      - expr: grafana_rule:queue_stuck
+        eval_time: 20m
+        exp_samples:
+          - labels: 'grafana_rule:queue_stuck{queue="notifications"}'
+            value: 0
+
+  # Per queue: one stuck, the other processed.
+  - interval: 1m
+    input_series:
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="waiting"}'
+        values: '3x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="active"}'
+        values: '0x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="github.webhook", state="waiting"}'
+        values: '0x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="github.webhook", state="active"}'
+        values: '2x20'
+    promql_expr_test:
+      - expr: grafana_rule:queue_stuck
+        eval_time: 20m
+        exp_samples:
+          - labels: 'grafana_rule:queue_stuck{queue="notifications"}'
+            value: 3
+          - labels: 'grafana_rule:queue_stuck{queue="github.webhook"}'
+            value: 0
+
+  # Two worker replicas report the same queue: its jobs count once, not twice.
+  - interval: 1m
+    input_series:
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="waiting"}'
+        values: '5x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="active"}'
+        values: '0x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-2", queue="notifications", state="waiting"}'
+        values: '5x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-2", queue="notifications", state="active"}'
+        values: '0x20'
+    promql_expr_test:
+      - expr: grafana_rule:queue_stuck
+        eval_time: 20m
+        exp_samples:
+          - labels: 'grafana_rule:queue_stuck{queue="notifications"}'
+            value: 5
+
+  # No queue metric from the worker (down, not scraped): no sample, No Data, which fires.
+  - interval: 1m
+    input_series:
+      - series: 'bullmq_queue_jobs{job="other", instance="x-1", queue="notifications", state="waiting"}'
+        values: '5x20'
+      - series: 'up{job="worker", instance="worker-1"}'
+        values: '0x20'
+    promql_expr_test:
+      - expr: grafana_rule:queue_stuck
+        eval_time: 20m
+        exp_samples: []

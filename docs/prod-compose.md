@@ -498,9 +498,11 @@ on every start; a rule, the contact point or the policy cannot be edited in the 
 | `policies.yml`       | Every alert goes to `team`, one message per rule; repeated every 4 h while firing  |
 | `templates.yml`      | The message: FIRING or RESOLVED, summary, value, dashboard, runbook, silence link  |
 
-| Rule (uid)      | Fires when                                                    | No data |
-| --------------- | ------------------------------------------------------------- | ------- |
-| `api-5xx-share` | over 2 % of api responses are 5xx (5-minute window) for 5 min | OK      |
+| Rule (uid)             | Fires when                                                                 | No data  |
+| ---------------------- | -------------------------------------------------------------------------- | -------- |
+| `api-5xx-share`        | over 2 % of api responses are 5xx (5-minute window) for 5 min              | OK       |
+| `queue-stuck`          | a queue has waiting jobs and none active, or a growing backlog, for 10 min | Alerting |
+| `api-ws-zero-instance` | an api instance holds no WebSocket while the others hold some, for 10 min  | OK       |
 
 - **5xx share.** From the counter of the api's request histogram, all replicas together:
   `5xx / all` over `rate(http_request_duration_seconds_count[5m])`. The liveness probes
@@ -519,6 +521,55 @@ on every start; a rule, the contact point or the policy cannot be edited in the 
   the alerting itself does not go quiet unnoticed.
 - **The dashboard.** The panel "5xx share per instance" of "App by instance" also draws the
   alert's own query ("all instances (alert)") and the 2 % threshold; the message links to it.
+
+### Queue not processed
+
+`queue-stuck` (UL-430, severity `critical`) reads `bullmq_queue_jobs{queue, state}`, which the
+worker's metrics listener serves (UL-258) and Prometheus scrapes as `job="worker"` (UL-257).
+Until both are on the server the query has no series, and the rule fires as No Data: see below.
+
+- **Stuck, per queue**, for 10 evaluations in a row (one a minute):
+  1. jobs are waiting and none is active: nobody takes them;
+  2. or the waiting count has not been 0 once in the last 10 minutes and keeps rising
+     (`deriv` over 10 minutes above 0): jobs are taken, slower than they come.
+     A backlog that drains, a burst that empties within 10 minutes and delayed jobs (retries
+     waiting for their backoff, scheduled jobs) do not fire. The message names the queue and the
+     number of waiting jobs.
+- **No queue metric at all fires too** (`noDataState: Alerting`): the worker is down, not
+  scraped, or did not reach Redis within 3 s on any scrape for 10 minutes. In every one of these
+  cases no queue is processed. The message then says that the worker sends no metrics.
+- **The counts are the queue's**, read in Redis, so `max by (queue)`: a second worker replica
+  reports the same jobs and must not double them.
+- **What to do.** The worker's logs (`{service="worker"}` in Loki), then Redis
+  (`docker compose ps redis` shows its healthcheck, a `redis-cli ping`). A worker that runs but takes nothing:
+  restart it (`docker compose restart worker`); jobs stay in Redis and are taken after the
+  restart. A growing backlog with active jobs: look for one job that hangs (the same job id
+  active for long in the logs) or a slow dependency (Telegram, GitHub, the LLM).
+- **The dashboard.** "Queues (worker)" in "App by instance": "Waiting jobs per queue" (the
+  message links to it) and "Active, delayed and failed jobs per queue".
+
+### API instance without WebSocket connections
+
+`api-ws-zero-instance` (UL-430, severity `warning`) reads `ws_connections`, the gauge of open
+Socket.IO connections of every api replica. It fires for one instance that is up (`up == 1`),
+has run for more than 15 minutes, and holds no connection while the other instances hold some,
+for 10 minutes. Such an instance answers HTTP, so Traefik keeps it, but its Socket.IO does not
+take connections (a broken upgrade, the Redis adapter): the users sent there get no live
+updates.
+
+- **The value** in the message is the number of connections the other instances hold.
+- **Not this alert:** nobody connected anywhere (a quiet night: No Data, OK), a single replica,
+  or a replica that is down (its scrape fails and `up` is 0: a job for a target-down alert).
+- **The 15 minutes after a start** are left out. Traefik's sticky cookie keeps every client on
+  the replica it first reached, so a replica that restarted alone gets only new sessions; with a
+  small team that can take a while. If it still fires after a lone restart in a quiet hour,
+  check that a new browser tab gets a connection there before restarting anything.
+- **What to do.** The instance's logs (`{service="api", instance="<name>"}` in Loki) for
+  Socket.IO and Redis adapter errors, then restart that replica alone with
+  `docker restart <name>` (`docker compose restart api` restarts every replica). New sessions
+  reach it again after the restart.
+- **The dashboard.** "Open connections per instance" of "App by instance" (the message links to
+  it): the instance's line at 0 next to the others.
 
 ### Delivery: the Telegram bot
 
@@ -553,14 +604,14 @@ Setting it up (once, by the lead):
 ### Check it
 
 ```bash
-# The rule, the contact point and the policy are provisioned, and the rule's state:
+# The rules, the contact point and the policy are provisioned, and the rules' states:
 docker exec app-prod-grafana-1 sh -c 'P=$(cat /run/secrets/grafana_admin_password);
-  curl -s -u "admin:$P" http://127.0.0.1:3000/api/v1/provisioning/alert-rules | grep -o "\"uid\":\"api-5xx-share\"";
+  curl -s -u "admin:$P" http://127.0.0.1:3000/api/v1/provisioning/alert-rules | grep -o "\"uid\":\"[a-z0-9-]*\"";
   curl -s -u "admin:$P" http://127.0.0.1:3000/api/v1/provisioning/contact-points | grep -o "\"name\":\"team\"";
   curl -s -u "admin:$P" http://127.0.0.1:3000/api/prometheus/grafana/api/v1/rules | grep -o "\"state\":\"[a-z]*\""'
 ```
 
-Expect the uid, the name and `"state":"inactive"` (Normal). Before a change reaches the server,
+Expect the three uids, the name and `"state":"inactive"` (Normal) for every rule. Before a change reaches the server,
 `pnpm check:alerts` checks the rule files' conventions and runs the promtool unit tests in
 `infra/grafana/alerting-tests/` (one file per rule uid), and `scripts/check-alerts-grafana.sh`
 starts the pinned Grafana with the provisioning files and placeholder variables and checks that
@@ -586,6 +637,12 @@ docker compose start postgres
 docker network disconnect app-prod_edge app-prod-grafana-1   # laptop only
 ```
 
+`queue-stuck` the same way, once the worker runs in the stack (UL-257): stop the worker. Its
+metrics stop with it, so the rule fires as No Data ("No queue metrics from the worker") after
+about 11 minutes; `docker compose start worker` resolves it within a few minutes.
+`api-ws-zero-instance` has no such switch: nothing outside the process stops Socket.IO while
+HTTP keeps answering. Its query is covered by the promtool tests.
+
 ### Silencing
 
 During planned work (a migration, a database restart) silence the alert instead of ignoring
@@ -597,7 +654,7 @@ good, set `isPaused: true` in its file and restart Grafana.
 
 ### Adding an alert
 
-UL-430 and later: append the rule to the group `app` of `rules-app.yml`, following the
+Append the rule to the group `app` of `rules-app.yml`, following the
 conventions in that file's header (refIds A and C, `for` of at least 5 minutes, an explicit
 `noDataState`, a `summary`, a `description`, the same `runbook_url`), add a row to the table
 above and its promtool unit test `infra/grafana/alerting-tests/<uid>.test.yml` (the query is the
