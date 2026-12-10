@@ -93,6 +93,8 @@ export const ERROR_MESSAGES = {
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 
+  'push_device.not_found': 'Push device not found',
+
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',
   'workspace.slug_reserved': 'This slug is reserved',

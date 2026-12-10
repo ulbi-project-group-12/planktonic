@@ -12,6 +12,7 @@ import { ChannelsModule } from './modules/channels/channels.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { MobileModule } from './modules/mobile/mobile.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
+import { PushDevicesModule } from './modules/push-devices/push-devices.module.js';
 import { QueueDebugModule } from './modules/queue-debug/queue-debug.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
 import { TasksModule } from './modules/tasks/tasks.module.js';
@@ -40,6 +41,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     ChannelsModule,
     HealthModule,
     MessagesModule,
+    PushDevicesModule,
     QueueDebugModule,
     RealtimeModule,
     TasksModule,

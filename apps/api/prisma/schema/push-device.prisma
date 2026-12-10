@@ -1,0 +1,40 @@
+// Push devices of the native apps (UL-496): the APNs or FCM token one signed-in install sent, so
+// the sender (UL-497) knows where a user's notifications go.
+//
+// A device belongs to the session that registered it: when the session ends (sign-out, a revoke
+// from the "Devices" screen, refresh-token reuse, a password or email change) its device rows go
+// with it, whichever code path ended it. That is the push_devices_drop_on_session_revoke trigger
+// on sessions (raw SQL, migration 20261210180000_push_devices); a deleted session or user takes its
+// rows through the foreign keys.
+
+/// The push service a token belongs to: APNs for IOS, FCM for ANDROID.
+enum PushPlatform {
+  IOS
+  ANDROID
+
+  @@map("push_platform")
+}
+
+model PushDevice {
+  id         String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  sessionId  String       @map("session_id") @db.Uuid
+  platform   PushPlatform
+  /// The APNs device token or the FCM registration token. One token is one install, so it is
+  /// unique: a token sent from another account's session moves to that account.
+  token      String       @unique
+  /// The app's `major.minor.patch` when it last sent the token.
+  appVersion String       @map("app_version")
+  /// When this owner first registered the token.
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Bumped on every registration, even with an unchanged token, so stale rows show (FCM treats a
+  /// token unused for about a month as stale).
+  lastSeenAt DateTime     @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@map("push_devices")
+}

@@ -9,7 +9,7 @@ import { faker } from '@faker-js/faker';
 import { HttpResponse, http } from 'msw';
 import type { HttpResponseResolver, PathParams, RequestHandlerOptions } from 'msw';
 
-import { ErrorCode } from './models';
+import { ErrorCode, MobilePlatform } from './models';
 import type {
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
@@ -258,6 +258,13 @@ import type {
   ProjectUpdate403,
   ProjectUpdate404,
   ProjectUpdateBody,
+  PushDevice,
+  PushDevicesRegister400,
+  PushDevicesRegister401,
+  PushDevicesRemove400,
+  PushDevicesRemove401,
+  PushDevicesRemove404,
+  RegisterPushDeviceRequest,
   TaskCreate201,
   TaskCreate400,
   TaskCreate401,
@@ -4810,6 +4817,125 @@ export const getTaskGetByKeyResponseMock404 = (
 ): TaskGetByKey404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRegisterResponseMock = (
+  overrideResponse: Partial<Extract<PushDevice, object>> = {},
+): PushDevice => ({
+  id: faker.string.uuid(),
+  platform: faker.helpers.arrayElement(Object.values(MobilePlatform)),
+  appVersion: faker.helpers.fromRegExp(
+    '^(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})$',
+  ),
+  registeredAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  lastSeenAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getPushDevicesRegisterResponseMock200 = (
+  overrideResponse: Partial<Extract<PushDevice, object>> = {},
+): PushDevice => ({
+  id: faker.string.uuid(),
+  platform: faker.helpers.arrayElement(Object.values(MobilePlatform)),
+  appVersion: faker.helpers.fromRegExp(
+    '^(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})$',
+  ),
+  registeredAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  lastSeenAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getPushDevicesRegisterResponseMock400 = (
+  overrideResponse: Partial<Extract<PushDevicesRegister400, object>> = {},
+): PushDevicesRegister400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRegisterResponseMock401 = (
+  overrideResponse: Partial<Extract<PushDevicesRegister401, object>> = {},
+): PushDevicesRegister401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRemoveResponseMock400 = (
+  overrideResponse: Partial<Extract<PushDevicesRemove400, object>> = {},
+): PushDevicesRemove400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRemoveResponseMock401 = (
+  overrideResponse: Partial<Extract<PushDevicesRemove401, object>> = {},
+): PushDevicesRemove401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRemoveResponseMock404 = (
+  overrideResponse: Partial<Extract<PushDevicesRemove404, object>> = {},
+): PushDevicesRemove404 => ({
+  statusCode: faker.helpers.arrayElement([404] as const),
+  code: faker.helpers.arrayElement(['push_device.not_found'] as const),
   params: faker.helpers.arrayElement([
     {
       ...{
@@ -12899,6 +13025,210 @@ export const getTaskGetByKeyMockHandler404 = (
   );
 };
 
+export const getPushDevicesRegisterMockHandler = (
+  overrideResponse?:
+    | PushDevice
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0],
+      ) => Promise<PushDevice> | PushDevice),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, RegisterPushDeviceRequest>(
+    '*/api/me/push-devices',
+    async (info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRegisterResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRegisterMockHandler200 = (
+  overrideResponse?:
+    | PushDevice
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0],
+      ) => Promise<PushDevice> | PushDevice),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, RegisterPushDeviceRequest>(
+    '*/api/me/push-devices',
+    async (info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRegisterResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRegisterMockHandler400 = (
+  overrideResponse?:
+    | PushDevicesRegister400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0],
+      ) => Promise<PushDevicesRegister400> | PushDevicesRegister400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, RegisterPushDeviceRequest>(
+    '*/api/me/push-devices',
+    async (info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRegisterResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRegisterMockHandler401 = (
+  overrideResponse?:
+    | PushDevicesRegister401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0],
+      ) => Promise<PushDevicesRegister401> | PushDevicesRegister401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, RegisterPushDeviceRequest>(
+    '*/api/me/push-devices',
+    async (info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRegisterResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRemoveMockHandler = (
+  overrideResponse?:
+    void | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ id: string }>(
+    '*/api/me/push-devices/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRemoveMockHandler204 = (
+  overrideResponse?:
+    void | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ id: string }>(
+    '*/api/me/push-devices/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRemoveMockHandler400 = (
+  overrideResponse?:
+    | PushDevicesRemove400
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<PushDevicesRemove400> | PushDevicesRemove400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ id: string }>(
+    '*/api/me/push-devices/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRemoveResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRemoveMockHandler401 = (
+  overrideResponse?:
+    | PushDevicesRemove401
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<PushDevicesRemove401> | PushDevicesRemove401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ id: string }>(
+    '*/api/me/push-devices/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRemoveResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRemoveMockHandler404 = (
+  overrideResponse?:
+    | PushDevicesRemove404
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<PushDevicesRemove404> | PushDevicesRemove404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ id: string }>(
+    '*/api/me/push-devices/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRemoveResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUsersUpdateMeMockHandler = (
   overrideResponse?:
     | UsersUpdateMe200
@@ -15123,6 +15453,8 @@ export const getApiMock = () => [
   getTaskListMockHandler(),
   getTaskUpdateMockHandler(),
   getTaskGetByKeyMockHandler(),
+  getPushDevicesRegisterMockHandler(),
+  getPushDevicesRemoveMockHandler(),
   getUsersUpdateMeMockHandler(),
   getWorkspaceListMockHandler(),
   getWorkspaceCreateMockHandler(),

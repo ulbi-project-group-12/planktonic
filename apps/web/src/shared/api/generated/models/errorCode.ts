@@ -80,6 +80,7 @@ export const ErrorCode = {
   authtwo_factor_setup_not_started: 'auth.two_factor_setup_not_started',
   authtoo_many_two_factor_attempts: 'auth.too_many_two_factor_attempts',
   usertime_zone_invalid: 'user.time_zone_invalid',
+  push_devicenot_found: 'push_device.not_found',
   workspacenot_found: 'workspace.not_found',
   workspaceslug_invalid: 'workspace.slug_invalid',
   workspaceslug_reserved: 'workspace.slug_reserved',

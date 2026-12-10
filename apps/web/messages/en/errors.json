@@ -101,6 +101,9 @@
       "two_factor_not_enabled": "Two-factor authentication is not enabled.",
       "two_factor_setup_not_started": "Start two-factor setup first."
     },
+    "push_device": {
+      "not_found": "This device is no longer registered for notifications."
+    },
     "user": {
       "time_zone_invalid": "Choose a time zone from the list."
     },
