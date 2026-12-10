@@ -342,6 +342,13 @@ would not carry. A link cannot be revoked, hence the short life. Raster images (
 come back `inline`; everything else, SVG included, as `attachment`, with the type the api checked.
 A file not attached to a live message is 404, even to its uploader.
 
+**Batch links (UL-265).** `POST /files/sign { ids }` (at most `FILE_SIGN_MAX_IDS` = 100) answers one
+entry per distinct id, in order: `signed` with `url`, and for a raster image `thumbUrl` and
+`previewUrl` (the worker's webp previews once it recorded the size, the original until then), or
+`unavailable`, which is the same for a missing, foreign, unattached or not READY file. The links
+live `FILE_SIGN_URL_TTL_SECONDS` (600 s). The same rule as a download, without N+1: one query for
+the files with their messages and one for the channels the caller may read.
+
 **Two addresses.** `S3_ENDPOINT` is what the api and the worker call: on a server
 `http://seaweedfs:8333` inside the `data` network. `S3_PUBLIC_ENDPOINT` is what the browser calls,
 and every link is signed for it: a SigV4 signature covers the `Host` header, so a link signed for

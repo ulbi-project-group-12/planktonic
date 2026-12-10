@@ -175,6 +175,8 @@ export {
   FILE_MAX_SIZE_BYTES,
   FILE_NAME_MAX_LENGTH,
   FILE_DOWNLOAD_URL_TTL_SECONDS,
+  FILE_SIGN_MAX_IDS,
+  FILE_SIGN_URL_TTL_SECONDS,
   FILE_UPLOAD_URL_TTL_SECONDS,
   FileDownloadResponse,
   FileIdParams,
@@ -184,6 +186,9 @@ export {
   FileStatus,
   INLINE_FILE_TYPES,
   isInlineFileType,
+  SignedFile,
+  SignFilesBody,
+  SignFilesResponse,
   UploadUrlResponse,
 } from './file.js';
 export {

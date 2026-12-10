@@ -206,6 +206,9 @@ import type {
   FilesDownload400,
   FilesDownload403,
   FilesDownload404,
+  FilesSign200,
+  FilesSign400,
+  FilesSignBody,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -3891,6 +3894,71 @@ export const getFilesDownloadResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getFilesSignResponseMock = (
+  overrideResponse: Partial<Extract<FilesSign200, object>> = {},
+): FilesSign200 => ({
+  files: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+    faker.helpers.arrayElement([
+      {
+        id: faker.string.uuid(),
+        status: faker.helpers.arrayElement(['signed'] as const),
+        url: faker.internet.url(),
+        thumbUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+        previewUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+      },
+      { id: faker.string.uuid(), status: faker.helpers.arrayElement(['unavailable'] as const) },
+    ]),
+  ),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getFilesSignResponseMock200 = (
+  overrideResponse: Partial<Extract<FilesSign200, object>> = {},
+): FilesSign200 => ({
+  files: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+    faker.helpers.arrayElement([
+      {
+        id: faker.string.uuid(),
+        status: faker.helpers.arrayElement(['signed'] as const),
+        url: faker.internet.url(),
+        thumbUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+        previewUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+      },
+      { id: faker.string.uuid(), status: faker.helpers.arrayElement(['unavailable'] as const) },
+    ]),
+  ),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getFilesSignResponseMock400 = (
+  overrideResponse: Partial<Extract<FilesSign400, object>> = {},
+): FilesSign400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
   ...overrideResponse,
 });
 
@@ -12515,6 +12583,78 @@ export const getFilesDownloadMockHandler404 = (
   );
 };
 
+export const getFilesSignMockHandler = (
+  overrideResponse?:
+    | FilesSign200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, FilesSignBody>>[0],
+      ) => Promise<FilesSign200> | FilesSign200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, FilesSignBody>(
+    '*/api/files/sign',
+    async (info: Parameters<HttpResponseResolver<PathParams, FilesSignBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getFilesSignResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getFilesSignMockHandler200 = (
+  overrideResponse?:
+    | FilesSign200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, FilesSignBody>>[0],
+      ) => Promise<FilesSign200> | FilesSign200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, FilesSignBody>(
+    '*/api/files/sign',
+    async (info: Parameters<HttpResponseResolver<PathParams, FilesSignBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getFilesSignResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getFilesSignMockHandler400 = (
+  overrideResponse?:
+    | FilesSign400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, FilesSignBody>>[0],
+      ) => Promise<FilesSign400> | FilesSign400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, FilesSignBody>(
+    '*/api/files/sign',
+    async (info: Parameters<HttpResponseResolver<PathParams, FilesSignBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getFilesSignResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
 export const getHealthLiveMockHandler = (
   overrideResponse?:
     | HealthLive200
@@ -16060,6 +16200,7 @@ export const getApiMock = () => [
   getFilesCreateUploadUrlMockHandler(),
   getFilesCompleteMockHandler(),
   getFilesDownloadMockHandler(),
+  getFilesSignMockHandler(),
   getHealthLiveMockHandler(),
   getHealthReadyMockHandler(),
   getMessagesCreateMockHandler(),

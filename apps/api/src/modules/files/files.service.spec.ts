@@ -9,13 +9,14 @@ import {
 import {
   FILE_DOWNLOAD_URL_TTL_SECONDS,
   FILE_MAX_SIZE_BYTES,
+  FILE_SIGN_URL_TTL_SECONDS,
   FILE_UPLOAD_URL_TTL_SECONDS,
 } from '@app/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { StorageService } from '../../core/storage/storage.service.js';
 import type { DownloadTargetRow, FileRow, FilesRepository } from './files.repository.js';
-import { FilesService, storageKeyOf } from './files.service.js';
+import { FilesService, previewKeyOf, storageKeyOf } from './files.service.js';
 
 const WS = '00000000-0000-7000-8000-000000000005';
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -55,10 +56,12 @@ const repository = {
   findById: vi.fn<FilesRepository['findById']>(),
   settle: vi.fn<FilesRepository['settle']>(),
   findDownloadTarget: vi.fn<FilesRepository['findDownloadTarget']>(),
+  findDownloadTargets: vi.fn<FilesRepository['findDownloadTargets']>(),
 };
 const access = {
   assertCanRead: vi.fn<AccessService['assertCanRead']>(),
   can: vi.fn<AccessService['can']>(),
+  listAllReadableChannelIds: vi.fn<AccessService['listAllReadableChannelIds']>(),
 };
 const storage = {
   presignPut: vi.fn<StorageService['presignPut']>(),
@@ -235,6 +238,7 @@ describe('FilesService.complete', () => {
 function attached(overrides: Partial<DownloadTargetRow> = {}): DownloadTargetRow {
   return {
     ...fileRow({ status: 'READY' }),
+    width: null,
     message: { channelId: CHANNEL, deletedAt: null },
     ...overrides,
   };
@@ -309,5 +313,125 @@ describe('FilesService.download (UL-264)', () => {
     );
     await expect(service.download(USER, FILE)).rejects.toBeInstanceOf(NotFoundException);
     expect(storage.presignGet).not.toHaveBeenCalled();
+  });
+});
+
+describe('FilesService.sign (UL-265)', () => {
+  const FOREIGN_CHANNEL = '00000000-0000-7000-8000-0000000000c2';
+  const id = (n: number) => `00000000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+  const keyOf = (fileId: string) => `ws/${WS}/ch/${CHANNEL}/${fileId}/random`;
+
+  beforeEach(() => {
+    access.listAllReadableChannelIds.mockResolvedValue([CHANNEL]);
+    storage.presignGet.mockImplementation(({ key }) =>
+      Promise.resolve(`https://files.example.test/${key}`),
+    );
+  });
+
+  it('signs only the files the caller may read, in the requested order', async () => {
+    repository.findDownloadTargets.mockResolvedValue([
+      attached({ id: id(1), storageKey: keyOf(id(1)) }),
+      attached({ id: id(2), message: { channelId: FOREIGN_CHANNEL, deletedAt: null } }),
+      attached({ id: id(3), status: 'PENDING' }),
+      attached({ id: id(4), message: null }),
+      attached({ id: id(5), message: { channelId: CHANNEL, deletedAt: new Date() } }),
+    ]);
+
+    const result = await service.sign(USER, [id(6), id(1), id(2), id(3), id(4), id(5), id(1)]);
+
+    expect(result.files).toEqual([
+      { id: id(6), status: 'unavailable' },
+      {
+        id: id(1),
+        status: 'signed',
+        url: `https://files.example.test/${keyOf(id(1))}`,
+        thumbUrl: null,
+        previewUrl: null,
+      },
+      { id: id(2), status: 'unavailable' },
+      { id: id(3), status: 'unavailable' },
+      { id: id(4), status: 'unavailable' },
+      { id: id(5), status: 'unavailable' },
+    ]);
+    expect(storage.presignGet).toHaveBeenCalledTimes(1);
+    expect(storage.presignGet).toHaveBeenCalledWith(
+      expect.objectContaining({ expiresIn: FILE_SIGN_URL_TTL_SECONDS, disposition: 'attachment' }),
+    );
+  });
+
+  it('asks the database the same number of times for 1 file and for 50', async () => {
+    const many = Array.from({ length: 50 }, (_, n) => id(n + 1));
+    for (const ids of [[id(1)], many]) {
+      repository.findDownloadTargets.mockClear();
+      access.listAllReadableChannelIds.mockClear();
+      repository.findDownloadTargets.mockResolvedValue(
+        ids.map((fileId) => attached({ id: fileId, storageKey: keyOf(fileId) })),
+      );
+
+      const result = await service.sign(USER, ids);
+
+      expect(result.files.every((file) => file.status === 'signed')).toBe(true);
+      expect(repository.findDownloadTargets).toHaveBeenCalledTimes(1);
+      expect(access.listAllReadableChannelIds).toHaveBeenCalledTimes(1);
+      expect(access.can).not.toHaveBeenCalled();
+      expect(repository.findDownloadTarget).not.toHaveBeenCalled();
+    }
+  });
+
+  it('skips the access look-up when nothing could be served', async () => {
+    repository.findDownloadTargets.mockResolvedValue([]);
+    const result = await service.sign(USER, [id(1)]);
+    expect(result.files).toEqual([{ id: id(1), status: 'unavailable' }]);
+    expect(access.listAllReadableChannelIds).not.toHaveBeenCalled();
+  });
+
+  it('gives an image its previews once the worker made them, the original until then', async () => {
+    repository.findDownloadTargets.mockResolvedValue([
+      attached({ id: id(1), storageKey: keyOf(id(1)), name: 'cat.png', mime: 'image/png' }),
+      attached({
+        id: id(2),
+        storageKey: keyOf(id(2)),
+        name: 'dog.jpg',
+        mime: 'image/jpeg',
+        width: 1600,
+      }),
+    ]);
+
+    const [first, second] = (await service.sign(USER, [id(1), id(2)])).files;
+
+    const original = `https://files.example.test/${keyOf(id(1))}`;
+    expect(first).toEqual({
+      id: id(1),
+      status: 'signed',
+      url: original,
+      thumbUrl: original,
+      previewUrl: original,
+    });
+    expect(second).toEqual({
+      id: id(2),
+      status: 'signed',
+      url: `https://files.example.test/${keyOf(id(2))}`,
+      thumbUrl: `https://files.example.test/${previewKeyOf(keyOf(id(2)), 'thumb_320')}`,
+      previewUrl: `https://files.example.test/${previewKeyOf(keyOf(id(2)), 'preview_1280')}`,
+    });
+    expect(storage.presignGet).toHaveBeenCalledWith(
+      expect.objectContaining({ contentType: 'image/webp', disposition: 'inline' }),
+    );
+  });
+
+  it('keeps an expiry of about ten minutes', async () => {
+    repository.findDownloadTargets.mockResolvedValue([]);
+    const before = Date.now();
+    const { expiresAt } = await service.sign(USER, [id(1)]);
+    expect(FILE_SIGN_URL_TTL_SECONDS).toBe(600);
+    expect(new Date(expiresAt).getTime()).toBeGreaterThanOrEqual(before + 600_000);
+  });
+});
+
+describe('previewKeyOf', () => {
+  it('puts a preview next to the original under the file prefix', () => {
+    expect(previewKeyOf(`ws/w/ch/c/${FILE}/random`, 'thumb_320')).toBe(
+      `ws/w/ch/c/${FILE}/thumb_320.webp`,
+    );
   });
 });

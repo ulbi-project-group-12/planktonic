@@ -122,3 +122,45 @@ export const FileDownloadResponse = z.object({
 });
 
 export type FileDownloadResponse = z.infer<typeof FileDownloadResponse>;
+
+/** Most file ids one `POST /files/sign` may ask for (UL-265): a feed page's worth of images. */
+export const FILE_SIGN_MAX_IDS = 100;
+
+/** Lifetime of a link from `POST /files/sign`, in seconds: about ten minutes of scrolling. */
+export const FILE_SIGN_URL_TTL_SECONDS = 600;
+
+/** Body of `POST /files/sign`: the files whose links the feed needs, at most `FILE_SIGN_MAX_IDS`. */
+export const SignFilesBody = z.object({
+  ids: z.array(z.uuid()).min(1).max(FILE_SIGN_MAX_IDS),
+});
+
+export type SignFilesBody = z.infer<typeof SignFilesBody>;
+
+/**
+ * One file of a `POST /files/sign` answer. `signed`: `url` is the file itself (inline for a raster
+ * image, an attachment otherwise, as in UL-264); for an image `thumbUrl` (320 px) and `previewUrl`
+ * (1280 px) are its previews once the worker made them (UL-266), the original until then; null for
+ * other files. `unavailable`: no such file, not attached to a live message, not READY, or the
+ * caller may not read its channel. One answer for all of these, so it never tells whether a
+ * foreign file exists.
+ */
+export const SignedFile = z.discriminatedUnion('status', [
+  z.object({
+    id: z.uuid(),
+    status: z.literal('signed'),
+    url: z.url(),
+    thumbUrl: z.url().nullable(),
+    previewUrl: z.url().nullable(),
+  }),
+  z.object({ id: z.uuid(), status: z.literal('unavailable') }),
+]);
+
+export type SignedFile = z.infer<typeof SignedFile>;
+
+/** Answer of `POST /files/sign`: one entry per distinct requested id, in the requested order. */
+export const SignFilesResponse = z.object({
+  files: z.array(SignedFile),
+  expiresAt: z.iso.datetime(),
+});
+
+export type SignFilesResponse = z.infer<typeof SignFilesResponse>;
