@@ -4,7 +4,8 @@
 // The key properties: the server makes the object key; a body of another length than declared
 // never lands (the signed Content-Length); `complete` judges the object by its real size in S3,
 // over 25 MiB or another size is REJECTED; outsiders get 404 and a reader without the right to
-// write gets 403; nobody but the uploader can complete.
+// write gets 403; nobody but the uploader can complete. An image stays PENDING after complete with
+// one `file.uploaded` outbox event (UL-266); its worker side is in file-preview.int-spec.ts.
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -172,6 +173,106 @@ describe('POST /files/upload-url → PUT → POST /files/:id/complete', () => {
     expect(await done.json()).toMatchObject({ code: 'file.too_large' });
     const row = await stand.prisma.file.findUniqueOrThrow({ where: { id: issued.file.id } });
     expect(row.status).toBe('REJECTED');
+  });
+});
+
+describe('content type (UL-262)', () => {
+  it('refuses a type outside the allowed list on upload-url', async () => {
+    await ready();
+    const channelId = await createChannel(stand.prisma);
+    const response = await post('/files/upload-url', {
+      channelId,
+      name: 'logo.svg',
+      size: 100,
+      mime: 'image/svg+xml',
+    });
+    expect(response.status).toBe(415);
+    expect(await response.json()).toMatchObject({ code: 'file.type_not_allowed' });
+    expect(await stand.prisma.file.count()).toBe(0);
+  });
+
+  it('rejects an executable uploaded as cat.png on complete', async () => {
+    await ready();
+    const channelId = await createChannel(stand.prisma);
+    const exe = Buffer.alloc(256);
+    exe.write('MZ', 0, 'latin1');
+    exe.writeUInt32LE(0x80, 0x3c);
+    exe.write('PE\0\0', 0x80, 'latin1');
+    const created = await post('/files/upload-url', {
+      channelId,
+      name: 'cat.png',
+      size: exe.byteLength,
+      mime: 'image/png',
+    });
+    const issued = UploadUrlResponse.parse(await created.json());
+    const put = await fetch(issued.uploadUrl, {
+      method: 'PUT',
+      headers: issued.uploadHeaders,
+      body: exe,
+    });
+    expect(put.status).toBe(200);
+
+    const done = await complete(issued.file.id);
+    expect(done.status).toBe(415);
+    expect(await done.json()).toMatchObject({ code: 'file.type_mismatch' });
+    const row = await stand.prisma.file.findUniqueOrThrow({ where: { id: issued.file.id } });
+    expect(row.status).toBe('REJECTED');
+  });
+
+  it('records the type the server detected', async () => {
+    await ready();
+    const channelId = await createChannel(stand.prisma);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
+    const created = await post('/files/upload-url', {
+      channelId,
+      name: 'photo.jpg',
+      size: jpeg.byteLength,
+      mime: 'image/jpg',
+    });
+    const issued = UploadUrlResponse.parse(await created.json());
+    expect(issued.uploadHeaders).toEqual({ 'Content-Type': 'image/jpeg' });
+    await (
+      await fetch(issued.uploadUrl, { method: 'PUT', headers: issued.uploadHeaders, body: jpeg })
+    ).body?.cancel();
+
+    const done = await complete(issued.file.id);
+    expect(done.status).toBe(200);
+    // An image waits for the worker's previews (UL-266), with its detected type recorded.
+    expect(await done.json()).toMatchObject({ status: 'PENDING', mime: 'image/jpeg' });
+  });
+
+  it('leaves an image PENDING with exactly one file.uploaded event, however often completed', async () => {
+    await ready();
+    const channelId = await createChannel(stand.prisma);
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const created = await post('/files/upload-url', {
+      channelId,
+      name: 'dot.png',
+      size: png.byteLength,
+      mime: 'image/png',
+    });
+    const issued = UploadUrlResponse.parse(await created.json());
+    await (
+      await fetch(issued.uploadUrl, { method: 'PUT', headers: issued.uploadHeaders, body: png })
+    ).body?.cancel();
+
+    const results = await Promise.all([complete(issued.file.id), complete(issued.file.id)]);
+    for (const done of results) {
+      expect(done.status).toBe(200);
+      expect(await done.json()).toMatchObject({ status: 'PENDING' });
+    }
+    expect((await complete(issued.file.id)).status).toBe(200);
+
+    const row = await stand.prisma.file.findUniqueOrThrow({ where: { id: issued.file.id } });
+    expect(row).toMatchObject({ status: 'PENDING', mime: 'image/png' });
+    expect(row.completedAt).not.toBeNull();
+    const events = await stand.prisma.outbox.findMany({ where: { type: 'file.uploaded' } });
+    expect(
+      events.filter((e) => (e.payload as { fileId?: string }).fileId === issued.file.id),
+    ).toHaveLength(1);
   });
 });
 

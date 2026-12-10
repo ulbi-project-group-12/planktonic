@@ -3,7 +3,8 @@
 enum FileStatus {
   /// `upload-url` created the row and signed the PUT; nothing is known about the object yet.
   PENDING
-  /// `complete` found the object with the declared size, within the limit.
+  /// `complete` found the object with the declared size, within the limit. An image becomes READY
+  /// only once the worker has written its previews (UL-266).
   READY
   /// `complete` found an object of another size, or over the limit: never shown or attached.
   REJECTED
@@ -27,8 +28,8 @@ model File {
   /// The browser's claim until UL-262 checks the bytes.
   mime        String
   status      FileStatus @default(PENDING)
-  /// Pixel size of an image, read by the preview worker (UL-266); null until then and for
-  /// anything that is not an image. Sent with the attachment so the feed can reserve the space.
+  /// Images only (UL-266): pixel size as displayed, after the EXIF orientation, set by the worker
+  /// with the previews. Null for other files and until the image is READY.
   width       Int?
   height      Int?
   createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)

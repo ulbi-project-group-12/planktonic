@@ -3,9 +3,16 @@ import { SentryModule } from '@sentry/nestjs/setup';
 import { appConfigModule } from './core/config/config.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
+import { outboxQueues } from './core/outbox/outbox-events.js';
+import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
+import { OutboxRelayService } from './core/outbox/outbox-relay.service.js';
+import { OutboxModule } from './core/outbox/outbox.module.js';
+import { PrismaModule } from './core/prisma/prisma.module.js';
 import { QUEUES } from './core/queue/queue-names.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { StorageModule } from './core/storage/storage.module.js';
+import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
+import { FilesRepository } from './modules/files/files.repository.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 
 /**
@@ -24,10 +31,22 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
     appConfigModule(),
     InstanceModule,
     LoggingModule,
+    PrismaModule,
+    OutboxModule,
     QueueModule.forRoot('worker'),
     StorageModule,
-    QueueModule.forFeature(QUEUES.debugPing),
+    // Every queue the outbox relay writes to (UL-256), plus the ones processed here.
+    QueueModule.forFeature(
+      ...new Set([QUEUES.debugPing, QUEUES.outboxRelay, QUEUES.filesProcess, ...outboxQueues()]),
+    ),
   ],
-  providers: [QueueDebugProcessor],
+  providers: [
+    QueueDebugProcessor,
+    OutboxRelayService,
+    OutboxRelayProcessor,
+    // Image previews (UL-266).
+    FilesRepository,
+    FilePreviewProcessor,
+  ],
 })
 export class WorkerModule {}
