@@ -1,6 +1,9 @@
 package app.mobile.ui.auth
 
+import android.content.ActivityNotFoundException
+import android.net.Uri
 import androidx.annotation.StringRes
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentType
@@ -38,6 +43,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mobile.R
@@ -72,10 +78,31 @@ private fun SignedOutFlow(viewModel: AuthViewModel) {
         viewModel.clearResult()
         registering = value
     }
+    GitHubBrowser(viewModel)
     if (registering) {
         RegisterScreen(form, onRegister = viewModel::register, onSignIn = { switch(false) })
     } else {
-        SignInScreen(form, onSignIn = viewModel::signIn, onRegister = { switch(true) })
+        SignInScreen(form, onSignIn = viewModel::signIn, onRegister = { switch(true) }, onGitHub = viewModel::signInWithGitHub)
+    }
+}
+
+/** Opens GitHub's page in a Custom Tab and tells the view model when the user is back (UL-514). */
+@Composable
+private fun GitHubBrowser(viewModel: AuthViewModel) {
+    val context = LocalContext.current
+    val url by viewModel.openInBrowser.collectAsStateWithLifecycle()
+    LaunchedEffect(url) {
+        val address = url ?: return@LaunchedEffect
+        try {
+            CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, Uri.parse(address))
+            viewModel.onBrowserOpened()
+        } catch (_: ActivityNotFoundException) {
+            viewModel.onBrowserMissing()
+        }
+    }
+    LifecycleResumeEffect(Unit) {
+        viewModel.onResumed()
+        onPauseOrDispose {}
     }
 }
 
@@ -94,7 +121,7 @@ private fun FormColumn(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister: () -> Unit) {
+fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister: () -> Unit, onGitHub: () -> Unit = {}) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     FormColumn {
@@ -107,6 +134,9 @@ fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister
             enabled = !form.busy && email.isNotBlank() && password.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.sign_in_action)) }
+        OutlinedButton(onClick = onGitHub, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.sign_in_github))
+        }
         TextButton(onClick = onRegister, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.sign_in_to_register))
         }
@@ -276,6 +306,22 @@ private fun ResultText(result: AuthResult?) {
         AuthResult.LinkExpired -> stringResource(R.string.error_link_expired)
         AuthResult.Offline -> stringResource(R.string.error_offline)
         AuthResult.Unavailable -> stringResource(R.string.error_unavailable)
+        AuthResult.GitHubCancelled -> stringResource(R.string.error_github_cancelled)
+        AuthResult.GitHubExpired -> stringResource(R.string.error_github_expired)
+        AuthResult.GitHubUnavailable -> stringResource(R.string.error_github_unavailable)
+        AuthResult.NoBrowser -> stringResource(R.string.error_no_browser)
+        AuthResult.AccountDeactivated -> stringResource(R.string.error_account_deactivated)
+        is AuthResult.GitHubRefused -> stringResource(
+            when (result.code) {
+                "auth.github_no_verified_email" -> R.string.error_github_no_verified_email
+                "auth.github_no_deliverable_email" -> R.string.error_github_no_deliverable_email
+                "auth.github_email_unverified" -> R.string.error_github_email_unverified
+                "auth.github_unlinked" -> R.string.error_github_unlinked
+                "auth.github_account_taken" -> R.string.error_github_account_taken
+                "auth.github_email_ambiguous" -> R.string.error_github_email_ambiguous
+                else -> R.string.error_github_unavailable
+            },
+        )
     }
     Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
 }

@@ -54,4 +54,16 @@
     <string name="error_link_expired">This link is invalid or has expired. Send a new letter.</string>
     <string name="error_offline">No connection to the server. Check the network and try again.</string>
     <string name="error_unavailable">The server cannot do this right now. Try again later.</string>
+    <string name="sign_in_github">Continue with GitHub</string>
+    <string name="error_github_cancelled">GitHub sign-in was cancelled.</string>
+    <string name="error_github_expired">The GitHub sign-in was interrupted or took too long. Try again.</string>
+    <string name="error_github_unavailable">Sign-in with GitHub is not available right now. Try again later or use your email.</string>
+    <string name="error_no_browser">There is no browser to open GitHub with. Turn one on and try again.</string>
+    <string name="error_account_deactivated">This account is deactivated.</string>
+    <string name="error_github_no_verified_email">Your GitHub account has no verified primary email address.</string>
+    <string name="error_github_no_deliverable_email">GitHub did not provide a verified email address that can receive mail.</string>
+    <string name="error_github_email_unverified">This email is not confirmed here yet. Confirm it with the link from the letter first, then link GitHub.</string>
+    <string name="error_github_unlinked">This GitHub account was unlinked. Sign in another way and link it again in the settings on the web.</string>
+    <string name="error_github_account_taken">This GitHub account is already linked to another user.</string>
+    <string name="error_github_email_ambiguous">This GitHub account’s email addresses match more than one account here. Sign in another way and link GitHub in the settings on the web.</string>
 </resources>

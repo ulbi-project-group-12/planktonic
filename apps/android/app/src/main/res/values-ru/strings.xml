@@ -52,4 +52,16 @@
     <string name="error_link_expired">Ссылка недействительна или устарела. Отправьте новое письмо.</string>
     <string name="error_offline">Нет связи с сервером. Проверьте сеть и попробуйте ещё раз.</string>
     <string name="error_unavailable">Сервер сейчас не может это сделать. Попробуйте позже.</string>
+    <string name="sign_in_github">Войти через GitHub</string>
+    <string name="error_github_cancelled">Вход через GitHub отменён.</string>
+    <string name="error_github_expired">Вход через GitHub прервался или занял слишком много времени. Попробуйте ещё раз.</string>
+    <string name="error_github_unavailable">Вход через GitHub сейчас недоступен. Попробуйте позже или войдите по почте.</string>
+    <string name="error_no_browser">Нет браузера, чтобы открыть GitHub. Включите браузер и попробуйте ещё раз.</string>
+    <string name="error_account_deactivated">Этот аккаунт отключён.</string>
+    <string name="error_github_no_verified_email">У аккаунта GitHub нет подтверждённого основного адреса.</string>
+    <string name="error_github_no_deliverable_email">GitHub не предоставил подтверждённый адрес, на который можно получать письма.</string>
+    <string name="error_github_email_unverified">Этот адрес ещё не подтверждён здесь. Сначала подтвердите его ссылкой из письма, затем привяжите GitHub.</string>
+    <string name="error_github_unlinked">Этот аккаунт GitHub был отвязан. Войдите другим способом и привяжите его заново в настройках в веб-версии.</string>
+    <string name="error_github_account_taken">Этот аккаунт GitHub уже привязан к другому пользователю.</string>
+    <string name="error_github_email_ambiguous">Адреса этого аккаунта GitHub совпадают с несколькими аккаунтами здесь. Войдите другим способом и привяжите GitHub в настройках в веб-версии.</string>
 </resources>

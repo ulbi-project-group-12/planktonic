@@ -60,6 +60,23 @@ sealed interface AuthResult {
     data object Offline : AuthResult
 
     data object Unavailable : AuthResult
+
+    /** The user closed GitHub's page or declined the authorization (UL-514). */
+    data object GitHubCancelled : AuthResult
+
+    /** The flow's state is unknown, spent or expired, or the redirect is not this flow's: start again. */
+    data object GitHubExpired : AuthResult
+
+    /** GitHub sign-in is not set up on this server, or GitHub failed. */
+    data object GitHubUnavailable : AuthResult
+
+    /** GitHub proved the account, but it cannot sign in here; [code] says why (`auth.github_unlinked`, …). */
+    data class GitHubRefused(val code: String) : AuthResult
+
+    data object AccountDeactivated : AuthResult
+
+    /** No browser on the device can open GitHub's page. */
+    data object NoBrowser : AuthResult
 }
 
 /**
@@ -191,7 +208,7 @@ class AuthRepository @Inject constructor(
             return query.substringBefore('#').split('&')
                 .firstOrNull { it.startsWith("token=") }
                 ?.removePrefix("token=")
-                ?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) }
+                ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
                 ?: text
         }
     }

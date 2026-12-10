@@ -4,12 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mobile.auth.AuthRepository
 import app.mobile.auth.AuthResult
+import app.mobile.auth.GitHubRedirects
+import app.mobile.auth.GitHubSignIn
+import app.mobile.auth.GitHubStart
 import app.mobile.auth.Session
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -21,7 +25,11 @@ data class FormState(val busy: Boolean = false, val result: AuthResult? = null)
 enum class Notice { EMAIL_CONFIRMED, CONFIRMATION_SENT }
 
 @HiltViewModel
-class AuthViewModel @Inject constructor(private val repository: AuthRepository) : ViewModel() {
+class AuthViewModel @Inject constructor(
+    private val repository: AuthRepository,
+    private val github: GitHubSignIn,
+    private val redirects: GitHubRedirects,
+) : ViewModel() {
     /** null until the stored session has been read: a blank frame, never a flash of the sign-in form. */
     val session: StateFlow<Session?> =
         repository.session.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -32,9 +40,72 @@ class AuthViewModel @Inject constructor(private val repository: AuthRepository) 
     private val noticeState = MutableStateFlow<Notice?>(null)
     val notice: StateFlow<Notice?> = noticeState.asStateFlow()
 
+    private val browserState = MutableStateFlow<String?>(null)
+
+    /** GitHub's authorization address for the screen to open in a Custom Tab, once (UL-514). */
+    val openInBrowser: StateFlow<String?> = browserState.asStateFlow()
+
+    /** The Custom Tab is open and no redirect has come back yet. */
+    private var inBrowser = false
+    private var completing = false
+
     init {
         // Keep the stored profile current (email confirmed on the web, a new name); offline it stays.
         viewModelScope.launch { repository.refreshProfile() }
+        // A flow stored before the app was stopped, with no redirect for it: the user left it.
+        if (redirects.pending.value == null) github.forgetStale()
+        // GitHub's redirect, also when it restarted the process.
+        viewModelScope.launch { redirects.pending.filterNotNull().collect { completeGitHub() } }
+    }
+
+    fun signInWithGitHub() {
+        if (formState.value.busy) return
+        formState.value = FormState(busy = true)
+        noticeState.value = null
+        viewModelScope.launch {
+            when (val start = github.start()) {
+                is GitHubStart.Open -> browserState.value = start.authorizeUrl
+                is GitHubStart.Failed -> formState.value = FormState(result = start.result)
+            }
+        }
+    }
+
+    /** The screen opened the address: the form stays busy until the redirect or the user's return. */
+    fun onBrowserOpened() {
+        browserState.value = null
+        inBrowser = true
+    }
+
+    fun onBrowserMissing() {
+        browserState.value = null
+        github.cancel()
+        formState.value = FormState(result = AuthResult.NoBrowser)
+    }
+
+    /**
+     * The app is in front again. Back from the Custom Tab with no redirect (closed, or the back
+     * button) means the user cancelled.
+     */
+    fun onResumed() {
+        if (!inBrowser || completing || redirects.pending.value != null) return
+        inBrowser = false
+        github.cancel()
+        formState.value = FormState(result = AuthResult.GitHubCancelled)
+    }
+
+    private suspend fun completeGitHub() {
+        val uri = redirects.take() ?: return
+        // A link to the scheme from elsewhere: not this flow, nothing to show.
+        if (!github.isRedirectOfPendingFlow(uri)) return
+        inBrowser = false
+        completing = true
+        formState.value = FormState(busy = true)
+        val result = try {
+            github.complete(uri)
+        } finally {
+            completing = false
+        }
+        formState.value = FormState(result = result.takeUnless { it == AuthResult.Success })
     }
 
     fun signIn(email: String, password: String) = submit { repository.signIn(email, password) }

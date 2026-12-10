@@ -69,6 +69,15 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
   treats as reuse and answers by ending the session. The refresh call has its own client without
   the authenticator. Sign-out revokes the session (`POST /api/auth/logout`), then clears it locally,
   even offline.
+- **GitHub sign-in** (UL-514): PKCE S256 over the api's native routes (UL-495). The app makes the
+  verifier, `POST /api/auth/github/native/start` returns GitHub's address and the `state`, the page
+  opens in a Custom Tab, and GitHub returns to `<scheme>:/oauth/github`
+  (`auth/GitHubRedirectActivity.kt`). Only a redirect with the started `state` goes on to
+  `native/complete`; the code is exchanged by the api, which holds the client secret. The verifier
+  waits encrypted, so the flow survives the system stopping the app. Coming back without a redirect
+  counts as cancelled. The scheme is `app.<slug>` with `.staging` / `.dev` like the application id;
+  each server's `GITHUB_OAUTH_NATIVE_REDIRECT_URI` must be `<scheme>:/oauth/github`. The two routes
+  are a hand-written Retrofit interface until `pnpm gen:mobile` regenerates the client.
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the

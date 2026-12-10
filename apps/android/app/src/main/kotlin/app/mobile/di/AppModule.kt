@@ -10,12 +10,17 @@ import app.mobile.api.apis.MeApi
 import app.mobile.api.apis.MobileConfigApi
 import app.mobile.api.apis.RefreshApi
 import app.mobile.api.apis.RegisterApi
+import app.mobile.api.infrastructure.Serializer
 import app.mobile.auth.BearerTokenInterceptor
+import app.mobile.auth.EncryptedPendingGitHubStore
 import app.mobile.auth.EncryptedTokenStore
+import app.mobile.auth.GitHubNativeApi
+import app.mobile.auth.KeystoreCipher
+import app.mobile.auth.PendingGitHubStore
+import app.mobile.auth.PreferencesSecretFile
 import app.mobile.auth.RefreshAuthenticator
 import app.mobile.auth.TokenRefresher
 import app.mobile.auth.TokenStore
-import app.mobile.api.infrastructure.Serializer
 import app.mobile.config.AppConfiguration
 import app.mobile.config.AppEnvironment
 import app.mobile.data.Clock
@@ -34,6 +39,8 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Qualifier
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -41,8 +48,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
-import javax.inject.Qualifier
-import javax.inject.Singleton
 
 /** A scope that lives as long as the process, for writes that must outlive a screen. */
 @Qualifier
@@ -53,6 +58,11 @@ annotation class ApplicationScope
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class RefreshClient
+
+/** The custom scheme GitHub's sign-in returns to in this build (UL-514, app/build.gradle.kts). */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class OAuthRedirectScheme
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -162,6 +172,18 @@ object AppModule {
 
     @Provides
     fun logoutApi(retrofit: Retrofit): LogoutApi = retrofit.create(LogoutApi::class.java)
+
+    @Provides
+    fun gitHubNativeApi(retrofit: Retrofit): GitHubNativeApi = retrofit.create(GitHubNativeApi::class.java)
+
+    @Provides
+    @OAuthRedirectScheme
+    fun oauthRedirectScheme(): String = BuildConfig.OAUTH_REDIRECT_SCHEME
+
+    @Provides
+    @Singleton
+    fun pendingGitHubStore(@ApplicationContext context: Context): PendingGitHubStore =
+        EncryptedPendingGitHubStore(KeystoreCipher(), PreferencesSecretFile(context, "github_flow"))
 }
 
 @Module

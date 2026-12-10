@@ -40,6 +40,18 @@ val productDisplayName = productConst("PRODUCT_DISPLAY_NAME")
 val productIdSegment = productConst("PRODUCT_SLUG").replace('-', '_')
     .let { if (it.first().isLetter()) it else "a$it" }
 
+// The custom scheme GitHub returns to after sign-in (UL-514), one per environment like the
+// application id: "app.<slug>" in release, ".staging" and ".dev" after it. A URI scheme allows
+// letters, digits, "+", "-" and "." (RFC 3986), so the slug keeps its hyphens. The server's
+// GITHUB_OAUTH_NATIVE_REDIRECT_URI for that environment must be "<scheme>:/oauth/github".
+val oauthSchemeBase = "app." + productConst("PRODUCT_SLUG").lowercase()
+
+fun com.android.build.api.dsl.ApplicationBuildType.oauthScheme(suffix: String) {
+    val scheme = oauthSchemeBase + suffix
+    manifestPlaceholders["oauthScheme"] = scheme
+    buildConfigField("String", "OAUTH_REDIRECT_SCHEME", quoted(scheme))
+}
+
 // The three environments (UL-510) are the three build types, as on iOS (Debug, Staging, Release):
 //
 // - debug   → dev: the api from `pnpm dev` on this machine. The emulator reaches the host at 10.0.2.2,
@@ -84,6 +96,7 @@ android {
         debug {
             applicationIdSuffix = ".dev"
             buildConfigField("String", "APP_ENVIRONMENT", quoted("dev"))
+            oauthScheme(".dev")
         }
         create("staging") {
             initWith(getByName("release"))
@@ -92,9 +105,11 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
             buildConfigField("String", "APP_ENVIRONMENT", quoted("staging"))
+            oauthScheme(".staging")
         }
         release {
             buildConfigField("String", "APP_ENVIRONMENT", quoted("prod"))
+            oauthScheme("")
         }
     }
 
@@ -163,6 +178,7 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 
