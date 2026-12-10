@@ -8,13 +8,16 @@ import {
   setRefreshHandler,
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
+import { LEGACY_INVITE_LINKS_UNTIL, readPendingInvite } from '@/shared/config';
 import { renderWithApi } from '@/shared/lib/testing';
 import { InviteLayout } from './invite-layout';
 
+const TOKEN = 'invite-token-0123456789abcdefghij';
 const replace = vi.fn();
+let pathname = '/invite';
 
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/invite/tok42',
+  usePathname: () => pathname,
   useRouter: () => ({ replace }),
 }));
 
@@ -26,32 +29,47 @@ function renderLayout() {
   );
 }
 
+function openAddress(address: string) {
+  window.history.replaceState(null, '', address);
+  pathname = new URL(address, window.location.origin).pathname;
+}
+
+function rejectRefresh() {
+  server.use(
+    http.post('/api/auth/refresh', () =>
+      HttpResponse.json({ statusCode: 401, message: 'Unauthorized' }, { status: 401 }),
+    ),
+  );
+}
+
 describe('InviteLayout', () => {
   beforeEach(() => {
     replace.mockClear();
+    localStorage.clear();
     ensureSessionHandlers();
     sessionStore.setState({ accessToken: undefined, signedOut: false, restoreStatus: 'idle' });
-    window.history.replaceState(null, '', '/invite/tok42');
+    openAddress(`/invite#${TOKEN}`);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     sessionStore.setState({ accessToken: undefined, signedOut: false, restoreStatus: 'idle' });
     setAccessTokenProvider(undefined);
     setRefreshHandler(undefined);
   });
 
-  it('sends a guest to the login screen with the invite link to come back to', async () => {
-    server.use(
-      http.post('/api/auth/refresh', () =>
-        HttpResponse.json({ statusCode: 401, message: 'Unauthorized' }, { status: 401 }),
-      ),
-    );
+  it('sends a guest to the login screen with a `next` that holds no token (UL-477)', async () => {
+    rejectRefresh();
     renderLayout();
 
     await waitFor(() => {
-      expect(replace).toHaveBeenCalledExactlyOnceWith('/login?next=%2Finvite%2Ftok42');
+      expect(replace).toHaveBeenCalledExactlyOnceWith('/login?next=%2Finvite');
     });
     expect(screen.queryByText('invite screen')).not.toBeInTheDocument();
+    // The token left the address bar and waits in storage for the return.
+    expect(window.location.hash).toBe('');
+    expect(window.location.pathname).toBe('/invite');
+    expect(readPendingInvite()).toBe(TOKEN);
   });
 
   it('restores the session of a fresh tab and shows the invite', async () => {
@@ -59,6 +77,32 @@ describe('InviteLayout', () => {
 
     expect(await screen.findByText('invite screen')).toBeInTheDocument();
     expect(sessionStore.getState().accessToken).toBe('msw-refreshed-token');
+    expect(replace).not.toHaveBeenCalled();
+    expect(readPendingInvite()).toBe(TOKEN);
+  });
+
+  it('keeps an old-format link working: stores its token and moves to /invite', async () => {
+    rejectRefresh();
+    openAddress(`/invite/${TOKEN}`);
+    renderLayout();
+
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledExactlyOnceWith('/invite');
+    });
+    expect(readPendingInvite()).toBe(TOKEN);
+    // The gate never ran on the old address, so no login `next` carried the token.
+    expect(replace).not.toHaveBeenCalledWith(expect.stringContaining('/login'));
+    expect(screen.queryByText('invite screen')).not.toBeInTheDocument();
+  });
+
+  it('stops accepting old-format links after their sunset date', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(LEGACY_INVITE_LINKS_UNTIL);
+    openAddress(`/invite/${TOKEN}`);
+    renderLayout();
+
+    // The route's own 404 renders; nothing is kept and nobody is redirected.
+    expect(screen.getByText('invite screen')).toBeInTheDocument();
+    expect(readPendingInvite(LEGACY_INVITE_LINKS_UNTIL)).toBeUndefined();
     expect(replace).not.toHaveBeenCalled();
   });
 });

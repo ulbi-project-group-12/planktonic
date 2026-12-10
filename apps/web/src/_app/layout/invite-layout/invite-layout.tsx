@@ -1,4 +1,9 @@
-import type { ReactNode } from 'react';
+'use client';
+
+import { usePathname, useRouter } from 'next/navigation';
+import { type ReactNode, useEffect, useLayoutEffect } from 'react';
+import { captureInviteToken, legacyInviteLinksAccepted, routes } from '@/shared/config';
+import { Spinner } from '@/shared/ui';
 import { SessionGate } from '../app-layout';
 
 /**
@@ -6,7 +11,35 @@ import { SessionGate } from '../app-layout';
  * memory. Only a signed-in user may accept an invite (ADR-0002 §2), so the page sits behind the
  * same gate as the app: it restores the session silently, and a guest goes to the login screen
  * and comes back to the link afterwards. No shell: the visitor is not a member yet.
+ *
+ * The token must never reach a server in a path or query (UL-477): the link carries it in the
+ * fragment, and this layout moves it into local storage before the gate can copy the current
+ * address into the login screen's `next`. A layout effect runs before every passive effect of the
+ * gate below it, so the gate only ever sees the bare `/invite`. The old `/invite/<token>` format
+ * is stored the same way and replaced by `/invite` before the gate renders at all.
  */
 export function InviteLayout({ children }: Readonly<{ children: ReactNode }>) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const legacy = pathname !== routes.invite();
+  const legacyAccepted = legacy && legacyInviteLinksAccepted();
+
+  useLayoutEffect(() => {
+    captureInviteToken(window.location, window.history);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (legacyAccepted) router.replace(routes.invite());
+  }, [legacyAccepted, router]);
+
+  // A retired old-format link: the page answers 404 without the gate's detour through login.
+  if (legacy && !legacyAccepted) return children;
+  if (legacy) {
+    return (
+      <main className="flex min-h-svh items-center justify-center">
+        <Spinner size="l" />
+      </main>
+    );
+  }
   return <SessionGate>{children}</SessionGate>;
 }

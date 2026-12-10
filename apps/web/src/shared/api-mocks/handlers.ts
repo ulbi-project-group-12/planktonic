@@ -188,6 +188,14 @@ function unavailableMockInvite(invite: MockInvite | undefined) {
   );
 }
 
+/** The token from the body of the invite preview or accept call; '' when there is none. */
+async function mockInviteToken(request: Request): Promise<string> {
+  const body: unknown = await request.json().catch(() => null);
+  const token =
+    typeof body === 'object' && body !== null ? (body as { token?: unknown }).token : '';
+  return typeof token === 'string' ? token : '';
+}
+
 function mockInviteIsActive(invite: MockInvite): boolean {
   return !invite.used && !invite.revoked && Date.parse(invite.expiresAt) > Date.now();
 }
@@ -374,8 +382,9 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
       saveMap(INVITES_KEY, invites);
       return new HttpResponse(null, { status: 204 });
     }),
-    http.get('*/api/invites/:token', ({ params }) => {
-      const invite = invites.get(String(params.token));
+    // UL-477: the token travels in the body, as with the real api.
+    http.post('*/api/invites/preview', async ({ request }) => {
+      const invite = invites.get(await mockInviteToken(request));
       if (!invite || !mockInviteIsActive(invite)) return unavailableMockInvite(invite);
       return HttpResponse.json({
         workspaceName: workspaces.get(invite.workspaceSlug)?.name ?? invite.workspaceSlug,
@@ -383,8 +392,8 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
         role: invite.role,
       });
     }),
-    http.post('*/api/invites/:token/accept', ({ params }) => {
-      const invite = invites.get(String(params.token));
+    http.post('*/api/invites/accept', async ({ request }) => {
+      const invite = invites.get(await mockInviteToken(request));
       if (!invite || !mockInviteIsActive(invite)) return unavailableMockInvite(invite);
       invite.used = true;
       saveMap(INVITES_KEY, invites);

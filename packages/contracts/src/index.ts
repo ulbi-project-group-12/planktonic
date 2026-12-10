@@ -147,8 +147,8 @@ export {
   InviteNotFoundResponseSchema,
   type InviteRole,
   InviteRoleSchema,
-  type InviteTokenParams,
-  InviteTokenParamsSchema,
+  type InviteTokenRequest,
+  InviteTokenRequestSchema,
   type ListInvitesResponse,
   ListInvitesResponseSchema,
 } from './invite.js';

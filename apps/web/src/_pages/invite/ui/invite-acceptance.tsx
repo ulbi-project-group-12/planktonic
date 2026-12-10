@@ -2,8 +2,9 @@
 
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useEffect } from 'react';
 import { isApiError, useApiErrorText } from '@/shared/api';
-import { routes } from '@/shared/config';
+import { clearPendingInvite, routes } from '@/shared/config';
 import { Alert, Button, Link, Skeleton, Spinner, Typography } from '@/shared/ui';
 import { useAcceptInvite, useInvite } from '../api/invite';
 
@@ -21,6 +22,10 @@ function unavailableInviteTitle(
   if (error.status === 410) return errorText(error, 'resource.gone');
 }
 
+function isDeadInvite(error: unknown): boolean {
+  return isApiError(error) && (error.status === 404 || error.status === 410);
+}
+
 export function InviteAcceptance({ token }: InviteAcceptanceProps) {
   const t = useTranslations('invite');
   const tCommon = useTranslations('common');
@@ -28,6 +33,13 @@ export function InviteAcceptance({ token }: InviteAcceptanceProps) {
   const invite = useInvite(token);
   const accept = useAcceptInvite(token);
   const errorText = useApiErrorText();
+  // The kept token is done with once the invitation is used or dead; a network failure keeps it
+  // for a retry. A dead link keeps no credential in storage, a used one cannot be replayed.
+  const finished = accept.isSuccess || isDeadInvite(accept.error) || isDeadInvite(invite.error);
+
+  useEffect(() => {
+    if (finished) clearPendingInvite();
+  }, [finished]);
 
   if (accept.data?.outcome === 'already_member') {
     return (

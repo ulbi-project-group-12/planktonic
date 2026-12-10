@@ -95,10 +95,14 @@ function isSensitiveParam(rawParam: string): boolean {
   return false;
 }
 
-// Routes whose path carries a credential: the invite token of `/api/invites/:token` and
-// `/api/invites/:token/accept` is the whole right to join a workspace, so the logged path keeps
-// the route and drops the value. A new route with a secret in its path adds its pattern here.
-const SECRET_PATH_SEGMENTS: readonly RegExp[] = [/^((?:\/api)?\/invites\/)[^/]+/i];
+// Routes whose path may carry a credential. The invite token travels in the body of
+// `/api/invites/preview` and `/api/invites/accept` (UL-477), but an old client, or a link pasted
+// by hand, can still put it in the path (`/api/invites/<token>`): the token is the whole right to
+// join a workspace, so any other segment there is dropped from the log and the route stays
+// readable. A new route with a secret in its path adds its pattern here.
+const SECRET_PATH_SEGMENTS: readonly RegExp[] = [
+  /^((?:\/api)?\/invites\/)(?!(?:preview|accept)(?:[/?#]|$))[^/?#]+/i,
+];
 
 export const REDACTED = '[redacted]';
 

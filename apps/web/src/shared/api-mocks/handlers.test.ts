@@ -419,16 +419,20 @@ it('keeps an invite usable across a fresh handler set (a new page load)', async 
   // A full page load starts mocks from scratch; the invite must survive it.
   server.resetHandlers(...createApiHandlers());
   try {
-    const invite = await fetch(`http://api.example.invalid/api/invites/${token}`);
+    const call = (route: 'preview' | 'accept') =>
+      fetch(`http://api.example.invalid/api/invites/${route}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+    const invite = await call('preview');
     expect(invite.status).toBe(200);
     expect(await invite.json()).toMatchObject({ workspaceName: 'Invite Team', role: 'MEMBER' });
 
-    const accept = await fetch(`http://api.example.invalid/api/invites/${token}/accept`, {
-      method: 'POST',
-    });
+    const accept = await call('accept');
     expect(accept.status).toBe(200);
     expect(await accept.json()).toMatchObject({ outcome: 'joined' });
-    const dead = await fetch(`http://api.example.invalid/api/invites/${token}`);
+    const dead = await call('preview');
     expect(dead.status).toBe(410);
     expect(await dead.json()).toMatchObject({ code: 'invite.consumed' });
   } finally {
