@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { SentryModule } from '@sentry/nestjs/setup';
+import { AuditModule } from './core/audit/audit.module.js';
 import { appConfigModule } from './core/config/config.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
@@ -28,6 +29,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     LoggingModule,
     MetricsModule,
     PrismaModule,
+    AuditModule,
     // The api only enqueues: no processor is a provider here (UL-254, worker.module.ts).
     QueueModule.forRoot('producer'),
     // Before AuthModule: its global guard (the minimum app version, UL-493) must run before the
