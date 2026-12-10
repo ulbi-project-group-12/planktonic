@@ -13,6 +13,7 @@
     "unknownAuthor": "Участник",
     "backToLatest": "К последним сообщениям",
     "newMessages": "{count, plural, one {# новое} few {# новых} many {# новых} other {# новых}}",
+    "newDivider": "Новые",
     "messageActions": "Действия сообщения",
     "editAction": "Редактировать",
     "edited": "изменено",

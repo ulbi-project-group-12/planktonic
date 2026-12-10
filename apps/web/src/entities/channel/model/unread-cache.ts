@@ -67,3 +67,24 @@ export function applyChannelMessage(
     return unread > entry.unreadCount ? { ...entry, unreadCount: unread } : entry;
   });
 }
+
+/**
+ * The caller's unread state of a channel as the cached sidebar lists know it (UL-232), or
+ * `undefined` while no loaded list has the channel.
+ */
+export function findChannelUnread(
+  queryClient: QueryClient,
+  channelId: string,
+): ChannelUnread | undefined {
+  const id = channelId.toLowerCase();
+  for (const [, data] of queryClient.getQueriesData<ListEntry[]>({
+    predicate: (query) => {
+      const [first] = query.queryKey;
+      return typeof first === 'string' && UNREAD_LIST_KEY.test(first);
+    },
+  })) {
+    const entry = data?.find((item) => (item.id ?? item.channelId)?.toLowerCase() === id);
+    if (entry) return { lastReadSeq: entry.lastReadSeq, unreadCount: entry.unreadCount };
+  }
+  return undefined;
+}

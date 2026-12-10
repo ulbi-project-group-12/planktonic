@@ -13,6 +13,7 @@
     "unknownAuthor": "Member",
     "backToLatest": "Back to latest messages",
     "newMessages": "{count, plural, one {# new message} other {# new messages}}",
+    "newDivider": "New",
     "messageActions": "Message actions",
     "editAction": "Edit",
     "edited": "edited",
