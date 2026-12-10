@@ -272,6 +272,7 @@ import type {
   PushDevice,
   PushDevicesRegister400,
   PushDevicesRegister401,
+  PushDevicesRegister403,
   PushDevicesRemove400,
   PushDevicesRemove401,
   PushDevicesRemove404,
@@ -6351,7 +6352,7 @@ export const getPushDevicesRegisterUrl = () => {
 };
 
 /**
- * Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
+ * Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. Only a native session of the same platform may register. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
  * @summary Register this device for push notifications
  */
 export const pushDevicesRegister = async (
@@ -6388,7 +6389,7 @@ export const pushDevicesRegister = async (
 export const getPushDevicesRegisterMutationKey = () => ['pushDevicesRegister'] as const;
 
 export const getPushDevicesRegisterMutationOptions = <
-  TError = ErrorType<PushDevicesRegister400 | PushDevicesRegister401>,
+  TError = ErrorType<PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -6428,16 +6429,16 @@ export type PushDevicesRegisterMutationResult = NonNullable<
 >;
 export type PushDevicesRegisterMutationBody = RegisterPushDeviceRequest;
 export type PushDevicesRegisterMutationError = ErrorType<
-  PushDevicesRegister400 | PushDevicesRegister401
+  PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403
 >;
 export type PushDevicesRegisterMutationVariables = { data: RegisterPushDeviceRequest };
 
 /**
- * Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
+ * Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. Only a native session of the same platform may register. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
  * @summary Register this device for push notifications
  */
 export const usePushDevicesRegister = <
-  TError = ErrorType<PushDevicesRegister400 | PushDevicesRegister401>,
+  TError = ErrorType<PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403>,
   TContext = unknown,
 >(
   options?: {

@@ -38,11 +38,14 @@ export class PushDevicesRepository {
    *
    * One statement inserts or updates by token: a token is one install, so a token another account
    * registered before moves here (a phone handed over, or signed out and in as someone else), and
-   * it counts as a new registration. The session row is read `FOR SHARE`: a concurrent revoke
-   * waits for this transaction and then drops the device through the
-   * push_devices_drop_on_session_revoke trigger, and a revoke that committed first leaves nothing
-   * to insert. Other tokens of the same session (the push service gave the app a new one) are
-   * dropped in the same transaction: one install, one token.
+   * it counts as a new registration. Only a session of the same native app may register (a web
+   * session never can, so a stolen browser token cannot route someone's notifications to another
+   * phone). The session row is locked `FOR NO KEY UPDATE`: a concurrent revoke waits for this
+   * transaction and then drops the device through the push_devices_drop_on_session_revoke
+   * trigger, a revoke that committed first leaves nothing to insert, and two registrations of one
+   * session run one after the other. Other tokens of the same session (the push service gave the
+   * app a new one) are dropped in the same transaction: one install, one token. Expiry is checked
+   * on the database clock, as the access-token verifier does.
    */
   register(data: RegisterPushDeviceData): Promise<StoredPushDevice | null> {
     return this.prisma.$transaction(async (tx) => {
@@ -54,9 +57,10 @@ export class PushDevicesRepository {
         FROM "sessions" s
         WHERE s."id" = ${data.sessionId}::uuid
           AND s."user_id" = ${data.userId}::uuid
+          AND s."client"::text = ${data.platform}
           AND s."revoked_at" IS NULL
-          AND s."expires_at" > ${data.now}
-        FOR SHARE
+          AND s."expires_at" > clock_timestamp()
+        FOR NO KEY UPDATE
         ON CONFLICT ("token") DO UPDATE SET
           "created_at" = CASE WHEN "push_devices"."user_id" = EXCLUDED."user_id"
                               THEN "push_devices"."created_at" ELSE EXCLUDED."created_at" END,

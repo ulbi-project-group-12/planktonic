@@ -261,6 +261,7 @@ import type {
   PushDevice,
   PushDevicesRegister400,
   PushDevicesRegister401,
+  PushDevicesRegister403,
   PushDevicesRemove400,
   PushDevicesRemove401,
   PushDevicesRemove404,
@@ -4892,6 +4893,27 @@ export const getPushDevicesRegisterResponseMock401 = (
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRegisterResponseMock403 = (
+  overrideResponse: Partial<Extract<PushDevicesRegister403, object>> = {},
+): PushDevicesRegister403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -13115,6 +13137,30 @@ export const getPushDevicesRegisterMockHandler401 = (
             : overrideResponse
           : getPushDevicesRegisterResponseMock401(),
         { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRegisterMockHandler403 = (
+  overrideResponse?:
+    | PushDevicesRegister403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0],
+      ) => Promise<PushDevicesRegister403> | PushDevicesRegister403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, RegisterPushDeviceRequest>(
+    '*/api/me/push-devices',
+    async (info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRegisterResponseMock403(),
+        { status: 403 },
       );
     },
     options,

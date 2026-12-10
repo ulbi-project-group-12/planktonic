@@ -196,7 +196,7 @@ public protocol APIProtocol: Sendable {
     func inviteAccept(_ input: Operations.InviteAccept.Input) async throws -> Operations.InviteAccept.Output
     /// Register this device for push notifications
     ///
-    /// Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
+    /// Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. Only a native session of the same platform may register. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
     ///
     /// - Remark: HTTP `POST /api/me/push-devices`.
     /// - Remark: Generated from `#/paths//api/me/push-devices/post(PushDevices_register)`.
@@ -768,7 +768,7 @@ extension APIProtocol {
     }
     /// Register this device for push notifications
     ///
-    /// Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
+    /// Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. Only a native session of the same platform may register. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
     ///
     /// - Remark: HTTP `POST /api/me/push-devices`.
     /// - Remark: Generated from `#/paths//api/me/push-devices/post(PushDevices_register)`.

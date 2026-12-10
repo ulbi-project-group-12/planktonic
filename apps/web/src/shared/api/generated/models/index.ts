@@ -517,6 +517,7 @@ export * from './pushDevicesRegister400Code';
 export * from './pushDevicesRegister400IssuesItem';
 export * from './pushDevicesRegister400StatusCode';
 export * from './pushDevicesRegister401';
+export * from './pushDevicesRegister403';
 export * from './pushDevicesRemove400';
 export * from './pushDevicesRemove400Code';
 export * from './pushDevicesRemove400IssuesItem';

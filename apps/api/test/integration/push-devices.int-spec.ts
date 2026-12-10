@@ -92,9 +92,11 @@ it('registers the token for the current session and refreshes lastSeenAt on ever
 
   const first = await registerDevice(app);
   expect(first.status).toBe(200);
-  const created = PushDeviceSchema.parse(await first.json());
+  const raw: unknown = await first.json();
+  // On the raw body: the schema parse below would strip a leaked token.
+  expect(raw).not.toHaveProperty('token');
+  const created = PushDeviceSchema.parse(raw);
   expect(created).toMatchObject({ platform: 'ios', appVersion: '1.0.0' });
-  expect(created).not.toHaveProperty('token');
 
   const again = await registerDevice(app, {
     platform: 'ios',
@@ -206,7 +208,32 @@ it('refuses to register for a session that has already ended', async () => {
   const app = await signIn('ada@example.com');
   await stand.prisma.session.update({ where: { id: app.sid }, data: { revokedAt: new Date() } });
 
-  expect((await registerDevice(app)).status).toBe(401);
+  expect((await registerDevice(app)).status).toBe(403);
+  expect(await devices()).toEqual([]);
+});
+
+it('refuses a web session and a session of the other platform', async () => {
+  await register('ada@example.com');
+  const web = await fetch(await url('/auth/login'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'ada@example.com', password }),
+  });
+  expect(web.status).toBe(200);
+  const { accessToken } = LoginResponseSchema.parse(await web.json());
+  const fromBrowser = await fetch(await url('/me/push-devices'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify({ platform: 'android', token: 'fcm-token', appVersion: '1.0.0' }),
+  });
+  expect(fromBrowser.status).toBe(403);
+
+  // An iOS session claiming to be Android.
+  const ios = await signIn('ada@example.com');
+  expect(
+    (await registerDevice(ios, { platform: 'android', token: 'fcm-token', appVersion: '1.0.0' }))
+      .status,
+  ).toBe(403);
   expect(await devices()).toEqual([]);
 });
 

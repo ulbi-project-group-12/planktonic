@@ -62,7 +62,7 @@ describe('PushDevicesService.register', () => {
     });
   });
 
-  it('answers 401 when the session ended before the write', async () => {
+  it('answers 403 when the session ended or is not this app’s', async () => {
     const { service, devices } = setup();
     devices.register.mockResolvedValue(null);
 
@@ -70,7 +70,7 @@ describe('PushDevicesService.register', () => {
       statusAndCode(
         service.register(USER, SESSION, { platform: 'ios', token: 'apns', appVersion: '1.0.0' }),
       ),
-    ).resolves.toEqual({ status: 401, code: 'auth.unauthorized' });
+    ).resolves.toEqual({ status: 403, code: 'access.forbidden' });
   });
 });
 

@@ -39,8 +39,13 @@ export class PushDevicesService {
       appVersion: body.appVersion,
       now: new Date(),
     });
-    // The session ended between the access check and the write (a sign-out racing the app).
-    if (!device) throw apiError(401, 'auth.unauthorized');
+    // The session ended between the access check and the write (a sign-out racing the app), or it
+    // is not a session of this app: a web session, or the other platform's.
+    if (!device) {
+      throw apiError(403, 'access.forbidden', {
+        message: 'Only a signed-in session of this app can register for push notifications',
+      });
+    }
     return toResponse(device);
   }
 
