@@ -1,0 +1,112 @@
+// UL-317 done criteria on the whole AppModule: a signed GitHub delivery gets 2xx with no session,
+// anything unsigned, wrongly signed or changed in transit gets 401, and the signature header
+// never reaches the logs. The App's variables are set before AppModule loads (ConfigModule
+// validates them then); the key is generated here, never a real one.
+import { createHmac, generateKeyPairSync } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+const SECRET = vi.hoisted(() => {
+  const secret = 'e2e-webhook-secret-5e18-0123456789abcdef';
+  process.env.API_LOG_LEVEL = 'debug';
+  process.env.GITHUB_APP_ID = '424242';
+  process.env.GITHUB_APP_WEBHOOK_SECRET = secret;
+  return secret;
+});
+
+let app: INestApplication;
+let url: string;
+const originalWrite = process.stdout.write;
+const written: string[] = [];
+
+beforeAll(async () => {
+  process.env.GITHUB_APP_PRIVATE_KEY = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+  }).privateKey;
+  process.stdout.write = (chunk: unknown) => {
+    written.push(String(chunk));
+    return true;
+  };
+  const { AppModule } = await import('../src/app.module.js');
+  const { configureApp } = await import('../src/app.setup.js');
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  // As main.ts creates the app: the raw body is kept for the signature check.
+  app = configureApp(moduleRef.createNestApplication({ logger: false, rawBody: true }));
+  await app.listen(0, '127.0.0.1');
+  url = `${await app.getUrl()}/api/github/webhooks`;
+}, 60_000);
+
+afterAll(async () => {
+  await app.close();
+  process.stdout.write = originalWrite;
+});
+
+// Extra spaces on purpose: a server that re-serialized the JSON would compute another signature.
+const BODY = '{"action":"opened",  "number":7, "zen":"Keep it logically awesome."}';
+
+function sign(body: string, secret = SECRET): string {
+  return `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
+}
+
+function deliver(body: string, headers: Record<string, string> = {}): Promise<Response> {
+  return fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-github-event': 'pull_request',
+      'x-github-delivery': '72d3162e-cc78-11e3-81ab-4c9367dc0958',
+      'user-agent': 'GitHub-Hookshot/unit',
+      ...headers,
+    },
+    body,
+  });
+}
+
+describe('POST /api/github/webhooks', () => {
+  it('accepts a delivery signed with the webhook secret, without any session', async () => {
+    const response = await deliver(BODY, { 'x-hub-signature-256': sign(BODY) });
+    expect(response.status).toBe(202);
+  });
+
+  it.each([
+    ['no signature', {}],
+    [
+      'a wrong signature',
+      { 'x-hub-signature-256': sign(BODY, 'another-secret-of-the-same-length-000') },
+    ],
+    ['a malformed signature', { 'x-hub-signature-256': 'sha256=not-hex' }],
+    ['only the SHA-1 header', { 'x-hub-signature': `sha1=${'0'.repeat(40)}` }],
+  ])('answers 401 to %s', async (_label, headers: Record<string, string>) => {
+    const response = await deliver(BODY, headers);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ code: 'auth.unauthorized' });
+  });
+
+  it('answers 401 when the body changed after signing', async () => {
+    const changed = BODY.replace('"number":7', '"number":8');
+    const response = await deliver(changed, { 'x-hub-signature-256': sign(BODY) });
+    expect(response.status).toBe(401);
+  });
+
+  it('answers 400 to a signed request without the delivery headers', async () => {
+    const response = await deliver(BODY, {
+      'x-hub-signature-256': sign(BODY),
+      'x-github-delivery': '',
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('keeps the signature header out of the logs', async () => {
+    const signature = sign(BODY);
+    await deliver(BODY, { 'x-hub-signature-256': signature });
+    await deliver(BODY, { 'x-hub-signature-256': `${signature.slice(0, -4)}beef` });
+    const logs = written.join('');
+    expect(logs).toContain('/api/github/webhooks');
+    expect(logs).not.toContain(signature.slice('sha256='.length));
+    expect(logs).not.toContain(SECRET);
+    expect(logs).not.toContain('logically awesome');
+  });
+});

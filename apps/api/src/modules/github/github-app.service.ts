@@ -9,6 +9,7 @@ import { App } from '@octokit/app';
 import { normalizeGithubPrivateKey } from '../../core/config/github-private-key.js';
 import type { Env } from '../../core/config/env.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { isValidWebhookSignature } from './webhook-signature.js';
 
 /** The App as GitHub describes it (`GET /app`): what the integration shows and links to. */
 export interface GithubAppInfo {
@@ -19,12 +20,19 @@ export interface GithubAppInfo {
   htmlUrl: string;
 }
 
+/** 503 for every GitHub feature while the GITHUB_APP_* variables are unset. */
+function unavailable() {
+  return apiError(503, 'service.unavailable', { message: 'GitHub integration is unavailable' });
+}
+
 type InstallationOctokit = Awaited<ReturnType<App['getInstallationOctokit']>>;
 
 @Injectable()
 export class GithubAppService {
   private readonly logger = new Logger(GithubAppService.name);
   private readonly app: App | null;
+  // Kept apart from the `App` only to check webhook signatures over raw bytes (UL-317).
+  private readonly webhookSecret: string | null;
 
   constructor(config: ConfigService<Env, true>) {
     // `ConfigService.get` can return the raw process.env value, so blank still means unset and
@@ -37,6 +45,7 @@ export class GithubAppService {
     const privateKey = read('GITHUB_APP_PRIVATE_KEY');
     const webhookSecret = read('GITHUB_APP_WEBHOOK_SECRET');
     // The env schema allows all three or none, so one missing means the integration is off.
+    this.webhookSecret = appId && privateKey && webhookSecret ? webhookSecret.trim() : null;
     this.app =
       appId && privateKey && webhookSecret
         ? new App({
@@ -55,12 +64,17 @@ export class GithubAppService {
 
   /** The configured App, or 503 when the integration is off. */
   get client(): App {
-    if (!this.app) {
-      throw apiError(503, 'service.unavailable', {
-        message: 'GitHub integration is unavailable',
-      });
-    }
+    if (!this.app) throw unavailable();
     return this.app;
+  }
+
+  /**
+   * Whether a webhook delivery is genuine: `X-Hub-Signature-256` over the raw request body, in
+   * constant time. 503 when the integration is off, as every GitHub feature.
+   */
+  verifyWebhookSignature(rawBody: Buffer | undefined, signature: string | undefined): boolean {
+    if (this.webhookSecret === null) throw unavailable();
+    return isValidWebhookSignature(this.webhookSecret, rawBody, signature);
   }
 
   /** The App itself, authenticated with its JWT: proves the id and the key belong together. */

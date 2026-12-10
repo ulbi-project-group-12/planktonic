@@ -1,7 +1,7 @@
 // UL-312: the App client against a stand-in GitHub. The key pair is generated here (never a real
 // App key), and every GitHub answer comes from a stubbed `fetch`: @octokit/request looks up
 // `globalThis.fetch` per request, so no network call leaves the test.
-import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+import { createHmac, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -221,5 +221,20 @@ describe('GithubAppService', () => {
       message: 'GitHub integration is unavailable',
     });
     expect(seen).toHaveLength(0);
+  });
+
+  it('answers 503 to a webhook signature check without the variables (UL-317)', () => {
+    const service = serviceFor({});
+    expect(() => service.verifyWebhookSignature(Buffer.from('{}'), 'sha256=00')).toThrow(
+      HttpException,
+    );
+  });
+
+  it('checks a webhook signature with the configured secret (UL-317)', () => {
+    const service = configuredService();
+    const body = Buffer.from('{"zen":"Design for failure."}');
+    const signature = `sha256=${createHmac('sha256', WEBHOOK_SECRET).update(body).digest('hex')}`;
+    expect(service.verifyWebhookSignature(body, signature)).toBe(true);
+    expect(service.verifyWebhookSignature(Buffer.from('{}'), signature)).toBe(false);
   });
 });

@@ -309,8 +309,7 @@ delivered to every App without a checkbox; the integration uses them to disconne
    - **Callback URL**: empty; **Request user authorization (OAuth) during installation**: off;
    - **Setup URL**: empty for now (the install return flow comes with UL-313);
    - **Webhook → Active**: on, with a [smee.io](https://smee.io) channel URL as **Webhook URL**
-     (smee forwards deliveries to your local api once the webhook route exists, UL-317); or off
-     until then;
+     (see [Webhook](#webhook) for forwarding it to your local api);
    - **Webhook secret**: `openssl rand -hex 32`, and keep the value for `.env`;
    - **Permissions** and **Subscribe to events**: exactly the tables above;
    - **Where can this GitHub App be installed?**: Only on this account.
@@ -345,6 +344,27 @@ RSA private key, a non-numeric App ID or a webhook secret under 32 characters st
 startup with the variable's name, never its value. With none set the integration is off and its
 endpoints answer 503. The key is never logged: pino redacts `privateKey` and `secret` fields
 ([Logs](#logs)), and error reports cut any PEM block ([Errors](#errors)).
+
+### Webhook
+
+GitHub posts every event to `POST /api/github/webhooks` (`GithubWebhookController`, UL-317). The
+route is public to the session guard, since GitHub has no session, and trusts only the
+signature: `X-Hub-Signature-256` is the HMAC-SHA256 of the raw request body under
+`GITHUB_APP_WEBHOOK_SECRET`, compared in constant time (`webhook-signature.ts`). The api is
+created with `rawBody: true` (main.ts) for that, so the check runs over the bytes GitHub signed,
+never a re-serialized JSON; the legacy SHA-1 `X-Hub-Signature` is ignored. A missing, malformed or
+wrong signature, or a body changed in transit, gets 401 before anything is read or stored; a
+signed request without `X-GitHub-Event` and `X-GitHub-Delivery` gets 400; a genuine delivery gets 202. The signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*`
+variables the route answers 503. Storing and queueing deliveries come with UL-318.
+
+Locally, forward your App's smee channel to the api:
+
+```bash
+npx smee-client --url https://smee.io/<channel> --target http://127.0.0.1:3001/api/github/webhooks
+```
+
+GitHub's **Recent Deliveries** tab on the App's **Advanced** page shows each delivery and can
+redeliver it.
 
 ## Background jobs (BullMQ)
 
