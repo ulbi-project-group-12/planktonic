@@ -1063,7 +1063,8 @@ describe('a window around a seq (UL-233)', () => {
   it('near the start and at the tail it says there is nothing more on that side', async () => {
     const channelId = await channelWith(5);
 
-    const start = await around(channelId, { aroundSeq: '2', limit: '6' });
+    // limit 8 splits 4 older + 4 from the target on: one older exists, and 2–5 fit the newer half.
+    const start = await around(channelId, { aroundSeq: '2', limit: '8' });
     expect(start.messages.map((message) => message.seq)).toEqual(['1', '2', '3', '4', '5']);
     expect(start).toMatchObject({ hasMore: false, hasMoreAfter: false });
 

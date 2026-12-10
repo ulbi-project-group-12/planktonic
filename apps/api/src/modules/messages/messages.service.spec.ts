@@ -405,10 +405,11 @@ describe('MessagesService', () => {
     });
 
     it('a channel the reader cannot see reads nothing', async () => {
-      assertCanRead.mockRejectedValueOnce(new NotFoundException());
       const findBefore = vi.fn();
       const findAfter = vi.fn();
       const service = await setup({ findBefore, findAfter });
+      // After setup, which resets the access double.
+      assertCanRead.mockRejectedValueOnce(new NotFoundException());
 
       await expect(
         service.list(CHANNEL, AUTHOR, { aroundSeq: '5', limit: 10 }),
