@@ -3,6 +3,8 @@ import { SentryModule } from '@sentry/nestjs/setup';
 import { appConfigModule } from './core/config/config.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
+import { MetricsModule } from './core/metrics/metrics.module.js';
+import { QueueMetrics } from './core/queue/queue-metrics.js';
 import { QUEUES } from './core/queue/queue-names.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
@@ -23,9 +25,11 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
     appConfigModule(),
     InstanceModule,
     LoggingModule,
+    MetricsModule,
     QueueModule.forRoot('worker'),
-    QueueModule.forFeature(QUEUES.debugPing),
+    // Every queue, so QueueMetrics can count each one (UL-258), processed here or not.
+    QueueModule.forFeature(...Object.values(QUEUES)),
   ],
-  providers: [QueueDebugProcessor],
+  providers: [QueueDebugProcessor, QueueMetrics],
 })
 export class WorkerModule {}
