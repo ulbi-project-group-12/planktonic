@@ -3,8 +3,11 @@ import { filesDownload } from '@/shared/api';
 
 /** What a download needs from the browser and the api; replaced in tests. */
 export interface DownloadEnvironment {
-  /** A short presigned GET of the file: the api checks the rights on every call (UL-264). */
-  fetchLink: (fileId: string) => Promise<{ url: string }>;
+  /**
+   * A short presigned GET of the file: the api checks the rights on every call (UL-264).
+   * `attachment` forces the save dialog, even for an image (UL-269).
+   */
+  fetchLink: (fileId: string, as?: 'attachment') => Promise<{ url: string }>;
   /** A new tab, opened before the request so the popup blocker still sees the click. */
   openTab: () => Window | null;
   /** Navigates the current tab: an attachment downloads and the app stays on screen. */
@@ -12,7 +15,7 @@ export interface DownloadEnvironment {
 }
 
 const browser: DownloadEnvironment = {
-  fetchLink: (fileId) => filesDownload(fileId),
+  fetchLink: (fileId, as) => filesDownload(fileId, as === undefined ? undefined : { as }),
   openTab: () => window.open('', '_blank'),
   navigate: (url) => {
     window.location.assign(url);
@@ -42,4 +45,17 @@ export async function downloadAttachment(
     tab?.close();
     throw error;
   }
+}
+
+/**
+ * Saves the original of a file, an image included (UL-269, the lightbox's "Download original").
+ * The link is signed with `Content-Disposition: attachment`, so following it saves the file and
+ * the app stays on screen; `<a download>` would be ignored for the S3 origin.
+ */
+export async function downloadOriginal(
+  fileId: string,
+  environment: DownloadEnvironment = browser,
+): Promise<void> {
+  const { url } = await environment.fetchLink(fileId, 'attachment');
+  environment.navigate(url);
 }

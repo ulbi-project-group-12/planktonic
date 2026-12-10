@@ -395,6 +395,8 @@ export * from './filesDownload400IssuesItem';
 export * from './filesDownload400StatusCode';
 export * from './filesDownload403';
 export * from './filesDownload404';
+export * from './filesDownloadAs';
+export * from './filesDownloadParams';
 export * from './filesSign200';
 export * from './filesSign200FilesItem';
 export * from './filesSign400';

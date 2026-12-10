@@ -33,7 +33,7 @@ export function imageBox(width: number | null, height: number | null): CSSProper
 
 interface MessageImageProps {
   attachment: MessageAttachment;
-  /** Opens the image (UL-264 download; the lightbox comes with UL-269). */
+  /** Opens the image large, in the lightbox (UL-269). */
   onOpen: () => void;
 }
 

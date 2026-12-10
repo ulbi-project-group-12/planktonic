@@ -1,9 +1,11 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import type { MessageAttachment } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import type { DownloadEnvironment } from '../api/download-attachment';
 import { MessageAttachments } from './message-attachments';
 import { imageBox, IMAGE_MAX_HEIGHT, IMAGE_MAX_WIDTH } from './message-image';
 
@@ -126,20 +128,97 @@ describe('MessageAttachments images (UL-267)', () => {
       expect(calls).toHaveLength(2);
     });
   });
+});
 
-  it('opens the image on click', async () => {
-    signs([]);
-    const environment = {
-      fetchLink: vi.fn(() => Promise.resolve({ url: 'https://files.example.test/get' })),
+describe('ImageLightbox (UL-269)', () => {
+  function environment() {
+    return {
+      fetchLink: vi.fn<DownloadEnvironment['fetchLink']>(() =>
+        Promise.resolve({ url: 'https://files.example.test/original?attachment' }),
+      ),
       openTab: vi.fn(() => null),
       navigate: vi.fn(),
     };
+  }
+
+  async function open(downloadEnvironment = environment()) {
+    const user = userEvent.setup();
+    signs([]);
     renderWithApi(
-      <MessageAttachments attachments={[image(1)]} downloadEnvironment={environment} />,
+      <MessageAttachments attachments={[image(1)]} downloadEnvironment={downloadEnvironment} />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Open image photo-1.jpg' }));
+    const preview = screen.getByRole('button', { name: 'Open image photo-1.jpg' });
+    await user.click(preview);
+    const dialog = await screen.findByRole('dialog', { name: 'photo-1.jpg' });
+    return { user, preview, dialog, downloadEnvironment };
+  }
+
+  it('shows preview_1280 over the feed, with a loading state until it loads', async () => {
+    const { dialog } = await open();
+
+    const large = await within(dialog).findByAltText('photo-1.jpg');
+    expect(large).toHaveAttribute('src', expect.stringContaining('/preview_1280.webp'));
+    expect(within(dialog).getByLabelText('Loading')).toBeInTheDocument();
+    fireEvent.load(large);
+    expect(within(dialog).queryByLabelText('Loading')).toBeNull();
+  });
+
+  it('closes on Escape and gives the focus back to the preview', async () => {
+    const { user, preview } = await open();
+
+    await user.keyboard('{Escape}');
+
     await waitFor(() => {
-      expect(environment.fetchLink).toHaveBeenCalledWith(image(1).fileId);
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
+    expect(preview).toHaveFocus();
+  });
+
+  it('closes with the close button', async () => {
+    const { user, dialog, preview } = await open();
+
+    const [close] = within(dialog).getAllByRole('button', { name: 'Close' });
+    expect(close).toBeDefined();
+    await user.click(close!);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(preview).toHaveFocus();
+  });
+
+  it('closes on a click outside the picture', async () => {
+    const { user } = await open();
+
+    const overlay = document.querySelector<HTMLElement>('[data-slot="modal-overlay"]');
+    expect(overlay).not.toBeNull();
+    await user.click(overlay!);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  it('downloads the original as an attachment, never opening a tab', async () => {
+    const { user, dialog, downloadEnvironment } = await open();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Download original' }));
+
+    await waitFor(() => {
+      expect(downloadEnvironment.navigate).toHaveBeenCalledWith(
+        'https://files.example.test/original?attachment',
+      );
+    });
+    expect(downloadEnvironment.fetchLink).toHaveBeenCalledWith(image(1).fileId, 'attachment');
+    expect(downloadEnvironment.openTab).not.toHaveBeenCalled();
+  });
+
+  it('says so when the picture fails to load and keeps "Download original"', async () => {
+    const { dialog } = await open();
+
+    fireEvent.error(await within(dialog).findByAltText('photo-1.jpg'));
+
+    expect(within(dialog).getByText(/could not be loaded/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Download original' })).toBeEnabled();
   });
 });
