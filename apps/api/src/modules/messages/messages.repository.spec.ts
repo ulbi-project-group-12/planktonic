@@ -343,6 +343,8 @@ describe('MessagesRepository.delete', () => {
         deletedById: AUTHOR.toLowerCase(),
         body: '',
         bodyText: '',
+        // A deleted forward drops its copy of the original text too (UL-200).
+        forwardedBody: null,
         version: { increment: 1 },
       },
     });
