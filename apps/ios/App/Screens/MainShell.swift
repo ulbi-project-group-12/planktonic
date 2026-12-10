@@ -12,7 +12,9 @@ struct MainShell: View {
     let configuration: AppConfiguration
     let session: SessionStore
     let workspaces: WorkspaceStore
+    let directory: ChannelDirectory
     let user: CurrentUser?
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var navigation = AppNavigation()
@@ -28,13 +30,13 @@ struct MainShell: View {
         ZStack {
             if columns {
                 SplitShell(
-                    configuration: configuration, session: session, workspaces: workspaces, user: user,
-                    navigation: navigation
+                    configuration: configuration, session: session, workspaces: workspaces,
+                    directory: directory, user: user, navigation: navigation
                 ) { showsCreate = true }
             } else {
                 TabShell(
-                    configuration: configuration, session: session, workspaces: workspaces, user: user,
-                    navigation: navigation
+                    configuration: configuration, session: session, workspaces: workspaces,
+                    directory: directory, user: user, navigation: navigation
                 ) { showsCreate = true }
             }
         }
@@ -44,6 +46,19 @@ struct MainShell: View {
             await session.refreshProfile()
             await workspaces.load()
             await openDestination()
+        }
+        // The channels of the current workspace; a switch reloads them.
+        .task(id: workspaces.currentSlug) {
+            if let slug = workspaces.currentSlug {
+                await directory.load(workspace: slug)
+            } else {
+                directory.reset()
+            }
+        }
+        // Back in the foreground: the lists may have changed meanwhile (realtime is UL-506).
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, let slug = workspaces.currentSlug else { return }
+            Task { await directory.load(workspace: slug) }
         }
         .onChange(of: workspaces.currentSlug, initial: true) { old, new in
             navigation.canCompose = new != nil
@@ -57,7 +72,7 @@ struct MainShell: View {
             InviteSheet(workspaces: workspaces, invite: invite)
         }
         .sheet(isPresented: Bindable(navigation).showsChannelSwitcher) {
-            ChannelSwitcherSheet()
+            ChannelSwitcherSheet(directory: directory, navigation: navigation)
         }
     }
 
@@ -80,6 +95,7 @@ private struct TabShell: View {
     let configuration: AppConfiguration
     let session: SessionStore
     let workspaces: WorkspaceStore
+    let directory: ChannelDirectory
     let user: CurrentUser?
     let navigation: AppNavigation
     let onCreateWorkspace: () -> Void
@@ -90,11 +106,11 @@ private struct TabShell: View {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: AppSection.chats) {
                 NavigationStack(path: $navigation.chatsPath) {
                     ChannelListColumn(
-                        workspaces: workspaces, navigation: navigation, showsWorkspaceSwitcher: true,
+                        workspaces: workspaces, directory: directory, navigation: navigation, showsWorkspaceSwitcher: true,
                         onCreateWorkspace: onCreateWorkspace
                     )
                     .navigationDestination(for: String.self) { channelID in
-                        ChannelPlaceholder(channelID: channelID)
+                        ChannelPlaceholder(directory: directory, channelID: channelID)
                     }
                 }
             }
@@ -112,12 +128,13 @@ private struct TabShell: View {
     }
 }
 
-/// iPad, regular width: sidebar (workspace, sections, later projects and DMs) → the section's list
-/// → the channel.
+/// iPad, regular width: sidebar (workspace and sections) → the section's list (channels by
+/// project and direct messages, for Chats) → the channel.
 private struct SplitShell: View {
     let configuration: AppConfiguration
     let session: SessionStore
     let workspaces: WorkspaceStore
+    let directory: ChannelDirectory
     let user: CurrentUser?
     let navigation: AppNavigation
     let onCreateWorkspace: () -> Void
@@ -133,12 +150,6 @@ private struct SplitShell: View {
                         }
                     }
                 }
-                Section("Projects") {
-                    Text("Projects are coming soon.").foregroundStyle(.secondary)
-                }
-                Section("Direct messages") {
-                    Text("Direct messages are coming soon.").foregroundStyle(.secondary)
-                }
             }
             .navigationTitle(workspaces.current?.name ?? "")
             .toolbar {
@@ -151,7 +162,7 @@ private struct SplitShell: View {
             case .chats:
                 // The switcher is in the sidebar here.
                 ChannelListColumn(
-                    workspaces: workspaces, navigation: navigation, showsWorkspaceSwitcher: false,
+                    workspaces: workspaces, directory: directory, navigation: navigation, showsWorkspaceSwitcher: false,
                     onCreateWorkspace: onCreateWorkspace)
             case .tasks, .search:
                 SectionPlaceholder(section: navigation.section)
@@ -161,7 +172,7 @@ private struct SplitShell: View {
         } detail: {
             if navigation.section == .chats {
                 if let channelID = navigation.channelID {
-                    ChannelPlaceholder(channelID: channelID)
+                    ChannelPlaceholder(directory: directory, channelID: channelID)
                 } else {
                     ContentUnavailableView("Select a channel", systemImage: "bubble.left.and.bubble.right")
                 }
@@ -173,24 +184,62 @@ private struct SplitShell: View {
     }
 }
 
-/// The channel list of the current workspace. Until channels exist (UL-504) it shows the
-/// workspace and what to do without one.
+/// The channels of the current workspace by project, then its direct messages and groups
+/// (UL-504). A row opens the channel: pushed on iPhone, in the detail column on iPad.
 private struct ChannelListColumn: View {
     let workspaces: WorkspaceStore
+    let directory: ChannelDirectory
     let navigation: AppNavigation
     /// Not from the size class: a split view reports its columns as compact.
     let showsWorkspaceSwitcher: Bool
     let onCreateWorkspace: () -> Void
 
     var body: some View {
-        ScrollView {
-            WorkspaceSummary(workspaces: workspaces, onCreate: onCreateWorkspace)
-                .padding()
-                .frame(maxWidth: 520)
-                .frame(maxWidth: .infinity)
+        @Bindable var navigation = navigation
+        List(selection: $navigation.channelID) {
+            if workspaces.current == nil {
+                WorkspaceSummary(workspaces: workspaces, onCreate: onCreateWorkspace)
+                    .listRowBackground(Color.clear)
+            } else {
+                if directory.loadFailure != nil, directory.isEmpty {
+                    WorkspaceFailureText(failure: directory.loadFailure)
+                }
+                ForEach(directory.projects) { project in
+                    Section(project.name) {
+                        ForEach(project.channels) { channel in
+                            ChannelRow(
+                                title: channel.name,
+                                systemImage: channel.access == .private ? "lock" : "number",
+                                unreadCount: channel.unreadCount, id: channel.id)
+                        }
+                        if project.channels.isEmpty {
+                            Text("No channels yet.").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if !directory.conversations.isEmpty {
+                    Section("Direct messages") {
+                        ForEach(directory.conversations) { conversation in
+                            ChannelRow(
+                                title: conversation.title,
+                                systemImage: conversation.isGroup ? "person.2" : "person",
+                                unreadCount: conversation.unreadCount, id: conversation.id,
+                                dimmed: !conversation.active)
+                        }
+                    }
+                }
+                if directory.workspaceSlug == workspaces.currentSlug, directory.loadFailure == nil,
+                    directory.projects.isEmpty, directory.conversations.isEmpty
+                {
+                    Text("No channels yet.").foregroundStyle(.secondary)
+                }
+            }
         }
         .navigationTitle(workspaces.current?.name ?? String(localized: "Chats"))
-        .refreshable { await workspaces.load() }
+        .refreshable {
+            await workspaces.load()
+            if let slug = workspaces.currentSlug { await directory.load(workspace: slug) }
+        }
         .toolbar {
             if showsWorkspaceSwitcher {
                 ToolbarItem(placement: .topBarLeading) {
@@ -209,12 +258,36 @@ private struct ChannelListColumn: View {
     }
 }
 
+/// One channel or conversation. The badge appears once the server counts unread messages.
+private struct ChannelRow: View {
+    let title: String
+    let systemImage: String
+    let unreadCount: Int?
+    let id: String
+    var dimmed = false
+
+    var body: some View {
+        NavigationLink(value: id) {
+            Label {
+                Text(verbatim: title)
+            } icon: {
+                Image(systemName: systemImage)
+            }
+            .foregroundStyle(dimmed ? .secondary : .primary)
+        }
+        .badge(unreadCount ?? 0)
+        .hoverEffect(.highlight)
+    }
+}
+
 /// A channel's feed, until UL-505.
 private struct ChannelPlaceholder: View {
+    let directory: ChannelDirectory
     let channelID: String
 
     var body: some View {
         ContentUnavailableView("The channel feed is coming soon.", systemImage: "text.bubble")
+            .navigationTitle(directory.title(for: channelID) ?? "")
     }
 }
 
@@ -227,22 +300,61 @@ private struct SectionPlaceholder: View {
     }
 }
 
-/// ⌘K. The channels to jump to arrive with UL-504.
+/// ⌘K: find a channel or conversation of the current workspace by name and open it.
 private struct ChannelSwitcherSheet: View {
+    let directory: ChannelDirectory
+    let navigation: AppNavigation
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
+    private struct Entry: Identifiable {
+        let id: String
+        let title: String
+        let systemImage: String
+    }
+
+    private var entries: [Entry] {
+        let channels = directory.projects.flatMap { project in
+            project.channels.map {
+                Entry(id: $0.id, title: $0.name, systemImage: $0.access == .private ? "lock" : "number")
+            }
+        }
+        let conversations = directory.conversations.map {
+            Entry(id: $0.id, title: $0.title, systemImage: $0.isGroup ? "person.2" : "person")
+        }
+        let all = channels + conversations
+        let needle = query.trimmingCharacters(in: .whitespaces)
+        guard !needle.isEmpty else { return all }
+        return all.filter { $0.title.localizedStandardContains(needle) }
+    }
+
     var body: some View {
         NavigationStack {
-            ContentUnavailableView("Channels are coming soon.", systemImage: "number")
-                .navigationTitle("Go to channel")
-                .navigationBarTitleDisplayMode(.inline)
-                .searchable(text: $query)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { dismiss() }
+            List(entries) { entry in
+                Button {
+                    navigation.open(channel: entry.id)
+                    dismiss()
+                } label: {
+                    Label {
+                        Text(verbatim: entry.title)
+                    } icon: {
+                        Image(systemName: entry.systemImage)
                     }
                 }
+            }
+            .overlay {
+                if entries.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                }
+            }
+            .navigationTitle("Go to channel")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
         }
     }
 }
@@ -330,6 +442,7 @@ private struct MainShellPreview: View {
             configuration: .preview,
             session: SessionStore(client: client, tokens: tokens),
             workspaces: WorkspaceStore(client: client, defaults: UserDefaults(suiteName: "preview")!),
+            directory: ChannelDirectory(client: client),
             user: CurrentUser(id: "1", email: "ada@example.com", name: "Ada", emailVerified: true))
     }
 }

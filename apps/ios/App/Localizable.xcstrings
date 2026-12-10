@@ -241,16 +241,6 @@
         }
       }
     },
-    "Direct messages are coming soon.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Личные сообщения скоро появятся."
-          }
-        }
-      }
-    },
     "Done": {
       "localizations": {
         "ru": {
@@ -431,6 +421,16 @@
         }
       }
     },
+    "No channels yet.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Каналов пока нет."
+          }
+        }
+      }
+    },
     "No connection. Check the network and try again.": {
       "localizations": {
         "ru": {
@@ -477,26 +477,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Профиль"
-          }
-        }
-      }
-    },
-    "Projects": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проекты"
-          }
-        }
-      }
-    },
-    "Projects are coming soon.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проекты скоро появятся."
           }
         }
       }
