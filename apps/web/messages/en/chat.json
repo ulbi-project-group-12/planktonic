@@ -55,7 +55,8 @@
     },
     "saveAction": "Save",
     "unsaveAction": "Remove from saved",
-    "saved": "Saved"
+    "saved": "Saved",
+    "saveToggleFailed": "Could not update your saved messages. Try again."
   },
   "composer": {
     "form": "Send a message",
@@ -171,6 +172,7 @@
     "open": "Open in channel",
     "remove": "Remove from saved",
     "directMessage": "Direct message",
-    "groupConversation": "Group conversation"
+    "groupConversation": "Group conversation",
+    "removeFailed": "Could not remove it from saved. Try again."
   }
 }

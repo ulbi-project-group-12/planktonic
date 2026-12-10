@@ -24,6 +24,9 @@ export function useSavedMessageIds(channelId: string): ReadonlySet<string> {
     queryKey: getSavedMessageListInChannelQueryKey(channelId),
     queryFn: ({ signal }) =>
       savedMessageListInChannel(channelId, { signal }) as Promise<ChannelSavedMessageIdsResponse>,
+    // No socket event carries a save (it is personal): returning to the tab is the sync, so it
+    // refetches every time, also within the client's default staleTime.
+    refetchOnWindowFocus: 'always',
   });
   const ids = query.data?.messageIds;
   return useMemo(() => (ids ? new Set(ids) : EMPTY), [ids]);
@@ -44,6 +47,31 @@ function setSaved(
   );
 }
 
+/**
+ * Requests per message, one after another: a Remove clicked while its Save is still in flight
+ * must reach the server after it, or the row would stay saved against the user's last click.
+ * Keyed per query client, so every hook instance of one app (the feed menu, the Saved page) shares
+ * the order; different messages do not wait for each other.
+ */
+const inFlight = new WeakMap<QueryClient, Map<string, Promise<unknown>>>();
+
+function inOrder<T>(queryClient: QueryClient, key: string, request: () => Promise<T>): Promise<T> {
+  let queue = inFlight.get(queryClient);
+  if (queue === undefined) {
+    queue = new Map();
+    inFlight.set(queryClient, queue);
+  }
+  const previous = queue.get(key) ?? Promise.resolve();
+  // The previous request's outcome is its own mutation's business: this one runs either way.
+  const next = previous.then(request, request);
+  queue.set(key, next);
+  const forget = () => {
+    if (queue.get(key) === next) queue.delete(key);
+  };
+  next.then(forget, forget);
+  return next;
+}
+
 export interface SaveToggle {
   channelId: string;
   messageId: string;
@@ -58,7 +86,9 @@ export function useToggleSavedMessage() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ channelId, messageId, saved }: SaveToggle) =>
-      saved ? savedMessageSave(channelId, messageId) : savedMessageRemove(channelId, messageId),
+      inOrder(queryClient, `${channelId}:${messageId}`, () =>
+        saved ? savedMessageSave(channelId, messageId) : savedMessageRemove(channelId, messageId),
+      ),
     onMutate: async ({ channelId, messageId, saved }: SaveToggle) => {
       const queryKey = getSavedMessageListInChannelQueryKey(channelId);
       await queryClient.cancelQueries({ queryKey });

@@ -19,6 +19,7 @@ import { useSavedMessageIds, useToggleSavedMessage } from '@/features/save-messa
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Spinner, Typography } from '@/shared/ui';
+import { toast } from '@/shared/ui/toast';
 import { getNewMessagesStore } from '../model/new-messages';
 import { useMessageEditing } from '../model/message-editing';
 import {
@@ -257,7 +258,10 @@ export function ChannelMessages({
         icon: <Bookmark className="size-3.5 text-fg-muted" />,
         visible: ({ message }) => message.deletedAt == null && !savedIdsRef.current.has(message.id),
         onSelect: ({ message }) => {
-          toggleSavedRef.current({ channelId, messageId: message.id, saved: true });
+          toggleSavedRef.current(
+            { channelId, messageId: message.id, saved: true },
+            { onError: () => toast({ palette: 'danger', title: t('saveToggleFailed') }) },
+          );
         },
       },
       {
@@ -266,7 +270,10 @@ export function ChannelMessages({
         icon: <BookmarkX className="size-3.5 text-fg-muted" />,
         visible: ({ message }) => message.deletedAt == null && savedIdsRef.current.has(message.id),
         onSelect: ({ message }) => {
-          toggleSavedRef.current({ channelId, messageId: message.id, saved: false });
+          toggleSavedRef.current(
+            { channelId, messageId: message.id, saved: false },
+            { onError: () => toast({ palette: 'danger', title: t('saveToggleFailed') }) },
+          );
         },
       },
       {
@@ -578,8 +585,10 @@ export function ChannelMessages({
       (row) => row.status === 'confirmed' && row.message.id === targetMessageId,
     );
     if (index < 0) return;
-    jumpedToRef.current = jumpKey;
     const frame = requestAnimationFrame(() => {
+      // Marked done only when the frame runs: a frame cancelled by a re-run (Strict Mode, new
+      // rows) leaves the jump to the next run.
+      jumpedToRef.current = jumpKey;
       listRef.current?.scrollToIndex({ index, align: 'center' });
       atBottomRef.current = false;
       setHighlightedId(targetMessageId);

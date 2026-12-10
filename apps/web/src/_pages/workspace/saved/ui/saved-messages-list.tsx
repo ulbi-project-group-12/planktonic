@@ -12,6 +12,7 @@ import { useToggleSavedMessage } from '@/features/save-message';
 import { getSavedMessageListQueryKey, savedMessageList, useAuthMe } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
+import { toast } from '@/shared/ui/toast';
 
 interface SavedMessagesListProps {
   workspaceSlug: string;
@@ -107,11 +108,16 @@ export function SavedMessagesList({ workspaceSlug }: SavedMessagesListProps) {
                     type="button"
                     className="text-caption text-fg-muted hover:underline"
                     onClick={() => {
-                      toggle.mutate({
-                        channelId: item.channel.id,
-                        messageId: item.message.id,
-                        saved: false,
-                      });
+                      toggle.mutate(
+                        {
+                          channelId: item.channel.id,
+                          messageId: item.message.id,
+                          saved: false,
+                        },
+                        {
+                          onError: () => toast({ palette: 'danger', title: t('removeFailed') }),
+                        },
+                      );
                     }}
                   >
                     {t('remove')}
