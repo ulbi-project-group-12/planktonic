@@ -180,7 +180,8 @@ describe('standup runs (UL-371)', () => {
       jobs.map(async (job) => {
         for (let attempt = 0; attempt < 100; attempt += 1) {
           const state = await queue.getJobState(job.id!);
-          if (state === 'completed' || state === 'failed') return state;
+          if (state === 'completed') return;
+          if (state === 'failed') throw new Error(`Job ${String(job.id)} failed`);
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
         throw new Error(`Job ${String(job.id)} did not finish`);

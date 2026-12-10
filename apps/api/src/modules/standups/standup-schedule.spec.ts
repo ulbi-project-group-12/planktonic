@@ -25,9 +25,12 @@ describe('standup schedule (UL-371)', () => {
     expect(standupLocalWeekday(at, 'America/New_York')).toBe(7);
   });
 
-  it('takes the scheduled moment of a job, not the time it is processed', () => {
-    expect(scheduledAt({ timestamp: 1_000, delay: 5_000 }).getTime()).toBe(6_000);
-    expect(scheduledAt({ timestamp: 1_000 }).getTime()).toBe(1_000);
+  it('takes the cron instant of a scheduler job, not its creation or processing time', () => {
+    // A scheduler job: the cron instant, even when it is processed (or retried) later.
+    expect(scheduledAt({ opts: { prevMillis: 6_000 }, processedOn: 9_000 }).getTime()).toBe(6_000);
+    // A job added by hand: when it started, or now.
+    expect(scheduledAt({ opts: {}, processedOn: 9_000 }).getTime()).toBe(9_000);
+    expect(scheduledAt({ opts: {} }, () => 12_000).getTime()).toBe(12_000);
   });
 
   it('builds one scheduler id per configuration with the zone as tz', () => {

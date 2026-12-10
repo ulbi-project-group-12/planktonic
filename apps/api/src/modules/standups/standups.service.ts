@@ -105,7 +105,7 @@ export class StandupsService {
    */
   private async syncScheduler(config: StandupConfigRow): Promise<void> {
     try {
-      await this.scheduler.sync(config);
+      await this.scheduler.sync(config.id);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.error(`Standup scheduler of config ${config.id} not updated: ${reason}`);

@@ -86,8 +86,22 @@ export class StandupRunRepository {
         return { status: 'channel_unavailable' };
       }
       if (config.updated_by_id === null) return { status: 'no_author' };
+      // The thread goes out in the name of the last editor only while they could still change the
+      // settings (project.standup.manage, ADR-0002 §3): an admin removed from the project or the
+      // workspace does not keep posting into a channel they may no longer read.
       const [author] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM users WHERE id = ${config.updated_by_id}::uuid AND deactivated_at IS NULL
+        SELECT users.id
+        FROM users
+        JOIN projects ON projects.id = ${config.project_id}::uuid
+        JOIN workspace_members
+          ON workspace_members.workspace_id = projects.workspace_id
+         AND workspace_members.user_id = users.id
+        LEFT JOIN project_members
+          ON project_members.project_id = projects.id
+         AND project_members.user_id = users.id
+        WHERE users.id = ${config.updated_by_id}::uuid
+          AND users.deactivated_at IS NULL
+          AND (workspace_members.role IN ('OWNER', 'ADMIN') OR project_members.role = 'ADMIN')
       `;
       if (!author) return { status: 'no_author' };
 

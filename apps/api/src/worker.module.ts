@@ -9,6 +9,9 @@ import { QueueModule } from './core/queue/queue.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
 import { StandupRunRepository } from './modules/standups/standup-run.repository.js';
+import { StandupScheduleRepository } from './modules/standups/standup-schedule.repository.js';
+import { StandupSchedulerReconciler } from './modules/standups/standup-scheduler.reconciler.js';
+import { StandupSchedulerService } from './modules/standups/standup-scheduler.service.js';
 
 /**
  * The worker process (worker.ts, UL-254): the same Nest codebase as the api, started as an
@@ -30,6 +33,13 @@ import { StandupRunRepository } from './modules/standups/standup-run.repository.
     QueueModule.forRoot('worker'),
     QueueModule.forFeature(QUEUES.debugPing, QUEUES.standupRemind),
   ],
-  providers: [QueueDebugProcessor, StandupRemindProcessor, StandupRunRepository],
+  providers: [
+    QueueDebugProcessor,
+    StandupRemindProcessor,
+    StandupRunRepository,
+    StandupScheduleRepository,
+    StandupSchedulerService,
+    StandupSchedulerReconciler,
+  ],
 })
 export class WorkerModule {}

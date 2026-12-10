@@ -54,9 +54,24 @@ export function standupLocalWeekday(at: Date, tz: string): number {
 }
 
 /**
- * The moment a scheduler job was due: when it was created plus its delay. A worker that picks it
- * up late (a restart, a backlog) still dates the run by the schedule, not by the clock.
+ * The moment a scheduler job was due. BullMQ writes the cron instant into `opts.prevMillis` of
+ * every job a Job Scheduler creates; `timestamp` is only when the job was created (the save, or
+ * the start of the previous run) and `delay` is zeroed once the job is promoted. A job added by
+ * hand (a test, an admin) has no `prevMillis` and counts from the moment it started.
  */
-export function scheduledAt(job: { timestamp: number; delay?: number }): Date {
-  return new Date(job.timestamp + (job.delay ?? 0));
+export function scheduledAt(
+  job: { opts: { prevMillis?: number }; processedOn?: number },
+  now: () => number = Date.now,
+): Date {
+  return new Date(job.opts.prevMillis ?? job.processedOn ?? now());
 }
+
+/**
+ * Retries of a failed run (a database blip at 09:00): the next scheduled job is tomorrow's, so
+ * without them the day would be lost. Safe because the run is idempotent per day, and dated by
+ * `prevMillis`, which a retry keeps.
+ */
+export const STANDUP_REMIND_JOB_OPTIONS = {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 5_000 },
+} as const;
