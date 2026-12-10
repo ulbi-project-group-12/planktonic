@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { renderWithIntl } from '@/shared/lib/testing';
+import { renderWithApi, renderWithIntl } from '@/shared/lib/testing';
 import { MessageRow, type MessageRowAction } from './message-row';
 
 const message = {
@@ -244,7 +244,8 @@ describe('MessageRow task plaques (UL-284)', () => {
   });
 
   it('links task keys of the channel project to the task card (UL-290)', () => {
-    renderWithIntl(
+    // The mention reads its status through the query cache (UL-291), so the row needs a client.
+    renderWithApi(
       row({
         message: { ...message, body: 'Took WEB-12, API-3 is theirs' },
         workspaceSlug: 'acme',

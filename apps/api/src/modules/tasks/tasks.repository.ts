@@ -72,6 +72,18 @@ export class TasksRepository {
     });
   }
 
+  /**
+   * The mention facts of the project's tasks among `numbers` (UL-291): one query for a whole
+   * screen of mentions. Numbers nobody took are simply absent.
+   */
+  findMentionsByNumbers(projectId: string, numbers: number[]) {
+    return this.prisma.task.findMany({
+      where: { projectId, number: { in: numbers } },
+      orderBy: { number: 'asc' },
+      select: { number: true, title: true, column: { select: { category: true } } },
+    });
+  }
+
   /** One task of the project by its project-local number, or null (UL-276). */
   findByNumber(projectId: string, number: number): Promise<TaskRow | null> {
     return this.prisma.task.findUnique({

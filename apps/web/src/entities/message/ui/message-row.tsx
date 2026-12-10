@@ -5,6 +5,7 @@ import { MoreHorizontal } from 'lucide-react';
 import type { MessageResponse } from '@app/contracts';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
+import { TaskMentionLink } from '@/entities/task/@x/message';
 import { MessageTasks } from './message-tasks';
 import {
   Avatar,
@@ -96,6 +97,17 @@ const MessageRow = memo(function MessageRow({
         ? {
             projectKey,
             taskHref: (taskKey) => routes.task(workspaceSlug, projectKey, taskKey),
+            // The title and current status next to the key (UL-291), one request per screen.
+            render: ({ taskKey, href, children }) => (
+              <TaskMentionLink
+                workspaceSlug={workspaceSlug}
+                projectKey={projectKey}
+                taskKey={taskKey}
+                href={href}
+              >
+                {children}
+              </TaskMentionLink>
+            ),
           }
         : undefined,
     [workspaceSlug, projectKey],
