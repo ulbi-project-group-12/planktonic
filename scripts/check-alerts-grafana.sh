@@ -51,7 +51,9 @@ rules=$(api /api/v1/provisioning/alert-rules || true)
 contacts=$(api '/api/v1/provisioning/contact-points?name=team' || true)
 policies=$(api /api/v1/provisioning/policies || true)
 check 'contact point team is telegram' "$contacts" '"type":"telegram"'
-check 'contact point chat id from the environment' "$contacts" '"chatid":"-1000000000000"'
+# Provisioning turns an expanded value that parses as a number into a number, so the chat id
+# comes back as -1000000000000, not "-1000000000000"; the Telegram notifier takes either.
+check 'contact point chat id from the environment' "$contacts" '"chatid":"*-1000000000000'
 check 'root policy routes to team' "$policies" '"receiver":"team"'
 # Every rule of the files is loaded.
 while read -r uid; do
