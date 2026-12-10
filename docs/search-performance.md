@@ -17,7 +17,8 @@ pnpm --filter @app/api search:measure
   - The texts are varied: Russian words in several forms, English words, code identifiers, some Markdown, and a few rare words. They are spread over the last year.
   - It is deterministic, and running it again rewrites only these channels.
   - `SEARCH_SEED_MESSAGES` and `SEARCH_SEED_CHANNELS` change the size.
-  - It ends with `ANALYZE messages`.
+  - It ends with `VACUUM (ANALYZE) messages`: dead rows of a re-seed go and the GIN pending lists are flushed, so the first measurement is not skewed by them.
+  - A re-seed with fewer channels leaves the higher-numbered fixture channels as they were.
 - **The measurement** (`apps/api/prisma/measure-search.ts`) is read-only.
   - It calls the real `SearchRepository`, so it times the SQL the API sends. Full text runs first; when the first page is empty, the trigram fallback (UL-367) runs, as in `SearchService`.
   - The reader can read every channel of the workspace, the widest access set.
@@ -34,8 +35,12 @@ pnpm --filter @app/api search:measure
     | identifier parts | 10    |
 
   - The queries run in three scenarios: no filters, one channel, and an author plus a 30-day interval (UL-364).
-  - It prints p50, p95 and max per scenario, then `EXPLAIN (ANALYZE, BUFFERS)` of the exact SQL of one full-text query and one fallback query, captured from Prisma's query log.
-  - It exits with 1 if any p95 is 300 ms or more, or if a plan does not use its index.
+  - It stops if the readable channels hold fewer than 50 000 messages: the numbers would say nothing.
+  - The 30-day interval ends at the newest seeded message, so it holds data whenever the run happens.
+  - It prints p50, p95 and max per scenario, then `EXPLAIN (ANALYZE, BUFFERS)` of the exact SQL, captured from Prisma's query log. The plans cover a rare word through full text, a typo through the fallback, and a common word in each scenario (the common word drives p95: many rows ranked and sorted).
+  - It exits with 1 if any p95 is 300 ms or more, or if the rare word does not use `messages_search_tsv_idx` or the typo does not use `messages_body_text_trgm_idx`.
+  - The 100 queries are distinct, and the warm-up uses other queries.
+  - It times the repository SQL only, not the HTTP request with its workspace and access lookups: those add two small indexed queries.
 
 ## Reading the plan
 

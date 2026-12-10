@@ -13,7 +13,9 @@ import { MEMBER_USER_ID, OWNER_USER_ID, PROJECT_ID, WORKSPACE_ID } from './seed-
 // `pnpm db:seed` first, like the long-history seed (UL-188), whose safety rules it follows:
 // - channel ids are fixed; a channel with one of them that is not our fixture stops the script;
 // - a `search-load-NN` name taken by another channel stops it too;
-// - only the fixture channels' messages are deleted and rewritten, one channel per transaction.
+// - only the fixture channels' messages are deleted and rewritten, one channel per transaction;
+// - a re-seed with fewer SEARCH_SEED_CHANNELS leaves the higher-numbered fixture channels as they
+//   were: the measurement then counts their messages too.
 
 const DEFAULT_MESSAGE_COUNT = 50_000;
 const DEFAULT_CHANNEL_COUNT = 10;
@@ -161,8 +163,10 @@ async function main(): Promise<void> {
       );
       console.log(`${name}: ${String(share)} messages`);
     }
-    // Fresh statistics, so the planner sees the new rows before the measurement.
-    await prisma.$executeRaw`ANALYZE messages`;
+    // Before the measurement: VACUUM drops the rows a re-seed deleted and flushes the GIN pending
+    // lists (fastupdate), which every search would otherwise scan; ANALYZE gives the planner the
+    // new rows. Outside any transaction, as VACUUM requires.
+    await prisma.$executeRawUnsafe('VACUUM (ANALYZE) messages');
     console.log(
       `Seeded ${String(messageCount)} messages in ${String(channelCount)} channels ` +
         `in ${String(Date.now() - started)}ms`,

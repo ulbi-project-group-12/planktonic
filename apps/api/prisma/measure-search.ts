@@ -7,11 +7,13 @@ import {
   type MessageHitRow,
   type MessageSearch,
   SearchRepository,
+  WORD_SIMILARITY_THRESHOLD,
 } from '../src/modules/search/search.repository.js';
 import {
   EXPLAINED_QUERIES,
   measuredQueries,
   searchLoadChannel,
+  WARMUP_QUERIES,
 } from './fixtures/search-load-corpus.js';
 import { MEMBER_USER_ID, WORKSPACE_ID } from './seed-ids.js';
 
@@ -38,7 +40,8 @@ if (connectionString === undefined) {
 
 const P95_LIMIT_MS = 300;
 const PAGE = 20;
-const WARMUP = 10;
+/** The corpus must be at least the ticket's size, or the numbers say nothing. */
+const MIN_MESSAGES = 50_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Same rule as `SearchService`: the fallback needs three letters or digits. */
 const hasTrigrams = (text: string) => (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= 3;
@@ -72,13 +75,28 @@ async function main(): Promise<void> {
       select: { id: true },
     });
     const readableChannelIds = channels.map((channel) => channel.id);
-    const messageCount = await prisma.message.count({ where: { deletedAt: null } });
-    console.log(
-      `Corpus: ${String(messageCount)} live messages, ${String(readableChannelIds.length)} readable channels`,
-    );
-
     const busiest = searchLoadChannel(1).id;
-    const until = new Date();
+    const messageCount = await prisma.message.count({
+      where: { channelId: { in: readableChannelIds }, deletedAt: null },
+    });
+    const newest = await prisma.message.aggregate({
+      where: { channelId: busiest, deletedAt: null },
+      _max: { createdAt: true },
+    });
+    console.log(
+      `Corpus: ${String(messageCount)} live messages in ${String(readableChannelIds.length)} readable channels`,
+    );
+    // Without the seeded corpus the scenarios find nothing and pass for the wrong reason.
+    const until = newest._max.createdAt;
+    if (messageCount < MIN_MESSAGES || until === null) {
+      throw new Error(
+        `Expected at least ${String(MIN_MESSAGES)} messages and channel search-load-01: ` +
+          'run `pnpm --filter @app/api db:seed:search-load` first',
+      );
+    }
+
+    // The 30-day window ends at the newest seeded message, not at the time of the run: the seed
+    // dates its messages relative to the day it ran.
     const scenarios: { name: string; filters: Partial<MessageSearch> }[] = [
       { name: 'no filters', filters: {} },
       { name: 'one channel', filters: { readableChannelIds: [busiest] } },
@@ -87,7 +105,8 @@ async function main(): Promise<void> {
         filters: {
           authorId: MEMBER_USER_ID,
           from: new Date(until.getTime() - 30 * DAY_MS),
-          to: until,
+          // Half-open: one millisecond past the newest message keeps it in.
+          to: new Date(until.getTime() + 1),
         },
       },
     ];
@@ -107,7 +126,7 @@ async function main(): Promise<void> {
     };
 
     const queries = measuredQueries();
-    for (const { q } of queries.slice(0, WARMUP)) await run(q, {});
+    for (const q of WARMUP_QUERIES) await run(q, {});
 
     let failed = false;
     for (const scenario of scenarios) {
@@ -130,20 +149,37 @@ async function main(): Promise<void> {
       );
     }
 
-    // The plans: one rare word through full text, one typo through the fallback.
-    const plans = [
+    // The plans. Gated: a rare word must use the full-text index and a typo the trigram index.
+    // Printed only: a common word (what drives p95) in each scenario, where the planner weighs the
+    // GIN condition against the access, channel, author and date conditions.
+    const plans: {
+      label: string;
+      q: string;
+      filters: Partial<MessageSearch>;
+      index: string | null;
+      fallback: boolean;
+    }[] = [
       {
-        label: 'full-text',
-        q: EXPLAINED_QUERIES.fullText,
+        label: 'rare word, full text',
+        q: EXPLAINED_QUERIES.rare,
+        filters: {},
         index: 'messages_search_tsv_idx',
         fallback: false,
       },
       {
-        label: 'fallback',
+        label: 'typo, fallback',
         q: EXPLAINED_QUERIES.fallback,
+        filters: {},
         index: 'messages_body_text_trgm_idx',
         fallback: true,
       },
+      ...scenarios.map((scenario) => ({
+        label: `common word, full text, ${scenario.name}`,
+        q: EXPLAINED_QUERIES.common,
+        filters: scenario.filters,
+        index: null,
+        fallback: false,
+      })),
     ];
     for (const plan of plans) {
       log.length = 0;
@@ -152,6 +188,7 @@ async function main(): Promise<void> {
         text: plan.q,
         after: null,
         take: PAGE + 1,
+        ...plan.filters,
       };
       if (plan.fallback) await repository.searchMessagesBySimilarity(search);
       else await repository.searchMessages(search);
@@ -167,7 +204,8 @@ async function main(): Promise<void> {
       const lines = await prisma.$transaction(async (tx) => {
         // The fallback runs with its own threshold (`SearchRepository`); the plan must too.
         if (plan.fallback) {
-          await tx.$queryRaw`SELECT set_config('pg_trgm.word_similarity_threshold', '0.5', true)`;
+          await tx.$queryRaw`
+            SELECT set_config('pg_trgm.word_similarity_threshold', ${WORD_SIMILARITY_THRESHOLD}, true)`;
         }
         return tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
           `EXPLAIN (ANALYZE, BUFFERS) ${captured.sql}`,
@@ -175,10 +213,12 @@ async function main(): Promise<void> {
         );
       });
       const text = lines.map((line) => line['QUERY PLAN']).join('\n');
-      const used = text.includes(plan.index);
-      if (!used) failed = true;
       console.log(`\n=== EXPLAIN ${plan.label} (q = ${plan.q}) ===\n${text}`);
-      console.log(`${plan.index}: ${used ? 'used' : 'NOT USED'}`);
+      if (plan.index !== null) {
+        const used = text.includes(plan.index);
+        if (!used) failed = true;
+        console.log(`${plan.index}: ${used ? 'used' : 'NOT USED'}`);
+      }
     }
 
     process.exitCode = failed ? 1 : 0;

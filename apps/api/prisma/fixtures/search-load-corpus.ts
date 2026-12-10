@@ -223,8 +223,18 @@ export interface MeasuredQuery {
 export function measuredQueries(): MeasuredQuery[] {
   const rng = mulberry32(368);
   const queries: MeasuredQuery[] = [];
+  const seen = new Set<string>();
+  // Distinct queries only: a repeat would run on warm buffers and flatter the percentiles.
   const add = (kind: MeasuredQuery['kind'], count: number, make: () => string) => {
-    for (let i = 0; i < count; i++) queries.push({ kind, q: make() });
+    let added = 0;
+    for (let attempt = 0; added < count && attempt < count * 50; attempt++) {
+      const q = make();
+      if (seen.has(q)) continue;
+      seen.add(q);
+      queries.push({ kind, q });
+      added++;
+    }
+    if (added < count) throw new Error(`Only ${String(added)} distinct ${kind} queries`);
   };
   add('common', 25, () =>
     rng() < 0.5 ? (pick(rng, RUSSIAN_WORDS)[0] ?? 'задача') : pick(rng, ENGLISH_WORDS),
@@ -234,9 +244,34 @@ export function measuredQueries(): MeasuredQuery[] {
   add('phrase', 20, () => `${russian(rng)} ${pick(rng, ENGLISH_WORDS)}`);
   add('quoted', 10, () => `"${pick(rng, ENGLISH_WORDS)} ${pick(rng, ENGLISH_WORDS)}"`);
   add('typo', 10, () => typo(pick(rng, RUSSIAN_WORDS)[0] ?? 'миграция'));
-  add('identifier-part', 10, () => pick(rng, IDENTIFIERS).slice(3, 14));
+  add('identifier-part', 10, () => {
+    const identifier = pick(rng, IDENTIFIERS);
+    const start = Math.floor(rng() * 4);
+    return identifier.slice(start, start + 8 + Math.floor(rng() * 5));
+  });
   return queries;
 }
 
-/** The queries whose plans are printed: a rare word through full text, a typo through the fallback. */
-export const EXPLAINED_QUERIES = { fullText: 'idempotency', fallback: 'мигрция' } as const;
+/** Warm-up queries, none of them measured: they load the indexes, not the answers. */
+export const WARMUP_QUERIES: readonly string[] = [
+  'деплой staging',
+  'review conflict',
+  'очередь worker',
+  'socket reconnect',
+  'кэш latency',
+  'хотфикс',
+  'standup decision',
+  'спринт backlog',
+  'alert incident',
+  'upload storage',
+];
+
+/**
+ * The queries whose plans are printed: a rare word (the index must serve it), a common word (what
+ * drives p95: many rows ranked and sorted) and a typo through the fallback.
+ */
+export const EXPLAINED_QUERIES = {
+  rare: 'idempotency',
+  common: 'задача',
+  fallback: 'мигрция',
+} as const;
