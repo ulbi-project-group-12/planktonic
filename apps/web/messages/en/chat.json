@@ -14,6 +14,7 @@
     "backToLatest": "Back to latest messages",
     "newMessages": "{count, plural, one {# new message} other {# new messages}}",
     "messageActions": "Message actions",
+    "replyInThreadAction": "Reply in thread",
     "editAction": "Edit",
     "edited": "edited",
     "deleteAction": "Delete",
@@ -157,5 +158,16 @@
     "failed": "Couldn't load API status.",
     "status": "Status",
     "instance": "Instance"
+  },
+  "thread": {
+    "label": "Thread",
+    "title": "Thread",
+    "close": "Close thread",
+    "loading": "Loading thread",
+    "loadFailed": "Couldn't load the thread.",
+    "notFound": "This message is not available.",
+    "loadMore": "Load more replies",
+    "placeholder": "Reply…",
+    "replyCount": "{count, plural, =0 {No replies yet} one {# reply} other {# replies}}"
   }
 }

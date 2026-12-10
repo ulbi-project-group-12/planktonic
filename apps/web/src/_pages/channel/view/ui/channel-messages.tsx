@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, ListTodo, MessageSquareReply, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
@@ -38,6 +38,7 @@ import {
   type OutgoingHistory,
 } from '../model/outgoing-messages';
 import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
+import { openThread } from '../model/thread';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
 
@@ -222,6 +223,15 @@ export function ChannelMessages({
   const messageActions = useMemo<MessageRowAction[]>(
     () => [
       {
+        // The thread panel (UL-243); a deleted root opens from its thread line (UL-244).
+        id: 'reply-in-thread',
+        label: t('replyInThreadAction'),
+        icon: <MessageSquareReply className="size-3.5 text-fg-muted" />,
+        onSelect: ({ message }) => {
+          openThread(channelId, message.id);
+        },
+      },
+      {
         id: 'edit',
         label: t('editAction'),
         icon: <Pencil className="size-3.5 text-fg-muted" />,
@@ -257,7 +267,7 @@ export function ChannelMessages({
         },
       },
     ],
-    [t, tTask, editingId, isArchived, canModerate],
+    [t, tTask, editingId, isArchived, canModerate, channelId],
   );
   const editedBadge = useMemo(
     () => (

@@ -1,0 +1,462 @@
+'use client';
+
+import { useMemo, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { Pencil, Trash2, X } from 'lucide-react';
+import { MESSAGE_BODY_MAX_LENGTH, type ThreadReplyResponse } from '@app/contracts';
+import { MessageRow, type MessageRowAction } from '@/entities/message';
+import { useWorkspaceMembers } from '@/entities/workspace';
+import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
+import { cn } from '@/shared/lib';
+import { Alert, Button, Modal, Spinner, Textarea, Typography } from '@/shared/ui';
+import {
+  removePendingChannelSend,
+  retryPendingChannelSend,
+  usePendingChannelSends,
+} from '../model/composer-drafts';
+import { buildFeedRows, type FeedRow } from '../model/outgoing-messages';
+import {
+  closeThread,
+  threadDraftKey,
+  useDeleteReply,
+  useEditReply,
+  useSendReply,
+  useThread,
+} from '../model/thread';
+import { MessageComposer } from './message-composer';
+
+type ReplyRow = FeedRow<ThreadReplyResponse>;
+
+const NO_REPLIES: readonly ThreadReplyResponse[] = [];
+
+interface ThreadPanelProps {
+  workspaceSlug: string;
+  channelId: string;
+  rootId: string;
+  isArchived: boolean;
+  /** The channel's managers (or workspace admins in a DM or group) may delete others' replies. */
+  canModerate: boolean;
+}
+
+/**
+ * The thread panel (UL-243): the root message, its replies oldest first, and a composer that
+ * sends a reply with the feed's guarantees (pending and failed rows, Retry with the same key).
+ * Replies never enter the channel feed: they live in the thread's own query cache.
+ *
+ * No virtualization: a thread is short next to a channel, and pages load forward on demand.
+ * On a wide screen the panel sits beside the feed; on a narrow one it covers it (`ChannelView`).
+ */
+export function ThreadPanel({
+  workspaceSlug,
+  channelId,
+  rootId,
+  isArchived,
+  canModerate,
+}: ThreadPanelProps) {
+  const t = useTranslations('chat.thread');
+  const tFeed = useTranslations('chat.feed');
+  const tCommon = useTranslations('common.actions');
+  const errorText = useApiErrorText();
+  const me = useAuthMe();
+  const currentUserId = me.data?.id;
+  const members = useWorkspaceMembers(workspaceSlug);
+  const thread = useThread(channelId, rootId);
+  const send = useSendReply();
+  const draftKey = threadDraftKey(rootId);
+  const pendingSends = usePendingChannelSends(draftKey);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const [editing, setEditing] = useState<{ reply: ThreadReplyResponse; text: string } | null>(null);
+  const [deleting, setDeleting] = useState<ThreadReplyResponse | null>(null);
+  const memberNames = useMemo(
+    () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
+    [members.data],
+  );
+  const ownName = me.data?.name ?? tFeed('unknownAuthor');
+  const nameOf = (userId: string) => memberNames.get(userId) ?? tFeed('unknownAuthor');
+
+  const replies = thread.data?.replies;
+  // The feed's merge, reused: confirmed replies, then this client's unconfirmed ones. The row
+  // types only need the fields replies share with channel messages.
+  const rows = useMemo(
+    () => buildFeedRows(replies ?? NO_REPLIES, pendingSends, currentUserId),
+    [replies, pendingSends, currentUserId],
+  );
+
+  const replyActions = useMemo<MessageRowAction[]>(
+    () => [
+      {
+        id: 'edit',
+        label: tFeed('editAction'),
+        icon: <Pencil className="size-3.5 text-fg-muted" />,
+        visible: ({ isOwnMessage }) => isOwnMessage && !isArchived,
+        onSelect: ({ message }) => {
+          const reply = replies?.find((item) => item.id === message.id);
+          if (reply) setEditing({ reply, text: reply.body });
+        },
+      },
+      {
+        id: 'delete',
+        label: tFeed('deleteAction'),
+        icon: <Trash2 className="size-3.5" />,
+        danger: true,
+        visible: ({ isOwnMessage }) => (isOwnMessage || canModerate) && !isArchived,
+        onSelect: ({ message }) => {
+          const reply = replies?.find((item) => item.id === message.id);
+          if (reply) setDeleting(reply);
+        },
+      },
+    ],
+    [tFeed, isArchived, canModerate, replies],
+  );
+
+  const failureText = (row: Extract<ReplyRow, { status: 'failed' }>) =>
+    row.failure.code
+      ? errorText({
+          code: row.failure.code,
+          params: row.failure.params,
+          message: row.failure.message,
+        })
+      : tFeed(`failure.${row.failure.reason}`);
+
+  const renderRow = (row: ReplyRow) => {
+    if (row.status === 'confirmed') {
+      const reply = row.message;
+      if (editing?.reply.id === reply.id) {
+        return (
+          <ReplyEditor
+            key={reply.id}
+            channelId={channelId}
+            rootId={rootId}
+            reply={editing.reply}
+            text={editing.text}
+            onChange={(text) => {
+              setEditing({ reply: editing.reply, text });
+            }}
+            onDone={() => {
+              setEditing(null);
+            }}
+          />
+        );
+      }
+      return (
+        <MessageRow
+          key={reply.id}
+          message={reply}
+          workspaceSlug={workspaceSlug}
+          authorName={nameOf(reply.authorId)}
+          isOwnMessage={reply.authorId === currentUserId}
+          actions={replyActions}
+          timeAccessories={
+            reply.deletedAt === null && reply.editedAt !== null ? (
+              <Typography as="span" size="caption" color="text-muted">
+                {tFeed('edited')}
+              </Typography>
+            ) : null
+          }
+        />
+      );
+    }
+    const message = {
+      id: row.key,
+      body: row.body,
+      createdAt: new Date(row.createdAt).toISOString(),
+    };
+    if (row.status === 'pending') {
+      return (
+        <MessageRow
+          key={row.key}
+          message={message}
+          authorName={ownName}
+          isOwnMessage
+          timeAccessories={
+            <Typography as="span" size="caption" color="text-muted">
+              {tFeed('sending')}
+            </Typography>
+          }
+        />
+      );
+    }
+    return (
+      <MessageRow
+        key={row.key}
+        message={message}
+        authorName={ownName}
+        isOwnMessage
+        timeAccessories={
+          <Typography as="span" size="caption" color="danger">
+            {tFeed('notSent', { reason: failureText(row) })}
+          </Typography>
+        }
+      >
+        <div className="flex items-center gap-2">
+          {row.failure.retryable ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="s"
+              onClick={() => {
+                // Flips the row to pending synchronously: a double click starts one request.
+                if (!retryPendingChannelSend(draftKey, row.clientMsgId)) return;
+                send.mutate({ channelId, rootId, clientMsgId: row.clientMsgId, body: row.body });
+                composerRef.current?.focus();
+              }}
+            >
+              {tCommon('retry')}
+            </Button>
+          ) : (
+            <Typography as="span" size="caption" color="text-muted">
+              {tFeed('retryWontHelp')}
+            </Typography>
+          )}
+          {/* A send that may have reached the server can only be hidden, as in the feed. */}
+          <Button
+            type="button"
+            variant="subtle"
+            size="s"
+            onClick={() => {
+              removePendingChannelSend(draftKey, row.clientMsgId);
+              if (row.failure.outcomeUnknown) void thread.refetch();
+            }}
+          >
+            {row.failure.outcomeUnknown ? tFeed('hide') : tFeed('dismiss')}
+          </Button>
+        </div>
+      </MessageRow>
+    );
+  };
+
+  const root = thread.data?.root;
+  const notFound = hasApiStatus(thread.error, 404) || hasApiStatus(thread.error, 403);
+
+  return (
+    <aside
+      aria-label={t('label')}
+      className={cn(
+        'flex min-h-0 flex-col gap-3 bg-surface p-4',
+        // Narrow screens: the thread replaces the feed; wide: a column beside it.
+        'fixed inset-0 z-20 desktop-s:static desktop-s:z-auto desktop-s:w-[400px] desktop-s:shrink-0 desktop-s:border-l desktop-s:border-line',
+      )}
+    >
+      <header className="flex shrink-0 items-center justify-between gap-2">
+        <Typography as="h2" size="h4">
+          {t('title')}
+        </Typography>
+        <Button
+          type="button"
+          variant="subtle"
+          size="icon"
+          aria-label={t('close')}
+          onClick={() => {
+            closeThread();
+          }}
+        >
+          <X className="size-4" aria-hidden />
+        </Button>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" role="log">
+        {thread.isPending ? (
+          <div className="flex justify-center py-6" role="status" aria-label={t('loading')}>
+            <Spinner />
+          </div>
+        ) : thread.isError && !thread.data ? (
+          <div className="flex flex-col items-start gap-2 py-4">
+            <Typography color="text-secondary">
+              {notFound ? t('notFound') : t('loadFailed')}
+            </Typography>
+            {notFound ? null : (
+              <Button
+                type="button"
+                variant="secondary"
+                size="s"
+                onClick={() => void thread.refetch()}
+              >
+                {tCommon('retry')}
+              </Button>
+            )}
+          </div>
+        ) : root ? (
+          <>
+            <MessageRow
+              message={root}
+              workspaceSlug={workspaceSlug}
+              authorName={nameOf(root.authorId)}
+              isOwnMessage={root.authorId === currentUserId}
+            />
+            <Typography
+              as="p"
+              size="caption"
+              color="text-muted"
+              className="border-b border-line px-3 pb-2"
+            >
+              {t('replyCount', { count: root.thread?.replyCount ?? 0 })}
+            </Typography>
+            {rows.map(renderRow)}
+            {thread.hasNextPage ? (
+              <Button
+                type="button"
+                variant="subtle"
+                size="s"
+                className="self-center"
+                loading={thread.isFetchingNextPage}
+                onClick={() => void thread.fetchNextPage()}
+              >
+                {t('loadMore')}
+              </Button>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+      {root ? (
+        <MessageComposer
+          channelId={channelId}
+          channelName=""
+          isArchived={isArchived}
+          inputRef={composerRef}
+          draftKey={draftKey}
+          placeholder={t('placeholder')}
+          onSubmitMessage={(clientMsgId, body) => {
+            send.mutate({ channelId, rootId, clientMsgId, body });
+          }}
+        />
+      ) : null}
+      <ReplyDeleteDialog
+        channelId={channelId}
+        rootId={rootId}
+        reply={deleting}
+        foreignAuthorName={
+          deleting && deleting.authorId !== currentUserId ? nameOf(deleting.authorId) : undefined
+        }
+        onClose={() => {
+          setDeleting(null);
+        }}
+      />
+    </aside>
+  );
+}
+
+interface ReplyEditorProps {
+  channelId: string;
+  rootId: string;
+  reply: ThreadReplyResponse;
+  text: string;
+  onChange: (text: string) => void;
+  onDone: () => void;
+}
+
+/** Inline editor of one reply: saves on the version read, keeps the text on any error. */
+function ReplyEditor({ channelId, rootId, reply, text, onChange, onDone }: ReplyEditorProps) {
+  const t = useTranslations('chat.editor');
+  const tCommon = useTranslations('common.actions');
+  const errorText = useApiErrorText();
+  const edit = useEditReply();
+  const empty = text.trim() === '';
+  const overLimit = text.length > MESSAGE_BODY_MAX_LENGTH;
+  const conflict = getApiErrorCode(edit.error)?.code === 'message.version_conflict';
+  const error = overLimit
+    ? t('tooLong', { max: MESSAGE_BODY_MAX_LENGTH })
+    : edit.isError
+      ? conflict
+        ? t('versionConflict')
+        : errorText(edit.error, 'server.internal')
+      : undefined;
+
+  return (
+    <div className="flex flex-col gap-2 px-3 py-2">
+      <Textarea
+        value={text}
+        aria-label={t('label')}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      />
+      {error ? <Alert palette="danger" title={error} /> : null}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="subtle" size="s" onClick={onDone}>
+          {tCommon('cancel')}
+        </Button>
+        <Button
+          type="button"
+          size="s"
+          disabled={empty || overLimit}
+          loading={edit.isPending}
+          onClick={() => {
+            edit.mutate(
+              { channelId, rootId, replyId: reply.id, body: text, version: reply.version },
+              { onSuccess: onDone },
+            );
+          }}
+        >
+          {t('save')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+interface ReplyDeleteDialogProps {
+  channelId: string;
+  rootId: string;
+  reply: ThreadReplyResponse | null;
+  foreignAuthorName?: string;
+  onClose: () => void;
+}
+
+/** Confirms deleting a reply, with the texts of the feed's delete dialog. */
+function ReplyDeleteDialog({
+  channelId,
+  rootId,
+  reply,
+  foreignAuthorName,
+  onClose,
+}: ReplyDeleteDialogProps) {
+  const t = useTranslations('chat.feed.deleteDialog');
+  const tCommon = useTranslations('common.actions');
+  const errorText = useApiErrorText();
+  const remove = useDeleteReply();
+
+  const close = () => {
+    if (remove.isPending) return;
+    remove.reset();
+    onClose();
+  };
+
+  return (
+    <Modal
+      isShown={reply !== null}
+      onClose={close}
+      title={foreignAuthorName === undefined ? t('title') : t('othersTitle')}
+      primaryAction={{
+        label: remove.isPending ? t('pending') : t('confirm'),
+        palette: 'danger',
+        disabled: remove.isPending,
+        onClick: () => {
+          if (!reply || remove.isPending) return;
+          remove.mutate(
+            { channelId, rootId, replyId: reply.id },
+            {
+              onSuccess: () => {
+                remove.reset();
+                onClose();
+              },
+            },
+          );
+        },
+      }}
+      secondaryAction={{ label: tCommon('cancel'), disabled: remove.isPending, onClick: close }}
+    >
+      <div className="flex flex-col gap-3" aria-busy={remove.isPending}>
+        <Typography as="p">
+          {foreignAuthorName === undefined
+            ? t('description')
+            : t('othersDescription', { author: foreignAuthorName })}
+        </Typography>
+        {remove.isError ? (
+          <Alert
+            palette="danger"
+            title={getApiErrorCode(remove.error) ? errorText(remove.error) : t('failed')}
+          />
+        ) : null}
+      </div>
+    </Modal>
+  );
+}
