@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   type TaskResponse,
@@ -23,7 +24,7 @@ export interface TaskFieldBase<V> {
  * - `idle` — nothing pending, the card shows the cached task;
  * - `saving` — `value` is on the card optimistically and the request is in flight;
  * - `conflict` — someone else changed this field: the card already shows their state (the 409
- *   carries it), `value` is the user's text kept for "Retry" (save over it) or editing again;
+ *   carries it), `value` is the user's text kept for Retry (save over it) or editing again;
  * - `error` — network failure or another error: the field was rolled back and the task is read
  *   again; `value` is kept, `retryable` is false for answers a repeat cannot change (400, 403,
  *   404), `error` is for the message text.
@@ -49,7 +50,7 @@ export function conflictTask(error: unknown): TaskResponse | undefined {
   return parsed.success ? parsed.data.task : undefined;
 }
 
-/** Failures a second identical request cannot fix: the screen offers no "Retry" for them. */
+/** Failures a second identical request cannot fix: the screen offers no Retry for them. */
 function isRetryable(error: unknown): boolean {
   return ![400, 403, 404].some((status) => hasApiStatus(error, status));
 }
@@ -119,31 +120,52 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
     }
   };
 
+  // A click that lands before the re-render (a double click on Retry) must not send twice: the
+  // render-time `isPending` is stale until React re-renders.
+  const inFlightRef = useRef(false);
+
   const mutation = useMutation({
     mutationFn: send,
-    onMutate: async ({ value }: SaveVariables<V>) => {
+    onMutate: async ({ value }: SaveVariables<V>): Promise<{ previous: V } | undefined> => {
       // A refetch in flight would land after the optimistic value and wipe it from the card.
       await queryClient.cancelQueries({ queryKey: detailKey });
-      queryClient.setQueryData<TaskResponse>(detailKey, (task) => task && field.apply(task, value));
+      const task = queryClient.getQueryData<TaskResponse>(detailKey);
+      if (!task) return undefined;
+      queryClient.setQueryData<TaskResponse>(detailKey, field.apply(task, value));
+      // What the card showed right before the optimistic write: the rollback target. It can be
+      // newer than `base.value` when a refetch landed while the user was typing.
+      return { previous: field.read(task) };
     },
-    onSuccess: (task) => {
+    onSuccess: async (task) => {
+      // A detail GET started during the save can carry the pre-PATCH task: it must not land
+      // after the answer and put the old value back as fresh data.
+      await queryClient.cancelQueries({ queryKey: detailKey });
       putServerTask(task);
       // The title is in the project's task list; other fields land there with their own slices.
       void queryClient.invalidateQueries({
         queryKey: taskKeys.list(workspaceSlug, projectKey),
       });
     },
-    onError: (error, { value, base }) => {
+    onError: async (error, { value }, context) => {
+      // Roll back only our own optimistic value: another field's edit may share the cache.
+      const rollBack = (to: V) => {
+        queryClient.setQueryData<TaskResponse>(detailKey, (task) =>
+          task && equals(field.read(task), value) ? field.apply(task, to) : task,
+        );
+      };
       const latest = conflictTask(error);
       if (latest) {
+        await queryClient.cancelQueries({ queryKey: detailKey });
         putServerTask(latest);
+        // A newer cached task was kept: it may still show our rejected value.
+        rollBack(field.read(latest));
         return;
       }
-      // Roll back only our own optimistic value: another field's edit may share the cache.
-      queryClient.setQueryData<TaskResponse>(detailKey, (task) =>
-        task && equals(field.read(task), value) ? field.apply(task, base.value) : task,
-      );
+      if (context) rollBack(context.previous);
       void queryClient.invalidateQueries({ queryKey: detailKey });
+    },
+    onSettled: () => {
+      inFlightRef.current = false;
     },
   });
 
@@ -158,8 +180,14 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       : { status: 'error', value: variables.value, error, retryable: isRetryable(error) };
   }
 
+  const run = (next: SaveVariables<V>) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    mutate(next);
+  };
+
   const save = (value: V, base: TaskFieldBase<V>) => {
-    mutate({ value, base });
+    run({ value, base });
   };
 
   const retry = () => {
@@ -167,10 +195,10 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
     if (conflictTask(error)) {
       const task = queryClient.getQueryData<TaskResponse>(detailKey);
       if (!task) return;
-      mutate({ value: variables.value, base: { version: task.version, value: field.read(task) } });
+      run({ value: variables.value, base: { version: task.version, value: field.read(task) } });
       return;
     }
-    mutate(variables);
+    run(variables);
   };
 
   return { state, save, retry, dismiss: reset };

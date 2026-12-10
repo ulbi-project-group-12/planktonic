@@ -182,10 +182,29 @@ describe('TaskTextField', () => {
     });
     // The repeat is the same request: same base version, so a change made meanwhile would
     // still surface as a conflict.
-    expect(patches).toEqual([
-      { version: 3, title: 'Новое название' },
-      { version: 3, title: 'Новое название' },
-    ]);
+    await waitFor(() => {
+      expect(patches).toEqual([
+        { version: 3, title: 'Новое название' },
+        { version: 3, title: 'Новое название' },
+      ]);
+    });
+  });
+
+  it('rolls back to what the card showed before the save, not to the opened value', async () => {
+    server.use(http.patch(URL, () => HttpResponse.error()));
+    const { queryClient } = renderCard();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Изменить название' }));
+    // A refetch lands while the user types: someone renamed the task meanwhile.
+    stored = { ...baseTask, title: 'Их название', version: 4 };
+    queryClient.setQueryData(taskKeys.detail(SLUG, KEY, 'WEB-12'), stored);
+    const input = screen.getByRole('textbox', { name: 'Название задачи' });
+    await user.clear(input);
+    await user.type(input, 'Моё название{Enter}');
+
+    await screen.findByRole('alert');
+    // Rolled back right away, before the re-read answers (it fails too while offline).
+    expect(screen.getByRole('heading', { name: 'Их название' })).toBeInTheDocument();
   });
 
   it('on a network failure offers «Повторить» with the network text', async () => {
@@ -242,10 +261,12 @@ describe('TaskTextField', () => {
     await user.click(within(alert).getByRole('button', { name: 'Повторить' }));
 
     expect(await screen.findByRole('heading', { name: 'Моё название' })).toBeInTheDocument();
-    expect(patches).toEqual([
-      { version: 3, title: 'Моё название' },
-      { version: 4, title: 'Моё название' },
-    ]);
+    await waitFor(() => {
+      expect(patches).toEqual([
+        { version: 3, title: 'Моё название' },
+        { version: 4, title: 'Моё название' },
+      ]);
+    });
   });
 
   it('reopens the editor on the kept text after a conflict', async () => {
@@ -258,8 +279,13 @@ describe('TaskTextField', () => {
 
     await user.click(screen.getByRole('button', { name: 'Изменить название' }));
 
-    expect(screen.getByRole('textbox', { name: 'Название задачи' })).toHaveValue('Моё название');
+    const input = screen.getByRole('textbox', { name: 'Название задачи' });
+    expect(input).toHaveValue('Моё название');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Cancelling the editor does not lose the kept text: the banner comes back with it.
+    await user.type(input, '{Escape}');
+    expect(await screen.findByText(/Ваш вариант: «Моё название»/)).toBeInTheDocument();
   });
 
   it('merges a 409 caused only by another field and re-sends at the newer version', async () => {
@@ -275,10 +301,12 @@ describe('TaskTextField', () => {
       expect(screen.getByTestId('description')).toHaveTextContent('Их описание');
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(patches).toEqual([
-      { version: 3, title: 'Новое название' },
-      { version: 4, title: 'Новое название' },
-    ]);
+    await waitFor(() => {
+      expect(patches).toEqual([
+        { version: 3, title: 'Новое название' },
+        { version: 4, title: 'Новое название' },
+      ]);
+    });
   });
 
   it('treats a 409 that already holds the typed value as saved', async () => {
