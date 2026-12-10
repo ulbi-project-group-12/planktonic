@@ -38,12 +38,16 @@ import type {
   AuthLogin503,
   AuthLoginBody,
   AuthLogout200,
+  AuthLogout400,
   AuthLogout503,
+  AuthLogoutBody,
   AuthMe200,
   AuthMe401,
   AuthRefresh200,
+  AuthRefresh400,
   AuthRefresh401,
   AuthRefresh503,
+  AuthRefreshBody,
   AuthRegister201,
   AuthRegister400,
   AuthRegister409,
@@ -423,6 +427,10 @@ export const getAuthLoginResponseMock = (
   overrideResponse: Partial<Extract<AuthLogin200, object>> = {},
 ): AuthLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
   next: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     undefined,
@@ -434,6 +442,10 @@ export const getAuthLoginResponseMock200 = (
   overrideResponse: Partial<Extract<AuthLogin200, object>> = {},
 ): AuthLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
   next: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     undefined,
@@ -532,6 +544,10 @@ export const getAuthRefreshResponseMock = (
   overrideResponse: Partial<Extract<AuthRefresh200, object>> = {},
 ): AuthRefresh200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -539,6 +555,37 @@ export const getAuthRefreshResponseMock200 = (
   overrideResponse: Partial<Extract<AuthRefresh200, object>> = {},
 ): AuthRefresh200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthRefreshResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthRefresh400, object>> = {},
+): AuthRefresh400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
   ...overrideResponse,
 });
 
@@ -567,6 +614,33 @@ export const getAuthLogoutResponseMock = (
 export const getAuthLogoutResponseMock200 = (
   overrideResponse: Partial<Extract<AuthLogout200, object>> = {},
 ): AuthLogout200 => ({ ...overrideResponse });
+
+export const getAuthLogoutResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthLogout400, object>> = {},
+): AuthLogout400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
 
 export const getAuthLogoutResponseMock503 = (
   overrideResponse: Partial<Extract<AuthLogout503, object>> = {},
@@ -668,6 +742,10 @@ export const getAuthVerifyEmailLinkResponseMock = (
   overrideResponse: Partial<Extract<AuthVerifyEmailLink200, object>> = {},
 ): AuthVerifyEmailLink200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
   next: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     undefined,
@@ -679,6 +757,10 @@ export const getAuthVerifyEmailLinkResponseMock200 = (
   overrideResponse: Partial<Extract<AuthVerifyEmailLink200, object>> = {},
 ): AuthVerifyEmailLink200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
   next: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     undefined,
@@ -1370,6 +1452,10 @@ export const getAuthTwoFactorLoginResponseMock = (
   overrideResponse: Partial<Extract<AuthTwoFactorLogin200, object>> = {},
 ): AuthTwoFactorLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
   next: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     undefined,
@@ -1381,6 +1467,10 @@ export const getAuthTwoFactorLoginResponseMock200 = (
   overrideResponse: Partial<Extract<AuthTwoFactorLogin200, object>> = {},
 ): AuthTwoFactorLogin200 => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
   next: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     undefined,
@@ -6487,12 +6577,14 @@ export const getAuthMeMockHandler401 = (
 export const getAuthRefreshMockHandler = (
   overrideResponse?:
     | AuthRefresh200
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthRefresh200> | AuthRefresh200),
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0],
+      ) => Promise<AuthRefresh200> | AuthRefresh200),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post(
+  return http.post<PathParams, AuthRefreshBody>(
     '*/api/auth/refresh',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0]) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
@@ -6509,12 +6601,14 @@ export const getAuthRefreshMockHandler = (
 export const getAuthRefreshMockHandler200 = (
   overrideResponse?:
     | AuthRefresh200
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthRefresh200> | AuthRefresh200),
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0],
+      ) => Promise<AuthRefresh200> | AuthRefresh200),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post(
+  return http.post<PathParams, AuthRefreshBody>(
     '*/api/auth/refresh',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0]) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
@@ -6528,15 +6622,41 @@ export const getAuthRefreshMockHandler200 = (
   );
 };
 
+export const getAuthRefreshMockHandler400 = (
+  overrideResponse?:
+    | AuthRefresh400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0],
+      ) => Promise<AuthRefresh400> | AuthRefresh400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRefreshBody>(
+    '*/api/auth/refresh',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRefreshResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAuthRefreshMockHandler401 = (
   overrideResponse?:
     | AuthRefresh401
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthRefresh401> | AuthRefresh401),
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0],
+      ) => Promise<AuthRefresh401> | AuthRefresh401),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post(
+  return http.post<PathParams, AuthRefreshBody>(
     '*/api/auth/refresh',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0]) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
@@ -6553,12 +6673,14 @@ export const getAuthRefreshMockHandler401 = (
 export const getAuthRefreshMockHandler503 = (
   overrideResponse?:
     | AuthRefresh503
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthRefresh503> | AuthRefresh503),
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0],
+      ) => Promise<AuthRefresh503> | AuthRefresh503),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post(
+  return http.post<PathParams, AuthRefreshBody>(
     '*/api/auth/refresh',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0]) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
@@ -6575,12 +6697,14 @@ export const getAuthRefreshMockHandler503 = (
 export const getAuthLogoutMockHandler = (
   overrideResponse?:
     | AuthLogout200
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthLogout200> | AuthLogout200),
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthLogoutBody>>[0],
+      ) => Promise<AuthLogout200> | AuthLogout200),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post(
+  return http.post<PathParams, AuthLogoutBody>(
     '*/api/auth/logout',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthLogoutBody>>[0]) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
@@ -6597,12 +6721,14 @@ export const getAuthLogoutMockHandler = (
 export const getAuthLogoutMockHandler200 = (
   overrideResponse?:
     | AuthLogout200
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthLogout200> | AuthLogout200),
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthLogoutBody>>[0],
+      ) => Promise<AuthLogout200> | AuthLogout200),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post(
+  return http.post<PathParams, AuthLogoutBody>(
     '*/api/auth/logout',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthLogoutBody>>[0]) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
@@ -6616,15 +6742,41 @@ export const getAuthLogoutMockHandler200 = (
   );
 };
 
+export const getAuthLogoutMockHandler400 = (
+  overrideResponse?:
+    | AuthLogout400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthLogoutBody>>[0],
+      ) => Promise<AuthLogout400> | AuthLogout400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthLogoutBody>(
+    '*/api/auth/logout',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthLogoutBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthLogoutResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAuthLogoutMockHandler503 = (
   overrideResponse?:
     | AuthLogout503
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AuthLogout503> | AuthLogout503),
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthLogoutBody>>[0],
+      ) => Promise<AuthLogout503> | AuthLogout503),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post(
+  return http.post<PathParams, AuthLogoutBody>(
     '*/api/auth/logout',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthLogoutBody>>[0]) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'

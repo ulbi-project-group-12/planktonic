@@ -42,7 +42,9 @@ import type { AuthenticatedUser } from '../auth.request.js';
 import { CurrentSessionId } from '../decorators/current-session-id.decorator.js';
 import { CurrentUser } from '../decorators/current-user.decorator.js';
 import { Public } from '../decorators/public.decorator.js';
-import { refreshCookieValue } from '../session/session.cookie.js';
+import type { RequestHeaders } from '../../../core/client/client-platform.js';
+import { deliverRefreshToken } from '../session/refresh-delivery.js';
+import { requestSessionClient } from '../session/session-client.js';
 import { TwoFactorService } from './two-factor.service.js';
 
 const unauthorizedResponse = z.object({
@@ -193,19 +195,21 @@ export class TwoFactorController {
   async completeLogin(
     @Body({ schema: TwoFactorLoginRequestSchema }) body: TwoFactorLoginRequest,
     @Ip() ip: string,
-    @Req() request: { headers: { 'user-agent'?: string; 'accept-language'?: string } },
+    @Req()
+    request: { headers: RequestHeaders & { 'user-agent'?: string; 'accept-language'?: string } },
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): unknown },
   ): Promise<LoginResponse> {
+    const client = requestSessionClient(request.headers);
     const { accessToken, refreshToken, next } = await withTwoFactorRetryAfter(response, () =>
       this.twoFactor.completeLogin(
         body,
         ip,
         request.headers['user-agent'],
         requestLocale(request.headers['accept-language']),
+        client,
       ),
     );
-    const secure = process.env.NODE_ENV === 'production';
-    response.setHeader('Set-Cookie', refreshCookieValue(refreshToken, secure));
-    return next ? { accessToken, next } : { accessToken };
+    const delivered = deliverRefreshToken(response, client, refreshToken);
+    return next ? { accessToken, ...delivered, next } : { accessToken, ...delivered };
   }
 }

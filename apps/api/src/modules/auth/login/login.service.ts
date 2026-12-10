@@ -1,3 +1,4 @@
+import { SessionClient } from '../session/session-client.js';
 import { HttpException, Injectable } from '@nestjs/common';
 import { DEFAULT_LOCALE, type Locale, type LoginRequest } from '@app/contracts';
 import { verify } from 'argon2';
@@ -28,6 +29,7 @@ export class LoginService {
     ip: string,
     userAgent?: string,
     locale: Locale = DEFAULT_LOCALE,
+    client: SessionClient = SessionClient.WEB,
   ): Promise<LoginResult> {
     this.sessions.secrets();
 
@@ -83,6 +85,7 @@ export class LoginService {
         userAgent,
         locale,
         null,
+        client,
       );
       if (!session) {
         outcome = 'failure';

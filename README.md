@@ -46,7 +46,8 @@ pnpm dev
 - `pnpm db:migrate` applies the committed database migrations.
 - `pnpm db:seed` upserts the development fixtures: two users, workspace `dev`, project `DEV` and
   the test channel.
-- `pnpm dev` starts the web app and the api together and keeps running.
+- `pnpm dev` starts the web app, the api and the background-job worker together and keeps
+  running.
 
 Then open:
 
@@ -104,6 +105,7 @@ folder (usually `planktonic`), so your old database and bucket live in volumes l
 | `seaweedfs` | `chrislusf/seaweedfs:4.51`       | `58333` (`S3_PORT`)       | S3-compatible object storage (`server -s3`)                                       |
 | `s3-init`   | `chrislusf/seaweedfs:4.51`       | none                      | One-shot job: creates the dev bucket, safe to re-run                              |
 | `api`       | Built from `apps/api/Dockerfile` | none                      | Profile `realtime`: two NestJS replicas, internal port `3001`                     |
+| `worker`    | Built from `apps/api/Dockerfile` | none                      | Profile `realtime`: the BullMQ worker, `node dist/worker.js` (UL-254)             |
 | `web`       | Built from `apps/web/Dockerfile` | none                      | Profile `realtime`: the Next.js app behind Traefik, internal port `3000` (UL-128) |
 | `traefik`   | `traefik:v3.7.16`                | `58080` (`TRAEFIK_PORT`)  | Profile `realtime`: load balancing and sticky sessions                            |
 
@@ -239,10 +241,11 @@ development and Prisma CLI commands use the loopback connection below.
 | `POSTGRES_PORT`              | Host port for Postgres                                                                             | `55432`                                                 | compose `postgres`                         |
 | `DATABASE_URL`               | Connection string; must match the four values above                                                | `postgresql://app:app_dev_password@127.0.0.1:55432/app` | `@app/api`, Prisma CLI                     |
 | `REDIS_PORT`                 | Host port for Redis                                                                                | `56379`                                                 | compose `redis`                            |
-| `REDIS_URL`                  | Redis connection; must match `REDIS_PORT`                                                          | `redis://127.0.0.1:56379`                               | required by API realtime                   |
+| `REDIS_URL`                  | Redis connection; must match `REDIS_PORT`                                                          | `redis://127.0.0.1:56379`                               | required by API realtime and the worker    |
 | `JWT_ACCESS_SECRET`          | Dev-only access-token signing secret, 32+ chars (`503` if unset)                                   | `dev-only-access-token-secret-not-for-production`       | `@app/api`                                 |
 | `TWO_FACTOR_ENCRYPTION_KEY`  | Dev-only 2FA master key, base64 of 32 bytes; real ones: `openssl rand -base64 32` (`503` if unset) | `ZGV2LW9ubHktdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=`          | `@app/api`                                 |
 | `REALTIME_DEBUG`             | Diagnostic room and `POST /api/debug/realtime/ping` (`true`/`false`)                               | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true` |
+| `QUEUE_DEBUG`                | `POST /api/debug/queue/ping` enqueues a job the worker logs (`true`/`false`)                       | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true` |
 | `MOBILE_MIN_VERSION_IOS`     | Lowest iOS app version served (`1.4.0`); an older app gets `426`                                   | empty (`0.0.0`, no minimum)                             | `@app/api`                                 |
 | `MOBILE_MIN_VERSION_ANDROID` | Lowest Android app version served; an older app gets `426`                                         | empty (`0.0.0`, no minimum)                             | `@app/api`                                 |
 | `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the `426`                                                      | empty (none)                                            | `@app/api`                                 |
@@ -307,7 +310,7 @@ a nonempty `instanceId`, and readiness must return 503 without leaking connectio
 
 | Script                                     | What it does                                                                                                     |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`                                 | Web (:3000) and api (:3001) in watch mode through Turbo (never cached)                                           |
+| `pnpm dev`                                 | Web (:3000), api (:3001) and the worker in watch mode through Turbo (never cached)                               |
 | `pnpm services:up`                         | Start the dev services and wait until the bucket exists                                                          |
 | `pnpm services:down`                       | Stop the dev services, keep the data                                                                             |
 | `pnpm services:reset`                      | Stop the dev services and delete their volumes                                                                   |

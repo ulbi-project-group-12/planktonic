@@ -9,6 +9,7 @@ const row = {
   os: null,
   refreshTokenHash: 'hash',
   expiresAt: new Date('2026-12-08T00:00:00.000Z'),
+  client: 'WEB' as const,
 };
 
 function setup() {

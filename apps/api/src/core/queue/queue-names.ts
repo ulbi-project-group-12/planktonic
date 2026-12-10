@@ -1,0 +1,11 @@
+/**
+ * Every BullMQ queue, in one place (STACK §10 lists the planned ones). A name is `<area>.<job>`:
+ * BullMQ keys are `bull:<name>:…`, so a name never contains `:`. The api enqueues through
+ * `QueueModule.forFeature(name)`; the processor of a queue is a provider of `WorkerModule` only.
+ */
+export const QUEUES = {
+  /** Diagnostic job behind QUEUE_DEBUG (UL-254): proves api → Redis → worker end to end. */
+  debugPing: 'debug.ping',
+} as const;
+
+export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

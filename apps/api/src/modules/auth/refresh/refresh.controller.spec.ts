@@ -21,7 +21,7 @@ describe('RefreshController cookie cleanup', () => {
     const { controller, refresh, response } = await setup();
     refresh.mockRejectedValue(new UnauthorizedException());
 
-    await expect(controller.refresh({ headers: {} }, response)).rejects.toBeInstanceOf(
+    await expect(controller.refresh(undefined, { headers: {} }, response)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
     expect(response.setHeader).toHaveBeenCalledExactlyOnceWith(
@@ -34,7 +34,7 @@ describe('RefreshController cookie cleanup', () => {
     const { controller, refresh, response } = await setup();
     refresh.mockRejectedValue(new ServiceUnavailableException('Refresh is unavailable'));
 
-    await expect(controller.refresh({ headers: {} }, response)).rejects.toBeInstanceOf(
+    await expect(controller.refresh(undefined, { headers: {} }, response)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
     expect(response.setHeader).not.toHaveBeenCalled();

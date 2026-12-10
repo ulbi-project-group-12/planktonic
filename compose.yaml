@@ -2,7 +2,7 @@
 #
 #   docker compose up -d          # start (first run pulls the images)
 #   docker compose wait s3-init   # exits 0 once the dev services are ready
-#   docker compose --profile realtime up -d --build   # also two api replicas and the web app behind Traefik (UL-123, UL-128)
+#   docker compose --profile realtime up -d --build   # also two api replicas, the worker and the web app behind Traefik (UL-123, UL-128, UL-254)
 #   docker compose down -v        # stop and reset every volume
 #
 # Every value comes from env with defaults equal to .env.example, so the stack starts with no
@@ -140,14 +140,14 @@ services:
         echo "s3-init: ready"
     restart: 'no'
 
-  # Two api replicas behind Traefik (UL-123). Profile `realtime`: a plain `up` (and `pnpm dev` on
-  # the host) does not build or start them; `--profile realtime` does.
+  # Two api replicas behind Traefik (UL-123) and the worker. Profile `realtime`: a plain `up` (and
+  # `pnpm dev` on the host) does not build or start them; `--profile realtime` does.
   api:
     profiles: [realtime]
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-    environment:
+    environment: &api-environment
       API_HOST: 0.0.0.0
       API_PORT: 3001
       DATABASE_URL: postgresql://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app_dev_password}@postgres:5432/${POSTGRES_DB:-app}
@@ -158,6 +158,8 @@ services:
       TWO_FACTOR_ENCRYPTION_KEY: ${TWO_FACTOR_ENCRYPTION_KEY:-ZGV2LW9ubHktdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=}
       # Local stand only: lets POST /api/debug/realtime/ping prove delivery across replicas.
       REALTIME_DEBUG: 'true'
+      # Local stand only: POST /api/debug/queue/ping enqueues a job the worker logs (UL-254).
+      QUEUE_DEBUG: 'true'
       # Letters go to Mailpit; links point at this stand's Traefik.
       MAIL_TRANSPORT: smtp
       SMTP_URL: smtp://mailpit:1025
@@ -188,6 +190,23 @@ services:
       start_period: 20s
     deploy:
       replicas: 2
+    restart: unless-stopped
+
+  # The BullMQ worker (UL-254): the api image started with dist/worker.js, a process of its own
+  # with no HTTP port. It runs every job the api replicas enqueue; the api never runs one. Same
+  # environment as the api, so both validate it with one schema.
+  worker:
+    profiles: [realtime]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ['node', 'dist/worker.js']
+    environment: *api-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     restart: unless-stopped
 
   # The web app sits behind the same Traefik (UL-128), so pages, /api and /socket.io share one
