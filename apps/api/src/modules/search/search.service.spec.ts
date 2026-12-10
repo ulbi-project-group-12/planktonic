@@ -3,7 +3,12 @@ import { Test } from '@nestjs/testing';
 import { SearchCursor, SearchMessagesQuerySchema } from '@app/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
-import { type MessageHitRow, SearchRepository } from './search.repository.js';
+import {
+  HIGHLIGHT_START,
+  HIGHLIGHT_STOP,
+  type MessageHitRow,
+  SearchRepository,
+} from './search.repository.js';
 import { SearchService } from './search.service.js';
 
 const USER = '00000000-0000-7000-8000-000000000001';
@@ -24,6 +29,7 @@ function hitRow(index: number, rank: number): MessageHitRow {
     created_at: new Date('2026-12-10T10:00:00.000Z'),
     edited_at: null,
     rank,
+    headline: `${HIGHLIGHT_START}deploy${HIGHLIGHT_STOP} ${String(index)}`,
   };
 }
 
@@ -92,11 +98,21 @@ describe('SearchService.searchMessages', () => {
           createdAt: '2026-12-10T10:00:00.000Z',
           editedAt: null,
           text: 'deploy 1',
+          fragments: [
+            { text: 'deploy', match: true },
+            { text: ' 1', match: false },
+          ],
         },
       ],
       nextCursor: null,
       approximate: false,
     });
+  });
+
+  it('shows the whole text without highlight when a row has no headline (UL-365)', async () => {
+    searchMessages.mockResolvedValue([{ ...hitRow(1, 0.5), headline: null }]);
+    const page = await service.searchMessages('dev', USER, query({ q: 'deploy' }));
+    expect(page.items[0]?.fragments).toEqual([{ text: 'deploy 1', match: false }]);
   });
 
   it('cuts the extra row and points the cursor at the last hit of the page', async () => {

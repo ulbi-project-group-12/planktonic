@@ -516,6 +516,7 @@ export * from './searchMessages200ItemsItem';
 export * from './searchMessages200ItemsItemAuthor';
 export * from './searchMessages200ItemsItemChannel';
 export * from './searchMessages200ItemsItemChannelType';
+export * from './searchMessages200ItemsItemFragmentsItem';
 export * from './searchMessages400';
 export * from './searchMessages400Code';
 export * from './searchMessages400IssuesItem';

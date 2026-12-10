@@ -1,10 +1,21 @@
 'use client';
 
 import NextLink from 'next/link';
+import { Fragment } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import type { SearchMessages200ItemsItem } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Avatar } from '@/shared/ui';
+
+/** Each fragment with where it starts in the shown text: a stable, unique key for it. */
+function withOffsets(fragments: SearchMessages200ItemsItem['fragments']) {
+  let offset = 0;
+  return fragments.map((fragment) => {
+    const start = offset;
+    offset += fragment.text.length;
+    return { ...fragment, offset: start };
+  });
+}
 
 interface SearchResultRowProps {
   workspaceSlug: string;
@@ -12,9 +23,10 @@ interface SearchResultRowProps {
 }
 
 /**
- * One found message: author, channel, time and the text. The text is rendered as a React text
- * node, never as HTML, so `<script>` in a message stays text. Highlighting (UL-365) and the jump
- * to the message (UL-366) build on this row.
+ * One found message: author, channel, time and the text with the matched words highlighted
+ * (UL-365). Each fragment the server sent is rendered as a React text node, a matched one inside
+ * `<mark>`, never as HTML, so `<script>` in a message stays text. The jump to the message (UL-366)
+ * builds on this row.
  */
 export function SearchResultRow({ workspaceSlug, hit }: SearchResultRowProps) {
   const t = useTranslations('search.result');
@@ -39,7 +51,22 @@ export function SearchResultRow({ workspaceSlug, hit }: SearchResultRowProps) {
           </time>
           {hit.editedAt === null ? null : <span className="text-fg-secondary">{t('edited')}</span>}
         </div>
-        <p className="whitespace-pre-line break-words text-body-s text-fg-primary">{hit.text}</p>
+        <p className="whitespace-pre-line break-words text-body-s text-fg-primary">
+          {hit.fragments.length === 0
+            ? hit.text
+            : withOffsets(hit.fragments).map(({ text, match, offset }) =>
+                match ? (
+                  <mark
+                    key={offset}
+                    className="rounded-sm bg-warning-subtle px-0.5 text-fg-primary"
+                  >
+                    {text}
+                  </mark>
+                ) : (
+                  <Fragment key={offset}>{text}</Fragment>
+                ),
+              )}
+        </p>
       </div>
     </li>
   );

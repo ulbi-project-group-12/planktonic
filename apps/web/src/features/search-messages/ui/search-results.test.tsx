@@ -24,6 +24,7 @@ function hit(index: number, text = `deploy note ${String(index)}`) {
     createdAt: '2026-12-10T10:00:00.000Z',
     editedAt: null,
     text,
+    fragments: [{ text, match: false }],
   };
 }
 
@@ -57,6 +58,27 @@ describe('SearchResults', () => {
       'href',
       '/workspaces/acme/channels/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b00',
     );
+  });
+
+  it('highlights the matched words in <mark>, keeping markup in the text as text (UL-365)', async () => {
+    const fragments = [
+      { text: '<script>alert(1)</script> ', match: false },
+      { text: 'deploy', match: true },
+      { text: ' <b>now</b>', match: false },
+    ];
+    const text = fragments.map((fragment) => fragment.text).join('');
+    server.use(
+      http.get(URL_PATTERN, () =>
+        HttpResponse.json(page({ items: [{ ...hit(1, text), fragments }] })),
+      ),
+    );
+    const { container } = renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
+
+    const mark = await screen.findByText('deploy');
+    expect(mark.tagName).toBe('MARK');
+    expect(container.querySelectorAll('mark')).toHaveLength(1);
+    expect(container.querySelector('script, b')).toBeNull();
+    expect(mark.parentElement).toHaveTextContent(text);
   });
 
   it('sends the query as it was typed', async () => {

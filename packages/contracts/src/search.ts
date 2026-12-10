@@ -135,6 +135,18 @@ export type SearchHitChannel = z.infer<typeof SearchHitChannelSchema>;
  * One found message. Only messages of channels the caller may read right now are ever returned,
  * and never a deleted one (ADR-0002 §0, STACK §6).
  */
+/**
+ * A piece of a hit's text (UL-365): `match` marks a word the query matched, to show highlighted.
+ * Fragments are plain text: the screen renders each as a text node (a matched one in `<mark>`),
+ * never as HTML, so a message that contains markup shows it as text.
+ */
+export const SearchTextFragmentSchema = z.object({
+  text: z.string(),
+  match: z.boolean(),
+});
+
+export type SearchTextFragment = z.infer<typeof SearchTextFragmentSchema>;
+
 export const SearchMessageHitSchema = z.object({
   id: z.uuid(),
   /** Position in the channel, for opening the channel at this message. */
@@ -150,6 +162,12 @@ export const SearchMessageHitSchema = z.object({
    * matched against. Render it as text, never as HTML.
    */
   text: z.string(),
+  /**
+   * The text to show in the result, split around the matched words (UL-365). A short message is
+   * whole; a long one is cut to the passages around the matches, joined with " … ". A
+   * similarity-fallback hit (`approximate`) has one fragment, the whole text, with no match.
+   */
+  fragments: z.array(SearchTextFragmentSchema),
 });
 
 export type SearchMessageHit = z.infer<typeof SearchMessageHitSchema>;

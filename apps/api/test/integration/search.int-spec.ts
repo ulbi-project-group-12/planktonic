@@ -143,6 +143,10 @@ describe('GET /workspaces/:slug/search/messages', () => {
           createdAt: message.createdAt,
           editedAt: null,
           text: 'Release notes are ready',
+          fragments: [
+            { text: 'Release', match: true },
+            { text: ' notes are ready', match: false },
+          ],
         },
       ],
       nextCursor: null,
@@ -605,6 +609,59 @@ describe('GET /workspaces/:slug/search/messages', () => {
         to: '2026-03-01T00:00:00Z',
       });
       expect(response.status).toBe(400);
+    });
+  });
+
+  describe('highlighting (UL-365)', () => {
+    function marked(hit: SearchMessagesResponse['items'][number] | undefined): string[] {
+      return (hit?.fragments ?? []).filter((part) => part.match).map((part) => part.text);
+    }
+
+    it('marks the word forms the query matched, and the fragments make the whole short text', async () => {
+      const f = await fixture();
+      await send(f.publicChannelId, 'Обсудили задачи релиза, задача на завтра');
+      const [hit] = (await search(f.slug, 'задача')).items;
+      expect(marked(hit)).toEqual(['задачи', 'задача']);
+      expect(hit?.fragments.map((part) => part.text).join('')).toBe(hit?.text);
+    });
+
+    it('returns markup in the message as plain text, never as HTML, with only the word marked', async () => {
+      const f = await fixture();
+      const body = 'deploy `<script>alert(1)</script>` and <img src=x onerror=alert(1)> now';
+      await send(f.publicChannelId, body);
+      const [hit] = (await search(f.slug, 'deploy')).items;
+      expect(marked(hit)).toEqual(['deploy']);
+      const shown = hit?.fragments.map((part) => part.text).join('') ?? '';
+      expect(shown).toBe(hit?.text);
+      expect(shown).toContain('<script>alert(1)</script>');
+      expect(shown).not.toContain('&lt;');
+      expect(shown).not.toMatch(/<\/?(?:b|mark)>/);
+    });
+
+    it('does not let control characters in a message pose as highlight markers', async () => {
+      const f = await fixture();
+      await send(f.publicChannelId, 'deploy \u0002fake\u0003 marker');
+      const [hit] = (await search(f.slug, 'deploy')).items;
+      expect(marked(hit)).toEqual(['deploy']);
+    });
+
+    it('cuts a long message to the passages around the matches', async () => {
+      const f = await fixture();
+      const filler = (word: string) => Array.from({ length: 80 }, () => word).join(' ');
+      await send(f.publicChannelId, `${filler('lorem')} rollback ${filler('ipsum')}`);
+      const [hit] = (await search(f.slug, 'rollback')).items;
+      expect(marked(hit)).toEqual(['rollback']);
+      const shown = hit?.fragments.map((part) => part.text).join('') ?? '';
+      expect(shown.length).toBeLessThan(hit?.text.length ?? 0);
+      expect(shown).toContain('rollback');
+    });
+
+    it('marks nothing in a similarity-fallback hit and shows its whole text', async () => {
+      const f = await fixture();
+      await send(f.publicChannelId, 'Сегодня деплой в пять');
+      const page = await search(f.slug, 'деплй');
+      expect(page.approximate).toBe(true);
+      expect(page.items[0]?.fragments).toEqual([{ text: 'Сегодня деплой в пять', match: false }]);
     });
   });
 });

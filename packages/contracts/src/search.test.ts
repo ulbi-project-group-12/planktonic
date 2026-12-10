@@ -140,6 +140,10 @@ describe('SearchMessagesResponseSchema', () => {
     createdAt: '2026-12-10T10:00:00.000Z',
     editedAt: null,
     text: 'deploy at noon',
+    fragments: [
+      { text: 'deploy', match: true },
+      { text: ' at noon', match: false },
+    ],
   };
 
   it('accepts a page of hits and a cursor or null', () => {
@@ -160,5 +164,23 @@ describe('SearchMessagesResponseSchema', () => {
     const dm = { ...hit, channel: { id, name: null, type: 'DM', projectKey: null } };
     expect(SearchMessageHitSchema.safeParse(dm).success).toBe(true);
     expect(SearchMessageHitSchema.safeParse({ ...hit, seq: 42 }).success).toBe(false);
+  });
+
+  it('requires the fragments of the text, each with its match flag', () => {
+    const withoutFragments = { ...hit, fragments: undefined };
+    expect(
+      SearchMessagesResponseSchema.safeParse({
+        items: [withoutFragments],
+        nextCursor: null,
+        approximate: false,
+      }).success,
+    ).toBe(false);
+    expect(
+      SearchMessagesResponseSchema.safeParse({
+        items: [{ ...hit, fragments: [{ text: 'deploy' }] }],
+        nextCursor: null,
+        approximate: false,
+      }).success,
+    ).toBe(false);
   });
 });

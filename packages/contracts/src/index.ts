@@ -187,6 +187,8 @@ export {
   type SearchMessagesResponse,
   SearchMessagesResponseSchema,
   SearchMode,
+  type SearchTextFragment,
+  SearchTextFragmentSchema,
 } from './search.js';
 export {
   applyCatchUp,
