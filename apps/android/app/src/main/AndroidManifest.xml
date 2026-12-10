@@ -39,10 +39,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <!-- Without a host Android does not match the paths: OAuthRedirectActivity checks them. -->
+                <!-- Scheme only: Android ignores a path without a host (lint AppLinkUrlError), so
+                     OAuthRedirectActivity checks /oauth/github and /oauth/apple itself. -->
                 <data android:scheme="${oauthScheme}" />
-                <data android:path="/oauth/github" />
-                <data android:path="/oauth/apple" />
             </intent-filter>
         </activity>
     </application>
