@@ -3,7 +3,18 @@ package app.mobile.di
 import android.content.Context
 import androidx.room.Room
 import app.mobile.BuildConfig
+import app.mobile.api.apis.EmailVerificationApi
+import app.mobile.api.apis.LoginApi
+import app.mobile.api.apis.LogoutApi
+import app.mobile.api.apis.MeApi
 import app.mobile.api.apis.MobileConfigApi
+import app.mobile.api.apis.RefreshApi
+import app.mobile.api.apis.RegisterApi
+import app.mobile.auth.BearerTokenInterceptor
+import app.mobile.auth.EncryptedTokenStore
+import app.mobile.auth.RefreshAuthenticator
+import app.mobile.auth.TokenRefresher
+import app.mobile.auth.TokenStore
 import app.mobile.api.infrastructure.Serializer
 import app.mobile.config.AppConfiguration
 import app.mobile.config.AppEnvironment
@@ -11,6 +22,7 @@ import app.mobile.data.Clock
 import app.mobile.data.MobileConfigRepository
 import app.mobile.data.OfflineFirstMobileConfigRepository
 import app.mobile.data.local.AppDatabase
+import app.mobile.data.local.CurrentUserDao
 import app.mobile.data.local.MobileConfigDao
 import app.mobile.network.ClientHeadersInterceptor
 import app.mobile.network.UpdateRequiredInterceptor
@@ -36,6 +48,11 @@ import javax.inject.Singleton
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class ApplicationScope
+
+/** The client without the session's refresh logic: the refresh call itself goes through it. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class RefreshClient
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -67,14 +84,21 @@ object AppModule {
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "app.db").build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "app.db")
+            .fallbackToDestructiveMigrationFrom(true, *AppDatabase.PRE_RELEASE_VERSIONS)
+            .build()
 
     @Provides
     fun mobileConfigDao(database: AppDatabase): MobileConfigDao = database.mobileConfigDao()
 
     @Provides
+    fun currentUserDao(database: AppDatabase): CurrentUserDao = database.currentUserDao()
+
+    /** Headers and the 426 gate, shared by both clients. */
+    @Provides
     @Singleton
-    fun okHttpClient(
+    @RefreshClient
+    fun baseClient(
         version: AppVersion,
         repository: Lazy<MobileConfigRepository>,
         @ApplicationScope scope: CoroutineScope,
@@ -91,7 +115,27 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun retrofit(configuration: AppConfiguration, client: OkHttpClient): Retrofit =
+    fun refreshApi(configuration: AppConfiguration, @RefreshClient client: OkHttpClient): RefreshApi =
+        retrofit(configuration, client).create(RefreshApi::class.java)
+
+    /** Every other call: the access token on each request, one shared refresh on a 401 (UL-511). */
+    @Provides
+    @Singleton
+    fun okHttpClient(
+        @RefreshClient base: OkHttpClient,
+        store: TokenStore,
+        refresher: TokenRefresher,
+    ): OkHttpClient =
+        base.newBuilder()
+            .addInterceptor(BearerTokenInterceptor(store))
+            .authenticator(RefreshAuthenticator(refresher))
+            .build()
+
+    @Provides
+    @Singleton
+    fun mainRetrofit(configuration: AppConfiguration, client: OkHttpClient): Retrofit = retrofit(configuration, client)
+
+    private fun retrofit(configuration: AppConfiguration, client: OkHttpClient): Retrofit =
         Retrofit.Builder()
             // A build without a domain never sends a request (the app stops at the configuration
             // error), but Retrofit still needs a well-formed base URL to be built.
@@ -103,6 +147,21 @@ object AppModule {
     @Provides
     @Singleton
     fun mobileConfigApi(retrofit: Retrofit): MobileConfigApi = retrofit.create(MobileConfigApi::class.java)
+
+    @Provides
+    fun loginApi(retrofit: Retrofit): LoginApi = retrofit.create(LoginApi::class.java)
+
+    @Provides
+    fun registerApi(retrofit: Retrofit): RegisterApi = retrofit.create(RegisterApi::class.java)
+
+    @Provides
+    fun meApi(retrofit: Retrofit): MeApi = retrofit.create(MeApi::class.java)
+
+    @Provides
+    fun emailVerificationApi(retrofit: Retrofit): EmailVerificationApi = retrofit.create(EmailVerificationApi::class.java)
+
+    @Provides
+    fun logoutApi(retrofit: Retrofit): LogoutApi = retrofit.create(LogoutApi::class.java)
 }
 
 @Module
@@ -110,4 +169,7 @@ object AppModule {
 interface RepositoryModule {
     @Binds
     fun mobileConfigRepository(repository: OfflineFirstMobileConfigRepository): MobileConfigRepository
+
+    @Binds
+    fun tokenStore(store: EncryptedTokenStore): TokenStore
 }

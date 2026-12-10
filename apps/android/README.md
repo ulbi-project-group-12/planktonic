@@ -61,6 +61,14 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
 - **Minimum version** (UL-493): the app stores `GET /api/config/mobile` and any 426
   `app.update_required` answer in Room, and the root gate shows the update screen while the app is
   older than the stored minimum. Offline, the last known minimum still applies.
+- **Session** (UL-511): the token pair is encrypted with an AES-GCM key kept in the Android
+  Keystore (`auth/TokenStore.kt`; EncryptedSharedPreferences is deprecated, so no library), the
+  profile (`GET /api/auth/me`) is cached in Room. Every request carries the access token; on a 401
+  OkHttp's `Authenticator` refreshes once, and parallel 401s wait for that single refresh
+  (`TokenRefresher`, a mutex) instead of sending the rotated refresh token again, which the server
+  treats as reuse and answers by ending the session. The refresh call has its own client without
+  the authenticator. Sign-out revokes the session (`POST /api/auth/logout`), then clears it locally,
+  even offline.
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the
