@@ -318,6 +318,35 @@ curl -X POST http://127.0.0.1:58080/api/debug/queue/ping
 docker compose --profile realtime logs worker
 ```
 
+## Files (object storage)
+
+`core/storage` (UL-260) is the one module that talks to S3; uploads, downloads, previews and the
+worker all use `StorageService`. It is global and registered in both `AppModule` and
+`WorkerModule`. Nothing connects at startup, but the api and the worker refuse to start without
+the whole `S3_*` set (`core/config/env.ts`).
+
+| Method                                            | What it does                                                         |
+| ------------------------------------------------- | -------------------------------------------------------------------- |
+| `presignPut({ key, contentType, contentLength })` | Link the browser PUTs the file to; another length or type gets `403` |
+| `presignGet({ key, downloadName? })`              | Link the browser GETs the object from, as an attachment if named     |
+| `head(key)`                                       | `{ size, contentType }`, or `null` when there is no object           |
+| `read(key)` / `write(key, body, contentType)`     | The whole object in memory, for the worker (previews)                |
+
+Links live 900 s unless `expiresIn` (seconds, under a week) says otherwise.
+
+**Two addresses.** `S3_ENDPOINT` is what the api and the worker call: on a server
+`http://seaweedfs:8333` inside the `data` network. `S3_PUBLIC_ENDPOINT` is what the browser calls,
+and every link is signed for it: a SigV4 signature covers the `Host` header, so a link signed for
+the internal address and rewritten afterwards is refused (`storage.int-spec.ts` checks it).
+Locally both are `http://127.0.0.1:58333`; how the public one reaches the gateway in production
+is UL-274.
+
+**What is signed.** The object key, the method, the lifetime, and for a PUT the `Content-Type`
+and `Content-Length` headers. The browser must send exactly the signed type, and the body
+length is fixed, so a client cannot store a bigger or differently typed object than the api
+allowed. The SDK's default CRC32 checksum on uploads is switched off
+(`requestChecksumCalculation: 'WHEN_REQUIRED'`): a browser PUT cannot compute it.
+
 ## Prisma 7
 
 - `prisma/schema.prisma` uses the `prisma-client` generator (ESM, `.js` imports) and writes the
@@ -516,9 +545,9 @@ pnpm --filter @app/api exec vitest run test/health.e2e-spec.ts
 
 ### Integration tests (real services)
 
-Specs in `test/integration/` as `*.int-spec.ts` run against real Postgres and Redis.
-`vitest.integration.config.ts` runs them one file at a time; `pnpm test` never does and needs no
-services. Both URLs must be set: under `NODE_ENV` `test` nothing reads `.env`, and a missing
+Specs in `test/integration/` as `*.int-spec.ts` run against real Postgres, Redis and S3
+(SeaweedFS). `vitest.integration.config.ts` runs them one file at a time; `pnpm test` never does
+and needs no services. The three URLs must be set: under `NODE_ENV` `test` nothing reads `.env`, and a missing
 URL fails the run rather than skipping it.
 
 The stand wipes both stores before every test, so it only accepts a database whose name ends with
@@ -531,8 +560,14 @@ pnpm --filter @app/contracts build
 pnpm --filter @app/api generate
 DATABASE_URL=postgresql://app:app_dev_password@127.0.0.1:55432/app_test pnpm db:migrate
 DATABASE_URL=postgresql://app:app_dev_password@127.0.0.1:55432/app_test \
-REDIS_URL=redis://127.0.0.1:56379/1 pnpm --filter @app/api test:integration
+REDIS_URL=redis://127.0.0.1:56379/1 S3_ENDPOINT=http://127.0.0.1:58333 \
+pnpm --filter @app/api test:integration
 ```
+
+The S3 specs use their own bucket, `app-test` (`S3_TEST_BUCKET`), and create it if it is missing;
+the keys default to the dev stand's. The signed links name the gateway as `localhost` while the
+api calls `127.0.0.1` (`S3_PUBLIC_ENDPOINT` overrides it), so a test proves that a link carries
+the public address and not the internal one.
 
 The URLs are set per command, not exported, so a later `pnpm dev` or `pnpm db:migrate` in the
 same shell still uses the dev database.
@@ -540,7 +575,7 @@ same shell still uses the dev database.
 `generate` and the contracts build are needed because the specs import the git-ignored Prisma
 client and `@app/contracts` (from its `dist`), and `test:integration` does not go through Turbo.
 The host, ports and password are the `.env.example` defaults. In CI the `integration` job runs the
-same commands against Postgres and Redis service containers.
+same commands against Postgres and Redis service containers and a SeaweedFS container.
 
 #### The stand (`test/integration/support/`)
 

@@ -35,6 +35,23 @@ export function decodeTwoFactorKey(encoded: string): Buffer | null {
   return key.length === 32 ? key : null;
 }
 
+/**
+ * An S3 endpoint (UL-260): an http(s) origin, optionally with a path prefix, never a query or a
+ * fragment, which the SDK would carry into every request and every signed link.
+ */
+const s3Endpoint = () =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .url({ protocol: /^https?$/ })
+      .refine((value) => !value.includes('?') && !value.includes('#'), {
+        message: 'must be an http(s) URL without a query or fragment',
+      }),
+  );
+
+/** S3 bucket naming rules: 3–63 lowercase letters, digits, dots and hyphens, alphanumeric ends. */
+const S3_BUCKET_PATTERN = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+
 export const envSchema = z.object({
   NODE_ENV: z.preprocess(
     emptyAsUnset,
@@ -165,6 +182,28 @@ export const envSchema = z.object({
   // open them. Unset until the app is listed: the app then shows its own update text.
   MOBILE_STORE_URL_IOS: storeUrl(),
   MOBILE_STORE_URL_ANDROID: storeUrl(),
+  // Object storage (UL-260, apps/api/README.md "Files"). Required, all of them: files, previews and
+  // downloads cannot work without the store, so a missing variable stops the api at startup
+  // instead of failing the first upload. Two addresses: S3_ENDPOINT is what the api and the
+  // worker call (inside the Docker network on a server), S3_PUBLIC_ENDPOINT is what the browser
+  // calls, and every presigned link is signed for it, because the signature covers the host.
+  S3_ENDPOINT: s3Endpoint(),
+  S3_PUBLIC_ENDPOINT: s3Endpoint(),
+  S3_REGION: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  S3_BUCKET: z.preprocess(
+    emptyAsUnset,
+    z.string().trim().regex(S3_BUCKET_PATTERN, { message: 'must be a valid S3 bucket name' }),
+  ),
+  S3_ACCESS_KEY_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  S3_SECRET_ACCESS_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  // Path-style addressing (bucket in the path). SeaweedFS needs true; AWS itself prefers false.
+  S3_FORCE_PATH_STYLE: z.preprocess(
+    emptyAsUnset,
+    z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+  ),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(

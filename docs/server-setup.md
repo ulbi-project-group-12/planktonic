@@ -195,6 +195,7 @@ stack gets its own. The rest:
 | `STICKY_COOKIE_SECURE` | `true`                                                       | `true`                          |
 | `DOCKER_GID`           | `stat -c %g /var/run/docker.sock`                            | the same                        |
 | `ENABLE_PROTOTYPES`    | `true` (prototype and demo pages, UL-471)                    | empty: they answer 404          |
+| `S3_PUBLIC_ENDPOINT`   | the browser's S3 address (UL-260; route and CORS: UL-274)    | the same, for `app.<domain>`    |
 
 `APP_VERSION` is written by the deploy. A host must be in exactly one stack: moving the landing
 to production means editing `LANDING_HOST` in both stacks and both lists in the edge `.env`.

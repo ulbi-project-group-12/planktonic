@@ -5,6 +5,7 @@ import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
 import { QUEUES } from './core/queue/queue-names.js';
 import { QueueModule } from './core/queue/queue.module.js';
+import { StorageModule } from './core/storage/storage.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 
 /**
@@ -24,6 +25,7 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
     InstanceModule,
     LoggingModule,
     QueueModule.forRoot('worker'),
+    StorageModule,
     QueueModule.forFeature(QUEUES.debugPing),
   ],
   providers: [QueueDebugProcessor],

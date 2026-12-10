@@ -165,11 +165,23 @@ services:
       SMTP_URL: smtp://mailpit:1025
       MAIL_FROM: Dev <noreply@localhost.test>
       APP_PUBLIC_URL: http://localhost:${TRAEFIK_PORT:-58080}
+      # Object storage (UL-260): the replicas and the worker call the gateway inside the network;
+      # links are signed for the published port the browser reaches.
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_PUBLIC_ENDPOINT: http://127.0.0.1:${S3_PORT:-58333}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-app-dev}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-dev-access-key}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-dev-secret-key}
+      S3_FORCE_PATH_STYLE: 'true'
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # The bucket exists before the first upload.
+      s3-init:
+        condition: service_completed_successfully
       mailpit:
         condition: service_healthy
     labels:
@@ -207,6 +219,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      s3-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   # The web app sits behind the same Traefik (UL-128), so pages, /api and /socket.io share one

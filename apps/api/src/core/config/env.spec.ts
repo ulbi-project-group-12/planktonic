@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { appPublicUrl, resolveMailTransport, validateEnv } from './env.js';
+import { appPublicUrl, resolveMailTransport, validateEnv as validateRawEnv } from './env.js';
+
+// Object storage is required (UL-260): every case below starts from a complete S3 set, and the
+// S3 cases at the end remove or break one variable at a time.
+const S3_ENV = {
+  S3_ENDPOINT: 'http://127.0.0.1:58333',
+  S3_PUBLIC_ENDPOINT: 'https://files.example.test',
+  S3_REGION: 'us-east-1',
+  S3_BUCKET: 'app-dev',
+  S3_ACCESS_KEY_ID: 'test-access-key',
+  S3_SECRET_ACCESS_KEY: 'test-secret-key',
+} as const;
+const S3_PARSED = { ...S3_ENV, S3_FORCE_PATH_STYLE: false };
+
+/** validateEnv with the S3 set added under `raw`. */
+function validateEnv(raw: Record<string, unknown>) {
+  return validateRawEnv({ ...S3_ENV, ...raw });
+}
 
 /** The message validateEnv throws for `raw`; fails the test if it does not throw. */
 function errorOf(raw: Record<string, unknown>): string {
@@ -34,6 +51,7 @@ describe('validateEnv', () => {
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      ...S3_PARSED,
     });
   });
 
@@ -62,6 +80,7 @@ describe('validateEnv', () => {
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      ...S3_PARSED,
     });
   });
 
@@ -558,5 +577,65 @@ describe('native app settings (UL-493)', () => {
     expect(
       validateEnv({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' }),
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
+  });
+});
+
+describe('validateEnv: object storage (UL-260)', () => {
+  const base = { DATABASE_URL, REDIS_URL, ...S3_ENV };
+
+  function storageError(raw: Record<string, unknown>): string {
+    try {
+      validateRawEnv(raw);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    throw new Error('expected validateEnv to throw');
+  }
+
+  it.each(Object.keys(S3_ENV))('refuses to start without %s', (name) => {
+    const rest = Object.fromEntries(Object.entries(S3_ENV).filter(([key]) => key !== name));
+    expect(storageError({ DATABASE_URL, REDIS_URL, ...rest })).toContain(name);
+    expect(storageError({ DATABASE_URL, REDIS_URL, ...S3_ENV, [name]: '' })).toContain(name);
+  });
+
+  it('names every missing S3 variable at once', () => {
+    const message = storageError({ DATABASE_URL, REDIS_URL });
+    for (const name of Object.keys(S3_ENV)) expect(message).toContain(name);
+  });
+
+  it.each([
+    ['S3_ENDPOINT', 'ftp://127.0.0.1:58333'],
+    ['S3_ENDPOINT', 'http://127.0.0.1:58333/?x=1'],
+    ['S3_PUBLIC_ENDPOINT', 'not a url'],
+    ['S3_PUBLIC_ENDPOINT', 'https://files.example.test/#frag'],
+    ['S3_BUCKET', 'Has_Upper'],
+    ['S3_BUCKET', 'ab'],
+    ['S3_BUCKET', '-starts-with-dash'],
+    ['S3_FORCE_PATH_STYLE', 'yes'],
+  ])('rejects %s=%s, naming the variable', (name, value) => {
+    expect(storageError({ ...base, [name]: value })).toContain(name);
+  });
+
+  it('keeps a path prefix on the public endpoint', () => {
+    expect(
+      validateRawEnv({ ...base, S3_PUBLIC_ENDPOINT: 'https://app.example.test/s3' })
+        .S3_PUBLIC_ENDPOINT,
+    ).toBe('https://app.example.test/s3');
+  });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['', false],
+  ])('parses S3_FORCE_PATH_STYLE %j', (value, expected) => {
+    expect(validateRawEnv({ ...base, S3_FORCE_PATH_STYLE: value }).S3_FORCE_PATH_STYLE).toBe(
+      expected,
+    );
+  });
+
+  it('never prints the secret key', () => {
+    const secret = 'a-secret-that-must-not-leak';
+    const message = storageError({ ...base, S3_SECRET_ACCESS_KEY: secret, S3_BUCKET: 'X' });
+    expect(message).not.toContain(secret);
   });
 });

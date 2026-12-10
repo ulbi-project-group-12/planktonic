@@ -84,6 +84,17 @@ const childEnv = {
   MAIL_FROM: 'E2E Tests <noreply@e2e.test>',
   APP_PUBLIC_URL: `http://127.0.0.1:${webPort}`,
   NEXT_PUBLIC_API_MOCKING: '',
+  // Object storage (UL-260): the api refuses to start without it. Pinned to the dev stand's
+  // SeaweedFS (compose.yaml), so a developer's .env cannot point the tests at another store;
+  // nothing connects until a test touches a file.
+  S3_ENDPOINT: process.env.E2E_S3_ENDPOINT ?? `http://127.0.0.1:${value('S3_PORT', '58333')}`,
+  S3_PUBLIC_ENDPOINT:
+    process.env.E2E_S3_ENDPOINT ?? `http://127.0.0.1:${value('S3_PORT', '58333')}`,
+  S3_REGION: 'us-east-1',
+  S3_BUCKET: process.env.E2E_S3_BUCKET ?? 'app-dev',
+  S3_ACCESS_KEY_ID: process.env.E2E_S3_ACCESS_KEY_ID ?? 'dev-access-key',
+  S3_SECRET_ACCESS_KEY: process.env.E2E_S3_SECRET_ACCESS_KEY ?? 'dev-secret-key',
+  S3_FORCE_PATH_STYLE: 'true',
   // Prototype routes off, as in production: e2e/tests/prototypes-hidden.spec.ts checks the 404
   // (UL-471). `next dev` would otherwise serve them.
   ENABLE_PROTOTYPES: 'false',

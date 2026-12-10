@@ -182,7 +182,17 @@ services:
       MOBILE_MIN_VERSION_ANDROID: ${MOBILE_MIN_VERSION_ANDROID:-}
       MOBILE_STORE_URL_IOS: ${MOBILE_STORE_URL_IOS:-}
       MOBILE_STORE_URL_ANDROID: ${MOBILE_STORE_URL_ANDROID:-}
-      # S3_* (endpoint http://seaweedfs:8333) join here with the files feature in Phase 7.
+      # Object storage (UL-260): the api calls the gateway on `data`; the browser uploads and
+      # downloads through S3_PUBLIC_ENDPOINT, which every presigned link is signed for. How that
+      # address reaches the gateway (Traefik route, CORS) is UL-274; until then set it to the
+      # address it will have, e.g. https://<APP_HOST>/s3 or https://files.<domain>.
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:?set S3_PUBLIC_ENDPOINT}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+      S3_FORCE_PATH_STYLE: 'true'
     depends_on:
       postgres:
         condition: service_healthy

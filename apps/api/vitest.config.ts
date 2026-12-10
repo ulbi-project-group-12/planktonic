@@ -18,6 +18,14 @@ export default defineConfig({
       JWT_REFRESH_SECRET: 'test-only-refresh-token-signing-secret',
       // Test-only dummy key: 32 ASCII bytes, base64-encoded here so no key literal sits in the repo.
       TWO_FACTOR_ENCRYPTION_KEY: Buffer.from('test-only-two-factor-key-32bytes').toString('base64'),
+      // No store listens on 127.0.0.1:1 either; the S3 clients connect only on a request.
+      S3_ENDPOINT: 'http://127.0.0.1:1',
+      S3_PUBLIC_ENDPOINT: 'http://files.test.invalid',
+      S3_REGION: 'us-east-1',
+      S3_BUCKET: 'unit-test',
+      S3_ACCESS_KEY_ID: 'unit-test-access-key',
+      S3_SECRET_ACCESS_KEY: 'unit-test-secret-key',
+      S3_FORCE_PATH_STYLE: 'true',
     },
   },
 });

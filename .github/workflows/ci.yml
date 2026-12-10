@@ -83,7 +83,7 @@ jobs:
         run: pnpm check:api
       - run: pnpm turbo run build
 
-  # api integration suite (UL-132) on real Postgres and Redis service containers. A required
+  # api integration suite (UL-132) on real Postgres, Redis and S3 (SeaweedFS, UL-260). A required
   # check: its name is a required status context in .github/rulesets/main.json (see the header
   # comment). `pnpm test` (the test job) stays service-free. The images and digests are the ones
   # in compose.yaml; keep them in step.
@@ -115,15 +115,34 @@ jobs:
       # The stand wipes both stores before every test: a *_test database and Redis DB 1 only.
       DATABASE_URL: postgresql://app:app_ci_password@127.0.0.1:5432/app_test
       REDIS_URL: redis://127.0.0.1:6379/1
+      # The storage spec creates its bucket (app-test) and signs links for localhost while the api
+      # calls 127.0.0.1 (vitest.integration.config.ts). Keys: the dev defaults, throwaway here too.
+      S3_ENDPOINT: http://127.0.0.1:8333
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # SeaweedFS needs `server -s3` as its command, which a service container cannot set, so it
+      # runs as a plain container. Same image and digest as compose.yaml.
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 8333:8333 \
+            -e AWS_ACCESS_KEY_ID=dev-access-key -e AWS_SECRET_ACCESS_KEY=dev-secret-key \
+            chrislusf/seaweedfs:4.51@sha256:f7a49e3f3972ebed5be2ed4befa4a0c68eb7bdddba6e692d42729ceb545134b8 \
+            server -s3 -dir=/data -ip.bind=0.0.0.0
       - uses: ./.github/actions/setup
       # The specs import the generated Prisma client and @app/contracts from its dist.
       - run: pnpm --filter @app/contracts build
       - run: pnpm --filter @app/api generate
       - run: pnpm db:migrate
+      - name: Wait for SeaweedFS
+        run: |
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8333/healthz; then exit 0; fi
+            sleep 2
+          done
+          docker logs seaweedfs
+          exit 1
       - run: pnpm --filter @app/api test:integration
 
   # Whether the e2e job has anything to test. A job-level gate, not a workflow path filter (see
