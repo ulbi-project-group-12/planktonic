@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   type ChannelRole,
   type ChannelType,
+  type MentionKind,
   Prisma,
   type ProjectRole,
   type WsRole,
@@ -31,29 +32,39 @@ export interface CreateMessageRowResult {
   row: MessageRow;
   created: boolean;
   /**
-   * Who got a `mentions` row in the insert transaction (UL-234), in the order asked. Present only
-   * when this call inserted the message; a retry mentions nobody again.
+   * Who got a `mentions` row in the insert transaction (UL-234). Present only when this call
+   * inserted the message; a retry mentions nobody again.
    */
-  mentionedUserIds?: string[];
+  mentioned?: MentionTarget[];
 }
 
 /**
- * The people a new message mentions (UL-234): `userIds` as parsed from the body without the author,
- * and `readers`, the access decision that keeps those who may read the channel. It runs inside the
- * insert transaction, so the rows commit or roll back with the message.
+ * A committed edit (UL-235): the row, and the mentions the edit added — the people who get
+ * `mention:new` for it. Mentions the edit kept are not repeated, and removed ones are gone.
  */
-export interface MessageMentions {
-  userIds: readonly string[];
-  readers: (
-    tx: Prisma.TransactionClient,
-    channelId: string,
-    userIds: readonly string[],
-  ) => Promise<string[]>;
+export interface UpdatedMessage {
+  row: MessageRow;
+  addedMentions: MentionTarget[];
 }
+
+/** One person a message mentions, and how (UL-234, UL-235). */
+export interface MentionTarget {
+  userId: string;
+  kind: MentionKind;
+}
+
+/**
+ * Who a message body mentions, decided by the caller's access rules (UL-234, UL-235): it runs
+ * inside the write transaction, so the `mentions` rows commit or roll back with the message.
+ */
+export type ResolveMentions = (
+  tx: Prisma.TransactionClient,
+  channelId: string,
+) => Promise<MentionTarget[]>;
 
 export type CreateMessageRepositoryResult = CreateMessageRowResult | 'forbidden' | null;
 
-export type UpdateMessageRepositoryResult = MessageRow | 'not_found' | 'forbidden' | 'conflict';
+export type UpdateMessageRepositoryResult = UpdatedMessage | 'not_found' | 'forbidden' | 'conflict';
 export type DeleteMessageRepositoryResult = MessageRow | 'not_found' | 'forbidden';
 
 /**
@@ -109,7 +120,7 @@ interface ChannelRoleRow {
 type CreateTxResult =
   | { status: 'missing' }
   | { status: 'forbidden' }
-  | { status: 'created'; row: MessageRow; mentionedUserIds: string[] };
+  | { status: 'created'; row: MessageRow; mentioned: MentionTarget[] };
 
 /** The only place that talks to the database for messages (STACK §3.1). */
 @Injectable()
@@ -173,8 +184,9 @@ export class MessagesRepository {
    * the controller-time check and the insert. Returns null when the channel does not exist and
    * `'forbidden'` when the locked facts deny the send.
    *
-   * `mentions` (UL-234) adds a `mentions` row per mentioned person who may read the channel, in the
-   * same transaction: a message is never committed without its mentions, nor they without it.
+   * `resolveMentions` (UL-234) names who the message mentions; a `mentions` row is written for
+   * each in the same transaction: a message is never committed without its mentions, nor they
+   * without it.
    */
   async create(
     channelId: string,
@@ -182,7 +194,7 @@ export class MessagesRepository {
     clientMsgId: string,
     body: string,
     canSend: (facts: MessageSendFacts) => boolean,
-    mentions?: MessageMentions,
+    resolveMentions?: ResolveMentions,
   ): Promise<CreateMessageRepositoryResult> {
     const earlier = await this.findByKey(authorId, clientMsgId);
     if (earlier !== null) {
@@ -212,12 +224,14 @@ export class MessagesRepository {
           // Until Markdown rendering exists, the stored plain text is the message body itself.
           data: { channelId, authorId, clientMsgId, body, bodyText: body, seq },
         });
-        const mentionedUserIds = await this.insertMentions(tx, row, mentions);
-        return { status: 'created', row, mentionedUserIds };
+        const mentioned =
+          resolveMentions === undefined ? [] : await resolveMentions(tx, row.channelId);
+        await this.insertMentions(tx, row, mentioned);
+        return { status: 'created', row, mentioned };
       });
       if (outcome.status === 'missing') return null;
       if (outcome.status === 'forbidden') return 'forbidden';
-      return { row: outcome.row, created: true, mentionedUserIds: outcome.mentionedUserIds };
+      return { row: outcome.row, created: true, mentioned: outcome.mentioned };
     } catch (error) {
       if (!isUniqueViolation(error)) {
         throw error;
@@ -231,28 +245,56 @@ export class MessagesRepository {
     }
   }
 
-  /**
-   * The `mentions` rows of a just-inserted message: one per person in `mentions.userIds` whom
-   * `mentions.readers` lets read the channel. Returns who got a row.
-   */
+  /** A `mentions` row per target of `row`, which carries the channel and `seq` they copy. */
   private async insertMentions(
     tx: Prisma.TransactionClient,
     row: MessageRow,
-    mentions: MessageMentions | undefined,
-  ): Promise<string[]> {
-    if (mentions === undefined || mentions.userIds.length === 0) return [];
-    const userIds = await mentions.readers(tx, row.channelId, mentions.userIds);
-    if (userIds.length === 0) return [];
+    targets: readonly MentionTarget[],
+  ): Promise<void> {
+    if (targets.length === 0) return;
     await tx.mention.createMany({
-      data: userIds.map((userId) => ({
+      data: targets.map(({ userId, kind }) => ({
         messageId: row.id,
         userId,
         channelId: row.channelId,
         seq: row.seq,
-        kind: 'USER' as const,
+        kind,
       })),
     });
-    return userIds;
+  }
+
+  /**
+   * Brings an edited message's `mentions` rows to `targets` (UL-235): deletes the rows of people
+   * no longer mentioned, inserts rows for new ones and updates a changed `kind`. Returns the new
+   * ones only, the people the edit newly mentions.
+   */
+  private async syncMentions(
+    tx: Prisma.TransactionClient,
+    row: MessageRow,
+    targets: readonly MentionTarget[],
+  ): Promise<MentionTarget[]> {
+    const existing = await tx.mention.findMany({
+      where: { messageId: row.id },
+      select: { userId: true, kind: true },
+    });
+    const before = new Map(existing.map(({ userId, kind }) => [userId, kind]));
+    const after = new Set(targets.map(({ userId }) => userId));
+    const removed = existing.filter(({ userId }) => !after.has(userId)).map(({ userId }) => userId);
+    if (removed.length > 0) {
+      await tx.mention.deleteMany({ where: { messageId: row.id, userId: { in: removed } } });
+    }
+    const added = targets.filter(({ userId }) => !before.has(userId));
+    await this.insertMentions(tx, row, added);
+    for (const { userId, kind } of targets) {
+      const was = before.get(userId);
+      if (was !== undefined && was !== kind) {
+        await tx.mention.update({
+          where: { messageId_userId: { messageId: row.id, userId } },
+          data: { kind },
+        });
+      }
+    }
+    return added;
   }
 
   /**
@@ -387,6 +429,7 @@ export class MessagesRepository {
     body: string,
     version: number,
     access: UpdateMessageAccess,
+    resolveMentions?: ResolveMentions,
   ): Promise<UpdateMessageRepositoryResult> {
     return this.prisma.$transaction(async (tx) => {
       const facts = await this.readSendFacts(tx, channelId, authorId);
@@ -416,7 +459,10 @@ export class MessagesRepository {
         if (row === null) {
           throw new Error(`Message ${messageId} vanished after a successful conditional update`);
         }
-        return row;
+        // Without a resolver the caller leaves mentions as they are (the service always passes one).
+        if (resolveMentions === undefined) return { row, addedMentions: [] };
+        const targets = await resolveMentions(tx, channelId);
+        return { row, addedMentions: await this.syncMentions(tx, row, targets) };
       }
       const current = await tx.message.findUnique({ where: { id: messageId } });
       if (current?.channelId !== channelId.toLowerCase() || current.deletedAt !== null)
@@ -472,6 +518,9 @@ export class MessagesRepository {
         if (row === null) {
           throw new Error(`Message ${messageId} vanished after a successful soft delete`);
         }
+        // A tombstone mentions nobody (architecture §5, UL-235): its rows go in the same
+        // transaction, so a mention counter never counts a deleted message.
+        await tx.mention.deleteMany({ where: { messageId } });
         return row;
       }
       const current = await tx.message.findUnique({ where: { id: messageId } });

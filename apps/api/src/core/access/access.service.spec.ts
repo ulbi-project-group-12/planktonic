@@ -18,6 +18,7 @@ describe('AccessService', () => {
     findChannelRole: vi.fn<AccessRepository['findChannelRole']>(),
     listReadableChannelIds: vi.fn<AccessRepository['listReadableChannelIds']>(),
     findChannelReadersAmong: vi.fn<AccessRepository['findChannelReadersAmong']>(),
+    findChannelReaders: vi.fn<AccessRepository['findChannelReaders']>(),
   };
   const service = new AccessService(repository as unknown as AccessRepository);
 
@@ -29,6 +30,7 @@ describe('AccessService', () => {
     repository.findChannelRole.mockReset().mockResolvedValue(null);
     repository.listReadableChannelIds.mockReset().mockResolvedValue([]);
     repository.findChannelReadersAmong.mockReset().mockResolvedValue([]);
+    repository.findChannelReaders.mockReset().mockResolvedValue([]);
   });
 
   it('looks up the role for the given user and workspace', async () => {
@@ -558,5 +560,13 @@ describe('AccessService', () => {
   it('asks nothing for an empty list', async () => {
     await expect(service.channelReadersAmong('channel', [])).resolves.toEqual([]);
     expect(repository.findChannelReadersAmong).not.toHaveBeenCalled();
+  });
+
+  it('lists every reader of a channel, lowercased, in the given transaction', async () => {
+    const tx = {} as never;
+    repository.findChannelReaders.mockResolvedValue([{ id: 'A' }, { id: 'b' }]);
+
+    await expect(service.channelReaders('channel', tx)).resolves.toEqual(['a', 'b']);
+    expect(repository.findChannelReaders).toHaveBeenCalledWith('channel', tx);
   });
 });

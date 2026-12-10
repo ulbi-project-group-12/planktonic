@@ -211,8 +211,10 @@ export {
 } from './realtime.js';
 export {
   formatUserMention,
+  HERE_MENTION,
   MENTION_KINDS,
   MentionKind,
+  mentionsHere,
   parseUserMentionIds,
   USER_MENTION_PATTERN,
 } from './mention.js';

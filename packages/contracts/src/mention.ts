@@ -35,10 +35,27 @@ export function parseUserMentionIds(body: string): string[] {
 }
 
 /**
- * What a mention is of. `user` is a `<@userId>`; UL-235 adds `here` (everyone online in the
- * channel). Stored per mention row, so a mention counter can tell them apart.
+ * `@here` in a message body (UL-235, UL-253): `<!here>`, a mention of everyone who may read the
+ * channel when the message is sent (or edited), except the author. The composer inserts it when
+ * `@here` is picked from the suggestions; the feed renders it as `@here`.
+ *
+ * Rule (UL-235): every current reader of the channel, not only those online. Presence (UL-237)
+ * is a hint that changes every few seconds, while a mention row is counted as unread until it is
+ * read: someone offline when it was sent still sees it when they come back, as with a personal
+ * mention. Someone also mentioned by `<@userId>` in the same message gets one `user` mention.
  */
-export const MENTION_KINDS = ['user'] as const;
+export const HERE_MENTION = '<!here>';
+
+/** Whether `body` mentions `@here`. */
+export function mentionsHere(body: string): boolean {
+  return body.includes(HERE_MENTION);
+}
+
+/**
+ * What a mention is of: `user` is a `<@userId>`, `here` is `<!here>`. Stored per mention row, so a
+ * mention counter can tell them apart.
+ */
+export const MENTION_KINDS = ['user', 'here'] as const;
 
 export const MentionKind = z.enum(MENTION_KINDS);
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatUserMention, MentionKind, parseUserMentionIds } from './mention.js';
+import {
+  formatUserMention,
+  HERE_MENTION,
+  MentionKind,
+  mentionsHere,
+  parseUserMentionIds,
+} from './mention.js';
 import { MENTION_NEW_EVENT, MentionNewEvent } from './realtime.js';
 
 const ANNA = '00000000-0000-7000-8000-00000000000a';
@@ -30,8 +36,23 @@ describe('user mentions', () => {
     expect(parseUserMentionIds(body)).toEqual([ANNA]);
   });
 
-  it('knows the user kind only, until UL-235 adds here', () => {
-    expect(MentionKind.options).toEqual(['user']);
+  it('knows the user and here kinds', () => {
+    expect(MentionKind.options).toEqual(['user', 'here']);
+  });
+});
+
+describe('@here', () => {
+  it('is <!here> in the body', () => {
+    expect(HERE_MENTION).toBe('<!here>');
+    expect(mentionsHere('heads up <!here>, release at 5')).toBe(true);
+  });
+
+  it('is not the plain text @here or a lookalike', () => {
+    expect(mentionsHere('@here <here> <!HERE> <! here>')).toBe(false);
+  });
+
+  it('is not a user mention', () => {
+    expect(parseUserMentionIds(HERE_MENTION)).toEqual([]);
   });
 });
 
@@ -52,6 +73,7 @@ describe('mention:new', () => {
     };
     expect(MENTION_NEW_EVENT).toBe('mention:new');
     expect(MentionNewEvent.parse({ kind: 'user', message })).toEqual({ kind: 'user', message });
+    expect(MentionNewEvent.parse({ kind: 'here', message }).kind).toBe('here');
     expect(() => MentionNewEvent.parse({ kind: 'channel', message })).toThrow();
   });
 });

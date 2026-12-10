@@ -7,7 +7,9 @@ import {
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
   type MessageResponse,
+  type MentionKind,
   type MessageTask,
+  mentionsHere,
   parseUserMentionIds,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
@@ -16,7 +18,12 @@ import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
-import { type MessageRow, MessagesRepository } from './messages.repository.js';
+import {
+  type MentionTarget,
+  type MessageRow,
+  MessagesRepository,
+  type ResolveMentions,
+} from './messages.repository.js';
 
 function toResponse(row: MessageRow): MessageResponse {
   return {
@@ -72,9 +79,7 @@ export class MessagesService {
    * committed by the time it resolves, so the event never describes a row a rollback undid (no
    * emit inside `$transaction`, STACK §4.3). A retry publishes nothing: the first request did.
    *
-   * Mentions (UL-234) are the server's decision: the `<@userId>` in the body, minus the author,
-   * minus anyone who may not read the channel (silently: the author learns nothing about who can
-   * see it). Their `mentions` rows commit with the message; after the commit each mentioned person
+   * Mentions (UL-234, UL-235) are the server's decision (`mentionResolver`). Their `mentions` rows commit with the message; after the commit each mentioned person
    * gets `mention:new` in `user:{id}`, a live hint only (the row is the truth).
    *
    * A fresh send is timed into `message_send_latency_seconds` (UL-174), up to the emit.
@@ -97,20 +102,13 @@ export class MessagesService {
     if (!(await this.access.can({ id: authorId }, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }
-    const author = authorId.toLowerCase();
-    const mentionedIds = parseUserMentionIds(body).filter((id) => id !== author);
     const result = await this.repository.create(
       channelId,
       authorId,
       clientMsgId,
       body,
       (facts) => this.access.canSendMessageFacts(facts),
-      mentionedIds.length === 0
-        ? undefined
-        : {
-            userIds: mentionedIds,
-            readers: (tx, id, userIds) => this.access.channelReadersAmong(id, userIds, tx),
-          },
+      this.mentionResolver(authorId, body),
     );
     if (result === null) {
       throw apiError(404, 'channel.not_found');
@@ -124,13 +122,44 @@ export class MessagesService {
     }
     const message = toResponse(result.row);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
-    for (const userId of result.mentionedUserIds ?? []) {
-      this.realtime.publish(userRoom(userId), MENTION_NEW_EVENT, { kind: 'user', message });
-    }
+    this.announceMentions(result.mentioned ?? [], message);
     // Only here: a retry or a refusal returns or throws above without observing, so they do not
     // pull the quantiles of real sends down (or up).
     endTimer();
     return { message, created: true };
+  }
+
+  /**
+   * Who `body` mentions, decided inside the write transaction (UL-234, UL-235): each `<@userId>`
+   * who may read the channel (`user`), and with `<!here>` every other reader (`here`); never the
+   * author, and nobody who may not read the channel — skipped silently, so the author learns
+   * nothing about who can see it. With no mention in the body it asks nothing and returns none.
+   */
+  private mentionResolver(authorId: string, body: string): ResolveMentions {
+    const author = authorId.toLowerCase();
+    const userIds = parseUserMentionIds(body).filter((id) => id !== author);
+    const here = mentionsHere(body);
+    return async (tx, channelId) => {
+      const direct = await this.access.channelReadersAmong(channelId, userIds, tx);
+      const targets: MentionTarget[] = direct.map((userId) => ({ userId, kind: 'USER' }));
+      if (here) {
+        const named = new Set(direct);
+        for (const userId of await this.access.channelReaders(channelId, tx)) {
+          if (userId !== author && !named.has(userId)) targets.push({ userId, kind: 'HERE' });
+        }
+      }
+      return targets;
+    };
+  }
+
+  /** `mention:new` to each target's `user:{id}` room, after the commit (a live hint only). */
+  private announceMentions(targets: readonly MentionTarget[], message: MessageResponse): void {
+    for (const { userId, kind } of targets) {
+      this.realtime.publish(userRoom(userId), MENTION_NEW_EVENT, {
+        kind: kind.toLowerCase() as MentionKind,
+        message,
+      });
+    }
   }
 
   /**
@@ -221,7 +250,9 @@ export class MessagesService {
   }
 
   /**
-   * Edits one of the caller's own messages, atomically on the `version` the client read.
+   * Edits one of the caller's own messages, atomically on the `version` the client read. Its
+   * mentions are recomputed from the new body in the same transaction (UL-235): rows of people no
+   * longer mentioned go, new ones are added, and only the newly mentioned get `mention:new`.
    * A missing or inaccessible channel is `404` (also when read access ends mid-request); a readable
    * channel that is archived or the caller cannot write to is `403 message.edit_forbidden`. A message that does not exist, belongs to someone else, or
    * was edited concurrently is classified into `404`, `403` and `409` respectively.
@@ -243,20 +274,30 @@ export class MessagesService {
       }
       throw apiError(403, 'message.edit_forbidden');
     }
-    const result = await this.repository.update(channelId, messageId, userId, body, version, {
-      canRead: (facts) => this.access.canReadChannelFacts(facts),
-      canSend: (facts) => this.access.canSendMessageFacts(facts),
-    });
+    const result = await this.repository.update(
+      channelId,
+      messageId,
+      userId,
+      body,
+      version,
+      {
+        canRead: (facts) => this.access.canReadChannelFacts(facts),
+        canSend: (facts) => this.access.canSendMessageFacts(facts),
+      },
+      this.mentionResolver(userId, body),
+    );
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');
     if (result === 'conflict') throw apiError(409, 'message.version_conflict');
-    const message = toResponse(result);
+    const message = toResponse(result.row);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_UPDATED_EVENT, { message });
+    this.announceMentions(result.addedMentions, message);
     return message;
   }
 
   /**
-   * Soft-deletes one of the caller's own messages (UL-196), or, for a moderator (the channel's
+   * Soft-deletes one of the caller's own messages (UL-196), removing its mentions in the same
+   * transaction (UL-235), or, for a moderator (the channel's
    * managers, or a workspace `OWNER`/`ADMIN` in a DM or group; ADR-0002 §7), anyone's message in a
    * channel they can read (UL-478; the tombstone then has `deletedByModerator: true`).
    * Missing/inaccessible channel or message is `404` (admin rights do not widen reading); an

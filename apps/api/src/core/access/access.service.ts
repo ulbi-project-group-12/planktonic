@@ -439,6 +439,15 @@ export class AccessService {
   }
 
   /**
+   * Every user who may read the channel right now (ADR-0002 §4), lowercased: the people `<!here>`
+   * mentions (UL-235). Pass the caller's transaction to read it there.
+   */
+  async channelReaders(channelId: string, tx?: Prisma.TransactionClient): Promise<string[]> {
+    const rows = await this.repository.findChannelReaders(channelId, tx);
+    return rows.map(({ id }) => id.toLowerCase());
+  }
+
+  /**
    * The users among `userIds` who may read the channel (ADR-0002 §4), lowercased and in the order
    * given; a missing channel has none. Decided by the same SQL rule as `listReaderSessionIds`, so
    * a mention reaches exactly the people the message itself reaches (UL-234). Pass the caller's

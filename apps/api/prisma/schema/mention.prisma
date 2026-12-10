@@ -1,5 +1,6 @@
 // Mentions (UL-234, architecture §4.5 and §5): one row per person a message mentions, written by
-// the server in the send transaction, never by the client. Only people who may read the channel at
+// the server in the send transaction, never by the client; an edit re-syncs them and a delete
+// removes them in its transaction (UL-235). Only people who may read the channel at
 // that moment get a row, and never the author.
 //
 // A separate table because unread state is a pointer (`last_read_seq`), not a flag per message:
@@ -10,6 +11,8 @@
 enum MentionKind {
   /// `<@userId>` in the body.
   USER
+  /// `<!here>` in the body: every reader of the channel but the author (UL-235).
+  HERE
 
   @@map("mention_kind")
 }

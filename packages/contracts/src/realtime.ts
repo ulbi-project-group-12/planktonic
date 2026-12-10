@@ -212,9 +212,10 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
- * `mention:new`: a message that mentions this user was committed (UL-234). Sent to `user:{id}`
- * after the commit, only to a mentioned user who may read the channel at that moment, and never to
- * the author for their own mention. Carries the full message, the same object `message:new` does,
+ * `mention:new`: a message that mentions this user was committed (UL-234), by `<@userId>`
+ * (`kind: 'user'`) or `<!here>` (`kind: 'here'`, UL-235). Sent to `user:{id}` after the commit,
+ * only to a mentioned user who may read the channel at that moment, and never to the author for
+ * their own mention. An edit sends it only to the people it newly mentions (UL-235). Carries the full message, the same object `message:new` does,
  * so a client can show the notice without a request.
  *
  * Only a live hint, at most once: when it is lost (a disconnected tab, Redis down between

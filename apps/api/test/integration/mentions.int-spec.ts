@@ -1,7 +1,9 @@
-// UL-234: a message that mentions `<@userId>` commits a `mentions` row with it, and after the
+// UL-234/UL-235: a message that mentions `<@userId>` commits a `mentions` row with it, and after the
 // commit the mentioned person gets `mention:new` in `user:{id}`, across two app instances in one
 // process (shared Postgres and Redis, Redis Streams adapter between them). Someone who cannot see
 // the channel gets neither a row nor an event; the author gets no event for mentioning themselves.
+// `<!here>` mentions every other reader; an edit re-syncs the rows and tells only the newly
+// mentioned; a delete removes the rows in its transaction (UL-235).
 // Run with `pnpm test:integration`.
 //
 // "No event" is proven with a control event, as in message-new.int-spec.ts: the instance that would
@@ -12,6 +14,7 @@ import type { Socket } from 'socket.io-client';
 import { describe, expect, it } from 'vitest';
 import {
   formatUserMention,
+  HERE_MENTION,
   MENTION_NEW_EVENT,
   MentionNewEvent,
   MessageResponse,
@@ -20,7 +23,7 @@ import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js
 import { userRoom } from '../../src/core/realtime/rooms.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { recordEvents, type EventRecorder } from './support/events.js';
-import { postMessage } from './support/http.js';
+import { deleteMessage, patchMessage, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
@@ -40,12 +43,13 @@ async function user(name: string): Promise<string> {
 }
 
 /**
- * A public channel of project WEB in a fresh workspace: the seeded author and `reader` are in the
- * project and may read it, `outsider` is only in the workspace and may not.
+ * A public channel of project WEB in a fresh workspace: the seeded author, `reader` and `second`
+ * are in the project and may read it, `outsider` is only in the workspace and may not.
  */
 async function team() {
   const unique = randomUUID().slice(0, 8);
   const reader = await user('reader');
+  const second = await user('second');
   const outsider = await user('outsider');
   const workspace = await stand.prisma.workspace.create({
     data: {
@@ -55,6 +59,7 @@ async function team() {
         create: [
           { userId: DEFAULT_AUTHOR_ID, role: 'OWNER' },
           { userId: reader, role: 'MEMBER' },
+          { userId: second, role: 'MEMBER' },
           { userId: outsider, role: 'MEMBER' },
         ],
       },
@@ -66,6 +71,7 @@ async function team() {
             create: [
               { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' },
               { userId: reader, role: 'MEMBER' },
+              { userId: second, role: 'MEMBER' },
             ],
           },
         },
@@ -83,7 +89,7 @@ async function team() {
     },
     select: { id: true },
   });
-  return { channelId: channel.id, reader, outsider };
+  return { channelId: channel.id, reader, second, outsider };
 }
 
 async function post(channelId: string, body: string): Promise<MessageResponse> {
@@ -133,7 +139,7 @@ function listen(client: Socket): EventRecorder<MentionNewEvent> {
   return recordEvents(client, MENTION_NEW_EVENT, MentionNewEvent.parse);
 }
 
-describe('mentions (UL-234)', () => {
+describe('mentions (UL-234, UL-235)', () => {
   it('stores the mention with the message and tells the mentioned reader on the other instance', async () => {
     const { channelId, reader, outsider } = await team();
     const readerEvents = listen(await stand.connect(apps[1]!, 'reader', { as: reader }));
@@ -171,5 +177,77 @@ describe('mentions (UL-234)', () => {
       { userId: reader, channelId, seq: BigInt(message.seq), kind: 'USER' },
     ]);
     await expectOnly(reader, readerEvents, [{ kind: 'user', message }]);
+  });
+
+  it('mentions every other reader for <!here>, a named one as a user mention', async () => {
+    const { channelId, reader, second, outsider } = await team();
+    const readerEvents = listen(await stand.connect(apps[1]!, 'reader', { as: reader }));
+    const secondEvents = listen(await stand.connect(apps[1]!, 'second', { as: second }));
+    const outsiderEvents = listen(await stand.connect(apps[1]!, 'outsider', { as: outsider }));
+    const authorEvents = listen(await stand.connect(apps[1]!, 'author'));
+
+    const message = await post(channelId, `${HERE_MENTION} ${formatUserMention(reader)}`);
+
+    const seq = BigInt(message.seq);
+    await expect(mentionsOf(message.id)).resolves.toEqual(
+      [
+        { userId: reader, channelId, seq, kind: 'USER' },
+        { userId: second, channelId, seq, kind: 'HERE' },
+      ].sort((a, b) => a.userId.localeCompare(b.userId)),
+    );
+    await expectOnly(reader, readerEvents, [{ kind: 'user', message }]);
+    await expectOnly(second, secondEvents, [{ kind: 'here', message }]);
+    await expectOnly(outsider, outsiderEvents, []);
+    await expectOnly(DEFAULT_AUTHOR_ID, authorEvents, []);
+  });
+
+  it('re-syncs mentions on an edit and tells only the newly mentioned', async () => {
+    const { channelId, reader, second } = await team();
+    const readerEvents = listen(await stand.connect(apps[1]!, 'reader', { as: reader }));
+    const secondEvents = listen(await stand.connect(apps[1]!, 'second', { as: second }));
+    const sent = await post(channelId, `hi ${formatUserMention(reader)}`);
+
+    const response = await patchMessage(
+      apps[0]!,
+      channelId,
+      sent.id,
+      `hi ${formatUserMention(second)}`,
+      sent.version,
+    );
+    expect(response.status).toBe(200);
+    const edited = MessageResponse.parse(await response.json());
+
+    await expect(mentionsOf(sent.id)).resolves.toEqual([
+      { userId: second, channelId, seq: BigInt(sent.seq), kind: 'USER' },
+    ]);
+    // The reader got the send's event only; the edit that dropped them sent nothing more.
+    await expectOnly(reader, readerEvents, [{ kind: 'user', message: sent }]);
+    await expectOnly(second, secondEvents, [{ kind: 'user', message: edited }]);
+
+    // An edit that keeps the mention sends nothing again.
+    const again = await patchMessage(
+      apps[0]!,
+      channelId,
+      sent.id,
+      `hello ${formatUserMention(second)}`,
+      edited.version,
+    );
+    expect(again.status).toBe(200);
+    await expectOnly(second, secondEvents, [
+      { kind: 'user', message: edited },
+      // the control of the previous check
+      secondEvents.events[1]!,
+    ]);
+  });
+
+  it('removes the mentions of a deleted message', async () => {
+    const { channelId, reader } = await team();
+    const sent = await post(channelId, `${HERE_MENTION} ${formatUserMention(reader)}`);
+    await expect(mentionsOf(sent.id)).resolves.toHaveLength(2);
+
+    const response = await deleteMessage(apps[0]!, channelId, sent.id);
+    expect(response.status).toBe(200);
+
+    await expect(mentionsOf(sent.id)).resolves.toEqual([]);
   });
 });

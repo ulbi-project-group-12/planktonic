@@ -6,9 +6,9 @@ import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import {
-  type MessageMentions,
   type MessageRow,
   MessagesRepository,
+  type ResolveMentions,
 } from './messages.repository.js';
 import { MessagesService } from './messages.service.js';
 
@@ -131,7 +131,7 @@ describe('MessagesService', () => {
       KEY,
       'hello',
       expect.any(Function),
-      undefined,
+      expect.any(Function),
     );
   });
 
@@ -316,34 +316,45 @@ describe('MessagesService', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
-  describe('mentions (UL-234)', () => {
+  describe('mentions (UL-234, UL-235)', () => {
     const ANNA = '00000000-0000-7000-8000-00000000000a';
     const BORIS = '00000000-0000-7000-8000-00000000000b';
+    const CLARA = '00000000-0000-7000-8000-00000000000c';
     const body = `<@${ANNA}> <@${AUTHOR.toUpperCase()}> and <@${BORIS}>, <@${ANNA}>`;
+    const tx = {} as never;
 
-    it('asks the repository to mention the parsed people without the author', async () => {
-      const create = vi.fn().mockResolvedValue({ row, created: true, mentionedUserIds: [] });
+    function resolverOf(call: unknown[] | undefined, index: number): ResolveMentions {
+      return call?.[index] as ResolveMentions;
+    }
+
+    it('mentions the parsed readers without the author, inside the transaction', async () => {
+      const create = vi.fn().mockResolvedValue({ row, created: true, mentioned: [] });
       const channelReadersAmong = vi.fn().mockResolvedValue([BORIS]);
-      const service = await setup({ create }, { channelReadersAmong });
+      const channelReaders = vi.fn();
+      const service = await setup({ create }, { channelReadersAmong, channelReaders });
 
       await service.create(CHANNEL, AUTHOR, KEY, body);
 
-      const mentions = create.mock.calls[0]?.[5] as MessageMentions;
-      expect(mentions.userIds).toEqual([ANNA, BORIS]);
-      // The access decision runs in the repository's transaction, through AccessService.
-      const tx = {} as never;
-      await expect(mentions.readers(tx, CHANNEL, [ANNA, BORIS])).resolves.toEqual([BORIS]);
+      await expect(resolverOf(create.mock.calls[0], 5)(tx, CHANNEL)).resolves.toEqual([
+        { userId: BORIS, kind: 'USER' },
+      ]);
       expect(channelReadersAmong).toHaveBeenCalledExactlyOnceWith(CHANNEL, [ANNA, BORIS], tx);
+      expect(channelReaders).not.toHaveBeenCalled();
     });
 
-    it('passes no mentions for a body that mentions nobody but the author', async () => {
-      const create = vi.fn().mockResolvedValue({ row, created: true });
-      const service = await setup({ create });
+    it('mentions every other reader for <!here>, keeping a named one as a user mention', async () => {
+      const create = vi.fn().mockResolvedValue({ row, created: true, mentioned: [] });
+      const channelReadersAmong = vi.fn().mockResolvedValue([ANNA]);
+      const channelReaders = vi.fn().mockResolvedValue([AUTHOR, ANNA, CLARA]);
+      const service = await setup({ create }, { channelReadersAmong, channelReaders });
 
-      await service.create(CHANNEL, AUTHOR, KEY, `note to self <@${AUTHOR}>`);
+      await service.create(CHANNEL, AUTHOR, KEY, `<!here> and <@${ANNA}>`);
 
-      expect(create.mock.calls[0]?.[5]).toBeUndefined();
-      expect(publishToUser).not.toHaveBeenCalled();
+      await expect(resolverOf(create.mock.calls[0], 5)(tx, CHANNEL)).resolves.toEqual([
+        { userId: ANNA, kind: 'USER' },
+        { userId: CLARA, kind: 'HERE' },
+      ]);
+      expect(channelReaders).toHaveBeenCalledExactlyOnceWith(CHANNEL, tx);
     });
 
     it('sends mention:new to each mentioned user room after message:new', async () => {
@@ -351,7 +362,10 @@ describe('MessagesService', () => {
       const create = vi.fn().mockResolvedValue({
         row: { ...row, body },
         created: true,
-        mentionedUserIds: [ANNA, BORIS],
+        mentioned: [
+          { userId: ANNA, kind: 'USER' },
+          { userId: BORIS, kind: 'HERE' },
+        ],
       });
       const service = await setup({ create });
       publish.mockImplementation(() => {
@@ -367,12 +381,45 @@ describe('MessagesService', () => {
         kind: 'user',
         message,
       });
+      expect(publishToUser).toHaveBeenNthCalledWith(2, `user:${BORIS}`, 'mention:new', {
+        kind: 'here',
+        message,
+      });
     });
 
     it('sends no mention:new for a retry', async () => {
       const service = await setup({ findByKey: vi.fn().mockResolvedValue({ ...row, body }) });
 
       await service.create(CHANNEL, AUTHOR, KEY, body);
+
+      expect(publishToUser).not.toHaveBeenCalled();
+    });
+
+    it('recomputes mentions on an edit and tells only the newly mentioned', async () => {
+      const edited = { ...row, body: `<@${BORIS}>`, version: 2 };
+      const update = vi.fn().mockResolvedValue({
+        row: edited,
+        addedMentions: [{ userId: BORIS, kind: 'USER' }],
+      });
+      const channelReadersAmong = vi.fn().mockResolvedValue([BORIS]);
+      const service = await setup({ update }, { channelReadersAmong });
+
+      const message = await service.update(CHANNEL, row.id, AUTHOR, `<@${BORIS}>`, 1);
+
+      await expect(resolverOf(update.mock.calls[0], 6)(tx, CHANNEL)).resolves.toEqual([
+        { userId: BORIS, kind: 'USER' },
+      ]);
+      expect(publishToUser).toHaveBeenCalledExactlyOnceWith(`user:${BORIS}`, 'mention:new', {
+        kind: 'user',
+        message,
+      });
+    });
+
+    it('sends no mention:new for an edit that adds nobody', async () => {
+      const update = vi.fn().mockResolvedValue({ row, addedMentions: [] });
+      const service = await setup({ update });
+
+      await service.update(CHANNEL, row.id, AUTHOR, 'no mentions any more', 1);
 
       expect(publishToUser).not.toHaveBeenCalled();
     });
@@ -489,7 +536,7 @@ describe('MessagesService', () => {
     };
 
     it('returns the updated message when the repository reports success', async () => {
-      const update = vi.fn().mockResolvedValue(updatedRow);
+      const update = vi.fn().mockResolvedValue({ row: updatedRow, addedMentions: [] });
       const service = await setup({ update });
 
       await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).resolves.toEqual({
@@ -515,11 +562,12 @@ describe('MessagesService', () => {
           canRead: expect.any(Function) as unknown,
           canSend: expect.any(Function) as unknown,
         }),
+        expect.any(Function),
       );
     });
 
     it('forwards the in-transaction read and send checks to the access service', async () => {
-      const update = vi.fn().mockResolvedValue(updatedRow);
+      const update = vi.fn().mockResolvedValue({ row: updatedRow, addedMentions: [] });
       const service = await setup({ update });
 
       await service.update(CHANNEL, row.id, AUTHOR, 'edited', 1);
@@ -604,7 +652,7 @@ describe('MessagesService', () => {
       const update = vi.fn(async () => {
         await Promise.resolve();
         committed = true;
-        return updatedRow;
+        return { row: updatedRow, addedMentions: [] };
       });
       const service = await setup({ update });
       let committedAtPublish: boolean | undefined;
@@ -650,7 +698,7 @@ describe('MessagesService', () => {
     });
 
     it('routes the update event by the stored channel id when the path spells the uuid in upper case', async () => {
-      const update = vi.fn().mockResolvedValue(updatedRow);
+      const update = vi.fn().mockResolvedValue({ row: updatedRow, addedMentions: [] });
       const service = await setup({ update });
 
       const message = await service.update(CHANNEL.toUpperCase(), row.id, AUTHOR, 'edited', 1);
