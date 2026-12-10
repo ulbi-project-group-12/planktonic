@@ -1,14 +1,29 @@
 // Device sessions table (UL-141).
+/// The client a session was issued to (UL-492): the web keeps its refresh token in a cookie, the
+/// native apps get it in the response body.
+enum SessionClient {
+  WEB
+  IOS
+  ANDROID
+
+  @@map("session_client")
+}
+
 model Session {
-  id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  userId           String    @map("user_id") @db.Uuid
-  browser          String?
-  os               String?
-  refreshTokenHash String    @map("refresh_token_hash")
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  lastUsedAt       DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(3)
-  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
-  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  id                       String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId                   String        @map("user_id") @db.Uuid
+  browser                  String?
+  os                       String?
+  refreshTokenHash         String        @map("refresh_token_hash")
+  /// The token the last rotation replaced and when (UL-492): a native app may repeat that refresh
+  /// for a few seconds if it lost the response (RefreshService, REFRESH_RETRY_GRACE_SECONDS).
+  previousRefreshTokenHash String?       @map("previous_refresh_token_hash")
+  refreshRotatedAt         DateTime?     @map("refresh_rotated_at") @db.Timestamptz(3)
+  client                   SessionClient @default(WEB)
+  createdAt                DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt               DateTime      @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  expiresAt                DateTime      @map("expires_at") @db.Timestamptz(3)
+  revokedAt                DateTime?     @map("revoked_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

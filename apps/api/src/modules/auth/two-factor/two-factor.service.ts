@@ -1,3 +1,4 @@
+import { SessionClient } from '../session/session-client.js';
 import { HttpException, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -229,6 +230,7 @@ export class TwoFactorService {
     ip: string,
     userAgent?: string,
     locale: Locale = DEFAULT_LOCALE,
+    client: SessionClient = SessionClient.WEB,
   ): Promise<IssuedSession & { next?: string }> {
     this.sessions.secrets();
     const challenge = await this.repository.findLoginChallenge(ticket);
@@ -274,6 +276,7 @@ export class TwoFactorService {
           userAgent,
           locale,
           row.totpSecretEncrypted,
+          client,
         );
       } else {
         session = await this.sessions.issueForEmailLink(
@@ -281,6 +284,7 @@ export class TwoFactorService {
           userAgent,
           locale,
           row.totpSecretEncrypted,
+          client,
         );
       }
       if (!session) throw apiError(401, 'auth.two_factor_challenge_invalid');
