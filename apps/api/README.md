@@ -302,10 +302,10 @@ delivered to every App without a checkbox; the integration uses them to disconne
 
 ### Register your test App
 
-1. Create an empty repository on your own account (private is fine), e.g. `planktonic-gh-sandbox`.
+1. Create an empty repository on your own account (private is fine), e.g. `gh-app-sandbox`.
 2. GitHub → **Settings → Developer settings → GitHub Apps → New GitHub App**:
-   - **GitHub App name**: unique on GitHub, e.g. `planktonic-dev-<your-login>`;
-   - **Homepage URL**: `https://github.com/ulbi-project-group-12/planktonic`;
+   - **GitHub App name**: unique on GitHub, e.g. `<your-login>-dev-app`;
+   - **Homepage URL**: this repository's GitHub page;
    - **Callback URL**: empty; **Request user authorization (OAuth) during installation**: off;
    - **Setup URL**: empty for now (the install return flow comes with UL-313);
    - **Webhook → Active**: on, with a [smee.io](https://smee.io) channel URL as **Webhook URL**
@@ -315,7 +315,7 @@ delivered to every App without a checkbox; the integration uses them to disconne
    - **Where can this GitHub App be installed?**: Only on this account.
 3. **Create GitHub App**. On its page note the **App ID** (a number; not the Client ID).
 4. **Private keys → Generate a private key**: GitHub downloads a `.pem` file once. Keep it out of
-   the repository (e.g. `~/.config/planktonic/github-app.pem`).
+   the repository (e.g. `~/.config/github-app/dev.pem`).
 5. **Install App** → your account → **Only select repositories** → the empty repository. The
    number at the end of the installation page URL (`…/settings/installations/<id>`) is the
    installation id the integration stores per project.
@@ -336,7 +336,7 @@ The key may also sit on one line with `\n` escapes, which is how a CI secret or 
 env file usually carries it:
 
 ```bash
-printf 'GITHUB_APP_PRIVATE_KEY="%s"\n' "$(awk '{printf "%s\\n", $0}' ~/.config/planktonic/github-app.pem)" >> .env
+printf 'GITHUB_APP_PRIVATE_KEY="%s"\n' "$(awk '{printf "%s\\n", $0}' ~/.config/github-app/dev.pem)" >> .env
 ```
 
 The api normalizes both forms. All three variables or none: a partial set, a value that is not an
