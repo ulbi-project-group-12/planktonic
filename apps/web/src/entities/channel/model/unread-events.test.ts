@@ -214,6 +214,27 @@ describe('unread mentions (UL-236)', () => {
     expect(list()?.[0]).toMatchObject({ unreadCount: 0, mentionCount: 0 });
   });
 
+  it('a late mark reply does not erase a mention that arrived after the server counted', () => {
+    const { socket, list, queryClient } = setup();
+    // The reply to a mark of 15 is in flight when message 16 and its mention arrive.
+    socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16'));
+    socket.emit(MENTION_NEW_EVENT, mention(GENERAL, '16'));
+    applyChannelRead(queryClient, {
+      channelId: GENERAL,
+      lastReadSeq: '15',
+      unreadCount: 0,
+      mentionCount: 0,
+    });
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '15', unreadCount: 1, mentionCount: 1 });
+  });
+
+  it('reloads the lists after a mention, so a count the list already had settles', () => {
+    const { socket, queryClient } = setup();
+    socket.emit(MENTION_NEW_EVENT, mention(RANDOM, '4'));
+    const state = queryClient.getQueryState(getChannelListQueryKey('team', 'WEB'));
+    expect(state?.isInvalidated).toBe(true);
+  });
+
   it("the user's own message reads the channel: no unread left, so no mentions either", () => {
     const { socket, list } = setup();
     socket.emit(MENTION_NEW_EVENT, mention(GENERAL, '12'));

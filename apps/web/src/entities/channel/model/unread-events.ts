@@ -15,6 +15,7 @@ import {
   applyChannelMessage,
   applyChannelRead,
   isChannelOpen,
+  isUnreadListKey,
   refetchLoadingUnreadLists,
 } from './unread-cache';
 
@@ -60,7 +61,9 @@ export function subscribeToUnread(
     const parsed = MentionNewEvent.safeParse(payload);
     if (!parsed.success || isChannelOpen(parsed.data.channelId)) return;
     applyChannelMention(queryClient, parsed.data);
-    refetchLoadingUnreadLists(queryClient);
+    // The event comes after the commit, so a list loaded in between already counts this mention:
+    // mentions are rare, so the lists are simply reloaded and the server count wins.
+    void queryClient.invalidateQueries({ predicate: (query) => isUnreadListKey(query.queryKey) });
   };
   socket.on(READ_UPDATED_EVENT, onReadUpdated);
   socket.on(MESSAGE_NEW_EVENT, onMessageNew);

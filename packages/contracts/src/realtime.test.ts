@@ -217,7 +217,10 @@ describe('ReadUpdatedEvent', () => {
     expect(
       ReadUpdatedEvent.safeParse({ channelId: 'nope', lastReadSeq: '1', mentionCount: 0 }).success,
     ).toBe(false);
-    // UL-236: the mentions left above the pointer ride along.
-    expect(ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: '50' }).success).toBe(false);
+    // UL-236: the mentions left above the pointer ride along; an older api may still omit them.
+    expect(ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: '50' }).success).toBe(true);
+    expect(
+      ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: '50', mentionCount: -1 }).success,
+    ).toBe(false);
   });
 });

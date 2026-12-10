@@ -224,8 +224,12 @@ export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 export const ReadUpdatedEvent = z.object({
   channelId: z.uuid(),
   lastReadSeq: ReadSeq,
-  /** The caller's unread mentions left above the stored pointer (UL-236). */
-  mentionCount: z.number().int().min(0),
+  /**
+   * The caller's unread mentions left above the stored pointer (UL-236). Optional so that a
+   * client keeps clearing the unread counter while an older api instance (no count yet) is still
+   * serving during a rolling deploy; the current api always sends it.
+   */
+  mentionCount: z.number().int().min(0).optional(),
 });
 
 export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;

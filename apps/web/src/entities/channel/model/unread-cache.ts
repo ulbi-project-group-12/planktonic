@@ -53,10 +53,19 @@ export function applyChannelRead(
     // a message that arrived after the server computed it (a late mark reply) still counts.
     const moved = Math.max(0, entry.unreadCount - Number(next - previous));
     const unreadCount = Math.max(state.unreadCount ?? 0, moved);
-    // Mentions are counted above the pointer too (UL-236), so a read moves both counters: the
-    // server's count when it sent one, otherwise the cached one. Mentions are unread messages,
-    // so never more than the unread count: reading everything clears them as well.
-    const mentionCount = Math.min(state.mentionCount ?? entry.mentionCount, unreadCount);
+    // Mentions are counted above the pointer too (UL-236), so a read moves both counters. The
+    // server's count is the answer unless messages arrived after the server computed it (the
+    // unread floor kept more than the server counted): a mention among them must not be lost, so
+    // the cached count stays then. Mentions are unread messages, so never more than the unread
+    // count: reading everything clears them as well.
+    const newerThanServer = state.unreadCount !== undefined && unreadCount > state.unreadCount;
+    const counted =
+      state.mentionCount === undefined
+        ? entry.mentionCount
+        : newerThanServer
+          ? Math.max(state.mentionCount, entry.mentionCount)
+          : state.mentionCount;
+    const mentionCount = Math.min(counted, unreadCount);
     return { ...entry, lastReadSeq: state.lastReadSeq, unreadCount, mentionCount };
   });
 }
@@ -65,6 +74,8 @@ export function applyChannelRead(
  * `mention:new` (UL-236): a message with `seq` names the user in a channel this tab does not show.
  * A mention at or below the read pointer is already read and adds nothing. The message itself
  * arrives as `message:new` too and raises the unread count; the mention count stays within it.
+ * Not idempotent on its own (a list load may already have counted the mention): the caller
+ * reloads the lists after it, so the server count settles the badge.
  */
 export function applyChannelMention(
   queryClient: QueryClient,
