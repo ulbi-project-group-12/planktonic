@@ -1,7 +1,13 @@
 // UL-312: the App client against a stand-in GitHub. The key pair is generated here (never a real
 // App key), and every GitHub answer comes from a stubbed `fetch`: @octokit/request looks up
 // `globalThis.fetch` per request, so no network call leaves the test.
-import { createHmac, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+import {
+  createHmac,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  verify,
+} from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -203,17 +209,32 @@ describe('GithubAppService', () => {
     expect(dump).not.toContain(WEBHOOK_SECRET);
   });
 
-  it('answers 503 without the GITHUB_APP_* variables and calls nobody', () => {
+  it('signs with a PKCS#8 key that carries text around the PEM block', async () => {
+    const seen = stubGithub();
+    // What `openssl pkcs12 -nodes` prints: Node parses it, the JWT signer alone would not.
+    const pkcs8 = createPrivateKey(privateKeyPem).export({ type: 'pkcs8', format: 'pem' });
+    const service = configuredService(
+      `Bag Attributes\n    friendlyName: unit-dev-app\nKey Attributes: <No Attributes>\n${pkcs8}`,
+    );
+
+    const octokit = await service.getInstallationOctokit(INSTALLATION_ID);
+    await octokit.request('GET /installation/repositories');
+
+    const tokenRequests = seen.filter((request) => request.url.endsWith('/access_tokens'));
+    expect(tokenRequests).toHaveLength(1);
+    expectAppJwt(tokenRequests[0]?.authorization ?? null);
+  });
+
+  it('answers 503 without the GITHUB_APP_* variables and calls nobody', async () => {
     const seen = stubGithub();
     const service = serviceFor({});
 
     expect(service.enabled).toBe(false);
-    let thrown: unknown;
-    try {
-      void service.getInstallationOctokit(INSTALLATION_ID);
-    } catch (error) {
-      thrown = error;
-    }
+    // A rejection, not a synchronous throw: `.catch()` and `Promise.all` callers see it too.
+    const thrown = await service.getInstallationOctokit(INSTALLATION_ID).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
     expect(thrown).toBeInstanceOf(HttpException);
     expect((thrown as HttpException).getStatus()).toBe(503);
     expect((thrown as HttpException).getResponse()).toMatchObject({
