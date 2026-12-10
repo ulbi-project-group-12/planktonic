@@ -6,6 +6,8 @@ import app.mobile.api.models.MessagesList200Response
 import app.mobile.api.models.MessagesList200ResponseMessagesInner
 import app.mobile.api.models.MessagesUpdateRequest
 import app.mobile.chats.SendScheduler
+import app.mobile.realtime.ConnectionState
+import app.mobile.realtime.Realtime
 import app.mobile.data.local.ChannelHistoryEntity
 import app.mobile.data.local.MemberEntity
 import app.mobile.data.local.MessageDao
@@ -89,6 +91,10 @@ class FakeMessagesApi(private val pageSize: Int = 3) : MessagesApi {
     ): MessagesList200ResponseMessagesInner = unused()
 }
 
+class FakeRealtime(initial: ConnectionState = ConnectionState.CONNECTED) : Realtime {
+    override val state = MutableStateFlow(initial)
+}
+
 class FakeSendScheduler : SendScheduler {
     val scheduled = mutableListOf<String>()
     var cancelled = 0
@@ -144,6 +150,28 @@ class FakeMessageDao : MessageDao() {
     }
 
     override fun observeHistory(channelId: String): Flow<ChannelHistoryEntity?> = history.map { it[channelId] }
+
+    override suspend fun history(channelId: String): ChannelHistoryEntity? = history.value[channelId]
+
+    override suspend fun loadedChannels(): List<String> = history.value.keys.toList()
+
+    override suspend fun seqs(channelId: String): List<Long> = ordered(channelId).mapNotNull { it.seq }
+
+    override suspend fun findById(id: String): MessageEntity? = messages.value.firstOrNull { it.id == id }
+
+    override suspend fun clearSentUpTo(channelId: String, top: Long) {
+        messages.value = messages.value.filterNot {
+            it.channelId == channelId && it.status == MessageStatus.SENT && (it.seq ?: Long.MAX_VALUE) <= top
+        }
+    }
+
+    override suspend fun clearChannelMessages(channelId: String) {
+        messages.value = messages.value.filterNot { it.channelId == channelId }
+    }
+
+    override suspend fun clearChannelHistory(channelId: String) {
+        history.value = history.value - channelId
+    }
 
     override suspend fun upsertHistory(history: ChannelHistoryEntity) {
         this.history.value = this.history.value + (history.channelId to history)

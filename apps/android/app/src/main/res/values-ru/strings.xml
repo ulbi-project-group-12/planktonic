@@ -89,6 +89,10 @@
     <string name="feed_failed">Не отправлено. Нажмите, чтобы отправить ещё раз.</string>
     <string name="feed_composer_hint">Сообщение</string>
     <string name="feed_send">Отправить</string>
+    <string name="connection_connecting">Подключение…</string>
+    <string name="connection_syncing">Догружаем пропущенное…</string>
+    <string name="connection_reconnecting">Связь потеряна. Переподключаемся…</string>
+    <string name="connection_offline">Нет сети. Показаны сохранённые сообщения.</string>
     <string name="coming_soon">Этот раздел появится в одной из следующих версий.</string>
     <string name="action_back">Назад</string>
 

@@ -45,6 +45,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mobile.R
 import app.mobile.chats.MESSAGE_BODY_MAX_LENGTH
 import app.mobile.data.local.MessageStatus
+import app.mobile.realtime.ConnectionState
+import app.mobile.ui.realtime.ConnectionBanner
 import app.mobile.ui.markdown.Markdown
 import java.time.Instant
 import java.time.LocalDate
@@ -59,6 +61,7 @@ data class FeedUi(
     val loadingOlder: Boolean = false,
     val refreshing: Boolean = false,
     val syncFailed: Boolean = false,
+    val connection: ConnectionState = ConnectionState.CONNECTED,
 )
 
 /** The feed of [channelId] wired to its [FeedViewModel]. */
@@ -77,8 +80,9 @@ fun ChannelFeedRoute(channelId: String) {
     val loadingOlder by viewModel.loadingOlder.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val syncFailed by viewModel.syncFailed.collectAsStateWithLifecycle()
+    val connection by viewModel.connection.collectAsStateWithLifecycle()
     ChannelFeed(
-        FeedUi(items, hasMore, loadingOlder, refreshing, syncFailed),
+        FeedUi(items, hasMore, loadingOlder, refreshing, syncFailed, connection),
         onLoadOlder = viewModel::loadOlder,
         onRefresh = viewModel::refresh,
         onSend = viewModel::send,
@@ -96,6 +100,7 @@ fun ChannelFeed(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
+        ConnectionBanner(state.connection)
         if (state.syncFailed) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),

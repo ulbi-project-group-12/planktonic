@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The realtime connection waits for a network instead of retrying without one (UL-518). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Plain http is refused except in the debug build (src/debug/res/xml/network_security_config.xml). -->
     <application

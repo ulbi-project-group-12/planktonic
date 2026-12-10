@@ -48,6 +48,8 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import app.mobile.R
 import app.mobile.data.local.ConversationKind
+import app.mobile.realtime.ConnectionState
+import app.mobile.ui.realtime.ConnectionBanner
 import kotlinx.serialization.Serializable
 
 /** One row of the conversation list (UL-516). [unread] is null while the server has no counts. */
@@ -77,6 +79,7 @@ data class ChatsUi(
     val refreshing: Boolean = false,
     val syncFailed: Boolean = false,
     val onRefresh: () -> Unit = {},
+    val connection: ConnectionState = ConnectionState.CONNECTED,
 ) {
     val rows: List<ChannelRow> get() = sections.flatMap { it.rows }
 }
@@ -150,6 +153,7 @@ fun ChannelListPane(
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         // The title slot holds the workspace switcher (UL-515).
         TopAppBar(title = title)
+        ConnectionBanner(chats.connection)
         PullToRefreshBox(isRefreshing = chats.refreshing, onRefresh = chats.onRefresh, modifier = Modifier.fillMaxSize()) {
             // Always a list, even when empty, so that a pull works on every state.
             LazyColumn(Modifier.fillMaxSize()) {

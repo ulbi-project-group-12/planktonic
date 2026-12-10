@@ -91,6 +91,10 @@
     <string name="feed_failed">Not sent. Tap to send again.</string>
     <string name="feed_composer_hint">Message</string>
     <string name="feed_send">Send</string>
+    <string name="connection_connecting">Connecting…</string>
+    <string name="connection_syncing">Catching up…</string>
+    <string name="connection_reconnecting">Connection lost. Reconnecting…</string>
+    <string name="connection_offline">Offline. Showing saved messages.</string>
     <string name="coming_soon">This section arrives in a later version.</string>
     <string name="action_back">Back</string>
 

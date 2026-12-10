@@ -6,6 +6,8 @@ import app.mobile.chats.MESSAGE_BODY_MAX_LENGTH
 import app.mobile.chats.MessageRepository
 import app.mobile.data.local.MessageEntity
 import app.mobile.data.local.MessageStatus
+import app.mobile.realtime.ConnectionState
+import app.mobile.realtime.Realtime
 import app.mobile.workspace.WorkspaceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -43,14 +45,19 @@ data class FeedItem(
 
 /**
  * A channel's feed (UL-517), one view model per open channel ([open]). Messages come from Room; the
- * newest page is read on open and when the app returns, older ones as the user scrolls up.
+ * newest page is read on open and when the app returns, older ones as the user scrolls up, and live
+ * ones arrive through the realtime connection (UL-518).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class FeedViewModel @Inject constructor(
     private val messages: MessageRepository,
     workspaces: WorkspaceRepository,
+    realtime: Realtime,
 ) : ViewModel() {
+    /** The live connection (UL-518): new messages arrive through it while CONNECTED. */
+    val connection: StateFlow<ConnectionState> = realtime.state
+
     private val channel = MutableStateFlow<String?>(null)
     private val slug = workspaces.current.map { it?.slug }.distinctUntilChanged()
 

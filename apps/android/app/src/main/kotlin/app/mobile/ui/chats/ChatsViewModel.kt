@@ -7,6 +7,8 @@ import app.mobile.chats.ConversationRepository
 import app.mobile.chats.Member
 import app.mobile.chats.OpenResult
 import app.mobile.data.local.ConversationKind
+import app.mobile.realtime.ConnectionState
+import app.mobile.realtime.Realtime
 import app.mobile.workspace.WorkspaceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -40,15 +42,19 @@ sealed interface NewMessageState {
 
 /**
  * The chats tab of the current workspace (UL-516). The list comes from Room; it is refreshed when the
- * workspace changes, when the app comes back to the foreground ([refresh] from the screen) and on a
- * pull. Realtime events (UL-518) will refresh it too; there is no polling.
+ * workspace changes, when the app comes back to the foreground ([refresh] from the screen), on a
+ * pull, and by realtime events (UL-518, RealtimeSync). There is no polling.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ChatsViewModel @Inject constructor(
     workspaces: WorkspaceRepository,
     private val conversations: ConversationRepository,
+    realtime: Realtime,
 ) : ViewModel() {
+    /** The live connection (UL-518): the list says when it may be behind. */
+    val connection: StateFlow<ConnectionState> = realtime.state
+
     private val slug: StateFlow<String?> = workspaces.current
         .map { it?.slug }
         .distinctUntilChanged()

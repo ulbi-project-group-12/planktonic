@@ -55,7 +55,7 @@ class ChatsViewModelTest {
         channelsApi.channels = { listOf(channel("general")) }
         channelsApi.directMessages = { listOf(directMessage("Ada")) }
 
-        val viewModel = ChatsViewModel(workspaces, conversations)
+        val viewModel = ChatsViewModel(workspaces, conversations, FakeRealtime())
         backgroundScope.launch { viewModel.sections.collect {} }
         advanceUntilIdle()
 
@@ -79,7 +79,7 @@ class ChatsViewModelTest {
         signedInto("team", "other")
         workspaceApi.projects = { listOf(project("CORE")) }
         channelsApi.channels = { listOf(channel("general")) }
-        val viewModel = ChatsViewModel(workspaces, conversations)
+        val viewModel = ChatsViewModel(workspaces, conversations, FakeRealtime())
         backgroundScope.launch { viewModel.sections.collect {} }
         advanceUntilIdle()
 
@@ -95,7 +95,7 @@ class ChatsViewModelTest {
         signedInto("team")
         workspaceApi.projects = { listOf(project("CORE")) }
         channelsApi.channels = { listOf(channel("general")) }
-        val viewModel = ChatsViewModel(workspaces, conversations)
+        val viewModel = ChatsViewModel(workspaces, conversations, FakeRealtime())
         backgroundScope.launch { viewModel.sections.collect {} }
         advanceUntilIdle()
 
@@ -117,7 +117,7 @@ class ChatsViewModelTest {
     fun newMessageListsPeopleAndOpensTheDirectMessage() = runTest {
         signedInto("team")
         workspaceApi.members = { listOf(member("Ada")) }
-        val viewModel = ChatsViewModel(workspaces, conversations)
+        val viewModel = ChatsViewModel(workspaces, conversations, FakeRealtime())
         advanceUntilIdle()
 
         viewModel.startNewMessage()
@@ -140,7 +140,7 @@ class ChatsViewModelTest {
         signedInto("team")
         workspaceApi.members = { listOf(member("Ada")) }
         channelsApi.open = { throw httpError(403) }
-        val viewModel = ChatsViewModel(workspaces, conversations)
+        val viewModel = ChatsViewModel(workspaces, conversations, FakeRealtime())
         viewModel.startNewMessage()
         advanceUntilIdle()
 
@@ -157,7 +157,7 @@ class ChatsViewModelTest {
     fun peopleThatCannotLoadCanBeRetried() = runTest {
         signedInto("team")
         workspaceApi.members = { throw IOException("offline") }
-        val viewModel = ChatsViewModel(workspaces, conversations)
+        val viewModel = ChatsViewModel(workspaces, conversations, FakeRealtime())
 
         viewModel.startNewMessage()
         advanceUntilIdle()

@@ -47,7 +47,7 @@ class FeedViewModelTest {
 
     private suspend fun opened(): FeedViewModel {
         workspaces.refresh()
-        return FeedViewModel(messages, workspaces).also { it.open(channel) }
+        return FeedViewModel(messages, workspaces, FakeRealtime()).also { it.open(channel) }
     }
 
     @Test
