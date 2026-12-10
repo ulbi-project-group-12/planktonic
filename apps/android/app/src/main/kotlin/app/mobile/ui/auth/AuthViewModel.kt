@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.mobile.auth.AuthRepository
 import app.mobile.auth.AuthResult
 import app.mobile.auth.Session
+import app.mobile.workspace.PendingInvite
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,7 +23,14 @@ data class FormState(val busy: Boolean = false, val result: AuthResult? = null)
 enum class Notice { EMAIL_CONFIRMED, CONFIRMATION_SENT }
 
 @HiltViewModel
-class AuthViewModel @Inject constructor(private val repository: AuthRepository) : ViewModel() {
+class AuthViewModel @Inject constructor(
+    private val repository: AuthRepository,
+    pendingInvite: PendingInvite,
+) : ViewModel() {
+    /** An invitation link waits for the sign-in (UL-515); the forms say so. */
+    val invitePending: StateFlow<Boolean> = pendingInvite.token.map { it != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     /** null until the stored session has been read: a blank frame, never a flash of the sign-in form. */
     val session: StateFlow<Session?> =
         repository.session.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

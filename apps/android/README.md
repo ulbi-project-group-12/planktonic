@@ -77,6 +77,12 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
   folding and resizing. The manifest never locks orientation or size (`ManifestTest`).
   `AdaptiveNavigationTest` checks compact, medium and expanded under Robolectric and takes
   Roborazzi screenshots (`make screenshots` records them into `app/screenshots`).
+- **Workspaces** (UL-515): the list is cached in Room and replaced by the server's on refresh; the
+  current workspace's slug is kept in preferences and restored at launch, falling back to the first
+  one when the user no longer belongs to it (403/404). The switcher sits in the chats top bar. An
+  invitation link (`/invite/<token>`, from an App Link once UL-494 lands, or pasted) waits in memory
+  through sign-in and is accepted right after; the token is a secret and is never persisted or
+  logged.
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the

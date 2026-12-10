@@ -76,4 +76,36 @@
     <string name="chats_feed_placeholder">Messages arrive with the next version.</string>
     <string name="coming_soon">This section arrives in a later version.</string>
     <string name="action_back">Back</string>
+
+    <string name="action_retry">Try again</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_close">Close</string>
+    <string name="workspace_create">Create a workspace</string>
+    <string name="workspace_join">Join by invitation link</string>
+    <string name="workspace_loading">Loading your workspaces…</string>
+    <string name="workspace_none_title">No workspace yet</string>
+    <string name="workspace_none_body">Create a workspace for your team, or open the invitation link a teammate sent you.</string>
+    <string name="workspace_create_title">New workspace</string>
+    <string name="workspace_name">Name</string>
+    <string name="workspace_slug">Address</string>
+    <string name="workspace_slug_hint">Latin letters, digits and hyphens, like my-team.</string>
+    <string name="workspace_create_action">Create</string>
+    <string name="invite_loading">Opening the invitation…</string>
+    <string name="invite_title">Invitation</string>
+    <string name="invite_body_member">You are invited to join %1$s.</string>
+    <string name="invite_body_admin">You are invited to join %1$s as an administrator.</string>
+    <string name="invite_accept">Join</string>
+    <string name="invite_decline">Not now</string>
+    <string name="invite_field">Invitation link</string>
+    <string name="invite_field_invalid">This is not an invitation link.</string>
+    <string name="invite_open">Open</string>
+    <string name="invite_sign_in_first">Sign in or register to accept the invitation.</string>
+    <string name="error_slug_taken">This address is already taken. Choose another one.</string>
+    <string name="error_slug_reserved">This address is reserved. Choose another one.</string>
+    <string name="error_slug_invalid">Use latin letters, digits and hyphens, like my-team.</string>
+    <string name="error_workspace_forbidden">You do not have access to this workspace.</string>
+    <string name="error_workspace_not_found">This workspace no longer exists.</string>
+    <string name="error_invite_consumed">This invitation has already been used.</string>
+    <string name="error_invite_revoked">This invitation was revoked.</string>
+    <string name="error_invite_expired">This invitation has expired. Ask for a new one.</string>
 </resources>

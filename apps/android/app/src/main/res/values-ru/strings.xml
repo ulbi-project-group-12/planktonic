@@ -74,4 +74,36 @@
     <string name="chats_feed_placeholder">Сообщения появятся в следующей версии.</string>
     <string name="coming_soon">Этот раздел появится в одной из следующих версий.</string>
     <string name="action_back">Назад</string>
+
+    <string name="action_retry">Повторить</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_close">Закрыть</string>
+    <string name="workspace_create">Создать пространство</string>
+    <string name="workspace_join">Войти по ссылке-приглашению</string>
+    <string name="workspace_loading">Загружаем ваши пространства…</string>
+    <string name="workspace_none_title">Пространств пока нет</string>
+    <string name="workspace_none_body">Создайте пространство для команды или откройте ссылку-приглашение от коллеги.</string>
+    <string name="workspace_create_title">Новое пространство</string>
+    <string name="workspace_name">Название</string>
+    <string name="workspace_slug">Адрес</string>
+    <string name="workspace_slug_hint">Латинские буквы, цифры и дефисы, например my-team.</string>
+    <string name="workspace_create_action">Создать</string>
+    <string name="invite_loading">Открываем приглашение…</string>
+    <string name="invite_title">Приглашение</string>
+    <string name="invite_body_member">Вас приглашают в пространство %1$s.</string>
+    <string name="invite_body_admin">Вас приглашают в пространство %1$s администратором.</string>
+    <string name="invite_accept">Присоединиться</string>
+    <string name="invite_decline">Не сейчас</string>
+    <string name="invite_field">Ссылка-приглашение</string>
+    <string name="invite_field_invalid">Это не ссылка-приглашение.</string>
+    <string name="invite_open">Открыть</string>
+    <string name="invite_sign_in_first">Войдите или зарегистрируйтесь, чтобы принять приглашение.</string>
+    <string name="error_slug_taken">Этот адрес уже занят. Выберите другой.</string>
+    <string name="error_slug_reserved">Этот адрес зарезервирован. Выберите другой.</string>
+    <string name="error_slug_invalid">Используйте латинские буквы, цифры и дефисы, например my-team.</string>
+    <string name="error_workspace_forbidden">У вас нет доступа к этому пространству.</string>
+    <string name="error_workspace_not_found">Этого пространства больше нет.</string>
+    <string name="error_invite_consumed">Это приглашение уже использовано.</string>
+    <string name="error_invite_revoked">Это приглашение отозвано.</string>
+    <string name="error_invite_expired">Срок приглашения истёк. Попросите новое.</string>
 </resources>

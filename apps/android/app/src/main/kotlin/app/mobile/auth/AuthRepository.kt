@@ -29,6 +29,15 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Something cached per account (bound into a set with Hilt). Run on sign-out and before a new
+ * session starts, so a session that ended on its own (a rejected refresh) never shows its data to
+ * the next account.
+ */
+fun interface SignOutHook {
+    suspend fun onSignOut()
+}
+
 /** The signed-in user as the screens see it. */
 data class User(val id: String, val email: String, val name: String, val emailVerified: Boolean)
 
@@ -85,6 +94,7 @@ class AuthRepository @Inject constructor(
     private val emailVerificationApi: EmailVerificationApi,
     private val logoutApi: LogoutApi,
     private val twoFactorApi: TwoFactorApi,
+    private val signOutHooks: Set<@JvmSuppressWildcards SignOutHook>,
 ) {
     val session: Flow<Session> =
         combine(store.tokens.map { it != null }.distinctUntilChanged(), users.observe()) { signedIn, user ->
@@ -108,6 +118,7 @@ class AuthRepository @Inject constructor(
     private suspend fun startSession(accessToken: String, refreshToken: String?): AuthResult {
         // A native client always gets the refresh token in the body (X-Client, UL-492).
         refreshToken ?: return AuthResult.Unavailable
+        signOutHooks.forEach { it.onSignOut() }
         store.save(Tokens(accessToken, refreshToken))
         refreshProfile()
         return AuthResult.Success
@@ -162,6 +173,8 @@ class AuthRepository @Inject constructor(
         }
         store.save(null)
         users.clear()
+        // Everything else cached for this account (workspaces, ...) goes with the session.
+        signOutHooks.forEach { it.onSignOut() }
     }
 
     private suspend fun call(block: suspend () -> AuthResult): AuthResult =

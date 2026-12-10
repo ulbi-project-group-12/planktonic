@@ -70,7 +70,12 @@ fun NavBackStack<NavKey>.closeChannel() {
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun ChatsListDetail(backStack: NavBackStack<NavKey>, channels: List<ChannelRow>, adaptiveInfo: WindowAdaptiveInfo) {
+fun ChatsListDetail(
+    backStack: NavBackStack<NavKey>,
+    channels: List<ChannelRow>,
+    adaptiveInfo: WindowAdaptiveInfo,
+    title: @Composable () -> Unit = { Text(stringResource(R.string.nav_chats)) },
+) {
     val directive = calculatePaneScaffoldDirective(adaptiveInfo)
     // Two panes: the list stays visible, so the conversation has no back arrow.
     val twoPane = directive.maxHorizontalPartitions > 1
@@ -82,7 +87,7 @@ fun ChatsListDetail(backStack: NavBackStack<NavKey>, channels: List<ChannelRow>,
         sceneStrategy = strategy,
         entryProvider = entryProvider {
             entry<ChannelListKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoChannelSelected() })) {
-                ChannelListPane(channels, selectedId, onOpen = backStack::openChannel)
+                ChannelListPane(channels, selectedId, onOpen = backStack::openChannel, title = title)
             }
             entry<ChannelKey>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
                 ChannelPane(
@@ -97,9 +102,15 @@ fun ChatsListDetail(backStack: NavBackStack<NavKey>, channels: List<ChannelRow>,
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelListPane(channels: List<ChannelRow>, selectedId: String?, onOpen: (String) -> Unit) {
+fun ChannelListPane(
+    channels: List<ChannelRow>,
+    selectedId: String?,
+    onOpen: (String) -> Unit,
+    title: @Composable () -> Unit = { Text(stringResource(R.string.nav_chats)) },
+) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        TopAppBar(title = { Text(stringResource(R.string.nav_chats)) })
+        // The title slot holds the workspace switcher (UL-515).
+        TopAppBar(title = title)
         if (channels.isEmpty()) {
             Message(stringResource(R.string.chats_empty))
             return@Column
