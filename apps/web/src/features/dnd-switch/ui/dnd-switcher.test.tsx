@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { DndSwitcher } from './dnd-switcher';
@@ -17,7 +17,28 @@ const timeIn = (moment: Date, locale: 'ru' | 'en') =>
 
 const renderRu = (ui: ReactElement) => renderWithApi(ui, { locale: 'ru' });
 
+/** The trigger once the status has loaded: it is disabled while the GET is in flight. */
+async function readyTrigger(name: string | RegExp) {
+  const trigger = await screen.findByRole('button', { name });
+  await waitFor(() => {
+    expect(trigger).toBeEnabled();
+  });
+  return trigger;
+}
+
 describe('DndSwitcher', () => {
+  beforeEach(() => {
+    // Midday in Berlin: an end an hour away stays on the same day, so the label is time-only.
+    // Only Date is faked; timers, msw and user-event run on the real clock.
+    vi.useFakeTimers({ now: new Date('2026-12-10T11:00:00.000Z'), toFake: ['Date'] });
+    // The default mock keeps "do not disturb" between tests; each test starts from "off".
+    server.use(http.get('*/api/users/me/dnd', () => HttpResponse.json({ until: null })));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('is off by default', async () => {
     renderRu(<DndSwitcher />);
     const trigger = await screen.findByRole('button', { name: 'Не беспокоить' });
@@ -32,7 +53,7 @@ describe('DndSwitcher', () => {
     renderRu(<DndSwitcher />);
     const before = Date.now();
 
-    await user.click(await screen.findByRole('button', { name: 'Не беспокоить' }));
+    await user.click(await readyTrigger('Не беспокоить'));
     await user.click(screen.getByRole('menuitem', { name: /На 1 час/ }));
 
     const end = new Date(before + 60 * 60 * 1000);
@@ -60,7 +81,7 @@ describe('DndSwitcher', () => {
     renderRu(<DndSwitcher />);
 
     const label = `Не беспокоить до ${timeIn(until, 'ru')}`;
-    await user.click(await screen.findByRole('button', { name: label }));
+    await user.click(await readyTrigger(label));
     expect(screen.getByText(`Приостановлено до ${timeIn(until, 'ru')}`)).toBeInTheDocument();
     await user.click(screen.getByRole('menuitem', { name: /Выключить/ }));
 
@@ -94,7 +115,7 @@ describe('DndSwitcher', () => {
     const user = userEvent.setup();
     renderRu(<DndSwitcher />);
 
-    await user.click(await screen.findByRole('button', { name: 'Не беспокоить' }));
+    await user.click(await readyTrigger('Не беспокоить'));
     await user.click(screen.getByRole('menuitem', { name: /До времени/ }));
     const field = await screen.findByLabelText('Дата и время');
     // Tomorrow 21:30 in Berlin, whatever the zone of the machine running the test.
@@ -137,7 +158,7 @@ describe('DndSwitcher', () => {
     const user = userEvent.setup();
     renderRu(<DndSwitcher />);
 
-    await user.click(await screen.findByRole('button', { name: 'Не беспокоить' }));
+    await user.click(await readyTrigger('Не беспокоить'));
     await user.click(screen.getByRole('menuitem', { name: /До времени/ }));
     await screen.findByLabelText('Дата и время');
     await user.click(screen.getByRole('button', { name: 'Включить' }));
