@@ -1,0 +1,30 @@
+# Message template of the Telegram contact point (UL-429), used by contact-points.yml.
+# Runbook: docs/prod-compose.md, "Alerts".
+#
+# Grafana's default Telegram message lists every label and every query value; this one keeps a
+# line per alert: what, how bad, where to look. Telegram parses it as HTML: no `<`, `>` or `&`
+# in the text or in an annotation.
+apiVersion: 1
+
+templates:
+  - orgId: 1
+    name: app-telegram
+    template: |
+      {{ define "app.telegram.message" -}}
+      {{ if eq .Status "firing" }}🔴 FIRING{{ else }}✅ RESOLVED{{ end }}: {{ .CommonLabels.alertname }}
+      {{ range .Alerts }}
+      {{ .Annotations.summary }}
+      {{- if eq .Status "firing" }}
+      {{ .Annotations.description }}
+      {{- end }}
+      {{- if .DashboardURL }}
+      Dashboard: {{ .DashboardURL }}
+      {{- end }}
+      {{- if .Annotations.runbook_url }}
+      Runbook: {{ .Annotations.runbook_url }}
+      {{- end }}
+      {{- if and (eq .Status "firing") .SilenceURL }}
+      Silence: {{ .SilenceURL }}
+      {{- end }}
+      {{ end -}}
+      {{- end }}

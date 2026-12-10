@@ -206,7 +206,8 @@ docker compose --env-file .env.prod -f compose.prod.yml -f compose.prod.observab
 scripts/check-metrics.sh        # project name as the argument, default app-prod
 ```
 
-It needs `DOCKER_GID` and `GRAFANA_ADMIN_PASSWORD` in the env file and the directory `infra/`
+It needs `DOCKER_GID`, `GRAFANA_ADMIN_PASSWORD`, `ALERT_TELEGRAM_BOT_TOKEN` and
+`ALERT_TELEGRAM_CHAT_ID` (see "Alerts") in the env file and the directory `infra/`
 next to the compose files (on the server too). Leave `API_METRICS_ENABLED` at `true` (the
 default of `compose.prod.yml`): with `false` the api replicas have no metrics listener, their targets are
 down and `scripts/check-metrics.sh` fails. Without the overlay `false` is safe and saves the
@@ -483,6 +484,119 @@ docker exec app-prod-grafana-1 sh -c 'P=$(cat /run/secrets/grafana_admin_passwor
 
 Expect `"status":"OK"` twice. A fresh Loki may answer 503 for a minute or two (see "The logs
 check"); ask again.
+
+## Alerts
+
+Grafana (see "Dashboards (Grafana)") evaluates the alert rules and sends them to one Telegram
+chat (UL-429). Like the dashboards, everything comes from `infra/grafana/provisioning/alerting/`
+on every start; a rule, the contact point or the policy cannot be edited in the UI:
+
+| File                 | What                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| `rules-app.yml`      | Folder `Alerts`, group `app` (evaluated every minute): the rules, with conventions |
+| `contact-points.yml` | Contact point `team`: a Telegram bot posting to one chat, resolves included        |
+| `policies.yml`       | Every alert goes to `team`, one message per rule; repeated every 4 h while firing  |
+| `templates.yml`      | The message: FIRING or RESOLVED, summary, value, dashboard, runbook, silence link  |
+
+| Rule (uid)      | Fires when                                                    | No data |
+| --------------- | ------------------------------------------------------------- | ------- |
+| `api-5xx-share` | over 2 % of api responses are 5xx (5-minute window) for 5 min | OK      |
+
+- **5xx share.** From the counter of the api's request histogram, all replicas together:
+  `5xx / all` over `rate(http_request_duration_seconds_count[5m])`. The liveness probes
+  (`route="/api/health"`, about 180 requests per 5 minutes from Traefik and Docker, always 200)
+  are left out, or they would dilute the share; `/api/health/ready` stays in.
+- **Too little traffic is not an error.** The share is computed only with at least 50 requests
+  in the 5-minute window (with fewer, one error alone would be over 2 %). With zero requests it
+  would be 0/0 = NaN. In both cases the query returns nothing, No Data, which the rule treats as
+  OK: a quiet night does not page anybody. All api replicas down also means No Data; that is a
+  job for a target-down alert, not this one.
+- **5 minutes pending.** The share must stay above 2 % on 5 evaluations in a row (one a
+  minute), so one spike or a rolling restart does not page anybody. After a fault starts, the
+  message arrives in about 6 to 8 minutes; RESOLVED arrives a minute or two after the share
+  drops back.
+- **A failing query** (Prometheus down) fires as an error alert after the same 5 minutes, so
+  the alerting itself does not go quiet unnoticed.
+- **The dashboard.** The panel "5xx share per instance" of "App by instance" also draws the
+  alert's own query ("all instances (alert)") and the 2 % threshold; the message links to it.
+
+### Delivery: the Telegram bot
+
+The bot token and the chat id are never in git. Two variables in the stack's env file, both
+required by `compose.prod.observability.yml`:
+
+| Variable                   | What                                                                      |
+| -------------------------- | ------------------------------------------------------------------------- |
+| `ALERT_TELEGRAM_BOT_TOKEN` | The bot's token from @BotFather. Handed to Grafana as a compose secret.   |
+| `ALERT_TELEGRAM_CHAT_ID`   | The chat the bot posts to, e.g. `-1001234567890` for a group. Not secret. |
+
+The token reaches Grafana as the file `/run/secrets/alert_telegram_bot_token`, which the contact
+point reads with `$__file{...}`, so it is not in the container's environment. Grafana refuses to
+start with an empty token or chat id. On a laptop that sends nothing, any placeholder works
+(`ALERT_TELEGRAM_BOT_TOKEN=0:none`, `ALERT_TELEGRAM_CHAT_ID=0`): rules are evaluated, the
+sends fail in Grafana's log.
+
+Grafana needs a route to `api.telegram.org`. On the server it has one through the `edge`
+network (`compose.prod.observability.server.yml`). On a laptop its networks are all
+`internal`; for a delivery test, attach it to the stack's ordinary network for a while (below).
+
+Setting it up (once, by the lead):
+
+1. In Telegram, create the bot with @BotFather (`/newbot`), and keep its token. Turn off
+   "Allow Groups?" after the next step, so nobody adds it elsewhere.
+2. Create the alerts group (or use the team's chat), add the bot, send any message there, and
+   read the chat id (a negative number) from
+   `curl -s "https://api.telegram.org/bot<token>/getUpdates"` (`"chat":{"id":...}`).
+3. Add both variables to `/opt/app/prod/.env`, then recreate Grafana:
+   `docker compose up -d --wait grafana`.
+
+### Check it
+
+```bash
+# The rule, the contact point and the policy are provisioned, and the rule's state:
+docker exec app-prod-grafana-1 sh -c 'P=$(cat /run/secrets/grafana_admin_password);
+  curl -s -u "admin:$P" http://127.0.0.1:3000/api/v1/provisioning/alert-rules | grep -o "\"uid\":\"api-5xx-share\"";
+  curl -s -u "admin:$P" http://127.0.0.1:3000/api/v1/provisioning/contact-points | grep -o "\"name\":\"team\"";
+  curl -s -u "admin:$P" http://127.0.0.1:3000/api/prometheus/grafana/api/v1/rules | grep -o "\"state\":\"[a-z]*\""'
+```
+
+Expect the uid, the name and `"state":"inactive"` (Normal). The delivery alone: Alerting >
+Contact points > `team` > Test sends a test message to the chat.
+
+The whole chain, with an artificial fault (on the server in a quiet window, or on a laptop
+running the stack with the overlay): stop the database and keep asking the readiness check,
+which answers 503 without it. Liveness stays 200, so Traefik keeps the replicas.
+
+```bash
+# Laptop only: give Grafana a route out for the test.
+docker network connect app-prod_edge app-prod-grafana-1
+
+docker compose stop postgres
+# About 30 requests a minute, all 503, for 10 minutes (more than the 50-request minimum):
+for i in $(seq 300); do curl -s -o /dev/null "https://<APP_HOST>/api/health/ready"; sleep 2; done
+# FIRING arrives after about 7 minutes. Then:
+docker compose start postgres
+# RESOLVED arrives within a few minutes, once the 5-minute window is mostly clean.
+
+docker network disconnect app-prod_edge app-prod-grafana-1   # laptop only
+```
+
+### Silencing
+
+During planned work (a migration, a database restart) silence the alert instead of ignoring
+it: the "Silence" link of the message, or Alerting > Silences > New silence with the matcher
+`alertname = API 5xx share above 2%` (or `service = api`) and a duration. A silence ends by
+itself; nothing is sent while it lasts, and the alert is sent once more if it is still firing
+when the silence ends. Provisioned rules cannot be paused in the UI; to switch a rule off for
+good, set `isPaused: true` in its file and restart Grafana.
+
+### Adding an alert
+
+UL-430 and later: append the rule to the group `app` of `rules-app.yml`, following the
+conventions in that file's header (refIds A and C, `for` of at least 5 minutes, an explicit
+`noDataState`, a `summary`, a `description`, the same `runbook_url`), add a row to the table
+above, restart Grafana (`docker compose restart grafana`) and check it with the commands above.
+The contact point and the policy need no change.
 
 ## Limits and health
 

@@ -1,0 +1,107 @@
+# Alert rules of the app (UL-429), evaluated by Grafana on the Prometheus data source and sent
+# through policies.yml to the contact point `team`. Runbook: docs/prod-compose.md, "Alerts".
+#
+# Adding a rule (UL-430 and later): append it to `rules` of the group below with its own fixed
+# `uid`, a `summary` and `description` in the style of the first one, and the same
+# `runbook_url` with its own anchor. A rule of another area can take a group of its own in a new
+# file `rules-<area>.yml` (a group name must be unique within the folder). No change to the
+# contact point or the policy is needed.
+#
+# Conventions for every rule:
+# - The PromQL query is refId A (instant), the threshold expression is refId C, the condition.
+# - `for` is at least 5m, so one spike or one restart does not wake anybody.
+# - noDataState is decided per rule: what "no series" means for that metric.
+# - No `$` in annotations: Grafana expands `$VAR` in provisioning files. Read query values as
+#   `.Values.A.Value`, never `$values`.
+# - Telegram parses messages as HTML: no `<`, `>` or `&` in annotations.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: app
+    # The folder is created on start; its rules cannot be edited in the UI.
+    folder: Alerts
+    # Every rule of the group is evaluated this often.
+    interval: 1m
+    rules:
+      # 5xx share of the api above 2 % for 5 minutes (architecture §13, "Alerts").
+      #
+      # - The counter of the request histogram (UL-173), over all replicas: users see the api as
+      #   a whole, and Traefik's sticky sessions spread them over every replica.
+      # - Without route="/api/health": Traefik and Docker probe it every 5 and 10 s per replica
+      #   (liveness, always 200), about 180 requests per 5 minutes that would dilute the share.
+      #   /api/health/ready, which checks the database, stays in.
+      # - `or ... * 0` keeps the share at 0, not empty, while there has been no 5xx at all.
+      # - `and on () ... >= 50`: the share only exists with at least 50 requests in the window.
+      #   50 is the smallest count where one error alone is 2 % and does not fire. Below it (a
+      #   quiet night, zero requests, where the share is 0/0 = NaN) the query returns nothing:
+      #   No Data, which this rule treats as OK.
+      # - If every api replica is down there are no fresh series either: No Data, OK. A dead api
+      #   is the job of a target-down alert, not of this one.
+      - uid: api-5xx-share
+        title: API 5xx share above 2%
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              instant: true
+              range: false
+              intervalMs: 60000
+              maxDataPoints: 43200
+              expr: >-
+                (
+                  100 * (
+                    sum(rate(http_request_duration_seconds_count{job="api", route!="/api/health", status=~"5.."}[5m]))
+                    or
+                    0 * sum(rate(http_request_duration_seconds_count{job="api", route!="/api/health"}[5m]))
+                  )
+                  / sum(rate(http_request_duration_seconds_count{job="api", route!="/api/health"}[5m]))
+                )
+                and on ()
+                (sum(increase(http_request_duration_seconds_count{job="api", route!="/api/health"}[5m])) >= 50)
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              datasource:
+                type: __expr__
+                uid: __expr__
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [2]
+        # Above 2 % for 5 evaluations in a row before it fires; a resolve is sent on the first
+        # evaluation at or below 2 %.
+        for: 5m
+        noDataState: OK
+        # The query failed (Prometheus down or overloaded): fire as an error alert after the same
+        # 5 minutes, so a broken monitoring stack is not silent.
+        execErrState: Error
+        labels:
+          severity: critical
+          service: api
+        annotations:
+          summary: API 5xx share is above 2%
+          description: >-
+            {{ printf "%.1f" .Values.A.Value }}% of api responses were 5xx over the last 5 minutes
+            (health probes excluded, threshold 2%). Check the api logs and the database.
+          runbook_url: https://github.com/ulbi-project-group-12/planktonic/blob/main/docs/prod-compose.md#alerts
+          # Links the alert to the panel "5xx share per instance" of the dashboard "App by
+          # instance" (infra/grafana/dashboards/app.json): the message carries its URL.
+          __dashboardUid__: app-by-instance
+          __panelId__: '8'
+        isPaused: false

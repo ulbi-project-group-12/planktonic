@@ -373,7 +373,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "5xx share per instance",
-      "description": "Share of responses with a 5xx status per instance over 5 minutes. The `or ... * 0` keeps an instance at 0 instead of 'no data' while it has had no 5xx at all.",
+      "description": "Share of responses with a 5xx status per instance over 5 minutes. The `or ... * 0` keeps an instance at 0 instead of 'no data' while it has had no 5xx at all. 'all instances (alert)' is the query of the alert 'API 5xx share above 2%' (UL-429, infra/grafana/provisioning/alerting/rules-app.yml): every replica, without the /api/health probes, and only with at least 50 requests in 5 minutes. The red line is its threshold, 2 %.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -395,6 +395,17 @@
           "range": true,
           "expr": "(sum by (instance) (rate(http_request_duration_seconds_count{job=\"api\", instance=~\"$instance\", status=~\"5..\"}[5m])) or sum by (instance) (rate(http_request_duration_seconds_count{job=\"api\", instance=~\"$instance\"}[5m])) * 0) / sum by (instance) (rate(http_request_duration_seconds_count{job=\"api\", instance=~\"$instance\"}[5m]))",
           "legendFormat": "{{instance}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "editorMode": "code",
+          "range": true,
+          "expr": "(sum(rate(http_request_duration_seconds_count{job=\"api\", route!=\"/api/health\", status=~\"5..\"}[5m])) or 0 * sum(rate(http_request_duration_seconds_count{job=\"api\", route!=\"/api/health\"}[5m]))) / sum(rate(http_request_duration_seconds_count{job=\"api\", route!=\"/api/health\"}[5m])) and on () (sum(increase(http_request_duration_seconds_count{job=\"api\", route!=\"/api/health\"}[5m])) >= 50)",
+          "legendFormat": "all instances (alert)"
         }
       ],
       "fieldConfig": {
@@ -406,7 +417,10 @@
             "fillOpacity": 10,
             "showPoints": "never",
             "spanNulls": false,
-            "axisSoftMax": 0.05
+            "axisSoftMax": 0.05,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
           },
           "min": 0,
           "thresholds": {
@@ -418,7 +432,7 @@
               },
               {
                 "color": "red",
-                "value": 0.05
+                "value": 0.02
               }
             ]
           }
