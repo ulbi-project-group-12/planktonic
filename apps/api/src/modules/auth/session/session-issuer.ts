@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import type { Locale } from '@app/contracts';
 import type { Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
+import { SessionClient } from './session-client.js';
 import { type CreateSessionData, SessionRepository } from './session.repository.js';
 
 const REFRESH_TTL_DAYS = 7;
@@ -77,8 +78,9 @@ export class SessionIssuer {
     userAgent: string | undefined,
     fillLocale: Locale | undefined,
     verifiedTwoFactorSecret: string | null,
+    client: SessionClient = SessionClient.WEB,
   ): Promise<IssuedSession | null> {
-    const { row, ...session } = await this.prepare(userId, userAgent);
+    const { row, ...session } = await this.prepare(userId, userAgent, client);
     const created = await this.sessionRepository.createIfPasswordUnchanged(
       row,
       verifiedPasswordHash,
@@ -97,8 +99,9 @@ export class SessionIssuer {
     userAgent: string | undefined,
     fillLocale: Locale | undefined,
     verifiedTwoFactorSecret: string,
+    client: SessionClient = SessionClient.WEB,
   ): Promise<IssuedSession | null> {
-    const { row, ...session } = await this.prepare(userId, userAgent);
+    const { row, ...session } = await this.prepare(userId, userAgent, client);
     const created = await this.sessionRepository.createIfTwoFactorUnchanged(
       row,
       fillLocale,
@@ -133,8 +136,14 @@ export class SessionIssuer {
   /**
    * Signs the tokens of a new session without writing it: the caller inserts `row` inside its own
    * transaction, so the session exists only if whatever else that transaction does commits too.
+   * `client` is who gets the refresh token and how (UL-492, `deliverRefreshToken`); GitHub sign-in
+   * stays web-only until its native flow (UL-495).
    */
-  async prepare(userId: string, userAgent?: string): Promise<PreparedSession> {
+  async prepare(
+    userId: string,
+    userAgent?: string,
+    client: SessionClient = SessionClient.WEB,
+  ): Promise<PreparedSession> {
     const { accessSecret, refreshSecret } = this.secrets();
     const sessionId = randomUUID();
     const jti = randomUUID();
@@ -154,6 +163,7 @@ export class SessionIssuer {
       os,
       refreshTokenHash,
       expiresAt,
+      client,
     };
 
     const accessToken = await this.jwt.signAsync(

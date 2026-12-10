@@ -33,6 +33,7 @@ describe('validateEnv', () => {
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
       REALTIME_DEBUG: false,
+      QUEUE_DEBUG: false,
     });
   });
 
@@ -60,6 +61,7 @@ describe('validateEnv', () => {
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
       REALTIME_DEBUG: false,
+      QUEUE_DEBUG: false,
     });
   });
 
@@ -238,6 +240,23 @@ describe('validateEnv', () => {
       expected,
     );
   });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['', false],
+  ])('reads QUEUE_DEBUG %j as %s', (value, expected) => {
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, QUEUE_DEBUG: value }).QUEUE_DEBUG).toBe(expected);
+  });
+
+  it.each(['1', 'yes', 'TRUE'])(
+    'rejects QUEUE_DEBUG %s, naming the variable but not the value',
+    (value) => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, QUEUE_DEBUG: value });
+      expect(message).toContain('QUEUE_DEBUG');
+      expect(message).not.toContain(value);
+    },
+  );
 
   it.each(['1', 'yes', 'TRUE'])(
     'rejects REALTIME_DEBUG %s, naming the variable but not the value',

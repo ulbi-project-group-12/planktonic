@@ -64,7 +64,8 @@ export const envSchema = z.object({
   API_BEHIND_TRAEFIK: z.preprocess(emptyAsUnset, z.enum(['true', 'false']).optional()),
   // Required: the app has no database default. Only postgres:// and postgresql:// URLs pass.
   DATABASE_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^postgres(ql)?$/ })),
-  // Required: Socket.IO crosses replicas through the Redis Streams adapter.
+  // Required: Socket.IO crosses replicas through the Redis Streams adapter, and BullMQ queues
+  // (UL-254) live there.
   REDIS_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^rediss?$/ })),
   // Pino level. Unset means info everywhere but in tests, where logs stay silent unless a
   // test sets the level to capture them (the logging e2e test does).
@@ -167,6 +168,15 @@ export const envSchema = z.object({
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(
+    emptyAsUnset,
+    z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+  ),
+  // Opt-in diagnostic queue (UL-254): `POST /api/debug/queue/ping` enqueues a job the worker logs.
+  // Always on under NODE_ENV=test; deployments leave it unset, and the route then answers 404.
+  QUEUE_DEBUG: z.preprocess(
     emptyAsUnset,
     z
       .enum(['true', 'false'])

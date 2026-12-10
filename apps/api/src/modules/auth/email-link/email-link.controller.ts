@@ -26,11 +26,13 @@ import {
 } from '@app/contracts';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import { Public } from '../decorators/public.decorator.js';
-import { refreshCookieValue } from '../session/session.cookie.js';
+import type { RequestHeaders } from '../../../core/client/client-platform.js';
+import { deliverRefreshToken } from '../session/refresh-delivery.js';
+import { requestSessionClient } from '../session/session-client.js';
 import { EmailLinkService, type RequestContext } from './email-link.service.js';
 
 interface HeaderRequest {
-  headers: { 'user-agent'?: string; 'accept-language'?: string };
+  headers: RequestHeaders & { 'user-agent'?: string; 'accept-language'?: string };
 }
 
 interface HeaderResponse {
@@ -42,6 +44,7 @@ function contextOf(ip: string, request: HeaderRequest): RequestContext {
     ip,
     userAgent: request.headers['user-agent'],
     acceptLanguage: request.headers['accept-language'],
+    client: requestSessionClient(request.headers),
   };
 }
 
@@ -122,13 +125,10 @@ export class EmailLinkController {
     @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<EmailLinkVerifyResponse> {
     return withRetryAfter(response, async () => {
-      const { accessToken, refreshToken, next } = await this.service.verify(
-        body,
-        contextOf(ip, request),
-      );
-      const secure = process.env.NODE_ENV === 'production';
-      response.setHeader('Set-Cookie', refreshCookieValue(refreshToken, secure));
-      return next ? { accessToken, next } : { accessToken };
+      const context = contextOf(ip, request);
+      const { accessToken, refreshToken, next } = await this.service.verify(body, context);
+      const delivered = deliverRefreshToken(response, context.client ?? 'WEB', refreshToken);
+      return next ? { accessToken, ...delivered, next } : { accessToken, ...delivered };
     });
   }
 }

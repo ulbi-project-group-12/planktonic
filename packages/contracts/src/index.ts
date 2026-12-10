@@ -301,8 +301,12 @@ export {
   EmailVerificationResendResponseSchema,
 } from './auth/email-verification.js';
 export {
+  REFRESH_TOKEN_MAX_LENGTH,
+  type RefreshRequest,
+  RefreshRequestSchema,
   type RefreshResponse,
   RefreshResponseSchema,
+  RefreshTokenSchema,
   RefreshUnauthorizedResponseSchema,
   RefreshUnavailableResponseSchema,
 } from './auth/refresh.js';

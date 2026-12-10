@@ -21,6 +21,7 @@ An ADR is a short record of one architectural decision: the context, what we cho
 | [0005](0005-internationalization.md)          | Internationalization                      | Proposed | UL-450 |
 | [0006](0006-channel-event-delivery.md)        | Channel event delivery by readers         | Accepted | UL-185 |
 | [0007](0007-platform-admin.md)                | Platform administrator                    | Proposed | UL-540 |
+| [0008](0008-native-refresh-tokens.md)         | Refresh tokens of the native apps         | Proposed | UL-492 |
 
 > UL-167 and UL-170 used to call the observability ADR "ADR-0003". That number belongs to the data model (UL-212, created first), so observability is ADR-0004.
 
