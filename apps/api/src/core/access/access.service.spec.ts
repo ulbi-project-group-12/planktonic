@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WsRole } from '../../generated/prisma/enums.js';
 import type { AccessRepository } from './access.repository.js';
 import { AccessService, type MessageSendFacts, type Permission } from './access.service.js';
+import { platformRoles } from './platform-permissions.js';
 
 const { OWNER, ADMIN, MEMBER } = WsRole;
 const user = { id: 'actor' };
@@ -19,6 +20,7 @@ describe('AccessService', () => {
     listReadableChannelIds: vi.fn<AccessRepository['listReadableChannelIds']>(),
     findChannelReadersAmong: vi.fn<AccessRepository['findChannelReadersAmong']>(),
     findChannelReaders: vi.fn<AccessRepository['findChannelReaders']>(),
+    findPlatformAccount: vi.fn<AccessRepository['findPlatformAccount']>(),
   };
   const service = new AccessService(repository as unknown as AccessRepository);
 
@@ -31,6 +33,60 @@ describe('AccessService', () => {
     repository.listReadableChannelIds.mockReset().mockResolvedValue([]);
     repository.findChannelReadersAmong.mockReset().mockResolvedValue([]);
     repository.findChannelReaders.mockReset().mockResolvedValue([]);
+    repository.findPlatformAccount.mockReset().mockResolvedValue(null);
+  });
+
+  describe('platformAccess (ADR-0007 §2)', () => {
+    const twoFactorOn = new Date('2026-12-01T00:00:00Z');
+
+    it('grants every platform permission to PLATFORM_ADMIN with 2FA on', async () => {
+      repository.findPlatformAccount.mockResolvedValue({
+        platformRole: 'PLATFORM_ADMIN',
+        totpEnabledAt: twoFactorOn,
+      });
+      for (const permission of Object.keys(platformRoles)) {
+        await expect(service.platformAccess(user, permission)).resolves.toBe('granted');
+      }
+      expect(repository.findPlatformAccount).toHaveBeenCalledWith(user.id);
+    });
+
+    it('hides the route from an ordinary or deactivated account', async () => {
+      repository.findPlatformAccount.mockResolvedValue({
+        platformRole: null,
+        totpEnabledAt: twoFactorOn,
+      });
+      await expect(service.platformAccess(user, 'platform.settings.read')).resolves.toBe('hidden');
+      // The repository answers null for a deactivated account (P-2).
+      repository.findPlatformAccount.mockResolvedValue(null);
+      await expect(service.platformAccess(user, 'platform.settings.read')).resolves.toBe('hidden');
+    });
+
+    it('hides an unknown permission without reading the account (deny by default)', async () => {
+      await expect(service.platformAccess(user, 'platform.everything')).resolves.toBe('hidden');
+      await expect(service.platformAccess(user, 'workspace.read')).resolves.toBe('hidden');
+      expect(repository.findPlatformAccount).not.toHaveBeenCalled();
+    });
+
+    it('asks a role holder without 2FA to turn it on', async () => {
+      repository.findPlatformAccount.mockResolvedValue({
+        platformRole: 'PLATFORM_ADMIN',
+        totpEnabledAt: null,
+      });
+      await expect(service.platformAccess(user, 'platform.settings.read')).resolves.toBe(
+        'two_factor_required',
+      );
+    });
+
+    it('gives a platform role nothing at the workspace level', async () => {
+      repository.findPlatformAccount.mockResolvedValue({
+        platformRole: 'PLATFORM_ADMIN',
+        totpEnabledAt: twoFactorOn,
+      });
+      await expect(service.can(user, 'workspace.read', scope)).resolves.toBe(false);
+      await expect(service.can(user, 'channel.read', { channelId: 'channel' })).resolves.toBe(
+        false,
+      );
+    });
   });
 
   it('looks up the role for the given user and workspace', async () => {

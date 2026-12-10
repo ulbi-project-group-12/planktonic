@@ -22,6 +22,17 @@ export class AccessRepository {
     return user !== null;
   }
 
+  /**
+   * The platform facts of an active account (ADR-0007 §2), read fresh on every check so a revoked
+   * role stops working with the next request. `null` for an unknown or deactivated account.
+   */
+  findPlatformAccount(userId: string) {
+    return this.prisma.user.findUnique({
+      where: { id: userId, deactivatedAt: null },
+      select: { platformRole: true, totpEnabledAt: true },
+    });
+  }
+
   async findProjectRole(userId: string, workspaceId: string, projectId: string) {
     const membership = await this.prisma.projectMember.findUnique({
       where: {
