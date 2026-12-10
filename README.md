@@ -75,14 +75,31 @@ development-only.
 | `owner@users.invalid`  | `owner-dev-password`  | `OWNER`              | `ADMIN`            |
 | `member@users.invalid` | `member-dev-password` | `MEMBER`             | `MEMBER`           |
 
-### Long-history channel (UL-188)
+### Long-history channel (UL-188) and load seed (UL-425)
 
 `pnpm db:seed:long-history` fills the `long-history` channel of workspace `dev` with
 `SEED_MESSAGE_COUNT` messages (default 5000, `seq` 1..N gapless, `last_seq` updated). It is
 idempotent — a re-run replaces the channel's messages inside one transaction — and refuses to
 touch any other channel. It needs `pnpm db:seed` first and the same `NODE_ENV` guard; it is a
-development fixture for the virtualization spike, the demo and the load seed (UL-425), never for
-production.
+development fixture for the virtualization spike, the demo and the load tests, never for
+production: run it only locally or on a test stand.
+
+`pnpm db:seed:load` is the same seed with the load-test defaults (UL-426, UL-428): 10 000
+messages and 50 extra users, each a `MEMBER` of workspace `dev`, project `DEV` and the channel,
+so the channel opens under any of them. The users are separate accounts because rate limits count
+per user. Messages are spread over all channel members, have bodies of different lengths and
+stable `clientMsgId` keys (UUIDv5 of the channel and `seq`), so two runs in a row leave the same
+rows. Users are only added, never removed.
+
+| Variable             | Default (`long-history` / `load`) | Meaning                                       |
+| -------------------- | --------------------------------- | --------------------------------------------- |
+| `SEED_MESSAGE_COUNT` | `5000` / `10000`                  | Messages in the channel, `seq` 1..N           |
+| `SEED_USER_COUNT`    | `0` / `50`                        | Extra users `load-01@users.invalid`… (≤ 999)  |
+| `SEED_USER_PASSWORD` | `load-dev-password`               | Password of every extra user (≥ 8 characters) |
+
+The extra users sign in as `load-01@users.invalid` … `load-50@users.invalid` (two digits, three
+from 100 up) with the development-only password above. Attachments are not seeded yet: the file
+model of phase 7 is not in the schema.
 
 ## Local services
 
