@@ -36,11 +36,10 @@ describe('windowFirstItemIndex', () => {
 });
 
 describe('windowFirstItemIndex past the channel end (UL-366)', () => {
-  it('counts from the newest message when the seq is beyond it, so the index stays positive', () => {
-    expect(windowFirstItemIndex([at(1), at(2)], '5000000000')).toBe(
-      windowFirstItemIndex([at(1), at(2)], '2'),
-    );
-    expect(windowFirstItemIndex([at(1), at(2)], '5000000000')).toBeGreaterThan(0);
+  it('stays positive for a seq far beyond the channel, and still shifts by the rows a page adds', () => {
+    const opened = windowFirstItemIndex([at(1), at(2)], '5000000000');
+    expect(opened).toBeGreaterThan(0);
+    expect(windowFirstItemIndex([at(3)], '5000000000')).toBe(opened + 2);
   });
 });
 

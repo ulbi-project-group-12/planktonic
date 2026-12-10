@@ -29,11 +29,12 @@ export function windowFirstItemIndex(
   aroundSeq: string,
 ): number {
   const first = messages[0];
-  const last = messages.at(-1);
-  if (!first || !last) return WINDOW_BASE_INDEX;
-  // A seq past the channel's end (a stale or hand-typed `?aroundSeq=`) counts from the newest
-  // message instead: the index must stay positive, and the window has no newer pages to shift it.
-  const anchor = BigInt(aroundSeq) > BigInt(last.seq) ? BigInt(last.seq) : BigInt(aroundSeq);
+  if (!first) return WINDOW_BASE_INDEX;
+  // The anchor must not depend on the loaded pages, or the offsets jump as pages arrive. A seq
+  // past the base (a hand-typed `?aroundSeq=` far beyond the channel's end) is capped at it, so
+  // the index stays positive: it is then the first message's own seq.
+  const base = BigInt(WINDOW_BASE_INDEX);
+  const anchor = BigInt(aroundSeq) > base ? base : BigInt(aroundSeq);
   return WINDOW_BASE_INDEX + Number(BigInt(first.seq) - anchor);
 }
 

@@ -184,13 +184,16 @@ describe('useUnreadWindow', () => {
       { beforeSeq: '175', limit: String(UNREAD_WINDOW_LIMIT) },
       { afterSeq: '224', limit: String(UNREAD_WINDOW_LIMIT) },
     ]);
-    const seqs = feed?.data?.messages.map((message) => Number(message.seq)) ?? [];
-    expect(seqs[0]).toBe(125);
-    expect(seqs.at(-1)).toBe(274);
-    // Contiguous: no hole and no duplicate between the pages.
-    expect(seqs.every((seq, index) => index === 0 || seq === (seqs[index - 1] ?? 0) + 1)).toBe(
-      true,
-    );
+    // The newer page's render may land after the fetch promise settles.
+    await waitFor(() => {
+      const seqs = feed?.data?.messages.map((message) => Number(message.seq)) ?? [];
+      expect(seqs[0]).toBe(125);
+      expect(seqs.at(-1)).toBe(274);
+      // Contiguous: no hole and no duplicate between the pages.
+      expect(seqs.every((seq, index) => index === 0 || seq === (seqs[index - 1] ?? 0) + 1)).toBe(
+        true,
+      );
+    });
   });
 
   it('says it reached the newest message once the last page has nothing after it', async () => {
