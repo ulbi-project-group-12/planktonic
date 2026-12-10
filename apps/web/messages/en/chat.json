@@ -75,6 +75,11 @@
     "keyboardHint": "Enter — send · Shift+Enter — new line",
     "tooLong": "Shorten the message to {max} characters"
   },
+  "typing": {
+    "one": "{name} is typing…",
+    "two": "{first} and {second} are typing…",
+    "many": "{first}, {second} and {count, plural, one {# other} other {# others}} are typing…"
+  },
   "editor": {
     "label": "Edit message",
     "save": "Save",
