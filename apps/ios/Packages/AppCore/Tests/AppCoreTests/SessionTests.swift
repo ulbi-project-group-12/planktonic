@@ -1,0 +1,309 @@
+import APIClient
+import Foundation
+import HTTPTypes
+import OpenAPIRuntime
+import Testing
+
+@testable import AppCore
+
+/// A server stand-in: answers each request from a handler and records what was sent.
+private actor ScriptedTransport: ClientTransport {
+    struct Sent: Sendable {
+        let path: String
+        let authorization: String?
+        let body: String
+    }
+
+    typealias Handler = @Sendable (_ path: String, _ authorization: String?, _ body: String) async -> (Int, String)
+
+    private(set) var sent: [Sent] = []
+    private let handler: Handler
+
+    init(_ handler: @escaping Handler) {
+        self.handler = handler
+    }
+
+    func count(_ path: String) -> Int { sent.filter { $0.path == path }.count }
+
+    func send(
+        _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        var text = ""
+        if let body { text = String(decoding: try await Data(collecting: body, upTo: 1 << 20), as: UTF8.self) }
+        let path = request.path ?? ""
+        let authorization = request.headerFields[.authorization]
+        sent.append(Sent(path: path, authorization: authorization, body: text))
+        let (status, answer) = await handler(path, authorization, text)
+        var response = HTTPResponse(status: .init(code: status))
+        response.headerFields[.contentType] = "application/json"
+        return (response, HTTPBody(Data(answer.utf8)))
+    }
+}
+
+/// Fails every request as if the network were down.
+private struct OfflineTransport: ClientTransport {
+    func send(
+        _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        throw URLError(.notConnectedToInternet)
+    }
+}
+
+private actor Flag {
+    private(set) var raised = 0
+    func raise() { raised += 1 }
+}
+
+private let configuration = AppConfiguration(
+    environment: .dev,
+    apiBaseURL: URL(string: "http://localhost:3001")!,
+    appVersion: AppVersion(major: 1, minor: 0, patch: 0))
+
+private let meBody = #"{"id":"00000000-0000-4000-8000-000000000001","email":"ada@example.com","name":"Ada","emailVerified":false,"locale":null,"tz":"UTC"}"#
+private let unauthorized = #"{"statusCode":401,"message":"Unauthorized","error":"Unauthorized"}"#
+
+private func client(_ transport: any ClientTransport, _ tokens: any TokenStore, ended: Flag = Flag()) -> Client {
+    APIFactory.authenticatedClient(
+        configuration: configuration, transport: transport, tokens: tokens,
+        onSessionEnded: { await ended.raise() }, onUpdateRequired: { _ in })
+}
+
+struct AuthMiddlewareTests {
+    @Test func signedRequestsCarryTheAccessTokenAndSignInDoesNot() async throws {
+        let transport = ScriptedTransport { path, _, _ in
+            path == "/api/auth/me" ? (200, meBody) : (200, #"{"accessToken":"a2","refreshToken":"r2"}"#)
+        }
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        let api = client(transport, tokens)
+
+        _ = try await api.authMe().ok
+        _ = try await api.authLogin(body: .json(.init(email: "ada@example.com", password: "pw"))).ok
+
+        let sent = await transport.sent
+        #expect(sent[0].authorization == "Bearer a1")
+        #expect(sent[1].path == "/api/auth/login")
+        #expect(sent[1].authorization == nil)
+    }
+
+    @Test func a401RefreshesOnceAndRetriesWithTheRotatedPair() async throws {
+        let transport = ScriptedTransport { path, authorization, body in
+            switch path {
+            case "/api/auth/refresh":
+                #expect(body.contains(#""refreshToken":"r1""#))
+                return (200, #"{"accessToken":"a2","refreshToken":"r2"}"#)
+            default:
+                return authorization == "Bearer a2" ? (200, meBody) : (401, unauthorized)
+            }
+        }
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+
+        let me = try await client(transport, tokens).authMe().ok.body.json
+
+        #expect(me.email == "ada@example.com")
+        #expect(tokens.tokens == SessionTokens(accessToken: "a2", refreshToken: "r2"))
+        #expect(await transport.count("/api/auth/refresh") == 1)
+        let refreshRequest = try #require(await transport.sent.first { $0.path == "/api/auth/refresh" })
+        #expect(refreshRequest.authorization == nil)
+    }
+
+    @Test func parallel401sShareOneRefresh() async throws {
+        let transport = ScriptedTransport { path, authorization, _ in
+            if path == "/api/auth/refresh" {
+                // Slow enough that every request has failed before it answers.
+                try? await Task.sleep(for: .milliseconds(200))
+                return (200, #"{"accessToken":"a2","refreshToken":"r2"}"#)
+            }
+            return authorization == "Bearer a2" ? (200, meBody) : (401, unauthorized)
+        }
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        let api = client(transport, tokens)
+
+        try await withThrowingTaskGroup(of: String.self) { group in
+            for _ in 0..<5 {
+                group.addTask { try await api.authMe().ok.body.json.email }
+            }
+            for try await email in group { #expect(email == "ada@example.com") }
+        }
+
+        #expect(await transport.count("/api/auth/refresh") == 1)
+        #expect(tokens.history == [SessionTokens(accessToken: "a2", refreshToken: "r2")])
+    }
+
+    @Test func aRejectedRefreshTokenEndsTheSession() async throws {
+        let transport = ScriptedTransport { _, _, _ in (401, unauthorized) }
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        let ended = Flag()
+
+        await #expect(throws: (any Error).self) { try await client(transport, tokens, ended: ended).authMe().ok }
+
+        #expect(tokens.tokens == nil)
+        #expect(await ended.raised == 1)
+        #expect(await transport.count("/api/auth/refresh") == 1)
+    }
+
+    @Test func aFailedRefreshOfflineKeepsTheSession() async throws {
+        let transport = ScriptedTransport { path, _, _ in
+            path == "/api/auth/refresh" ? (503, #"{"statusCode":503}"#) : (401, unauthorized)
+        }
+        let pair = SessionTokens(accessToken: "a1", refreshToken: "r1")
+        let tokens = InMemoryTokenStore(pair)
+        let ended = Flag()
+
+        await #expect(throws: (any Error).self) { try await client(transport, tokens, ended: ended).authMe().ok }
+
+        #expect(tokens.tokens == pair)
+        #expect(await ended.raised == 0)
+    }
+
+    @Test func signedOutRequestsAreSentWithoutAToken() async throws {
+        let transport = ScriptedTransport { _, _, _ in (401, unauthorized) }
+        let tokens = InMemoryTokenStore()
+
+        await #expect(throws: (any Error).self) { try await client(transport, tokens).authMe().ok }
+
+        #expect(await transport.sent.map(\.authorization) == [nil])
+        #expect(await transport.count("/api/auth/refresh") == 0)
+    }
+}
+
+struct APIErrorTests {
+    @Test func readsTheFieldsTheAppActsOn() {
+        let body = Data(
+            #"{"statusCode":401,"code":"auth.two_factor_required","twoFactorTicket":"t1","retryAfterSeconds":30,"issues":[{"code":"auth.password_too_short","path":"password"}]}"#
+                .utf8)
+        #expect(
+            APIError(status: 401, body: body)
+                == APIError(
+                    status: 401, code: "auth.two_factor_required", issueCode: "auth.password_too_short",
+                    retryAfterSeconds: 30, twoFactorTicket: "t1"))
+        #expect(APIError(status: 502, body: Data("<html>".utf8)) == APIError(status: 502))
+    }
+
+    @Test func mapsToFailures() {
+        #expect(AuthFailure(APIError(status: 401, code: "auth.two_factor_required", twoFactorTicket: "t")) == .twoFactorRequired(ticket: "t"))
+        #expect(AuthFailure(APIError(status: 401)) == .invalidCredentials)
+        #expect(AuthFailure(APIError(status: 429, retryAfterSeconds: 12)) == .rateLimited(retryAfterSeconds: 12))
+        #expect(AuthFailure(APIError(status: 409, code: "auth.email_taken")) == .emailTaken)
+        #expect(AuthFailure(APIError(status: 409, code: "auth.email_verification_used")) == .linkUsed)
+        #expect(AuthFailure(APIError(status: 410)) == .linkExpired)
+        #expect(AuthFailure(APIError(status: 400, code: "validation.failed", issueCode: "auth.password_too_short")) == .invalid(code: "auth.password_too_short"))
+        #expect(AuthFailure(APIError(status: 500)) == .unavailable)
+        #expect(AuthFailure(URLError(.notConnectedToInternet)) == .offline)
+    }
+}
+
+@MainActor
+struct SessionStoreTests {
+    @Test func signInStoresThePairAndLoadsTheProfile() async {
+        let transport = ScriptedTransport { path, _, body in
+            if path == "/api/auth/login" {
+                #expect(body.contains(#""email":"ada@example.com""#))
+                return (200, #"{"accessToken":"a1","refreshToken":"r1"}"#)
+            }
+            return (200, meBody)
+        }
+        let tokens = InMemoryTokenStore()
+        let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+        #expect(store.state == .signedOut)
+
+        #expect(await store.signIn(email: " ada@example.com ", password: "correct horse") == nil)
+
+        #expect(tokens.tokens == SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        #expect(store.user == CurrentUser(id: "00000000-0000-4000-8000-000000000001", email: "ada@example.com", name: "Ada", emailVerified: false))
+    }
+
+    @Test func signInFailuresAreExplainedNotThrown() async {
+        let answers: [(Int, String, AuthFailure)] = [
+            (401, #"{"statusCode":401,"message":"Invalid email or password","error":"Unauthorized"}"#, .invalidCredentials),
+            (401, #"{"statusCode":401,"code":"auth.two_factor_required","message":"Two-factor authentication required","error":"Unauthorized","twoFactorTicket":"tk"}"#, .twoFactorRequired(ticket: "tk")),
+            (429, #"{"statusCode":429,"code":"auth.too_many_login_attempts","retryAfterSeconds":9}"#, .rateLimited(retryAfterSeconds: 9)),
+        ]
+        for (status, body, expected) in answers {
+            let transport = ScriptedTransport { _, _, _ in (status, body) }
+            let tokens = InMemoryTokenStore()
+            let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+            #expect(await store.signIn(email: "ada@example.com", password: "pw") == expected)
+            #expect(tokens.tokens == nil)
+            #expect(store.state == .signedOut)
+        }
+        let tokens = InMemoryTokenStore()
+        let offline = SessionStore(client: client(OfflineTransport(), tokens), tokens: tokens)
+        #expect(await offline.signIn(email: "ada@example.com", password: "pw") == .offline)
+    }
+
+    @Test func registerThenSignsIn() async {
+        let transport = ScriptedTransport { path, _, _ in
+            switch path {
+            case "/api/auth/register":
+                return (201, #"{"id":"00000000-0000-4000-8000-000000000001","email":"ada@example.com","name":"Ada"}"#)
+            case "/api/auth/login": return (200, #"{"accessToken":"a1","refreshToken":"r1"}"#)
+            default: return (200, meBody)
+            }
+        }
+        let tokens = InMemoryTokenStore()
+        let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+
+        #expect(
+            await store.register(
+                name: " Ada ", email: "ada@example.com", password: "correct horse battery",
+                confirmPassword: "correct horse battery", language: "ru") == nil)
+        #expect(tokens.tokens?.refreshToken == "r1")
+    }
+
+    @Test func aTakenAddressStopsRegistration() async {
+        let transport = ScriptedTransport { _, _, _ in (409, #"{"statusCode":409,"code":"auth.email_taken"}"#) }
+        let tokens = InMemoryTokenStore()
+        let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+
+        #expect(
+            await store.register(
+                name: "Ada", email: "ada@example.com", password: "p", confirmPassword: "p", language: "en")
+                == .emailTaken)
+        #expect(await transport.count("/api/auth/login") == 0)
+    }
+
+    @Test func signOutRevokesTheSessionAndForgetsThePair() async {
+        let transport = ScriptedTransport { _, _, _ in (200, "{}") }
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+        #expect(store.state == .signedIn(nil))
+
+        await store.signOut()
+
+        let logout = await transport.sent.first { $0.path == "/api/auth/logout" }
+        #expect(logout?.body.contains(#""refreshToken":"r1""#) == true)
+        #expect(tokens.tokens == nil)
+        #expect(store.state == .signedOut)
+    }
+
+    @Test func signOutOfflineStillEndsTheLocalSession() async {
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        let store = SessionStore(client: client(OfflineTransport(), tokens), tokens: tokens)
+
+        await store.signOut()
+
+        #expect(tokens.tokens == nil)
+        #expect(store.state == .signedOut)
+    }
+
+    @Test func confirmationAcceptsATokenOrThePastedLink() {
+        #expect(SessionStore.verificationToken(" abc ") == "abc")
+        #expect(SessionStore.verificationToken("https://app.example.com/verify-email#abc") == "abc")
+        #expect(SessionStore.verificationToken("https://app.example.com/verify-email?token=abc") == "abc")
+    }
+
+    @Test func confirmingTheAddressReloadsTheProfile() async {
+        let transport = ScriptedTransport { path, _, body in
+            if path == "/api/auth/verify-email" {
+                #expect(body.contains(#""token":"abc""#))
+                return (200, #"{"status":"confirmed"}"#)
+            }
+            return (200, meBody.replacingOccurrences(of: #""emailVerified":false"#, with: #""emailVerified":true"#))
+        }
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+
+        #expect(await store.confirmEmail("https://app.example.com/verify-email#abc") == nil)
+        #expect(store.user?.emailVerified == true)
+    }
+}

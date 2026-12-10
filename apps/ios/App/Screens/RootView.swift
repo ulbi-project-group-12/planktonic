@@ -10,11 +10,13 @@ struct RootView: View {
         switch model {
         case .misconfigured(let failure):
             ConfigurationErrorView(failure: failure)
-        case .ready(let configuration, let gate):
+        case .ready(let configuration, let gate, let session):
             if case .updateRequired(let requirement) = gate.state {
                 UpdateRequiredView(requirement: requirement)
+            } else if case .signedIn(let user) = session.state {
+                HomeView(configuration: configuration, session: session, user: user)
             } else {
-                HomeView(configuration: configuration)
+                AuthFlowView(configuration: configuration, session: session)
             }
         }
     }

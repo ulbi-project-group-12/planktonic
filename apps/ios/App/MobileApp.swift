@@ -2,7 +2,7 @@ import AppCore
 import SwiftUI
 
 /// Entry point (UL-498): reads the build's environment, checks the minimum app version, applies the
-/// theme the user picked. Screens behind sign-in arrive with the later phase A tickets.
+/// theme the user picked, then signs in (UL-499).
 @main
 struct MobileApp: App {
     @State private var model = AppModel.launch()
@@ -16,8 +16,10 @@ struct MobileApp: App {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // At launch and on every return to the foreground: the minimum can rise meanwhile.
-            guard phase == .active, case .ready(_, let gate) = model else { return }
+            guard phase == .active, case .ready(_, let gate, let session) = model else { return }
             Task { await gate.check() }
+            // Back in the foreground: the profile may have changed meanwhile (email confirmed on the web).
+            Task { await session.refreshProfile() }
         }
     }
 }

@@ -1,12 +1,32 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "A new letter is on its way.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новое письмо уже в пути."
+          }
+        }
+      }
+    },
     "About": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "О приложении"
+          }
+        }
+      }
+    },
+    "Already registered? Sign in": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже есть аккаунт? Войти"
           }
         }
       }
@@ -21,12 +41,62 @@
         }
       }
     },
+    "At least %lld characters.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не меньше %lld символов."
+          }
+        }
+      }
+    },
     "Change language": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Сменить язык"
+          }
+        }
+      }
+    },
+    "Check the fields and try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте поля и попробуйте снова."
+          }
+        }
+      }
+    },
+    "Confirm": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердить"
+          }
+        }
+      }
+    },
+    "Confirm your email": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердите email"
+          }
+        }
+      }
+    },
+    "Create an account": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Регистрация"
           }
         }
       }
@@ -61,6 +131,16 @@
         }
       }
     },
+    "Email": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email"
+          }
+        }
+      }
+    },
     "Environment": {
       "localizations": {
         "ru": {
@@ -91,12 +171,92 @@
         }
       }
     },
+    "Link from the letter": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ссылка из письма"
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Имя"
+          }
+        }
+      }
+    },
+    "No account yet? Register": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет аккаунта? Зарегистрироваться"
+          }
+        }
+      }
+    },
+    "No connection. Check the network and try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет соединения. Проверьте сеть и попробуйте снова."
+          }
+        }
+      }
+    },
+    "Password": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пароль"
+          }
+        }
+      }
+    },
     "Production": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Продакшен"
+          }
+        }
+      }
+    },
+    "Register": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зарегистрироваться"
+          }
+        }
+      }
+    },
+    "Repeat the password": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторите пароль"
+          }
+        }
+      }
+    },
+    "Send the letter again": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправить письмо ещё раз"
           }
         }
       }
@@ -121,12 +281,22 @@
         }
       }
     },
-    "Sign-in is coming soon.": {
+    "Sign in": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Вход появится в следующей версии."
+            "value": "Войти"
+          }
+        }
+      }
+    },
+    "Sign out": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выйти"
           }
         }
       }
@@ -161,6 +331,36 @@
         }
       }
     },
+    "The password is too short.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пароль слишком короткий."
+          }
+        }
+      }
+    },
+    "The passwords do not match.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пароли не совпадают."
+          }
+        }
+      }
+    },
+    "The server cannot do this right now. Try again later.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер сейчас не может это сделать. Попробуйте позже."
+          }
+        }
+      }
+    },
     "The update will be available in the App Store soon.": {
       "localizations": {
         "ru": {
@@ -181,6 +381,16 @@
         }
       }
     },
+    "This account uses two-factor authentication. Sign in on the web for now.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У этого аккаунта включена двухфакторная аутентификация. Пока войдите через веб."
+          }
+        }
+      }
+    },
     "This build is not configured": {
       "localizations": {
         "ru": {
@@ -191,12 +401,72 @@
         }
       }
     },
+    "This email is already registered.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот email уже зарегистрирован."
+          }
+        }
+      }
+    },
+    "This link has already been used: your email is confirmed.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта ссылка уже использована: email подтверждён."
+          }
+        }
+      }
+    },
+    "This link is invalid or has expired. Send a new letter.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ссылка недействительна или устарела. Отправьте новое письмо."
+          }
+        }
+      }
+    },
+    "This password appeared in a data breach. Choose another one.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот пароль встречался в утечках. Выберите другой."
+          }
+        }
+      }
+    },
     "This version is no longer supported. Install version %@ or later to continue.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Эта версия больше не поддерживается. Чтобы продолжить, установите версию %@ или новее."
+          }
+        }
+      }
+    },
+    "Too many attempts. Try again in %lld s.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слишком много попыток. Повторите через %lld с."
+          }
+        }
+      }
+    },
+    "Too many attempts. Try again later.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слишком много попыток. Повторите позже."
           }
         }
       }
@@ -227,6 +497,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Версия"
+          }
+        }
+      }
+    },
+    "We sent a link to %@. Open it, or paste it here.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мы отправили ссылку на %@. Откройте её или вставьте сюда."
+          }
+        }
+      }
+    },
+    "Workspaces are coming soon.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пространства скоро появятся."
+          }
+        }
+      }
+    },
+    "Wrong email or password.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неверный email или пароль."
           }
         }
       }
