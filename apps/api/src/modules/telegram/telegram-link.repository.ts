@@ -2,7 +2,15 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 
-export type RedeemResult = { kind: 'linked'; userId: string } | { kind: 'invalid' };
+export type RedeemResult =
+  /** The chat is now linked to this user. */
+  | { kind: 'linked'; userId: string; email: string }
+  /** Unknown, used, expired or replaced token, or a deactivated user. */
+  | { kind: 'invalid' }
+  /** The chat belongs to another user: it is never moved silently (link fixation). */
+  | { kind: 'taken' }
+  /** No such token, but this chat is linked: most likely Telegram re-sent a `/start` that worked. */
+  | { kind: 'already_linked' };
 
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -13,12 +21,16 @@ function isUniqueViolation(error: unknown): boolean {
 export class TelegramLinkRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Stores a new token for the user and drops their earlier ones: one live link per user. */
+  /**
+   * Stores a new token for the user and drops their earlier ones: one live link per user. The
+   * user row is locked first, so two concurrent requests cannot both leave a token behind.
+   */
   async replaceToken(userId: string, tokenHash: string, expiresAt: Date): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.telegramLinkToken.deleteMany({ where: { userId } }),
-      this.prisma.telegramLinkToken.create({ data: { userId, tokenHash, expiresAt } }),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      await tx.telegramLinkToken.deleteMany({ where: { userId } });
+      await tx.telegramLinkToken.create({ data: { userId, tokenHash, expiresAt } });
+    });
   }
 
   /** When the user's chat was linked; null when it is not, undefined for an unknown user. */
@@ -34,11 +46,12 @@ export class TelegramLinkRepository {
    * Spends a token and links the chat to its user, in one transaction:
    *
    * - The token row is deleted by the same statement that reads it. Of two `/start` with one
-   *   token, the second waits on the row lock and then finds nothing, so it gets `invalid`.
+   *   token, the second waits on the row lock and then finds nothing.
    * - An expired token is deleted too, and is `invalid`; so is one of a deactivated user.
-   * - A chat linked to another user moves to this one: whoever holds the chat started both links.
-   * - A concurrent link of the same chat that wins the unique index makes this one `invalid`,
-   *   and its rollback keeps the token.
+   * - A chat linked to another user is `taken` and stays where it is: a `t.me` link can be sent to
+   *   anyone, so pressing Start on someone else's link must not move a victim's chat.
+   * - Two tokens racing for one chat: the one that loses the unique index is `taken`, and its
+   *   rollback keeps its token.
    */
   async redeem(tokenHash: string, chatId: bigint, now: Date): Promise<RedeemResult> {
     try {
@@ -46,24 +59,32 @@ export class TelegramLinkRepository {
         const [token] = await tx.$queryRaw<{ user_id: string; expires_at: Date }[]>`
           DELETE FROM "telegram_link_tokens" WHERE "token_hash" = ${tokenHash}
           RETURNING "user_id", "expires_at"`;
-        if (!token || token.expires_at.getTime() <= now.getTime()) return { kind: 'invalid' };
+        if (!token) {
+          const owner = await tx.user.findUnique({
+            where: { telegramChatId: chatId },
+            select: { id: true },
+          });
+          return owner ? { kind: 'already_linked' } : { kind: 'invalid' };
+        }
+        if (token.expires_at.getTime() <= now.getTime()) return { kind: 'invalid' };
         const user = await tx.user.findUnique({
           where: { id: token.user_id },
-          select: { deactivatedAt: true },
+          select: { deactivatedAt: true, email: true },
         });
         if (!user || user.deactivatedAt) return { kind: 'invalid' };
-        await tx.user.updateMany({
-          where: { telegramChatId: chatId, id: { not: token.user_id } },
-          data: { telegramChatId: null, telegramLinkedAt: null },
+        const owner = await tx.user.findUnique({
+          where: { telegramChatId: chatId },
+          select: { id: true },
         });
+        if (owner && owner.id !== token.user_id) return { kind: 'taken' };
         await tx.user.update({
           where: { id: token.user_id },
           data: { telegramChatId: chatId, telegramLinkedAt: now },
         });
-        return { kind: 'linked', userId: token.user_id };
+        return { kind: 'linked', userId: token.user_id, email: user.email };
       });
     } catch (error) {
-      if (isUniqueViolation(error)) return { kind: 'invalid' };
+      if (isUniqueViolation(error)) return { kind: 'taken' };
       throw error;
     }
   }

@@ -57,11 +57,13 @@ describe('NotificationSettingsPage: Telegram', () => {
       () => {
         expect(screen.getByText('Linked Dec 10, 2026')).toBeInTheDocument();
       },
-      { timeout: 5000 },
+      { timeout: 10_000 },
     );
     expect(screen.queryByRole('link', { name: 'Open Telegram' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Telegram is linked');
     expect(screen.getByRole('button', { name: 'Link another account' })).toBeInTheDocument();
-  });
+    // A real 3 s poll: more than vitest's default 5 s per test on a slow runner.
+  }, 15_000);
 
   it('says so, without a button, when the server has no bot', async () => {
     status({ available: false, linked: false, linkedAt: null });
