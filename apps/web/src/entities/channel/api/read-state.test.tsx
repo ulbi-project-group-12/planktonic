@@ -52,7 +52,7 @@ describe('useSendChannelRead (UL-229)', () => {
     rerender();
     expect(result.current).toBe(first);
 
-    result.current(CHANNEL_ID, '5');
+    await result.current(CHANNEL_ID, '5');
     await waitFor(() => {
       expect(queryClient.getQueryData<ListChannelsResponse>(listKey)).toEqual([
         channel(CHANNEL_ID, '5', 0),

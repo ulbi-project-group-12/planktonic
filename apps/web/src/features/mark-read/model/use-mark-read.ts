@@ -8,6 +8,12 @@ const ROW_SELECTOR = '[data-message-seq]';
 /** At least this share of a row, or of the viewport for a row taller than it, must be visible. */
 const VISIBLE_SHARE = 0.5;
 
+/**
+ * Callbacks every 5 % of a row: a row much taller than the viewport never reaches
+ * `VISIBLE_SHARE` of itself, and only a fresh callback tells it now fills half the viewport.
+ */
+const THRESHOLDS = Array.from({ length: 21 }, (_, step) => step / 20);
+
 function isTabActive(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
 }
@@ -26,19 +32,14 @@ function isOnScreen(entry: IntersectionObserverEntry): boolean {
  * watched with an `IntersectionObserver` rooted at the scroller, and a `MutationObserver` picks up
  * the rows the virtual list mounts and unmounts while scrolling. Page Visibility and window focus
  * decide whether what is on screen counts (see `createReadTracker`). Leaving the channel sends
- * what was read so far at once.
+ * what was read and not sent yet at once.
  */
 export function useMarkRead(channelId: string, scroller: HTMLElement | null): void {
   const send = useSendChannelRead();
 
   useEffect(() => {
     if (!scroller || typeof IntersectionObserver === 'undefined') return;
-    const tracker = createReadTracker(
-      (seq) => {
-        send(channelId, seq);
-      },
-      { active: isTabActive() },
-    );
+    const tracker = createReadTracker((seq) => send(channelId, seq), { active: isTabActive() });
     const intersections = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -46,7 +47,7 @@ export function useMarkRead(channelId: string, scroller: HTMLElement | null): vo
           if (seq) tracker.update(entry.target, seq, isOnScreen(entry));
         }
       },
-      { root: scroller, threshold: [0, VISIBLE_SHARE, 1] },
+      { root: scroller, threshold: THRESHOLDS },
     );
     const watch = (node: Node) => {
       if (!(node instanceof HTMLElement)) return;

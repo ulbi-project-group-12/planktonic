@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MARK_READ_DELAY_MS } from './read-tracker';
 import { useMarkRead } from './use-mark-read';
 
-const send = vi.fn();
+const send = vi.fn<(channelId: string, seq: string) => Promise<void>>(() => Promise.resolve());
 vi.mock('@/entities/channel', () => ({ useSendChannelRead: () => send }));
 
 const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
@@ -78,7 +78,7 @@ beforeEach(() => {
   vi.spyOn(document, 'hasFocus').mockImplementation(() => focused);
   visibility = 'visible';
   focused = true;
-  send.mockReset();
+  send.mockClear();
 });
 
 afterEach(() => {
@@ -89,7 +89,7 @@ afterEach(() => {
 });
 
 describe('useMarkRead (UL-231)', () => {
-  it('marks what is on screen in a visible, focused tab, batched over a second', () => {
+  it('marks what has been on screen for a second in a visible, focused tab', () => {
     const scroller = scrollerWithRows('1', '2', '3');
     render(<Feed scroller={scroller} />);
     const observer = FakeIntersectionObserver.current!;
@@ -163,14 +163,51 @@ describe('useMarkRead (UL-231)', () => {
     expect([...observer.observed]).toEqual([added]);
   });
 
-  it('sends what was read at once when the channel closes', () => {
+  it('marks nothing when the channel closes before a message was on screen for a second', () => {
     const scroller = scrollerWithRows('8');
     const { unmount } = render(<Feed scroller={scroller} />);
     act(() => {
       FakeIntersectionObserver.current!.report(row(scroller, '8'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS / 2);
     });
     unmount();
-    expect(send.mock.calls).toEqual([[CHANNEL_ID, '8']]);
+    act(() => {
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS * 3);
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('reads a row taller than the viewport once it fills half of it', () => {
+    const scroller = scrollerWithRows('9');
+    render(<Feed scroller={scroller} />);
+    const observer = FakeIntersectionObserver.current!;
+    expect(observer.options.threshold).toContain(0.05);
+    const tall = row(scroller, '9');
+    const report = (visible: number) => {
+      // A row of 4000 px in a 400 px viewport: at most a tenth of it is ever visible.
+      observer.callback(
+        [
+          {
+            target: tall,
+            isIntersecting: true,
+            intersectionRatio: visible / 4000,
+            intersectionRect: { height: visible },
+            rootBounds: { height: 400 },
+          } as unknown as IntersectionObserverEntry,
+        ],
+        observer as unknown as IntersectionObserver,
+      );
+    };
+    act(() => {
+      report(20);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS * 2);
+    });
+    expect(send).not.toHaveBeenCalled();
+    act(() => {
+      report(400);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send.mock.calls).toEqual([[CHANNEL_ID, '9']]);
   });
 
   it('does nothing before the scroller exists', () => {
