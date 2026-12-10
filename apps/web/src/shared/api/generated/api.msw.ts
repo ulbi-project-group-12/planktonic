@@ -302,6 +302,11 @@ import type {
   WorkspaceGetBySlug400,
   WorkspaceGetBySlug401,
   WorkspaceGetBySlug404,
+  WorkspaceGetPresence200,
+  WorkspaceGetPresence400,
+  WorkspaceGetPresence401,
+  WorkspaceGetPresence404,
+  WorkspaceGetPresence503,
   WorkspaceList200Item,
   WorkspaceList401,
   WorkspaceListMembers200Item,
@@ -5155,6 +5160,102 @@ export const getWorkspaceListMembersResponseMock401 = (
 export const getWorkspaceListMembersResponseMock404 = (
   overrideResponse: Partial<Extract<WorkspaceListMembers404, object>> = {},
 ): WorkspaceListMembers404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceGetPresenceResponseMock = (
+  overrideResponse: Partial<Extract<WorkspaceGetPresence200, object>> = {},
+): WorkspaceGetPresence200 => ({
+  onlineUserIds: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => faker.string.uuid(),
+  ),
+  ...overrideResponse,
+});
+
+export const getWorkspaceGetPresenceResponseMock200 = (
+  overrideResponse: Partial<Extract<WorkspaceGetPresence200, object>> = {},
+): WorkspaceGetPresence200 => ({
+  onlineUserIds: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => faker.string.uuid(),
+  ),
+  ...overrideResponse,
+});
+
+export const getWorkspaceGetPresenceResponseMock400 = (
+  overrideResponse: Partial<Extract<WorkspaceGetPresence400, object>> = {},
+): WorkspaceGetPresence400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getWorkspaceGetPresenceResponseMock401 = (
+  overrideResponse: Partial<Extract<WorkspaceGetPresence401, object>> = {},
+): WorkspaceGetPresence401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceGetPresenceResponseMock404 = (
+  overrideResponse: Partial<Extract<WorkspaceGetPresence404, object>> = {},
+): WorkspaceGetPresence404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceGetPresenceResponseMock503 = (
+  overrideResponse: Partial<Extract<WorkspaceGetPresence503, object>> = {},
+): WorkspaceGetPresence503 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -13449,6 +13550,150 @@ export const getWorkspaceListMembersMockHandler404 = (
   );
 };
 
+export const getWorkspaceGetPresenceMockHandler = (
+  overrideResponse?:
+    | WorkspaceGetPresence200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceGetPresence200> | WorkspaceGetPresence200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/presence',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceGetPresenceResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceGetPresenceMockHandler200 = (
+  overrideResponse?:
+    | WorkspaceGetPresence200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceGetPresence200> | WorkspaceGetPresence200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/presence',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceGetPresenceResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceGetPresenceMockHandler400 = (
+  overrideResponse?:
+    | WorkspaceGetPresence400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceGetPresence400> | WorkspaceGetPresence400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/presence',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceGetPresenceResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceGetPresenceMockHandler401 = (
+  overrideResponse?:
+    | WorkspaceGetPresence401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceGetPresence401> | WorkspaceGetPresence401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/presence',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceGetPresenceResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceGetPresenceMockHandler404 = (
+  overrideResponse?:
+    | WorkspaceGetPresence404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceGetPresence404> | WorkspaceGetPresence404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/presence',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceGetPresenceResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceGetPresenceMockHandler503 = (
+  overrideResponse?:
+    | WorkspaceGetPresence503
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<WorkspaceGetPresence503> | WorkspaceGetPresence503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/presence',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceGetPresenceResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
 export const getWorkspaceRemoveMemberMockHandler = (
   overrideResponse?:
     | void
@@ -15128,6 +15373,7 @@ export const getApiMock = () => [
   getWorkspaceCreateMockHandler(),
   getWorkspaceGetBySlugMockHandler(),
   getWorkspaceListMembersMockHandler(),
+  getWorkspaceGetPresenceMockHandler(),
   getWorkspaceRemoveMemberMockHandler(),
   getWorkspaceChangeMemberRoleMockHandler(),
   getProjectListMockHandler(),
