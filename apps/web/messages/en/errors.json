@@ -155,6 +155,10 @@
       "rejected": "The file was rejected.",
       "download_forbidden": "You may not download this file."
     },
+    "platform": {
+      "two_factor_required": "Turn on two-factor authentication to open the platform admin.",
+      "admin_has_no_workspace_roles": "A platform admin account cannot create or join workspaces. Use your work account for that."
+    },
     "invite": {
       "not_found": "Invitation not found",
       "expired": "The link has expired",

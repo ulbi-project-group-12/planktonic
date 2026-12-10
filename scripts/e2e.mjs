@@ -2,11 +2,11 @@
 // Runs the Playwright harness against the local dev services or the CI service containers.
 // The harness uses its own database, Redis logical DB and ports, so a developer's `pnpm dev`
 // can keep running beside it. It never drops or truncates data: tests create unique rows.
-import { execFileSync, execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
+import { runners } from './e2e-run.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const isCi = process.env.CI === 'true' || process.env.CI === '1';
@@ -104,53 +104,7 @@ const childEnv = {
   E2E_API_PORT: apiPort,
 };
 
-function exitOfFailure() {
-  process.exit(1);
-}
-
-function run(command, args) {
-  try {
-    execFileSync(command, args, { cwd: root, env: childEnv, stdio: 'inherit' });
-  } catch {
-    exitOfFailure();
-  }
-}
-
-/**
- * Quotes one argument for cmd.exe: inside double quotes `|`, `&`, `<`, `>` and spaces are literal,
- * and a double quote is written twice.
- * @param {string} arg
- */
-function cmdQuote(arg) {
-  return /^[\w@./:=+-]+$/u.test(arg) ? arg : `"${arg.replaceAll('"', '""')}"`;
-}
-
-/**
- * Runs pnpm from the repository root with an argument array and no shell where possible, so
- * Playwright arguments such as `--grep "TOTP|backup"` keep their boundaries. Started as
- * `pnpm e2e`, `npm_execpath` names the running pnpm: a JS CLI runs under this Node, a native
- * binary (`pnpm.exe` too) directly. Only a Windows `.cmd` shim needs a shell; there each argument
- * is quoted for cmd.exe.
- * @param {string[]} args
- */
-function pnpm(args) {
-  const options = { cwd: root, env: childEnv, stdio: 'inherit' };
-  const current = process.env.npm_execpath ?? '';
-  const isPnpm = /(?:^|[\\/])pnpm(?:\.exe|\.c?js)?$/iu.test(current);
-  try {
-    if (isPnpm && /\.c?js$/iu.test(current)) {
-      execFileSync(process.execPath, [current, ...args], options);
-    } else if (isPnpm) {
-      execFileSync(current, args, options);
-    } else if (process.platform === 'win32') {
-      execSync(['pnpm', ...args].map(cmdQuote).join(' '), options);
-    } else {
-      execFileSync('pnpm', args, options);
-    }
-  } catch {
-    exitOfFailure();
-  }
-}
+const { run, pnpm } = runners({ cwd: root, env: childEnv });
 
 if (!isCi) {
   run('docker', ['compose', 'up', '-d']);
