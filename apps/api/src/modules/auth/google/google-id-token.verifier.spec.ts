@@ -1,4 +1,11 @@
-import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey, SignJWT } from 'jose';
+import {
+  errors,
+  createLocalJWKSet,
+  exportJWK,
+  generateKeyPair,
+  type JWTVerifyGetKey,
+  SignJWT,
+} from 'jose';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GoogleIdTokenVerifier } from './google-id-token.verifier.js';
 
@@ -95,5 +102,19 @@ describe('GoogleIdTokenVerifier', () => {
     const none = verifier({});
     expect(none.isConfigured()).toBe(false);
     expect(verifier({ WEB }).audiences()).toEqual([WEB]);
+  });
+
+  it('answers 503, not an invalid token, when Google’s keys cannot be fetched', async () => {
+    class Unreachable extends GoogleIdTokenVerifier {
+      protected override keys(): JWTVerifyGetKey {
+        return () => Promise.reject(new errors.JOSEError('Expected 200 OK from the JWKS endpoint'));
+      }
+    }
+    const unreachable = new Unreachable({
+      get: (key: string) => (key === 'GOOGLE_OAUTH_WEB_CLIENT_ID' ? WEB : undefined),
+    } as never);
+    await expect(unreachable.verify(await token())).rejects.toMatchObject({
+      response: { code: 'auth.external_unavailable' },
+    });
   });
 });

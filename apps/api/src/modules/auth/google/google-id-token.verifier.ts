@@ -11,6 +11,19 @@ const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 const JWKS_TIMEOUT_MS = 5_000;
 
+/** The errors that mean the token itself is bad (as opposed to Google being unreachable). */
+const TOKEN_FAULTS = [
+  errors.JWTClaimValidationFailed,
+  errors.JWTExpired,
+  errors.JWTInvalid,
+  errors.JWSInvalid,
+  errors.JWSSignatureVerificationFailed,
+  errors.JOSEAlgNotAllowed,
+  errors.JOSENotSupported,
+  errors.JWKSNoMatchingKey,
+  errors.JWKSMultipleMatchingKeys,
+];
+
 /** `email_verified` is a boolean in current tokens; older ones carried the string form. */
 const PayloadSchema = z.object({
   sub: z.string().min(1).max(255),
@@ -72,12 +85,13 @@ export class GoogleIdTokenVerifier {
         issuer: GOOGLE_ISSUERS,
         audience: this.audiences(),
         algorithms: ['RS256'],
+        requiredClaims: ['exp', 'iat'],
       }));
     } catch (error) {
-      if (error instanceof errors.JWKSTimeout || !(error instanceof errors.JOSEError)) {
-        throw apiError(503, 'auth.external_unavailable');
-      }
-      return null;
+      // Only a fault of the token is the token's: anything else (Google's key endpoint down or
+      // answering garbage, a timeout) is a 503, so a person is not told their sign-in was invalid.
+      if (TOKEN_FAULTS.some((fault) => error instanceof fault)) return null;
+      throw apiError(503, 'auth.external_unavailable');
     }
     const parsed = PayloadSchema.safeParse(payload);
     if (!parsed.success) return null;
