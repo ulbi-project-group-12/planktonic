@@ -1,0 +1,89 @@
+import type { QueryClient } from '@tanstack/react-query';
+import type { ChannelUnread } from '@app/contracts';
+
+/** Every sidebar list that carries unread counts (UL-229): project channels, DMs and groups. */
+const UNREAD_LIST_KEY =
+  /^\/api\/workspaces\/[^/]+\/(projects\/[^/]+\/channels|direct-messages|group-conversations)$/;
+
+type ListEntry = ChannelUnread & { id?: string; channelId?: string };
+
+/**
+ * Rewrites the entry of `channelId` in every cached unread list (channel ids are unique across
+ * workspaces, so no slug is needed). The server is the truth for the counts; these edits only
+ * keep the sidebar current between list loads (UL-229, UL-230).
+ */
+function updateEntries(
+  queryClient: QueryClient,
+  channelId: string,
+  update: (entry: ListEntry) => ListEntry,
+): void {
+  const id = channelId.toLowerCase();
+  queryClient.setQueriesData<ListEntry[]>(
+    {
+      predicate: (query) => {
+        const [first] = query.queryKey;
+        return typeof first === 'string' && UNREAD_LIST_KEY.test(first);
+      },
+    },
+    (cached) =>
+      cached?.map((entry) =>
+        (entry.id ?? entry.channelId)?.toLowerCase() === id ? update(entry) : entry,
+      ),
+  );
+}
+
+/**
+ * The channel was read up to `lastReadSeq`: a mark's reply, or `read:updated` from another tab
+ * (UL-230). Only forward: an older pointer — a reply that lost a race, an event that arrived after
+ * a fresher list load — changes nothing. Without the server's count (the event has none), the
+ * count drops by how far the pointer moved: `unread = lastSeq − lastReadSeq`, seqs are gapless.
+ */
+export function applyChannelRead(
+  queryClient: QueryClient,
+  state: { channelId: string; lastReadSeq: string; unreadCount?: number },
+): void {
+  const next = BigInt(state.lastReadSeq);
+  updateEntries(queryClient, state.channelId, (entry) => {
+    const previous = BigInt(entry.lastReadSeq);
+    if (next <= previous) return entry;
+    const unreadCount =
+      state.unreadCount ?? Math.max(0, entry.unreadCount - Number(next - previous));
+    return { ...entry, lastReadSeq: state.lastReadSeq, unreadCount };
+  });
+}
+
+/**
+ * A message with `seq` arrived in a channel that is not open (UL-230): its counter becomes
+ * `seq − lastReadSeq` unless it already says more. Idempotent, so a repeated event or one the
+ * list load already counted adds nothing.
+ */
+export function applyChannelMessage(
+  queryClient: QueryClient,
+  message: { channelId: string; seq: string },
+): void {
+  const seq = BigInt(message.seq);
+  updateEntries(queryClient, message.channelId, (entry) => {
+    const unread = Number(seq - BigInt(entry.lastReadSeq));
+    return unread > entry.unreadCount ? { ...entry, unreadCount: unread } : entry;
+  });
+}
+
+/**
+ * Channels open on this tab, by how many feeds show them. Their new messages are read on arrival
+ * (the feed marks them), so they never bump the counter.
+ */
+const openChannels = new Map<string, number>();
+
+export function registerOpenChannel(channelId: string): () => void {
+  const id = channelId.toLowerCase();
+  openChannels.set(id, (openChannels.get(id) ?? 0) + 1);
+  return () => {
+    const left = (openChannels.get(id) ?? 1) - 1;
+    if (left > 0) openChannels.set(id, left);
+    else openChannels.delete(id);
+  };
+}
+
+export function isChannelOpen(channelId: string): boolean {
+  return openChannels.has(channelId.toLowerCase());
+}

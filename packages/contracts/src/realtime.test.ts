@@ -14,6 +14,8 @@ import {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  READ_UPDATED_EVENT,
+  ReadUpdatedEvent,
   SOCKET_CONNECT_ERROR_CODES,
   SOCKET_PATH,
   SocketConnectErrorData,
@@ -196,5 +198,19 @@ describe('ChannelUpdatedEvent', () => {
     expect(
       ChannelUpdatedEvent.safeParse({ workspaceSlug: 'team', channelId: 'nope' }).success,
     ).toBe(false);
+  });
+});
+
+describe('ReadUpdatedEvent', () => {
+  const channelId = '0193b3a0-7c1e-7000-8000-000000000001';
+
+  it('is named read:updated and carries the stored pointer (UL-230)', () => {
+    expect(READ_UPDATED_EVENT).toBe('read:updated');
+    expect(ReadUpdatedEvent.parse({ channelId, lastReadSeq: '50' })).toEqual({
+      channelId,
+      lastReadSeq: '50',
+    });
+    expect(ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: 50 }).success).toBe(false);
+    expect(ReadUpdatedEvent.safeParse({ channelId: 'nope', lastReadSeq: '1' }).success).toBe(false);
   });
 });

@@ -1,17 +1,17 @@
 import { waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ListChannelsResponse, ListDirectMessagesResponse } from '@app/contracts';
+import type { ListChannelsResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
-import { getChannelListDirectMessagesQueryKey, getChannelListQueryKey } from '@/shared/api';
+import { getChannelListQueryKey } from '@/shared/api';
 import { createQueryClient } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
-import { applyChannelRead, useMarkChannelRead } from './read-state';
+import { useMarkChannelRead } from './read-state';
+import { isChannelOpen } from '../model/unread-cache';
 
 const SLUG = 'read-state-test';
 const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
 const OTHER_ID = '019a8f00-0000-7000-8000-0000000000c2';
-const PEER = '019a8f00-0000-7000-8000-000000000004';
 
 function channel(id: string, lastReadSeq: string, unreadCount: number) {
   return {
@@ -26,7 +26,7 @@ function channel(id: string, lastReadSeq: string, unreadCount: number) {
 }
 
 function Reader({ channelId, seq }: { channelId: string; seq: string | undefined }) {
-  useMarkChannelRead(SLUG, channelId, seq);
+  useMarkChannelRead(channelId, seq);
   return null;
 }
 
@@ -90,43 +90,13 @@ describe('useMarkChannelRead', () => {
   });
 });
 
-describe('applyChannelRead', () => {
-  it('updates DMs too, and never moves a pointer back', () => {
-    const queryClient = createQueryClient({ retry: false });
-    const dmsKey = getChannelListDirectMessagesQueryKey(SLUG);
-    const dm = {
-      channelId: CHANNEL_ID,
-      peer: { userId: PEER, name: 'Boris', active: true },
-      lastReadSeq: '7',
-      unreadCount: 3,
-    };
-    queryClient.setQueryData<ListDirectMessagesResponse>(dmsKey, [dm]);
-
-    // A late answer to an older mark: the list already knows more.
-    applyChannelRead(queryClient, SLUG, {
-      channelId: CHANNEL_ID,
-      lastReadSeq: '6',
-      unreadCount: 4,
-    });
-    expect(queryClient.getQueryData(dmsKey)).toEqual([dm]);
-
-    applyChannelRead(queryClient, SLUG, {
-      channelId: CHANNEL_ID.toUpperCase(),
-      lastReadSeq: '10',
-      unreadCount: 0,
-    });
-    expect(queryClient.getQueryData(dmsKey)).toEqual([
-      { ...dm, lastReadSeq: '10', unreadCount: 0 },
-    ]);
-
-    // Another workspace's lists are left alone.
-    applyChannelRead(queryClient, 'elsewhere', {
-      channelId: CHANNEL_ID,
-      lastReadSeq: '20',
-      unreadCount: 0,
-    });
-    expect(queryClient.getQueryData(dmsKey)).toEqual([
-      { ...dm, lastReadSeq: '10', unreadCount: 0 },
-    ]);
+describe('useMarkChannelRead and the open channel (UL-230)', () => {
+  it('counts the channel as open while mounted', () => {
+    recordMarks();
+    const { unmount } = renderWithApi(<Reader channelId={CHANNEL_ID} seq={undefined} />);
+    expect(isChannelOpen(CHANNEL_ID.toUpperCase())).toBe(true);
+    unmount();
+    expect(isChannelOpen(CHANNEL_ID)).toBe(false);
+    server.resetHandlers();
   });
 });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MessageResponse } from './message.js';
+import { ReadSeq } from './read-state.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -107,6 +108,7 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const READ_UPDATED_EVENT = 'read:updated';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -210,6 +212,21 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `read:updated`: this user marked a channel read (UL-230): `POST /channels/:id/read` committed.
+ * Sent to `user:{id}` after the commit, so every open tab and device of the user — on any api
+ * instance — clears that channel's counter without a reload. `lastReadSeq` is the stored pointer;
+ * a client ignores an event whose `lastReadSeq` is not above the one it already has (events are
+ * at most once and may arrive after a fresher list load). Not sent for a person's own message:
+ * their sockets get `message:new` with themselves as the author and treat it as read.
+ */
+export const ReadUpdatedEvent = z.object({
+  channelId: z.uuid(),
+  lastReadSeq: ReadSeq,
+});
+
+export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -221,6 +238,7 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [READ_UPDATED_EVENT]: (event: ReadUpdatedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

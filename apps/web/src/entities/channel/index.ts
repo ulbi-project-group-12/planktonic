@@ -16,7 +16,9 @@ export {
   useCreateGroupConversation,
   useGroupConversations,
 } from './api/group-conversations';
-export { applyChannelRead, useMarkChannelRead } from './api/read-state';
+export { useMarkChannelRead } from './api/read-state';
+export { applyChannelMessage, applyChannelRead } from './model/unread-cache';
+export { subscribeToUnread, useUnreadEvents } from './model/unread-events';
 export { channelFormSchema } from './model/form-schema';
 export type { ChannelFormValues, ChannelValidationKey } from './model/form-schema';
 export { useChannelFieldError } from './lib/use-channel-field-error';
