@@ -29,8 +29,12 @@ export function windowFirstItemIndex(
   aroundSeq: string,
 ): number {
   const first = messages[0];
-  if (!first) return WINDOW_BASE_INDEX;
-  return WINDOW_BASE_INDEX + Number(BigInt(first.seq) - BigInt(aroundSeq));
+  const last = messages.at(-1);
+  if (!first || !last) return WINDOW_BASE_INDEX;
+  // A seq past the channel's end (a stale or hand-typed `?aroundSeq=`) counts from the newest
+  // message instead: the index must stay positive, and the window has no newer pages to shift it.
+  const anchor = BigInt(aroundSeq) > BigInt(last.seq) ? BigInt(last.seq) : BigInt(aroundSeq);
+  return WINDOW_BASE_INDEX + Number(BigInt(first.seq) - anchor);
 }
 
 interface UnreadWindowFeedProps {
@@ -46,10 +50,9 @@ interface UnreadWindowFeedProps {
    * reached its end (newer messages that arrived meanwhile then wait below it).
    */
   onLeave: (newestSeq?: string) => void;
-  /**
-   * A message the reader jumped to (a search hit, UL-366): the window opens centred on it and the
-   * row is highlighted for `HIGHLIGHT_MS`. `null` for the first-unread window, opened at the top.
-   */
+  /** A jump to a message (a search hit, UL-366): the window opens centred on it, not at the top. */
+  centered?: boolean;
+  /** The row to highlight, from `useJumpHighlight` in the parent: it outlives this window. */
   highlightSeq?: string | null;
 }
 
@@ -57,21 +60,58 @@ interface UnreadWindowFeedProps {
 export const HIGHLIGHT_MS = 2000;
 
 /**
- * Whether the row of `seq` is still highlighted: from the moment `seq` is set until `HIGHLIGHT_MS`
- * later. A new `seq` (another jump) starts over.
+ * The seq to highlight after a jump (UL-366): `seq` until `HIGHLIGHT_MS` after `ready` turned
+ * true, then `null`. `ready` says the jumped-to row can be on screen (its page has loaded), so a
+ * slow load does not use up the highlight behind a spinner. A new `seq` starts over, including the
+ * same seq again after another one.
  */
-export function useJumpHighlight(seq: string | null): string | null {
-  const [expired, setExpired] = useState<string | null>(null);
+export function useJumpHighlight(seq: string | null, ready: boolean): string | null {
+  const [state, setState] = useState<{ seq: string | null; expired: boolean }>({
+    seq,
+    expired: false,
+  });
+  let current = state;
+  if (current.seq !== seq) {
+    current = { seq, expired: false };
+    setState(current);
+  }
   useEffect(() => {
-    if (seq === null) return undefined;
+    if (seq === null || !ready) return undefined;
     const timer = setTimeout(() => {
-      setExpired(seq);
+      setState((previous) => (previous.seq === seq ? { seq, expired: true } : previous));
     }, HIGHLIGHT_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [seq]);
-  return seq === expired ? null : seq;
+  }, [seq, ready]);
+  return current.expired ? null : current.seq;
+}
+
+/**
+ * The frame of one feed row, in the window and in the live feed alike. A highlighted row only
+ * changes colour: no border or padding, so nothing shifts when it fades.
+ */
+export function FeedRowFrame({
+  row,
+  highlightSeq,
+  children,
+}: {
+  row: FeedRow;
+  highlightSeq: string | null;
+  children: ReactNode;
+}) {
+  const highlighted = row.status === 'confirmed' && row.message.seq === highlightSeq;
+  return (
+    <div
+      className={cn(
+        'rounded-md py-0.5 transition-colors duration-700',
+        highlighted && 'bg-warning-subtle',
+      )}
+      data-highlighted={highlighted ? true : undefined}
+    >
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -87,12 +127,12 @@ export function UnreadWindowFeed({
   renderRow,
   onSeen,
   onLeave,
+  centered = false,
   highlightSeq = null,
 }: UnreadWindowFeedProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
   const messages = feed.data?.messages ?? EMPTY;
-  const highlighted = useJumpHighlight(highlightSeq);
   // Confirmed rows only: own sends go to the live feed, which a send switches back to.
   const rows = useMemo(() => buildFeedRows(messages, [], currentUserId), [messages, currentUserId]);
   const firstIndex = windowFirstItemIndex(messages, aroundSeq);
@@ -147,7 +187,7 @@ export function UnreadWindowFeed({
         firstItemIndex={firstIndex}
         initialTopMostItemIndex={{
           index: firstUnreadIndex(messages, aroundSeq),
-          align: highlightSeq === null ? 'start' : 'center',
+          align: centered ? 'center' : 'start',
         }}
         computeItemKey={(_, row) => row.key}
         increaseViewportBy={{ top: 200, bottom: 200 }}
@@ -168,18 +208,9 @@ export function UnreadWindowFeed({
           if (atBottom && !hasNextPage && !feed.isFetching) onLeave(messages.at(-1)?.seq);
         }}
         itemContent={(_, row) => (
-          // The highlight only colours the row: no border or padding change, so nothing shifts.
-          <div
-            className={cn(
-              'rounded-md py-0.5 transition-colors duration-700',
-              row.status === 'confirmed' && row.message.seq === highlighted && 'bg-warning-subtle',
-            )}
-            data-highlighted={
-              row.status === 'confirmed' && row.message.seq === highlighted ? true : undefined
-            }
-          >
+          <FeedRowFrame row={row} highlightSeq={highlightSeq}>
             {renderRow(row)}
-          </div>
+          </FeedRowFrame>
         )}
       />
       {isFetchingPreviousPage ? (

@@ -42,7 +42,7 @@ import {
 import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
-import { UnreadWindowFeed } from './unread-window-feed';
+import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-window-feed';
 import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
 interface ChannelMessagesProps {
@@ -173,6 +173,15 @@ export function ChannelMessages({
   );
   const unreadWindow = useUnreadWindow(channelId, unreadTarget.aroundSeq);
   const inUnreadWindow = unreadTarget.aroundSeq !== null;
+  // A window opened by a jump (UL-366) rather than at the first unread message.
+  const inJumpWindow = jumpToSeq !== null && unreadTarget.aroundSeq === jumpToSeq;
+  // The highlight lives here, not in the window: a hit among the newest messages hands over to the
+  // live feed at once, and the row must stay highlighted there. Its time starts once a page with
+  // the row has loaded, in whichever feed shows it.
+  const highlightSeq = useJumpHighlight(
+    jumpToSeq,
+    inUnreadWindow ? unreadWindow.data !== undefined : messages.data !== undefined,
+  );
   const windowMessages = unreadWindow.data?.messages;
   const { leave: leaveUnreadWindow } = unreadTarget;
   // The newest message the reader has had on screen in the window: the read mark goes this far,
@@ -259,7 +268,9 @@ export function ChannelMessages({
     unreadTarget.pending
       ? undefined
       : inUnreadWindow
-        ? windowSeen?.channelId === channelId
+        ? // A jump window marks nothing: the reader came for one message, which may lie past
+          // unread ones they have not seen. Reaching the live end marks as usual.
+          !inJumpWindow && windowSeen?.channelId === channelId
           ? windowSeen.seq
           : undefined
         : viewingHistory
@@ -782,7 +793,8 @@ export function ChannelMessages({
         renderRow={renderFeedRow}
         onSeen={onWindowSeen}
         onLeave={leaveWindowAt}
-        highlightSeq={unreadTarget.aroundSeq === jumpToSeq ? jumpToSeq : null}
+        centered={inJumpWindow}
+        highlightSeq={highlightSeq}
       />,
     );
   }
@@ -887,7 +899,11 @@ export function ChannelMessages({
             deferredOlderChannelRef.current = undefined;
           }
         }}
-        itemContent={(_, row) => <div className="py-0.5">{renderFeedRow(row)}</div>}
+        itemContent={(_, row) => (
+          <FeedRowFrame row={row} highlightSeq={highlightSeq}>
+            {renderFeedRow(row)}
+          </FeedRowFrame>
+        )}
       />
       {editingId !== undefined && !confirmed.some((message) => message.id === editingId) ? (
         // The edited message left the loaded pages: the draft stays editable below the feed.

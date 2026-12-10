@@ -30,7 +30,7 @@ describe('ChannelPage', () => {
     expect(element.props).toMatchObject({ jumpToSeq: '42' });
   });
 
-  it.each([['0'], ['-1'], ['abc'], ['4.2'], [['1', '2']]])(
+  it.each([['0'], ['-1'], ['abc'], ['4.2'], ['9'.repeat(19)], [['1', '2']]])(
     'ignores ?aroundSeq=%s that is not a seq',
     async (aroundSeq) => {
       const element = await ChannelPage({

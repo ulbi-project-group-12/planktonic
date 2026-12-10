@@ -51,12 +51,7 @@ export function SearchResultRow({ workspaceSlug, hit }: SearchResultRowProps) {
           </time>
           {hit.editedAt === null ? null : <span className="text-fg-secondary">{t('edited')}</span>}
         </div>
-        {/* The text opens the channel on this message (UL-366); "back" returns to these results,
-            whose query and filters live in the URL. */}
-        <NextLink
-          href={routes.channel(workspaceSlug, hit.channel.id, { aroundSeq: hit.seq })}
-          className="rounded-sm whitespace-pre-line break-words text-body-s text-fg-primary hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:outline-none"
-        >
+        <p className="whitespace-pre-line break-words text-body-s text-fg-primary">
           {hit.fragments.length === 0
             ? hit.text
             : withOffsets(hit.fragments).map(({ text, match, offset }) =>
@@ -71,6 +66,15 @@ export function SearchResultRow({ workspaceSlug, hit }: SearchResultRowProps) {
                   <Fragment key={offset}>{text}</Fragment>
                 ),
               )}
+        </p>
+        {/* Opens the channel on this message (UL-366); "back" returns to these results, whose
+            query and filters live in the URL. */}
+        <NextLink
+          href={routes.channel(workspaceSlug, hit.channel.id, { aroundSeq: hit.seq })}
+          prefetch={false}
+          className="self-start text-caption text-brand-text underline-offset-2 hover:underline"
+        >
+          {t('open')}
         </NextLink>
       </div>
     </li>

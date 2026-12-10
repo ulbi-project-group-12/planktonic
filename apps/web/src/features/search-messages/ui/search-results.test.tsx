@@ -81,10 +81,10 @@ describe('SearchResults', () => {
     expect(mark.parentElement).toHaveTextContent(text);
   });
 
-  it('links the text to the message in its channel (UL-366)', async () => {
+  it('links each hit to the message in its channel (UL-366)', async () => {
     server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({ items: [hit(7)] }))));
     renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
-    expect(await screen.findByRole('link', { name: 'deploy note 7' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Open in channel' })).toHaveAttribute(
       'href',
       '/workspaces/acme/channels/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b00?aroundSeq=7',
     );
