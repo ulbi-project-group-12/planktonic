@@ -142,7 +142,9 @@ variable and the rule, never the value, and the process exits 1.
 | `API_METRICS_PORT`           | integer 1–65535; not `API_PORT` while metrics are on           | `9464`                                                   |
 | `API_METRICS_HOST`           | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`                                              |
 | `API_LOG_LEVEL`              | pino level name or `silent` (the default in tests)             | `info`                                                   |
-| `API_BEHIND_TRAEFIK`         | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`                                                  |
+| `API_BEHIND_TRAEFIK`         | `true`: behind Traefik; alone, trusts one Docker-network proxy | `false`                                                  |
+| `API_TRUSTED_PROXIES`        | proxies that may name the visitor: IPs, CIDRs, `uniquelocal`…  | unset (`loopback,uniquelocal` behind Traefik)            |
+| `API_TRUSTED_PROXY_HOPS`     | integer 1–10: at most this many trusted proxies                | `1`; the server sets `3`                                 |
 | `SENTRY_DSN`                 | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off                                                      |
 | `SENTRY_ENVIRONMENT`         | environment the events are filed under                         | `NODE_ENV`                                               |
 | `DATABASE_URL`               | `postgres://` or `postgresql://` URL                           | required                                                 |

@@ -4,6 +4,7 @@
 import { APP_VERSION_PATTERN } from '@app/contracts';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
+import { parseTrustedProxies } from '../http/trusted-proxies.js';
 import { productNameFromFile } from '../mail/product-name.js';
 
 /** `.env.example` documents `NAME=` (empty) as "use the default", so empty means unset. */
@@ -60,8 +61,27 @@ export const envSchema = z.object({
     z.coerce.number().int().min(1).max(65535).default(9464),
   ),
   API_METRICS_HOST: z.preprocess(emptyAsUnset, z.string().trim().min(1).default('127.0.0.1')),
-  // Enable only when the API is reachable through exactly one trusted reverse proxy.
+  // The api runs behind Traefik: X-Forwarded-Host is never taken from the local dev rewrite, and
+  // without API_TRUSTED_PROXIES one Docker-network proxy is trusted (core/http/trusted-proxies.ts).
   API_BEHIND_TRAEFIK: z.preprocess(emptyAsUnset, z.enum(['true', 'false']).optional()),
+  // Who may name the visitor in X-Forwarded-For (UL-476): comma-separated addresses, CIDR ranges
+  // and `loopback`, `linklocal`, `uniquelocal`. A hop counts only if it is on this list AND
+  // within the first API_TRUSTED_PROXY_HOPS hops (default 1); the server sets 3 with the
+  // Cloudflare ranges (compose.prod.server.yml).
+  API_TRUSTED_PROXIES: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine((value) => parseTrustedProxies(value) !== null, {
+        message:
+          'must be comma-separated IP addresses, CIDR ranges or loopback, linklocal, uniquelocal',
+      })
+      .optional(),
+  ),
+  API_TRUSTED_PROXY_HOPS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(10).optional(),
+  ),
   // Required: the app has no database default. Only postgres:// and postgresql:// URLs pass.
   DATABASE_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^postgres(ql)?$/ })),
   // Required: Socket.IO crosses replicas through the Redis Streams adapter, and BullMQ queues

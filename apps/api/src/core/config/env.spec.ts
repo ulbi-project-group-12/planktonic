@@ -560,3 +560,41 @@ describe('native app settings (UL-493)', () => {
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
   });
 });
+
+describe('trusted proxy settings (UL-476)', () => {
+  it('leaves both unset by default and treats empty values as unset', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      API_TRUSTED_PROXIES: '',
+      API_TRUSTED_PROXY_HOPS: '',
+    });
+    expect(env.API_TRUSTED_PROXIES).toBeUndefined();
+    expect(env.API_TRUSTED_PROXY_HOPS).toBeUndefined();
+  });
+
+  it('accepts addresses, ranges and names, and coerces the hop count', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      API_TRUSTED_PROXIES: 'loopback, uniquelocal,173.245.48.0/20,2400:cb00::/32,10.1.2.3',
+      API_TRUSTED_PROXY_HOPS: '3',
+    });
+    expect(env.API_TRUSTED_PROXY_HOPS).toBe(3);
+  });
+
+  it.each([['true'], ['10.0.0.0/33'], ['10.0.0.0/8/1'], ['example.test'], [' , ']])(
+    'stops at startup on the list %s',
+    (value) => {
+      expect(errorOf({ DATABASE_URL, REDIS_URL, API_TRUSTED_PROXIES: value })).toContain(
+        'API_TRUSTED_PROXIES',
+      );
+    },
+  );
+
+  it.each([['0'], ['11'], ['1.5'], ['all']])('stops at startup on %s hops', (value) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, API_TRUSTED_PROXY_HOPS: value })).toContain(
+      'API_TRUSTED_PROXY_HOPS',
+    );
+  });
+});
