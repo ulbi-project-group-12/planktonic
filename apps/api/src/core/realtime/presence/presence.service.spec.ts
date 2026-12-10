@@ -6,7 +6,9 @@ import type { PresenceConnection } from './presence.connection.js';
 import type { PresenceRepository } from './presence.repository.js';
 import { PresenceService, type PresenceSocket } from './presence.service.js';
 import type { PresenceStore } from './presence.store.js';
-import { PRESENCE_HEARTBEAT_MS } from './presence.timings.js';
+import { PRESENCE_HEARTBEAT_MS, PRESENCE_SETTLE_MARGIN_MS } from './presence.timings.js';
+
+const SETTLE_AFTER_MS = PRESENCE_OFFLINE_GRACE_MS + PRESENCE_SETTLE_MARGIN_MS;
 
 vi.mock('@sentry/nestjs', () => ({
   withScope: (callback: (scope: { setTag: () => void }) => void) => {
@@ -88,7 +90,7 @@ describe('PresenceService', () => {
     store.settle.mockResolvedValue(true);
 
     await service.disconnected(socket('s1'));
-    await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS - 1);
+    await vi.advanceTimersByTimeAsync(SETTLE_AFTER_MS - 1);
     expect(store.settle).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
@@ -104,7 +106,7 @@ describe('PresenceService', () => {
     store.release.mockResolvedValue(Date.now() + PRESENCE_OFFLINE_GRACE_MS);
 
     await service.disconnected(socket('s1'));
-    await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS);
+    await vi.advanceTimersByTimeAsync(SETTLE_AFTER_MS);
 
     expect(store.settle).toHaveBeenCalledOnce();
     expect(publishToUsers).not.toHaveBeenCalled();
@@ -124,7 +126,7 @@ describe('PresenceService', () => {
     await service.disconnected(socket('s1'));
     await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS / 2);
     await service.disconnected(socket('s2'));
-    await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS);
+    await vi.advanceTimersByTimeAsync(SETTLE_AFTER_MS);
 
     expect(store.settle).toHaveBeenCalledOnce();
   });

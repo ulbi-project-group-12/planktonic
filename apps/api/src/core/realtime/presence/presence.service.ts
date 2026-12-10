@@ -4,7 +4,11 @@ import { reportSocketError } from '../../errors/report-error.js';
 import { RealtimePublisher } from '../realtime-publisher.js';
 import { PresenceConnection } from './presence.connection.js';
 import { PresenceRepository } from './presence.repository.js';
-import { PRESENCE_HEARTBEAT_MS, PRESENCE_TIMINGS } from './presence.timings.js';
+import {
+  PRESENCE_HEARTBEAT_MS,
+  PRESENCE_SETTLE_MARGIN_MS,
+  PRESENCE_TIMINGS,
+} from './presence.timings.js';
 
 /** A socket as presence sees it: its id, its user, and whether it is still open. */
 export interface PresenceSocket {
@@ -97,7 +101,7 @@ export class PresenceService implements OnApplicationShutdown {
     const timer = setTimeout(() => {
       this.graceTimers.delete(userId);
       void this.settle(userId);
-    }, PRESENCE_TIMINGS.graceMs);
+    }, PRESENCE_TIMINGS.graceMs + PRESENCE_SETTLE_MARGIN_MS);
     timer.unref();
     this.graceTimers.set(userId, timer);
   }
