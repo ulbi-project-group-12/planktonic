@@ -5,6 +5,7 @@ import type {
   ProjectRole,
   WsRole,
 } from '../../generated/prisma/enums.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { AccessRepository } from './access.repository.js';
 import { apiError } from '../errors/api-error.js';
 
@@ -435,6 +436,24 @@ export class AccessService {
   async listAllReadableChannelIds(user: { id: string }): Promise<string[]> {
     const rows = await this.repository.listAllReadableChannelIds(user.id);
     return rows.map(({ id }) => id);
+  }
+
+  /**
+   * The users among `userIds` who may read the channel (ADR-0002 §4), lowercased and in the order
+   * given; a missing channel has none. Decided by the same SQL rule as `listReaderSessionIds`, so
+   * a mention reaches exactly the people the message itself reaches (UL-234). Pass the caller's
+   * transaction to read it there.
+   */
+  async channelReadersAmong(
+    channelId: string,
+    userIds: readonly string[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<string[]> {
+    const wanted = [...new Set(userIds.map((id) => id.toLowerCase()))];
+    if (wanted.length === 0) return [];
+    const rows = await this.repository.findChannelReadersAmong(channelId, wanted, tx);
+    const readers = new Set(rows.map(({ id }) => id));
+    return wanted.filter((id) => readers.has(id));
   }
 
   /**

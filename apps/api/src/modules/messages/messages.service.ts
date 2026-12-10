@@ -2,16 +2,19 @@ import { Injectable } from '@nestjs/common';
 import {
   type GetMessagesQuery,
   type GetMessagesResponse,
+  MENTION_NEW_EVENT,
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
   type MessageResponse,
   type MessageTask,
+  parseUserMentionIds,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { userRoom } from '../../core/realtime/rooms.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 
@@ -69,6 +72,11 @@ export class MessagesService {
    * committed by the time it resolves, so the event never describes a row a rollback undid (no
    * emit inside `$transaction`, STACK §4.3). A retry publishes nothing: the first request did.
    *
+   * Mentions (UL-234) are the server's decision: the `<@userId>` in the body, minus the author,
+   * minus anyone who may not read the channel (silently: the author learns nothing about who can
+   * see it). Their `mentions` rows commit with the message; after the commit each mentioned person
+   * gets `mention:new` in `user:{id}`, a live hint only (the row is the truth).
+   *
    * A fresh send is timed into `message_send_latency_seconds` (UL-174), up to the emit.
    */
   async create(
@@ -89,8 +97,20 @@ export class MessagesService {
     if (!(await this.access.can({ id: authorId }, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }
-    const result = await this.repository.create(channelId, authorId, clientMsgId, body, (facts) =>
-      this.access.canSendMessageFacts(facts),
+    const author = authorId.toLowerCase();
+    const mentionedIds = parseUserMentionIds(body).filter((id) => id !== author);
+    const result = await this.repository.create(
+      channelId,
+      authorId,
+      clientMsgId,
+      body,
+      (facts) => this.access.canSendMessageFacts(facts),
+      mentionedIds.length === 0
+        ? undefined
+        : {
+            userIds: mentionedIds,
+            readers: (tx, id, userIds) => this.access.channelReadersAmong(id, userIds, tx),
+          },
     );
     if (result === null) {
       throw apiError(404, 'channel.not_found');
@@ -104,6 +124,9 @@ export class MessagesService {
     }
     const message = toResponse(result.row);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
+    for (const userId of result.mentionedUserIds ?? []) {
+      this.realtime.publish(userRoom(userId), MENTION_NEW_EVENT, { kind: 'user', message });
+    }
     // Only here: a retry or a refusal returns or throws above without observing, so they do not
     // pull the quantiles of real sends down (or up).
     endTimer();

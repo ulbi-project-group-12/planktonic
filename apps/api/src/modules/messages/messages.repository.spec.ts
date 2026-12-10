@@ -104,6 +104,61 @@ describe('MessagesRepository.create', () => {
   });
 });
 
+describe('MessagesRepository.create mentions (UL-234)', () => {
+  const ANNA = '00000000-0000-7000-8000-00000000000a';
+  const BORIS = '00000000-0000-7000-8000-00000000000b';
+
+  function transactionWith(createMany: ReturnType<typeof vi.fn>, seen: unknown[]) {
+    return vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      const tx = {
+        $queryRaw: mockQueryRaw([...publicChannelFacts, [{ last_seq: 1n }]]),
+        message: { create: vi.fn().mockResolvedValue(row) },
+        mention: { createMany },
+      };
+      seen.push(tx);
+      return callback(tx);
+    });
+  }
+
+  it('inserts a row per mentioned reader in the send transaction and reports them', async () => {
+    const createMany = vi.fn().mockResolvedValue({ count: 1 });
+    const seen: unknown[] = [];
+    const readers = vi.fn().mockResolvedValue([BORIS]);
+    const repository = setup(vi.fn().mockResolvedValue(null), transactionWith(createMany, seen));
+
+    await expect(
+      repository.create(CHANNEL, AUTHOR, KEY, 'hi', canSend, { userIds: [ANNA, BORIS], readers }),
+    ).resolves.toEqual({ row, created: true, mentionedUserIds: [BORIS] });
+    expect(readers).toHaveBeenCalledExactlyOnceWith(seen[0], CHANNEL, [ANNA, BORIS]);
+    expect(createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [{ messageId: row.id, userId: BORIS, channelId: CHANNEL, seq: 1n, kind: 'USER' }],
+    });
+  });
+
+  it('inserts nothing when no mentioned person may read the channel', async () => {
+    const createMany = vi.fn();
+    const repository = setup(vi.fn().mockResolvedValue(null), transactionWith(createMany, []));
+
+    await expect(
+      repository.create(CHANNEL, AUTHOR, KEY, 'hi', canSend, {
+        userIds: [ANNA],
+        readers: vi.fn().mockResolvedValue([]),
+      }),
+    ).resolves.toEqual({ row, created: true, mentionedUserIds: [] });
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('asks no access question for a retry found before the transaction', async () => {
+    const readers = vi.fn();
+    const repository = setup(vi.fn().mockResolvedValue(row), vi.fn());
+
+    await expect(
+      repository.create(CHANNEL, AUTHOR, KEY, 'hi', canSend, { userIds: [ANNA], readers }),
+    ).resolves.toEqual({ row, created: false });
+    expect(readers).not.toHaveBeenCalled();
+  });
+});
+
 describe('MessagesRepository.update', () => {
   const allowed = { canRead: () => true, canSend };
   const updatedRow: MessageRow = {

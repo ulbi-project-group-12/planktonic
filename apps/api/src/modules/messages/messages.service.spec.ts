@@ -5,7 +5,11 @@ import { AccessService } from '../../core/access/access.service.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
-import { type MessageRow, MessagesRepository } from './messages.repository.js';
+import {
+  type MessageMentions,
+  type MessageRow,
+  MessagesRepository,
+} from './messages.repository.js';
 import { MessagesService } from './messages.service.js';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -28,6 +32,7 @@ const row: MessageRow = {
 };
 
 const publish = vi.fn();
+const publishToUser = vi.fn();
 const assertCanRead = vi.fn<AccessService['assertCanRead']>();
 const can = vi.fn<AccessService['can']>();
 const canSendMessageFacts = vi.fn<AccessService['canSendMessageFacts']>();
@@ -47,6 +52,7 @@ const readableChannel = {
 
 async function setup(repository: Partial<MessagesRepository>, access: Partial<AccessService> = {}) {
   publish.mockReset();
+  publishToUser.mockReset();
   assertCanRead.mockReset().mockResolvedValue(readableChannel);
   can.mockReset().mockResolvedValue(true);
   canSendMessageFacts.mockReset().mockReturnValue(true);
@@ -60,7 +66,10 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         provide: MessagesRepository,
         useValue: { findByKey: vi.fn().mockResolvedValue(null), ...repository },
       },
-      { provide: RealtimePublisher, useValue: { publishToChannel: publish } },
+      {
+        provide: RealtimePublisher,
+        useValue: { publishToChannel: publish, publish: publishToUser },
+      },
       // The plaques are a history-read concern (UL-284): the unit tests of create/update/delete
       // never list, so a never-called repository double is enough.
       {
@@ -116,7 +125,14 @@ describe('MessagesService', () => {
       },
       created: true,
     });
-    expect(create).toHaveBeenCalledWith(CHANNEL, AUTHOR, KEY, 'hello', expect.any(Function));
+    expect(create).toHaveBeenCalledWith(
+      CHANNEL,
+      AUTHOR,
+      KEY,
+      'hello',
+      expect.any(Function),
+      undefined,
+    );
   });
 
   it('throws 403 and publishes nothing when posting to an archived channel', async () => {
@@ -298,6 +314,68 @@ describe('MessagesService', () => {
 
     await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toThrow('rolled back');
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  describe('mentions (UL-234)', () => {
+    const ANNA = '00000000-0000-7000-8000-00000000000a';
+    const BORIS = '00000000-0000-7000-8000-00000000000b';
+    const body = `<@${ANNA}> <@${AUTHOR.toUpperCase()}> and <@${BORIS}>, <@${ANNA}>`;
+
+    it('asks the repository to mention the parsed people without the author', async () => {
+      const create = vi.fn().mockResolvedValue({ row, created: true, mentionedUserIds: [] });
+      const channelReadersAmong = vi.fn().mockResolvedValue([BORIS]);
+      const service = await setup({ create }, { channelReadersAmong });
+
+      await service.create(CHANNEL, AUTHOR, KEY, body);
+
+      const mentions = create.mock.calls[0]?.[5] as MessageMentions;
+      expect(mentions.userIds).toEqual([ANNA, BORIS]);
+      // The access decision runs in the repository's transaction, through AccessService.
+      const tx = {} as never;
+      await expect(mentions.readers(tx, CHANNEL, [ANNA, BORIS])).resolves.toEqual([BORIS]);
+      expect(channelReadersAmong).toHaveBeenCalledExactlyOnceWith(CHANNEL, [ANNA, BORIS], tx);
+    });
+
+    it('passes no mentions for a body that mentions nobody but the author', async () => {
+      const create = vi.fn().mockResolvedValue({ row, created: true });
+      const service = await setup({ create });
+
+      await service.create(CHANNEL, AUTHOR, KEY, `note to self <@${AUTHOR}>`);
+
+      expect(create.mock.calls[0]?.[5]).toBeUndefined();
+      expect(publishToUser).not.toHaveBeenCalled();
+    });
+
+    it('sends mention:new to each mentioned user room after message:new', async () => {
+      const order: string[] = [];
+      const create = vi.fn().mockResolvedValue({
+        row: { ...row, body },
+        created: true,
+        mentionedUserIds: [ANNA, BORIS],
+      });
+      const service = await setup({ create });
+      publish.mockImplementation(() => {
+        order.push('message:new');
+        return Promise.resolve();
+      });
+      publishToUser.mockImplementation((room: string) => order.push(room));
+
+      const { message } = await service.create(CHANNEL, AUTHOR, KEY, body);
+
+      expect(order).toEqual(['message:new', `user:${ANNA}`, `user:${BORIS}`]);
+      expect(publishToUser).toHaveBeenNthCalledWith(1, `user:${ANNA}`, 'mention:new', {
+        kind: 'user',
+        message,
+      });
+    });
+
+    it('sends no mention:new for a retry', async () => {
+      const service = await setup({ findByKey: vi.fn().mockResolvedValue({ ...row, body }) });
+
+      await service.create(CHANNEL, AUTHOR, KEY, body);
+
+      expect(publishToUser).not.toHaveBeenCalled();
+    });
   });
 
   it('publishes nothing for a missing channel', async () => {

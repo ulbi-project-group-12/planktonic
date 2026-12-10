@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
+import { MentionKind } from './mention.js';
 import { MessageResponse } from './message.js';
 import { WorkspaceSlug } from './workspace.js';
 
@@ -107,6 +108,7 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const MENTION_NEW_EVENT = 'mention:new';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -210,6 +212,24 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `mention:new`: a message that mentions this user was committed (UL-234). Sent to `user:{id}`
+ * after the commit, only to a mentioned user who may read the channel at that moment, and never to
+ * the author for their own mention. Carries the full message, the same object `message:new` does,
+ * so a client can show the notice without a request.
+ *
+ * Only a live hint, at most once: when it is lost (a disconnected tab, Redis down between
+ * instances) the `mentions` row the send committed is still the truth, and the mention counter
+ * read from the server shows it (UL-236). Durable notifications (Telegram, the inbox) come from the
+ * outbox, not from this event (UL-256, UL-341).
+ */
+export const MentionNewEvent = z.object({
+  kind: MentionKind,
+  message: MessageResponse,
+});
+
+export type MentionNewEvent = z.infer<typeof MentionNewEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -221,6 +241,7 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [MENTION_NEW_EVENT]: (event: MentionNewEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

@@ -229,6 +229,12 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   send the same event for each of their DMs there after the commit: it reaches the other
   participant (and the member, once they are back), whose open DM swaps the composer for the
   read-only notice or back without waiting for a refetch;
+- a message that mentions people (`<@userId>`, UL-234) commits one `mentions` row per mentioned
+  person who may read the channel (`AccessService.channelReadersAmong`, the same rule) in its send
+  transaction, then sends `mention:new { kind, message }` to each of their `user:{id}` rooms after
+  `message:new`. Someone who cannot read the channel is skipped silently (no row, no event, no
+  error), and the author is never notified of their own mention. The row is the truth; the event
+  is a hint that a lost Redis publish may drop;
 - logout and refresh-token reuse revoke the session and disconnect its `session:{id}` sockets (this
   replica at once, the others through the adapter), also when a logout or refresh presents a token
   of a session already revoked for that user (an earlier cleanup may have died or failed); the
@@ -633,6 +639,9 @@ The specs:
   joined afterwards, or Redis publishes were failing during it; removal from the workspace too;
   `channel:removed`, `channel:changed` and `channel:updated` reach the user; logout disconnects
   the session's sockets on both instances.
+- `mentions.int-spec.ts` (UL-234), on two instances: a mention commits its row with the message and
+  reaches the mentioned reader on the other instance; someone outside the channel gets no row and
+  no event, the author no event; an unknown id, a lookalike and a retry mention nobody.
 - `realtime.int-spec.ts` (UL-124): without the Redis Streams adapter a broadcast stays on its app;
   with it, a broadcast from either app reaches both, `POST /api/debug/realtime/ping` crosses
   instances, a socket outside the room gets nothing, and `app.close()` leaves no Redis connection.

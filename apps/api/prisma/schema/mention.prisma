@@ -1,0 +1,34 @@
+// Mentions (UL-234, architecture §4.5 and §5): one row per person a message mentions, written by
+// the server in the send transaction, never by the client. Only people who may read the channel at
+// that moment get a row, and never the author.
+//
+// A separate table because unread state is a pointer (`last_read_seq`), not a flag per message:
+// "mentions I have not read" is `seq > last_read_seq` over this table, served by
+// `(user_id, channel_id, seq)`. `channel_id` and `seq` copy the message's, so that count needs no
+// join.
+
+enum MentionKind {
+  /// `<@userId>` in the body.
+  USER
+
+  @@map("mention_kind")
+}
+
+model Mention {
+  messageId String      @map("message_id") @db.Uuid
+  message   Message     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String      @map("user_id") @db.Uuid
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channelId String      @map("channel_id") @db.Uuid
+  channel   Channel     @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  /// The message's `seq` in its channel.
+  seq       BigInt
+  kind      MentionKind
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  // A person is mentioned by a message once, however many times the body names them.
+  @@id([messageId, userId])
+  @@index([userId, channelId, seq])
+  @@index([channelId])
+  @@map("mentions")
+}

@@ -17,6 +17,7 @@ describe('AccessService', () => {
     findChannel: vi.fn<AccessRepository['findChannel']>(),
     findChannelRole: vi.fn<AccessRepository['findChannelRole']>(),
     listReadableChannelIds: vi.fn<AccessRepository['listReadableChannelIds']>(),
+    findChannelReadersAmong: vi.fn<AccessRepository['findChannelReadersAmong']>(),
   };
   const service = new AccessService(repository as unknown as AccessRepository);
 
@@ -27,6 +28,7 @@ describe('AccessService', () => {
     repository.findChannel.mockReset().mockResolvedValue(null);
     repository.findChannelRole.mockReset().mockResolvedValue(null);
     repository.listReadableChannelIds.mockReset().mockResolvedValue([]);
+    repository.findChannelReadersAmong.mockReset().mockResolvedValue([]);
   });
 
   it('looks up the role for the given user and workspace', async () => {
@@ -541,5 +543,20 @@ describe('AccessService', () => {
       'b',
     ]);
     expect(repository.listReadableChannelIds).toHaveBeenCalledWith(user.id, workspaceId, 'project');
+  });
+
+  it('keeps the readers among the given users, lowercased, deduplicated and in the given order', async () => {
+    const tx = {} as never;
+    repository.findChannelReadersAmong.mockResolvedValue([{ id: 'c' }, { id: 'a' }]);
+
+    await expect(service.channelReadersAmong('channel', ['A', 'b', 'c', 'a'], tx)).resolves.toEqual(
+      ['a', 'c'],
+    );
+    expect(repository.findChannelReadersAmong).toHaveBeenCalledWith('channel', ['a', 'b', 'c'], tx);
+  });
+
+  it('asks nothing for an empty list', async () => {
+    await expect(service.channelReadersAmong('channel', [])).resolves.toEqual([]);
+    expect(repository.findChannelReadersAmong).not.toHaveBeenCalled();
   });
 });

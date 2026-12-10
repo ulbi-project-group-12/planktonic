@@ -30,6 +30,25 @@ export interface MessageRow {
 export interface CreateMessageRowResult {
   row: MessageRow;
   created: boolean;
+  /**
+   * Who got a `mentions` row in the insert transaction (UL-234), in the order asked. Present only
+   * when this call inserted the message; a retry mentions nobody again.
+   */
+  mentionedUserIds?: string[];
+}
+
+/**
+ * The people a new message mentions (UL-234): `userIds` as parsed from the body without the author,
+ * and `readers`, the access decision that keeps those who may read the channel. It runs inside the
+ * insert transaction, so the rows commit or roll back with the message.
+ */
+export interface MessageMentions {
+  userIds: readonly string[];
+  readers: (
+    tx: Prisma.TransactionClient,
+    channelId: string,
+    userIds: readonly string[],
+  ) => Promise<string[]>;
 }
 
 export type CreateMessageRepositoryResult = CreateMessageRowResult | 'forbidden' | null;
@@ -88,7 +107,9 @@ interface ChannelRoleRow {
 }
 
 type CreateTxResult =
-  { status: 'missing' } | { status: 'forbidden' } | { status: 'created'; row: MessageRow };
+  | { status: 'missing' }
+  | { status: 'forbidden' }
+  | { status: 'created'; row: MessageRow; mentionedUserIds: string[] };
 
 /** The only place that talks to the database for messages (STACK §3.1). */
 @Injectable()
@@ -151,6 +172,9 @@ export class MessagesRepository {
    * evaluated, so removing the author from the workspace, project, or channel cannot slip between
    * the controller-time check and the insert. Returns null when the channel does not exist and
    * `'forbidden'` when the locked facts deny the send.
+   *
+   * `mentions` (UL-234) adds a `mentions` row per mentioned person who may read the channel, in the
+   * same transaction: a message is never committed without its mentions, nor they without it.
    */
   async create(
     channelId: string,
@@ -158,6 +182,7 @@ export class MessagesRepository {
     clientMsgId: string,
     body: string,
     canSend: (facts: MessageSendFacts) => boolean,
+    mentions?: MessageMentions,
   ): Promise<CreateMessageRepositoryResult> {
     const earlier = await this.findByKey(authorId, clientMsgId);
     if (earlier !== null) {
@@ -187,11 +212,12 @@ export class MessagesRepository {
           // Until Markdown rendering exists, the stored plain text is the message body itself.
           data: { channelId, authorId, clientMsgId, body, bodyText: body, seq },
         });
-        return { status: 'created', row };
+        const mentionedUserIds = await this.insertMentions(tx, row, mentions);
+        return { status: 'created', row, mentionedUserIds };
       });
       if (outcome.status === 'missing') return null;
       if (outcome.status === 'forbidden') return 'forbidden';
-      return { row: outcome.row, created: true };
+      return { row: outcome.row, created: true, mentionedUserIds: outcome.mentionedUserIds };
     } catch (error) {
       if (!isUniqueViolation(error)) {
         throw error;
@@ -203,6 +229,30 @@ export class MessagesRepository {
       }
       return { row: existing, created: false };
     }
+  }
+
+  /**
+   * The `mentions` rows of a just-inserted message: one per person in `mentions.userIds` whom
+   * `mentions.readers` lets read the channel. Returns who got a row.
+   */
+  private async insertMentions(
+    tx: Prisma.TransactionClient,
+    row: MessageRow,
+    mentions: MessageMentions | undefined,
+  ): Promise<string[]> {
+    if (mentions === undefined || mentions.userIds.length === 0) return [];
+    const userIds = await mentions.readers(tx, row.channelId, mentions.userIds);
+    if (userIds.length === 0) return [];
+    await tx.mention.createMany({
+      data: userIds.map((userId) => ({
+        messageId: row.id,
+        userId,
+        channelId: row.channelId,
+        seq: row.seq,
+        kind: 'USER' as const,
+      })),
+    });
+    return userIds;
   }
 
   /**

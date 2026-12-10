@@ -194,6 +194,8 @@ export {
   type ClientToServerEvents,
   CONNECTION_STATES,
   type ConnectionState,
+  MENTION_NEW_EVENT,
+  MentionNewEvent,
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
@@ -207,6 +209,13 @@ export {
   SocketConnectErrorData,
   SocketHandshakeAuth,
 } from './realtime.js';
+export {
+  formatUserMention,
+  MENTION_KINDS,
+  MentionKind,
+  parseUserMentionIds,
+  USER_MENTION_PATTERN,
+} from './mention.js';
 export {
   ERROR_CODES,
   ERROR_MESSAGES,
