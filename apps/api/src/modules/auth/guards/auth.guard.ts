@@ -5,6 +5,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { AccessMetadata, type RouteAccess } from '../../../core/access/access.metadata.js';
+import { routeNotFound } from '../../../core/access/route-not-found.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { AccessTokenVerifier } from '../access-token.verifier.js';
 import type { AuthRequest } from '../auth.request.js';
@@ -43,7 +45,17 @@ export class AuthGuard implements CanActivate {
         ALLOW_UNVERIFIED_EMAIL_KEY,
         [context.getHandler(), context.getClass()],
       );
-      if (!allowUnverified) throw apiError(403, 'auth.email_not_verified');
+      if (!allowUnverified) {
+        // A platform route answers like a missing path to anyone without the platform permission
+        // (ADR-0007 §2), and an unconfirmed account never holds one: the role is granted only to a
+        // confirmed address. Refusing with email_not_verified here would reveal the route.
+        const rule = this.reflector.getAllAndOverride<RouteAccess | undefined>(AccessMetadata.KEY, [
+          context.getHandler(),
+          context.getClass(),
+        ]);
+        if (rule?.kind === 'platform') throw routeNotFound(request);
+        throw apiError(403, 'auth.email_not_verified');
+      }
     }
 
     request.user = access.user;
