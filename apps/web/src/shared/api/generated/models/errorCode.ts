@@ -80,6 +80,7 @@ export const ErrorCode = {
   authtwo_factor_setup_not_started: 'auth.two_factor_setup_not_started',
   authtoo_many_two_factor_attempts: 'auth.too_many_two_factor_attempts',
   authpasskey_invalid: 'auth.passkey_invalid',
+  authrecent_sign_in_required: 'auth.recent_sign_in_required',
   authpasskey_not_found: 'auth.passkey_not_found',
   authpasskey_limit_reached: 'auth.passkey_limit_reached',
   authpasskeys_unavailable: 'auth.passkeys_unavailable',

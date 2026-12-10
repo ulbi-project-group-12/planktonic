@@ -4,17 +4,26 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
-import type { AuthPasskeyRegistrationOptions429Code } from './authPasskeyRegistrationOptions429Code';
-import type { AuthPasskeyRegistrationOptions429StatusCode } from './authPasskeyRegistrationOptions429StatusCode';
 
-export type AuthPasskeyRegistrationOptions429 = {
-  statusCode: AuthPasskeyRegistrationOptions429StatusCode;
-  code: AuthPasskeyRegistrationOptions429Code;
-  message: string;
-  error: string;
-  /**
-   * @maximum 9007199254740991
-   * @exclusiveMinimum 0
-   */
-  retryAfterSeconds: number;
-};
+export type AuthPasskeyRegistrationOptions429 =
+  | {
+      statusCode: 429;
+      code: 'auth.too_many_passkey_requests';
+      message: string;
+      /**
+       * @maximum 9007199254740991
+       * @exclusiveMinimum 0
+       */
+      retryAfterSeconds: number;
+    }
+  | {
+      statusCode: 429;
+      code: 'auth.too_many_two_factor_attempts';
+      message: string;
+      error: string;
+      /**
+       * @maximum 9007199254740991
+       * @exclusiveMinimum 0
+       */
+      retryAfterSeconds: number;
+    };

@@ -114,7 +114,8 @@ export type PasskeyAuthenticationCredential = z.infer<typeof PasskeyAuthenticati
 /**
  * Re-authentication before adding or removing a passkey, as for turning two-factor off: the
  * password when the account has one, and the authenticator or recovery code when two-factor is on.
- * An account with neither (signed up through GitHub, Google or Apple, no 2FA) sends an empty body.
+ * An account with neither (GitHub, Google, Apple or email-link only, no 2FA) sends an empty body
+ * and must have signed in within the last ten minutes (`auth.recent_sign_in_required`).
  */
 export const PasskeyReauthenticationSchema = z.strictObject({
   password: z.string().min(1).max(PASSWORD_MAX_LENGTH).optional(),
@@ -160,7 +161,19 @@ export const PasskeySchema = z
 
 export type Passkey = z.infer<typeof PasskeySchema>;
 
-export const PasskeyListResponseSchema = z.object({ passkeys: z.array(PasskeySchema) });
+export const PasskeyListResponseSchema = z.object({
+  passkeys: z.array(PasskeySchema),
+  reauthentication: z
+    .object({
+      password: z.boolean(),
+      code: z.boolean(),
+      recentSignIn: z.boolean(),
+    })
+    .meta({
+      description:
+        'What adding or removing a passkey asks for: the password, the authenticator or recovery code, or (an account with neither) a sign-in within the last ten minutes, else `auth.recent_sign_in_required`.',
+    }),
+});
 
 export type PasskeyListResponse = z.infer<typeof PasskeyListResponseSchema>;
 

@@ -91,6 +91,7 @@ export const ERROR_MESSAGES = {
   'auth.two_factor_setup_not_started': 'Two-factor setup has not been started',
   'auth.too_many_two_factor_attempts': 'Too many authentication code attempts',
   'auth.passkey_invalid': 'The passkey could not be verified',
+  'auth.recent_sign_in_required': 'Sign in again to continue',
   'auth.passkey_not_found': 'Passkey not found',
   'auth.passkey_limit_reached': 'Too many passkeys on this account',
   'auth.passkeys_unavailable': 'Passkeys are unavailable',

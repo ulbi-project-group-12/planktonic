@@ -203,4 +203,26 @@ describe('passkeys API (UL-530)', () => {
     expect(signIn.status).toBe(401);
     expect(await codeOf(signIn)).toBe('auth.passkey_invalid');
   });
+
+  it('asks an account without a password or 2FA for a recent sign-in instead', async () => {
+    const { id, accessToken } = await signUp(`passkey-fresh-${crypto.randomUUID()}@example.com`);
+    // As after a GitHub, Google, Apple or email-link sign-up: no usable password.
+    await stand.prisma.user.update({ where: { id }, data: { passwordHash: '!' } });
+
+    const listed = PasskeyListResponseSchema.parse(
+      await (await api('/api/auth/passkeys', {}, accessToken)).json(),
+    );
+    expect(listed.reauthentication).toEqual({ password: false, code: false, recentSignIn: true });
+    expect((await post('/api/auth/passkeys/registration-options', {}, accessToken)).status).toBe(
+      200,
+    );
+
+    await stand.prisma.session.updateMany({
+      where: { userId: id },
+      data: { createdAt: new Date(Date.now() - 11 * 60_000) },
+    });
+    const stale = await post('/api/auth/passkeys/registration-options', {}, accessToken);
+    expect(stale.status).toBe(403);
+    expect(await codeOf(stale)).toBe('auth.recent_sign_in_required');
+  });
 });

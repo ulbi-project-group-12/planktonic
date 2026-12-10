@@ -10,18 +10,20 @@ const CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
 /**
  * Pending passkey ceremonies in Redis (UL-530), shared by every api replica and single-use
  * (`GETDEL`): a challenge answers one ceremony and is gone, so a captured response cannot be
- * replayed. A registration is keyed by the account (only its latest options count); a sign-in is
+ * replayed. A registration is keyed by the account and session that re-authenticated (only its
+ * latest options count); a sign-in is
  * keyed by the challenge itself, since nobody is known until the credential answers.
  */
 export class PasskeyChallengeStore {
   constructor(private readonly redis: PasskeyChallengeRedis) {}
 
-  saveRegistration(userId: string, challenge: string, ttlMs: number): Promise<unknown> {
-    return this.redis.set(`passkey:registration:${userId}`, challenge, { PX: ttlMs });
+  /** `owner` is `<user id>:<session id>`: the session that re-authenticated finishes it. */
+  saveRegistration(owner: string, challenge: string, ttlMs: number): Promise<unknown> {
+    return this.redis.set(`passkey:registration:${owner}`, challenge, { PX: ttlMs });
   }
 
-  async takeRegistration(userId: string): Promise<string | null> {
-    const challenge = await this.redis.getDel(`passkey:registration:${userId}`);
+  async takeRegistration(owner: string): Promise<string | null> {
+    const challenge = await this.redis.getDel(`passkey:registration:${owner}`);
     return typeof challenge === 'string' && CHALLENGE_PATTERN.test(challenge) ? challenge : null;
   }
 

@@ -23,6 +23,8 @@ import { challengeOf, defaultPasskeyName, PasskeyService, userHandle } from './p
 const WEB = 'https://planktonic.app';
 const RP_ID = 'planktonic.app';
 const ANDROID = `android:apk-key-hash:${'q'.repeat(43)}`;
+const SID = '0190d7a4-0000-7000-8000-00000000c0de';
+const SCOPE = 'passkey:manage:user';
 
 /** The repository's contract over a Map, with its limit, uniqueness and counter binding. */
 class MemoryPasskeys {
@@ -84,7 +86,12 @@ function setup(env: Partial<Env> = {}) {
   const challenges = {
     run: <T>(operation: (s: PasskeyChallengeStore) => Promise<T>) => operation(store),
   };
-  const twoFactor = { verifyAccountOwner: vi.fn().mockResolvedValue(undefined) };
+  const twoFactor = {
+    verifyAccountOwner: vi.fn().mockResolvedValue(undefined),
+    accountOwnerProof: vi
+      .fn()
+      .mockResolvedValue({ password: true, code: false, recentSignIn: false }),
+  };
   const sessions = {
     secrets: vi.fn(),
     issueIfActive: vi
@@ -142,9 +149,10 @@ async function registered(
     rpId: RP_ID,
     synced: settings.synced ?? false,
   });
-  const { options } = await context.service.registrationOptions(user, { password: 'secret' });
+  const { options } = await context.service.registrationOptions(user, SID, { password: 'secret' });
   const passkey = await context.service.register(
     user,
+    SID,
     { credential: authenticator.create(options) },
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
     SessionClient.WEB,
@@ -176,11 +184,16 @@ describe('PasskeyService', () => {
 
   it('asks for a discoverable, user-verified credential for the apex domain', async () => {
     const user = person();
-    const { options } = await context.service.registrationOptions(user, { password: 'secret' });
-
-    expect(context.twoFactor.verifyAccountOwner).toHaveBeenCalledWith(user.id, {
+    const { options } = await context.service.registrationOptions(user, SID, {
       password: 'secret',
     });
+
+    expect(context.twoFactor.verifyAccountOwner).toHaveBeenCalledWith(
+      user.id,
+      SID,
+      { password: 'secret' },
+      SCOPE,
+    );
     expect(options.rp).toEqual({ id: RP_ID, name: 'Planktonic' });
     expect(options.user).toMatchObject({ name: user.email, displayName: user.name });
     expect(options.user.id).toBe(Buffer.from(userHandle(user.id)).toString('base64url'));
@@ -216,30 +229,33 @@ describe('PasskeyService', () => {
 
   it('excludes the account’s keys from a new registration', async () => {
     const { user, authenticator } = await registered(context);
-    const { options } = await context.service.registrationOptions(user, {});
+    const { options } = await context.service.registrationOptions(user, SID, {});
     expect(options.excludeCredentials?.map(({ id }) => id)).toEqual([authenticator.id]);
   });
 
   it('refuses a registration without a pending challenge, or answered twice', async () => {
     const user = person();
     const authenticator = new SoftAuthenticator({ origin: WEB, rpId: RP_ID });
-    const { options } = await context.service.registrationOptions(user, {});
+    const { options } = await context.service.registrationOptions(user, SID, {});
     const credential = authenticator.create(options);
-    await context.service.register(user, { credential }, undefined, SessionClient.WEB);
+    await context.service.register(user, SID, { credential }, undefined, SessionClient.WEB);
 
     expect(
-      await statusOf(context.service.register(user, { credential }, undefined, SessionClient.WEB)),
+      await statusOf(
+        context.service.register(user, SID, { credential }, undefined, SessionClient.WEB),
+      ),
     ).toEqual({ status: 403, code: 'auth.passkey_invalid' });
   });
 
   it('refuses a registration from a foreign origin or without user verification', async () => {
     const user = person();
-    const { options } = await context.service.registrationOptions(user, {});
+    const { options } = await context.service.registrationOptions(user, SID, {});
     const phished = new SoftAuthenticator({ origin: 'https://evil.example', rpId: RP_ID });
     expect(
       await statusOf(
         context.service.register(
           user,
+          SID,
           { credential: phished.create(options) },
           undefined,
           SessionClient.WEB,
@@ -247,12 +263,13 @@ describe('PasskeyService', () => {
       ),
     ).toEqual({ status: 403, code: 'auth.passkey_invalid' });
 
-    const again = await context.service.registrationOptions(user, {});
+    const again = await context.service.registrationOptions(user, SID, {});
     const presenceOnly = new SoftAuthenticator({ origin: WEB, rpId: RP_ID, userVerified: false });
     expect(
       await statusOf(
         context.service.register(
           user,
+          SID,
           { credential: presenceOnly.create(again.options) },
           undefined,
           SessionClient.WEB,
@@ -260,6 +277,34 @@ describe('PasskeyService', () => {
       ),
     ).toEqual({ status: 403, code: 'auth.passkey_invalid' });
     expect(await context.repository.list(user.id)).toEqual([]);
+  });
+
+  it('lets only the session that re-authenticated finish the registration', async () => {
+    const user = person();
+    const authenticator = new SoftAuthenticator({ origin: WEB, rpId: RP_ID });
+    const { options } = await context.service.registrationOptions(user, SID, {});
+
+    expect(
+      await statusOf(
+        context.service.register(
+          user,
+          'another-session',
+          { credential: authenticator.create(options) },
+          undefined,
+          SessionClient.WEB,
+        ),
+      ),
+    ).toEqual({ status: 403, code: 'auth.passkey_invalid' });
+  });
+
+  it('spends no re-authentication on a key the account does not have', async () => {
+    await registered(context);
+    context.twoFactor.verifyAccountOwner.mockClear();
+    expect(await statusOf(context.service.remove(person(), SID, randomUUID(), {}))).toEqual({
+      status: 404,
+      code: 'auth.passkey_not_found',
+    });
+    expect(context.twoFactor.verifyAccountOwner).not.toHaveBeenCalled();
   });
 
   it('stops at the passkey limit', async () => {
@@ -279,7 +324,7 @@ describe('PasskeyService', () => {
         PASSKEY_LIMIT,
       );
     }
-    expect(await statusOf(context.service.registrationOptions(user, {}))).toEqual({
+    expect(await statusOf(context.service.registrationOptions(user, SID, {}))).toEqual({
       status: 409,
       code: 'auth.passkey_limit_reached',
     });
@@ -321,6 +366,15 @@ describe('PasskeyService', () => {
     await expect(signIn(context, authenticator)).resolves.toMatchObject({ accessToken: 'access' });
   });
 
+  it('refuses an assertion without the user handle', async () => {
+    const { authenticator } = await registered(context);
+    authenticator.userHandle = undefined;
+    expect(await statusOf(signIn(context, authenticator))).toEqual({
+      status: 401,
+      code: 'auth.passkey_invalid',
+    });
+  });
+
   it('refuses a user handle that names another account', async () => {
     const { authenticator } = await registered(context);
     authenticator.userHandle = Buffer.from(userHandle(randomUUID())).toString('base64url');
@@ -347,18 +401,23 @@ describe('PasskeyService', () => {
 
   it('removes a passkey after re-authentication, and only the account’s own', async () => {
     const { user, passkey } = await registered(context);
-    expect(await statusOf(context.service.remove(person(), passkey.id, {}))).toEqual({
+    expect(await statusOf(context.service.remove(person(), SID, passkey.id, {}))).toEqual({
       status: 404,
       code: 'auth.passkey_not_found',
     });
 
     context.twoFactor.verifyAccountOwner.mockClear();
-    await context.service.remove(user, passkey.id, { password: 'secret', code: '123456' });
-    expect(context.twoFactor.verifyAccountOwner).toHaveBeenCalledWith(user.id, {
-      password: 'secret',
-      code: '123456',
+    await context.service.remove(user, SID, passkey.id, { password: 'secret', code: '123456' });
+    expect(context.twoFactor.verifyAccountOwner).toHaveBeenCalledWith(
+      user.id,
+      SID,
+      { password: 'secret', code: '123456' },
+      SCOPE,
+    );
+    expect(await context.service.list(user)).toEqual({
+      passkeys: [],
+      reauthentication: { password: true, code: false, recentSignIn: false },
     });
-    expect(await context.service.list(user)).toEqual({ passkeys: [] });
   });
 
   it('does not remove anything when re-authentication fails', async () => {
@@ -366,7 +425,7 @@ describe('PasskeyService', () => {
     context.twoFactor.verifyAccountOwner.mockRejectedValueOnce(
       new HttpException({ code: 'auth.invalid_credentials' }, 403),
     );
-    expect((await statusOf(context.service.remove(user, passkey.id, {}))).status).toBe(403);
+    expect((await statusOf(context.service.remove(user, SID, passkey.id, {}))).status).toBe(403);
     expect((await context.service.list(user)).passkeys).toHaveLength(1);
   });
 
@@ -395,7 +454,8 @@ describe('PasskeyService', () => {
     }).service.relyingParty();
     expect(configured).toMatchObject({
       id: 'planktonic.app',
-      origins: ['https://app.planktonic.app', ANDROID],
+      // The rp id's own origin is where the iOS app's ceremonies come from.
+      origins: ['https://app.planktonic.app', 'https://planktonic.app', ANDROID],
     });
   });
 });

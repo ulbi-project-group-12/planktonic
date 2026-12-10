@@ -209,6 +209,7 @@ extension Components {
             case auth_twoFactorSetupNotStarted = "auth.two_factor_setup_not_started"
             case auth_tooManyTwoFactorAttempts = "auth.too_many_two_factor_attempts"
             case auth_passkeyInvalid = "auth.passkey_invalid"
+            case auth_recentSignInRequired = "auth.recent_sign_in_required"
             case auth_passkeyNotFound = "auth.passkey_not_found"
             case auth_passkeyLimitReached = "auth.passkey_limit_reached"
             case auth_passkeysUnavailable = "auth.passkeys_unavailable"

@@ -7999,15 +7999,76 @@ public enum Operations {
                     public struct JsonPayload: Codable, Hashable, Sendable {
                         /// - Remark: Generated from `#/paths/api/auth/passkeys/GET/responses/200/content/json/passkeys`.
                         public var passkeys: [Components.Schemas.Passkey]
+                        /// What adding or removing a passkey asks for: the password, the authenticator or recovery code, or (an account with neither) a sign-in within the last ten minutes, else `auth.recent_sign_in_required`.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/auth/passkeys/GET/responses/200/content/json/reauthentication`.
+                        public struct ReauthenticationPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/GET/responses/200/content/json/reauthentication/code`.
+                            public var code: Swift.Bool
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/GET/responses/200/content/json/reauthentication/password`.
+                            public var password: Swift.Bool
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/GET/responses/200/content/json/reauthentication/recentSignIn`.
+                            public var recentSignIn: Swift.Bool
+                            /// Creates a new `ReauthenticationPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - password:
+                            ///   - recentSignIn:
+                            public init(
+                                code: Swift.Bool,
+                                password: Swift.Bool,
+                                recentSignIn: Swift.Bool
+                            ) {
+                                self.code = code
+                                self.password = password
+                                self.recentSignIn = recentSignIn
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case password
+                                case recentSignIn
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Swift.Bool.self,
+                                    forKey: .code
+                                )
+                                self.password = try container.decode(
+                                    Swift.Bool.self,
+                                    forKey: .password
+                                )
+                                self.recentSignIn = try container.decode(
+                                    Swift.Bool.self,
+                                    forKey: .recentSignIn
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "password",
+                                    "recentSignIn"
+                                ])
+                            }
+                        }
+                        /// What adding or removing a passkey asks for: the password, the authenticator or recovery code, or (an account with neither) a sign-in within the last ten minutes, else `auth.recent_sign_in_required`.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/auth/passkeys/GET/responses/200/content/json/reauthentication`.
+                        public var reauthentication: Operations.AuthPasskeyList.Output.Ok.Body.JsonPayload.ReauthenticationPayload
                         /// Creates a new `JsonPayload`.
                         ///
                         /// - Parameters:
                         ///   - passkeys:
-                        public init(passkeys: [Components.Schemas.Passkey]) {
+                        ///   - reauthentication: What adding or removing a passkey asks for: the password, the authenticator or recovery code, or (an account with neither) a sign-in within the last ten minutes, else `auth.recent_sign_in_required`.
+                        public init(
+                            passkeys: [Components.Schemas.Passkey],
+                            reauthentication: Operations.AuthPasskeyList.Output.Ok.Body.JsonPayload.ReauthenticationPayload
+                        ) {
                             self.passkeys = passkeys
+                            self.reauthentication = reauthentication
                         }
                         public enum CodingKeys: String, CodingKey {
                             case passkeys
+                            case reauthentication
                         }
                         public init(from decoder: any Swift.Decoder) throws {
                             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -8015,8 +8076,13 @@ public enum Operations {
                                 [Components.Schemas.Passkey].self,
                                 forKey: .passkeys
                             )
+                            self.reauthentication = try container.decode(
+                                Operations.AuthPasskeyList.Output.Ok.Body.JsonPayload.ReauthenticationPayload.self,
+                                forKey: .reauthentication
+                            )
                             try decoder.ensureNoAdditionalProperties(knownKeys: [
-                                "passkeys"
+                                "passkeys",
+                                "reauthentication"
                             ])
                         }
                     }
@@ -9789,7 +9855,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// Invalid password or authentication code
+            /// Invalid password or code, or a sign-in too old to stand in for them
             ///
             /// - Remark: Generated from `#/paths//api/auth/passkeys/registration-options/post(Auth_passkeyRegistrationOptions)/responses/403`.
             ///
@@ -9957,77 +10023,186 @@ public enum Operations {
                 @frozen public enum Body: Sendable, Hashable {
                     /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json`.
                     public struct JsonPayload: Codable, Hashable, Sendable {
-                        /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/code`.
-                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                            case auth_tooManyTwoFactorAttempts = "auth.too_many_two_factor_attempts"
+                        /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value1`.
+                        public struct Value1Payload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value1/code`.
+                            @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case auth_tooManyPasskeyRequests = "auth.too_many_passkey_requests"
+                            }
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value1/code`.
+                            public var code: Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.Value1Payload.CodePayload
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value1/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value1/retryAfterSeconds`.
+                            public var retryAfterSeconds: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value1/statusCode`.
+                            public var statusCode: Swift.Int
+                            /// Creates a new `Value1Payload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - retryAfterSeconds:
+                            ///   - statusCode:
+                            public init(
+                                code: Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.Value1Payload.CodePayload,
+                                message: Swift.String,
+                                retryAfterSeconds: Swift.Int,
+                                statusCode: Swift.Int
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.retryAfterSeconds = retryAfterSeconds
+                                self.statusCode = statusCode
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case retryAfterSeconds
+                                case statusCode
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.Value1Payload.CodePayload.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.retryAfterSeconds = try container.decode(
+                                    Swift.Int.self,
+                                    forKey: .retryAfterSeconds
+                                )
+                                self.statusCode = try container.decode(
+                                    Swift.Int.self,
+                                    forKey: .statusCode
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "retryAfterSeconds",
+                                    "statusCode"
+                                ])
+                            }
                         }
-                        /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/code`.
-                        public var code: Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.CodePayload
-                        /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/error`.
-                        public var error: Swift.String
-                        /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/message`.
-                        public var message: Swift.String
-                        /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/retryAfterSeconds`.
-                        public var retryAfterSeconds: Swift.Int
-                        /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/statusCode`.
-                        public var statusCode: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value1`.
+                        public var value1: Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.Value1Payload?
+                        /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value2`.
+                        public struct Value2Payload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value2/code`.
+                            @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case auth_tooManyTwoFactorAttempts = "auth.too_many_two_factor_attempts"
+                            }
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value2/code`.
+                            public var code: Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.Value2Payload.CodePayload
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value2/error`.
+                            public var error: Swift.String
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value2/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value2/retryAfterSeconds`.
+                            public var retryAfterSeconds: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value2/statusCode`.
+                            public var statusCode: Swift.Int
+                            /// Creates a new `Value2Payload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - error:
+                            ///   - message:
+                            ///   - retryAfterSeconds:
+                            ///   - statusCode:
+                            public init(
+                                code: Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.Value2Payload.CodePayload,
+                                error: Swift.String,
+                                message: Swift.String,
+                                retryAfterSeconds: Swift.Int,
+                                statusCode: Swift.Int
+                            ) {
+                                self.code = code
+                                self.error = error
+                                self.message = message
+                                self.retryAfterSeconds = retryAfterSeconds
+                                self.statusCode = statusCode
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case error
+                                case message
+                                case retryAfterSeconds
+                                case statusCode
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.Value2Payload.CodePayload.self,
+                                    forKey: .code
+                                )
+                                self.error = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .error
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.retryAfterSeconds = try container.decode(
+                                    Swift.Int.self,
+                                    forKey: .retryAfterSeconds
+                                )
+                                self.statusCode = try container.decode(
+                                    Swift.Int.self,
+                                    forKey: .statusCode
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "error",
+                                    "message",
+                                    "retryAfterSeconds",
+                                    "statusCode"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/json/value2`.
+                        public var value2: Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.Value2Payload?
                         /// Creates a new `JsonPayload`.
                         ///
                         /// - Parameters:
-                        ///   - code:
-                        ///   - error:
-                        ///   - message:
-                        ///   - retryAfterSeconds:
-                        ///   - statusCode:
+                        ///   - value1:
+                        ///   - value2:
                         public init(
-                            code: Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.CodePayload,
-                            error: Swift.String,
-                            message: Swift.String,
-                            retryAfterSeconds: Swift.Int,
-                            statusCode: Swift.Int
+                            value1: Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.Value1Payload? = nil,
+                            value2: Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.Value2Payload? = nil
                         ) {
-                            self.code = code
-                            self.error = error
-                            self.message = message
-                            self.retryAfterSeconds = retryAfterSeconds
-                            self.statusCode = statusCode
-                        }
-                        public enum CodingKeys: String, CodingKey {
-                            case code
-                            case error
-                            case message
-                            case retryAfterSeconds
-                            case statusCode
+                            self.value1 = value1
+                            self.value2 = value2
                         }
                         public init(from decoder: any Swift.Decoder) throws {
-                            let container = try decoder.container(keyedBy: CodingKeys.self)
-                            self.code = try container.decode(
-                                Operations.AuthPasskeyRegistrationOptions.Output.TooManyRequests.Body.JsonPayload.CodePayload.self,
-                                forKey: .code
+                            var errors: [any Swift.Error] = []
+                            do {
+                                self.value1 = try .init(from: decoder)
+                            } catch {
+                                errors.append(error)
+                            }
+                            do {
+                                self.value2 = try .init(from: decoder)
+                            } catch {
+                                errors.append(error)
+                            }
+                            try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                                [
+                                    self.value1,
+                                    self.value2
+                                ],
+                                type: Self.self,
+                                codingPath: decoder.codingPath,
+                                errors: errors
                             )
-                            self.error = try container.decode(
-                                Swift.String.self,
-                                forKey: .error
-                            )
-                            self.message = try container.decode(
-                                Swift.String.self,
-                                forKey: .message
-                            )
-                            self.retryAfterSeconds = try container.decode(
-                                Swift.Int.self,
-                                forKey: .retryAfterSeconds
-                            )
-                            self.statusCode = try container.decode(
-                                Swift.Int.self,
-                                forKey: .statusCode
-                            )
-                            try decoder.ensureNoAdditionalProperties(knownKeys: [
-                                "code",
-                                "error",
-                                "message",
-                                "retryAfterSeconds",
-                                "statusCode"
-                            ])
+                        }
+                        public func encode(to encoder: any Swift.Encoder) throws {
+                            try self.value1?.encode(to: encoder)
+                            try self.value2?.encode(to: encoder)
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/auth/passkeys/registration-options/POST/responses/429/content/application\/json`.
@@ -10055,7 +10230,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// Too many attempts
+            /// Too many registrations or re-authentication attempts
             ///
             /// - Remark: Generated from `#/paths//api/auth/passkeys/registration-options/post(Auth_passkeyRegistrationOptions)/responses/429`.
             ///
@@ -10813,7 +10988,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// Invalid password or authentication code
+            /// Invalid password or code, or a sign-in too old to stand in for them
             ///
             /// - Remark: Generated from `#/paths//api/auth/passkeys/{id}/delete/post(Auth_passkeyDelete)/responses/403`.
             ///

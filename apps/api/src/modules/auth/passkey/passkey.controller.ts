@@ -45,6 +45,7 @@ import type { RequestHeaders } from '../../../core/client/client-platform.js';
 import { requestLocale } from '../../../core/i18n/request-locale.js';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth.request.js';
+import { CurrentSessionId } from '../decorators/current-session-id.decorator.js';
 import { CurrentUser } from '../decorators/current-user.decorator.js';
 import { Public } from '../decorators/public.decorator.js';
 import { deliverRefreshToken } from '../session/refresh-delivery.js';
@@ -109,17 +110,26 @@ export class PasskeyController {
   @ApiZodResponse(200, 'WebAuthn creation options', PasskeyRegistrationOptionsResponseSchema)
   @ApiZodResponse(400, 'Invalid password or code fields', ValidationErrorResponse)
   @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
-  @ApiZodResponse(403, 'Invalid password or authentication code', HttpErrorResponse)
+  @ApiZodResponse(
+    403,
+    'Invalid password or code, or a sign-in too old to stand in for them',
+    HttpErrorResponse,
+  )
   @ApiZodResponse(409, 'The account has the maximum number of passkeys', HttpErrorResponse)
-  @ApiZodResponse(429, 'Too many attempts', TwoFactorRateLimitResponseSchema)
+  @ApiZodResponse(
+    429,
+    'Too many registrations or re-authentication attempts',
+    z.union([PasskeyRateLimitResponseSchema, TwoFactorRateLimitResponseSchema]),
+  )
   @ApiZodResponse(503, 'Passkeys are unavailable', HttpErrorResponse)
   registrationOptions(
     @CurrentUser() user: AuthenticatedUser,
+    @CurrentSessionId() sessionId: string,
     @Body({ schema: PasskeyRegistrationOptionsRequestSchema })
     body: PasskeyRegistrationOptionsRequest,
     @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<PasskeyRegistrationOptionsResponse> {
-    return withRetryAfter(response, () => this.passkeys.registrationOptions(user, body));
+    return withRetryAfter(response, () => this.passkeys.registrationOptions(user, sessionId, body));
   }
 
   @Post('passkeys')
@@ -135,11 +145,13 @@ export class PasskeyController {
   @ApiZodResponse(503, 'Passkeys are unavailable', HttpErrorResponse)
   register(
     @CurrentUser() user: AuthenticatedUser,
+    @CurrentSessionId() sessionId: string,
     @Body({ schema: PasskeyRegisterRequestSchema }) body: PasskeyRegisterRequest,
     @Req() request: ClientRequest,
   ): Promise<Passkey> {
     return this.passkeys.register(
       user,
+      sessionId,
       body,
       request.headers['user-agent'],
       requestSessionClient(request.headers),
@@ -158,16 +170,21 @@ export class PasskeyController {
   @ApiZodResponse(200, 'The passkey was removed', LogoutResponseSchema)
   @ApiZodResponse(400, 'Invalid password or code fields', ValidationErrorResponse)
   @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
-  @ApiZodResponse(403, 'Invalid password or authentication code', HttpErrorResponse)
+  @ApiZodResponse(
+    403,
+    'Invalid password or code, or a sign-in too old to stand in for them',
+    HttpErrorResponse,
+  )
   @ApiZodResponse(404, 'No such passkey on the account', HttpErrorResponse)
   @ApiZodResponse(429, 'Too many attempts', TwoFactorRateLimitResponseSchema)
   async remove(
     @CurrentUser() user: AuthenticatedUser,
+    @CurrentSessionId() sessionId: string,
     @Param({ schema: PasskeyIdParamsSchema }) { id }: PasskeyIdParams,
     @Body({ schema: PasskeyDeleteRequestSchema }) body: PasskeyDeleteRequest,
     @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<Record<string, never>> {
-    await withRetryAfter(response, () => this.passkeys.remove(user, id, body));
+    await withRetryAfter(response, () => this.passkeys.remove(user, sessionId, id, body));
     return {};
   }
 

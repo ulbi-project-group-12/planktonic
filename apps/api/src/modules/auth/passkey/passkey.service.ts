@@ -46,6 +46,11 @@ const SIGN_IN_OPTIONS_LIMIT = { limit: 60, windowMs: 15 * MINUTE_MS };
 const SIGN_IN_LIMIT = { limit: 30, windowMs: 15 * MINUTE_MS };
 /** Registrations of one account (the re-authentication has its own budget). */
 const REGISTRATION_LIMIT = { limit: 20, windowMs: 60 * MINUTE_MS };
+/**
+ * The attempt budget of the passkey re-authentication: its own, so tidying up several old keys
+ * does not lock turning two-factor off, and the reverse.
+ */
+const MANAGE_SCOPE = 'passkey:manage:user';
 
 /** Who the keys belong to and which callers may finish a ceremony. */
 export interface RelyingParty {
@@ -140,31 +145,42 @@ export class PasskeyService {
     const extra = parsePasskeyOrigins(this.config.get('PASSKEY_EXTRA_ORIGINS', { infer: true }));
     if (!extra) throw apiError(503, 'auth.passkeys_unavailable');
     const configuredId = this.config.get('PASSKEY_RP_ID', { infer: true })?.trim().toLowerCase();
+    // Blank counts as unset: compose passes an unset variable as ''.
+    const id =
+      configuredId === undefined || configuredId === ''
+        ? new URL(webOrigin).hostname
+        : configuredId;
+    // The iOS app's ceremonies report the rp id's own https origin (its associated domain),
+    // which differs from the web origin when the web app lives on a subdomain.
+    const origins = [webOrigin, `https://${id}`, ...extra];
     return {
-      // Blank counts as unset: compose passes an unset variable as ''.
-      id:
-        configuredId === undefined || configuredId === ''
-          ? new URL(webOrigin).hostname
-          : configuredId,
+      id,
       name: await productName(this.config.get('PRODUCT_NAME', { infer: true })),
-      origins: [webOrigin, ...extra.filter((origin) => origin !== webOrigin)],
+      origins: [...new Set(origins)],
     };
   }
 
   async list(user: AuthenticatedUser): Promise<PasskeyListResponse> {
-    const rows = await this.repository.list(user.id);
-    return { passkeys: rows.map(toPasskey) };
+    const [rows, reauthentication] = await Promise.all([
+      this.repository.list(user.id),
+      this.twoFactor.accountOwnerProof(user.id),
+    ]);
+    return { passkeys: rows.map(toPasskey), reauthentication };
   }
 
-  /** Re-authenticates, then starts a registration: its challenge waits under the account. */
+  /**
+   * Re-authenticates, then starts a registration: its challenge waits under the account and the
+   * session that re-authenticated. The cheap refusals come first, so they spend no code.
+   */
   async registrationOptions(
     user: AuthenticatedUser,
+    sessionId: string,
     proof: PasskeyReauthentication,
   ): Promise<PasskeyRegistrationOptionsResponse> {
     await this.consume('passkey:registration:user', user.id, REGISTRATION_LIMIT);
-    await this.twoFactor.verifyAccountOwner(user.id, proof);
     const existing = await this.repository.list(user.id);
     if (existing.length >= PASSKEY_LIMIT) throw apiError(409, 'auth.passkey_limit_reached');
+    await this.twoFactor.verifyAccountOwner(user.id, sessionId, proof, MANAGE_SCOPE);
 
     const rp = await this.relyingParty();
     const options = await generateRegistrationOptions({
@@ -184,7 +200,7 @@ export class PasskeyService {
       })),
     });
     await this.challenges.run((store) =>
-      store.saveRegistration(user.id, options.challenge, CHALLENGE_TTL_MS),
+      store.saveRegistration(`${user.id}:${sessionId}`, options.challenge, CHALLENGE_TTL_MS),
     );
     // Through the contract's schema: the library's JSON types have no index signature for
     // extensions, and the parse proves the shape the clients are promised.
@@ -194,11 +210,14 @@ export class PasskeyService {
   /** Verifies the new credential against the account's pending challenge and stores its key. */
   async register(
     user: AuthenticatedUser,
+    sessionId: string,
     request: PasskeyRegisterRequest,
     userAgent: string | undefined,
     client: SessionClient,
   ): Promise<Passkey> {
-    const challenge = await this.challenges.run((store) => store.takeRegistration(user.id));
+    const challenge = await this.challenges.run((store) =>
+      store.takeRegistration(`${user.id}:${sessionId}`),
+    );
     if (!challenge) throw invalidPasskey(403);
     const rp = await this.relyingParty();
 
@@ -241,8 +260,16 @@ export class PasskeyService {
   }
 
   /** Re-authenticates, then removes one of the account's passkeys. */
-  async remove(user: AuthenticatedUser, id: string, proof: PasskeyReauthentication): Promise<void> {
-    await this.twoFactor.verifyAccountOwner(user.id, proof);
+  async remove(
+    user: AuthenticatedUser,
+    sessionId: string,
+    id: string,
+    proof: PasskeyReauthentication,
+  ): Promise<void> {
+    // A key that is not the account's costs no code.
+    const owned = (await this.repository.list(user.id)).some((passkey) => passkey.id === id);
+    if (!owned) throw apiError(404, 'auth.passkey_not_found');
+    await this.twoFactor.verifyAccountOwner(user.id, sessionId, proof, MANAGE_SCOPE);
     if (!(await this.repository.delete(user.id, id))) {
       throw apiError(404, 'auth.passkey_not_found');
     }
@@ -285,8 +312,9 @@ export class PasskeyService {
 
     const passkey = await this.repository.findByCredentialId(credential.id);
     if (!passkey) throw invalidPasskey(401);
+    // Every passkey here is discoverable, so the authenticator returns its user handle.
     const handle = credential.response.userHandle;
-    if (handle && handle !== Buffer.from(userHandle(passkey.userId)).toString('base64url')) {
+    if (!handle || handle !== Buffer.from(userHandle(passkey.userId)).toString('base64url')) {
       throw invalidPasskey(401);
     }
 

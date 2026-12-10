@@ -20,7 +20,7 @@ both factors and its sign-in never asks for the TOTP code.
 - the password, if the account has one;
 - an authenticator or recovery code, if two-factor is on.
 
-An account with neither (signed up through GitHub, Google or Apple, with no 2FA) sends `{}`.
+An account with neither (GitHub, Google, Apple or email-link only, with no 2FA) sends `{}` and must have signed in within the last ten minutes, else `auth.recent_sign_in_required` (sign in again). `GET /api/auth/passkeys` says which of the three applies (`reauthentication`). The registration challenge belongs to the session that re-authenticated, and the attempts have their own budget (`passkey:manage:user`).
 
 **Challenges**:
 
@@ -48,7 +48,7 @@ The web origin (`APP_PUBLIC_URL`) is always accepted.
 
 **Android**: Credential Manager reports the app as `android:apk-key-hash:<hash>`. The hash is the base64url SHA-256 of the app's signing certificate, without padding. It goes in `PASSKEY_EXTRA_ORIGINS`.
 
-**iOS**: AuthenticationServices reports the web origin, so it needs no entry.
+**iOS**: AuthenticationServices reports `https://<rp id>`, which the api always accepts, so it needs no entry.
 
 ## Domain association (for the lead)
 

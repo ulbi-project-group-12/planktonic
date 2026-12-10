@@ -4,8 +4,11 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { AuthPasskeyList200Reauthentication } from './authPasskeyList200Reauthentication';
 import type { Passkey } from './passkey';
 
 export type AuthPasskeyList200 = {
   passkeys: Passkey[];
+  /** What adding or removing a passkey asks for: the password, the authenticator or recovery code, or (an account with neither) a sign-in within the last ten minutes, else `auth.recent_sign_in_required`. */
+  reauthentication: AuthPasskeyList200Reauthentication;
 };

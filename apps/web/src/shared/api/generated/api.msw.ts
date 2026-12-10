@@ -1572,6 +1572,11 @@ export const getAuthPasskeyListResponseMock = (
       backedUp: faker.datatype.boolean(),
     }),
   ),
+  reauthentication: {
+    password: faker.datatype.boolean(),
+    code: faker.datatype.boolean(),
+    recentSignIn: faker.datatype.boolean(),
+  },
   ...overrideResponse,
 });
 
@@ -1590,6 +1595,11 @@ export const getAuthPasskeyListResponseMock200 = (
       backedUp: faker.datatype.boolean(),
     }),
   ),
+  reauthentication: {
+    password: faker.datatype.boolean(),
+    code: faker.datatype.boolean(),
+    recentSignIn: faker.datatype.boolean(),
+  },
   ...overrideResponse,
 });
 
@@ -1965,16 +1975,23 @@ export const getAuthPasskeyRegistrationOptionsResponseMock409 = (
   ...overrideResponse,
 });
 
-export const getAuthPasskeyRegistrationOptionsResponseMock429 = (
-  overrideResponse: Partial<Extract<AuthPasskeyRegistrationOptions429, object>> = {},
-): AuthPasskeyRegistrationOptions429 => ({
-  statusCode: faker.helpers.arrayElement([429] as const),
-  code: faker.helpers.arrayElement(['auth.too_many_two_factor_attempts'] as const),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
-  ...overrideResponse,
-});
+export const getAuthPasskeyRegistrationOptionsResponseMock429 =
+  (): AuthPasskeyRegistrationOptions429 =>
+    faker.helpers.arrayElement([
+      {
+        statusCode: faker.helpers.arrayElement([429] as const),
+        code: faker.helpers.arrayElement(['auth.too_many_passkey_requests'] as const),
+        message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+      },
+      {
+        statusCode: faker.helpers.arrayElement([429] as const),
+        code: faker.helpers.arrayElement(['auth.too_many_two_factor_attempts'] as const),
+        message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+      },
+    ]);
 
 export const getAuthPasskeyRegistrationOptionsResponseMock503 = (
   overrideResponse: Partial<Extract<AuthPasskeyRegistrationOptions503, object>> = {},
