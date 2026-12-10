@@ -52,5 +52,9 @@
     "loadingMore": "Loading…",
     "batch": "loads {count, plural, one {# more message} other {# more messages}}",
     "status": "Showing {shown} of {total}"
+  },
+  "markdown": {
+    "unknownMention": "unknown",
+    "here": "@here"
   }
 }

@@ -1,5 +1,6 @@
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import type { ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import type { Components } from 'react-markdown';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
@@ -7,13 +8,66 @@ import remarkGfm from 'remark-gfm';
 import { cn } from '@/shared/lib';
 import { remarkLimitDepth } from './remark-limit-depth';
 import { remarkLinkedImages } from './remark-linked-images';
+import { MENTION_KIND_ATTRIBUTE, MENTION_USER_ATTRIBUTE, remarkMentions } from './remark-mentions';
 import { remarkSoftBreaks } from './remark-soft-breaks';
+
+/**
+ * How the page names the people a message mentions (UL-253). Without it a `<@userId>` shows as a
+ * neutral "@" chip: the shared kit knows no users.
+ */
+interface MentionResolver {
+  /** The current name of a user, or undefined for someone the page does not know. */
+  nameOf: (userId: string) => string | undefined;
+  /** Whether the user is the reader: their own mentions are highlighted more strongly. */
+  isSelf: (userId: string) => boolean;
+}
 
 interface MarkdownProps {
   content: string;
   className?: string;
   /** Plain newlines inside text render as line breaks (chat messages); off for documents. */
   softBreaks?: boolean;
+  /** Names for `<@userId>` mentions; see {@link MentionResolver}. */
+  mentions?: MentionResolver;
+}
+
+const mentionClassName = 'rounded px-0.5 font-semibold whitespace-nowrap';
+const ownMentionClassName = 'bg-warning-subtle text-fg-primary';
+const otherMentionClassName = 'bg-brand-subtle text-brand-text';
+
+/** `<@userId>` as "@Name" and `<!here>` as "@here"; the reader's own mentions stand out more. */
+function Mention({
+  kind,
+  userId,
+  mentions,
+}: {
+  kind: string;
+  userId: string | undefined;
+  mentions: MentionResolver | undefined;
+}) {
+  const t = useTranslations('ui.markdown');
+  if (kind === 'here') {
+    return (
+      <span data-mention="here" className={cn(mentionClassName, ownMentionClassName)}>
+        {t('here')}
+      </span>
+    );
+  }
+  const name = userId === undefined ? undefined : mentions?.nameOf(userId);
+  const self = userId !== undefined && (mentions?.isSelf(userId) ?? false);
+  return (
+    <span
+      data-mention="user"
+      data-self={self || undefined}
+      className={cn(
+        mentionClassName,
+        self ? ownMentionClassName : otherMentionClassName,
+        name === undefined && 'font-normal italic',
+      )}
+    >
+      @{name ?? t('unknownMention')}
+    </span>
+  );
 }
 
 // Same colors as the Link atom: the base brand color gives only 3.78:1 on the dark background.
@@ -136,9 +190,29 @@ const markdownComponents: Components = {
   ),
 };
 
-function Markdown({ content, className, softBreaks = false }: MarkdownProps) {
+function Markdown({ content, className, softBreaks = false, mentions }: MarkdownProps) {
   // Footnote ids must be unique on a page that shows many messages, each with its own `[^1]`.
   const idPrefix = `${useId()}-`;
+  const components = useMemo<Components>(
+    () => ({
+      ...markdownComponents,
+      span: (props) => {
+        const { children } = props;
+        const attributes = props as Record<string, unknown>;
+        const kind = attributes[MENTION_KIND_ATTRIBUTE];
+        if (typeof kind !== 'string') return <span>{children}</span>;
+        const userId = attributes[MENTION_USER_ATTRIBUTE];
+        return (
+          <Mention
+            kind={kind}
+            userId={typeof userId === 'string' ? userId : undefined}
+            mentions={mentions}
+          />
+        );
+      },
+    }),
+    [mentions],
+  );
 
   return (
     <div data-slot="markdown" className={cn('min-w-0 text-body-s leading-5', className)}>
@@ -150,6 +224,7 @@ function Markdown({ content, className, softBreaks = false }: MarkdownProps) {
           // After the depth limit: it turns over-deep subtrees back into source text, newlines
           // included, which would drop break nodes made earlier.
           ...(softBreaks ? [remarkSoftBreaks] : []),
+          remarkMentions,
         ]}
         remarkRehypeOptions={{ clobberPrefix: '' }}
         rehypePlugins={[
@@ -160,6 +235,15 @@ function Markdown({ content, className, softBreaks = false }: MarkdownProps) {
               // The sanitizer puts this prefix on every id, so an id cannot shadow page globals.
               clobberPrefix: idPrefix,
               protocols: { ...defaultSchema.protocols, href: ['http', 'https', 'mailto'] },
+              // Mention nodes (remark-mentions.ts) are the only spans and carry only these two.
+              tagNames: [...(defaultSchema.tagNames ?? []), 'span'],
+              attributes: {
+                ...defaultSchema.attributes,
+                span: [
+                  ['dataMention', 'user', 'here'],
+                  ['dataUserId', /^[0-9a-f-]{36}$/],
+                ],
+              },
             },
           ],
         ]}
@@ -167,7 +251,7 @@ function Markdown({ content, className, softBreaks = false }: MarkdownProps) {
         urlTransform={(url) =>
           url.startsWith('#') ? `#${idPrefix}${url.slice(1)}` : defaultUrlTransform(url)
         }
-        components={markdownComponents}
+        components={components}
       >
         {content}
       </ReactMarkdown>
@@ -175,4 +259,4 @@ function Markdown({ content, className, softBreaks = false }: MarkdownProps) {
   );
 }
 
-export { Markdown, type MarkdownProps };
+export { Markdown, type MarkdownProps, type MentionResolver };

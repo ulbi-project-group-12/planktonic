@@ -73,7 +73,9 @@
     "code": "Code",
     "codeTooltip": "Code · Ctrl+E",
     "keyboardHint": "Enter — send · Shift+Enter — new line",
-    "tooLong": "Shorten the message to {max} characters"
+    "tooLong": "Shorten the message to {max} characters",
+    "mentionSuggestions": "Mention someone",
+    "mentionHere": "Everyone in the channel"
   },
   "editor": {
     "label": "Edit message",

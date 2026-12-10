@@ -17,7 +17,7 @@ import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
-import { Button, Spinner, Typography } from '@/shared/ui';
+import { Button, type MentionResolver, Spinner, Typography } from '@/shared/ui';
 import { getNewMessagesStore } from '../model/new-messages';
 import { useMessageEditing } from '../model/message-editing';
 import {
@@ -406,6 +406,15 @@ export function ChannelMessages({
     [members.data],
   );
   const ownName = me.data?.name ?? t('unknownAuthor');
+  // One resolver per directory change, so memoized rows keep their props (UL-253).
+  const mentions = useMemo<MentionResolver>(() => {
+    const names = new Map([...memberNames].map(([userId, name]) => [userId.toLowerCase(), name]));
+    const self = currentUserId?.toLowerCase();
+    return {
+      nameOf: (userId) => names.get(userId.toLowerCase()),
+      isSelf: (userId) => userId.toLowerCase() === self,
+    };
+  }, [memberNames, currentUserId]);
 
   // The clicked row button is about to disappear (the row turns pending or leaves the feed).
   const focusComposer = () => {
@@ -527,6 +536,7 @@ export function ChannelMessages({
         </div>
       ) : (
         <MessageRow
+          mentions={mentions}
           message={message}
           tabIndex={-1}
           className="focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
@@ -550,6 +560,7 @@ export function ChannelMessages({
     if (row.status === 'pending') {
       return (
         <MessageRow
+          mentions={mentions}
           message={message}
           authorName={ownName}
           isOwnMessage
@@ -568,6 +579,7 @@ export function ChannelMessages({
     const captionId = failureCaptionId(row);
     return (
       <MessageRow
+        mentions={mentions}
         message={message}
         authorName={ownName}
         isOwnMessage

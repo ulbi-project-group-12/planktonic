@@ -52,5 +52,9 @@
     "loadingMore": "Загружаем…",
     "batch": "подгрузит {count, plural, one {# сообщение} few {# сообщения} many {# сообщений} other {# сообщения}}",
     "status": "Показано {shown} из {total}"
+  },
+  "markdown": {
+    "unknownMention": "неизвестный",
+    "here": "@here"
   }
 }

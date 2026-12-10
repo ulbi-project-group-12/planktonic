@@ -646,4 +646,149 @@ describe('MessageComposer', () => {
 
     expect(textarea).toHaveValue('- first\n- second');
   });
+
+  describe('mentions (UL-253)', () => {
+    const ADA = '019a8f00-0000-7000-8000-00000000000a';
+    const ANN = '019a8f00-0000-7000-8000-00000000000b';
+    const ME = '019a8f00-0000-7000-8000-00000000000c';
+    const candidates = [
+      { userId: ADA, name: 'Ада Лавлейс' },
+      { userId: ANN, name: 'Анна Иванова' },
+      { userId: ME, name: 'Алекс' },
+    ];
+
+    function withMentions() {
+      return (
+        <MessageComposer
+          channelId={CHANNEL_A}
+          channelName="general"
+          isArchived={false}
+          mentionCandidates={candidates}
+          selfId={ME}
+        />
+      );
+    }
+
+    function capturePosts() {
+      const posts: string[] = [];
+      server.use(
+        http.post(`*/api/channels/${CHANNEL_A}/messages`, async ({ request }) => {
+          const body = (await request.json()) as { body: string };
+          posts.push(body.body);
+          return HttpResponse.json(
+            {
+              id: 'msg-1',
+              seq: '1',
+              channelId: CHANNEL_A,
+              authorId: ME,
+              clientMsgId: 'id',
+              body: body.body,
+              createdAt: new Date().toISOString(),
+            },
+            { status: 201 },
+          );
+        }),
+      );
+      return posts;
+    }
+
+    it('opens the list on @, narrows it while typing, and never offers the author', async () => {
+      const user = userEvent.setup();
+      renderWithApi(withMentions());
+      const textarea = screen.getByRole('combobox', { name: 'Message' });
+
+      await user.type(textarea, '@');
+      expect(textarea).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+        '@Ада Лавлейс',
+        '@Анна Иванова',
+        expect.stringContaining('@here'),
+      ]);
+
+      await user.type(textarea, 'Ан');
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+        '@Анна Иванова',
+      ]);
+    });
+
+    it('picks with the arrows and Enter without sending, then sends <@userId>', async () => {
+      const posts = capturePosts();
+      const user = userEvent.setup();
+      renderWithApi(withMentions());
+      const textarea = screen.getByRole('combobox', { name: 'Message' });
+
+      await user.type(textarea, 'привет @А');
+      await user.keyboard('{ArrowDown}');
+      expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
+      expect(textarea).toHaveAttribute(
+        'aria-activedescendant',
+        screen.getAllByRole('option')[1]!.id,
+      );
+      await user.keyboard('{Enter}');
+
+      expect(textarea).toHaveValue('привет @Анна Иванова ');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(posts).toEqual([]);
+
+      await user.type(textarea, 'как дела?');
+      await user.keyboard('{Enter}');
+      await waitFor(() => {
+        expect(posts).toEqual([`привет <@${ANN}> как дела?`]);
+      });
+    });
+
+    it('inserts on click and sends @here as <!here>', async () => {
+      const posts = capturePosts();
+      const user = userEvent.setup();
+      renderWithApi(withMentions());
+      const textarea = screen.getByRole('combobox', { name: 'Message' });
+
+      await user.type(textarea, '@he');
+      await user.click(screen.getByRole('option', { name: /@here/ }));
+      expect(textarea).toHaveValue('@here ');
+      await user.keyboard('{Enter}');
+
+      await waitFor(() => {
+        expect(posts).toEqual(['<!here>']);
+      });
+    });
+
+    it('closes the list on Escape and keeps the text', async () => {
+      const user = userEvent.setup();
+      renderWithApi(withMentions());
+      const textarea = screen.getByRole('combobox', { name: 'Message' });
+
+      await user.type(textarea, '@Ад');
+      await user.keyboard('{Escape}');
+
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(textarea).toHaveAttribute('aria-expanded', 'false');
+      expect(textarea).toHaveValue('@Ад');
+    });
+
+    it('sends a name typed by hand as plain text', async () => {
+      const posts = capturePosts();
+      const user = userEvent.setup();
+      renderWithApi(withMentions());
+      const textarea = screen.getByRole('combobox', { name: 'Message' });
+
+      await user.type(textarea, '@Ада Лавлейс{Escape} привет');
+      await user.keyboard('{Enter}');
+
+      await waitFor(() => {
+        expect(posts).toEqual(['@Ада Лавлейс привет']);
+      });
+    });
+
+    it('does not take keys while an IME composes', () => {
+      renderWithApi(withMentions());
+      const textarea = screen.getByRole('combobox', { name: 'Message' });
+      fireEvent.change(textarea, { target: { value: '@', selectionStart: 1 } });
+      fireEvent.focus(textarea);
+
+      fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true });
+
+      expect(textarea).toHaveValue('@');
+    });
+  });
 });

@@ -13,7 +13,7 @@ import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
 import { ChannelMessages } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
-import { MessageComposer } from './message-composer';
+import { ChannelComposer } from './channel-composer';
 
 interface ChannelViewProps {
   workspaceSlug: string;
@@ -186,7 +186,11 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           {t('directMessageUnavailable')}
         </Typography>
       ) : (
-        <MessageComposer
+        <ChannelComposer
+          workspaceSlug={workspaceSlug}
+          type={channel.data.type}
+          directMessagePeer={peer}
+          groupParticipants={channel.data.groupParticipants}
           channelId={channelId}
           channelName={channelDisplayName}
           isArchived={isArchived}
