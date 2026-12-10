@@ -19,14 +19,25 @@ describe('ReadSeq', () => {
 
 describe('ChannelUnreadSchema', () => {
   it('accepts a channel never read', () => {
-    expect(ChannelUnreadSchema.parse({ lastReadSeq: '0', unreadCount: 12 })).toEqual({
+    expect(
+      ChannelUnreadSchema.parse({ lastReadSeq: '0', unreadCount: 12, mentionCount: 2 }),
+    ).toEqual({
       lastReadSeq: '0',
       unreadCount: 12,
+      mentionCount: 2,
     });
   });
 
   it.each([-1, 1.5])('rejects the count %j', (unreadCount) => {
-    expect(ChannelUnreadSchema.safeParse({ lastReadSeq: '3', unreadCount }).success).toBe(false);
+    expect(
+      ChannelUnreadSchema.safeParse({ lastReadSeq: '3', unreadCount, mentionCount: 0 }).success,
+    ).toBe(false);
+  });
+
+  it.each([-1, 1.5, undefined])('rejects the mention count %j (UL-236)', (mentionCount) => {
+    expect(
+      ChannelUnreadSchema.safeParse({ lastReadSeq: '3', unreadCount: 4, mentionCount }).success,
+    ).toBe(false);
   });
 });
 
@@ -46,6 +57,7 @@ describe('MarkChannelReadResponseSchema', () => {
       channelId: '00000000-0000-7000-8000-000000000001',
       lastReadSeq: '50',
       unreadCount: 0,
+      mentionCount: 0,
     };
     expect(MarkChannelReadResponseSchema.parse(response)).toEqual(response);
   });
@@ -62,8 +74,9 @@ describe('list responses', () => {
     };
     expect(ListChannelsResponseSchema.safeParse([channel]).success).toBe(false);
     expect(
-      ListChannelsResponseSchema.safeParse([{ ...channel, lastReadSeq: '2', unreadCount: 1 }])
-        .success,
+      ListChannelsResponseSchema.safeParse([
+        { ...channel, lastReadSeq: '2', unreadCount: 1, mentionCount: 1 },
+      ]).success,
     ).toBe(true);
   });
 
@@ -74,8 +87,9 @@ describe('list responses', () => {
     };
     expect(ListDirectMessagesResponseSchema.safeParse([dm]).success).toBe(false);
     expect(
-      ListDirectMessagesResponseSchema.safeParse([{ ...dm, lastReadSeq: '0', unreadCount: 0 }])
-        .success,
+      ListDirectMessagesResponseSchema.safeParse([
+        { ...dm, lastReadSeq: '0', unreadCount: 0, mentionCount: 0 },
+      ]).success,
     ).toBe(true);
   });
 });

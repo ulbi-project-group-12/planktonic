@@ -234,7 +234,7 @@ describe('direct messages (UL-181)', () => {
   });
 
   it('lists each conversation with the other participant', () => {
-    const unread = { lastReadSeq: '0', unreadCount: 0 };
+    const unread = { lastReadSeq: '0', unreadCount: 0, mentionCount: 0 };
     expect(ListDirectMessagesResponseSchema.parse([{ channelId, peer, ...unread }])).toEqual([
       { channelId, peer, ...unread },
     ]);

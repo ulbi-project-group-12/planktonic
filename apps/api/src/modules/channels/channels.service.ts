@@ -56,9 +56,13 @@ function toResponse(channel: ChannelRow): ChannelResponse {
   };
 }
 
-/** The unread state on the wire (UL-229): the seq as a decimal string, the count as a number. */
+/** The unread state on the wire (UL-229/236): the seq as a decimal string, the counts as numbers. */
 function toUnreadResponse(row: UnreadRow): ChannelUnread {
-  return { lastReadSeq: row.lastReadSeq.toString(), unreadCount: Number(row.unreadCount) };
+  return {
+    lastReadSeq: row.lastReadSeq.toString(),
+    unreadCount: Number(row.unreadCount),
+    mentionCount: Number(row.mentionCount),
+  };
 }
 
 @Injectable()

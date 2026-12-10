@@ -67,13 +67,13 @@ describe('read:updated (UL-230)', () => {
     await markRead(0, DEFAULT_AUTHOR_ID, channelId, '50');
     await onA.waitForCount(1);
     await onB.waitForCount(1);
-    expect(onA.events).toEqual([{ channelId, lastReadSeq: '50' }]);
-    expect(onB.events).toEqual([{ channelId, lastReadSeq: '50' }]);
+    expect(onA.events).toEqual([{ channelId, lastReadSeq: '50', mentionCount: 0 }]);
+    expect(onB.events).toEqual([{ channelId, lastReadSeq: '50', mentionCount: 0 }]);
 
     // The control: the other user's own mark, from the same instance, comes after the author's.
     await markRead(0, other.id, channelId, '10');
     await onOther.waitForCount(1);
-    expect(onOther.events).toEqual([{ channelId, lastReadSeq: '10' }]);
+    expect(onOther.events).toEqual([{ channelId, lastReadSeq: '10', mentionCount: 0 }]);
   });
 
   it('carries the stored pointer, not the requested one', async () => {

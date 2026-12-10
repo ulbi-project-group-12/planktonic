@@ -43,7 +43,7 @@ function updateEntries(
  */
 export function applyChannelRead(
   queryClient: QueryClient,
-  state: { channelId: string; lastReadSeq: string; unreadCount?: number },
+  state: { channelId: string; lastReadSeq: string; unreadCount?: number; mentionCount?: number },
 ): void {
   const next = BigInt(state.lastReadSeq);
   updateEntries(queryClient, state.channelId, (entry) => {
@@ -53,7 +53,28 @@ export function applyChannelRead(
     // a message that arrived after the server computed it (a late mark reply) still counts.
     const moved = Math.max(0, entry.unreadCount - Number(next - previous));
     const unreadCount = Math.max(state.unreadCount ?? 0, moved);
-    return { ...entry, lastReadSeq: state.lastReadSeq, unreadCount };
+    // Mentions are counted above the pointer too (UL-236), so a read moves both counters: the
+    // server's count when it sent one, otherwise the cached one. Mentions are unread messages,
+    // so never more than the unread count: reading everything clears them as well.
+    const mentionCount = Math.min(state.mentionCount ?? entry.mentionCount, unreadCount);
+    return { ...entry, lastReadSeq: state.lastReadSeq, unreadCount, mentionCount };
+  });
+}
+
+/**
+ * `mention:new` (UL-236): a message with `seq` names the user in a channel this tab does not show.
+ * A mention at or below the read pointer is already read and adds nothing. The message itself
+ * arrives as `message:new` too and raises the unread count; the mention count stays within it.
+ */
+export function applyChannelMention(
+  queryClient: QueryClient,
+  mention: { channelId: string; seq: string },
+): void {
+  const seq = BigInt(mention.seq);
+  updateEntries(queryClient, mention.channelId, (entry) => {
+    if (seq <= BigInt(entry.lastReadSeq)) return entry;
+    const unreadCount = Math.max(entry.unreadCount, Number(seq - BigInt(entry.lastReadSeq)));
+    return { ...entry, unreadCount, mentionCount: Math.min(entry.mentionCount + 1, unreadCount) };
   });
 }
 

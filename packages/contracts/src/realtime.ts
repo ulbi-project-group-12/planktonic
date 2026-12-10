@@ -224,6 +224,8 @@ export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 export const ReadUpdatedEvent = z.object({
   channelId: z.uuid(),
   lastReadSeq: ReadSeq,
+  /** The caller's unread mentions left above the stored pointer (UL-236). */
+  mentionCount: z.number().int().min(0),
 });
 
 export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;

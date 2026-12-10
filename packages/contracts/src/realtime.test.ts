@@ -206,11 +206,18 @@ describe('ReadUpdatedEvent', () => {
 
   it('is named read:updated and carries the stored pointer (UL-230)', () => {
     expect(READ_UPDATED_EVENT).toBe('read:updated');
-    expect(ReadUpdatedEvent.parse({ channelId, lastReadSeq: '50' })).toEqual({
+    expect(ReadUpdatedEvent.parse({ channelId, lastReadSeq: '50', mentionCount: 1 })).toEqual({
       channelId,
       lastReadSeq: '50',
+      mentionCount: 1,
     });
-    expect(ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: 50 }).success).toBe(false);
-    expect(ReadUpdatedEvent.safeParse({ channelId: 'nope', lastReadSeq: '1' }).success).toBe(false);
+    expect(
+      ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: 50, mentionCount: 0 }).success,
+    ).toBe(false);
+    expect(
+      ReadUpdatedEvent.safeParse({ channelId: 'nope', lastReadSeq: '1', mentionCount: 0 }).success,
+    ).toBe(false);
+    // UL-236: the mentions left above the pointer ride along.
+    expect(ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: '50' }).success).toBe(false);
   });
 });
