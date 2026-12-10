@@ -9,13 +9,15 @@ import { Badge } from '@/shared/ui';
 export function UnreadBadge({ count, mentionCount = 0 }: { count: number; mentionCount?: number }) {
   const t = useTranslations('layout.sidebar');
   if (count <= 0 && mentionCount <= 0) return null;
+  // A fragment, as before UL-236: the entry lays the badges out (its gap), and the text spaces keep
+  // the read-out name apart ("busy 120 unread messages"), which a wrapping element would trim.
   return (
-    <span className="inline-flex items-center gap-1">
+    <>
       {mentionCount > 0 ? (
         <>
           <span aria-hidden>
             <Badge count={mentionCount} mention />
-          </span>
+          </span>{' '}
           <span className="sr-only">{t('mentionCount', { count: mentionCount })}</span>{' '}
         </>
       ) : null}
@@ -27,6 +29,6 @@ export function UnreadBadge({ count, mentionCount = 0 }: { count: number; mentio
           <span className="sr-only">{t('unreadCount', { count })}</span>
         </>
       ) : null}
-    </span>
+    </>
   );
 }
