@@ -95,6 +95,9 @@ const childEnv = {
   S3_ACCESS_KEY_ID: process.env.E2E_S3_ACCESS_KEY_ID ?? 'dev-access-key',
   S3_SECRET_ACCESS_KEY: process.env.E2E_S3_SECRET_ACCESS_KEY ?? 'dev-secret-key',
   S3_FORCE_PATH_STYLE: 'true',
+  // A download link lives 5 s here instead of 120 (UL-273): e2e/tests/file-access.spec.ts checks
+  // that an expired link serves nothing without waiting two minutes. The test reads the same value.
+  FILE_DOWNLOAD_URL_TTL_SECONDS: '5',
   // Prototype routes off, as in production: e2e/tests/prototypes-hidden.spec.ts checks the 404
   // (UL-471). `next dev` would otherwise serve them.
   ENABLE_PROTOTYPES: 'false',

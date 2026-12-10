@@ -204,6 +204,13 @@ export const envSchema = z.object({
       .default('false')
       .transform((value) => value === 'true'),
   ),
+  // Lifetime of a file download link in seconds (UL-264, UL-273). A presigned GET cannot be
+  // revoked, so it lives only as long as a click needs. The e2e stand shortens it to check that an
+  // expired link serves nothing without waiting two minutes.
+  FILE_DOWNLOAD_URL_TTL_SECONDS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(300).default(120),
+  ),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(
