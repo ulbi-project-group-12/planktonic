@@ -6,8 +6,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { configureApp } from '../src/app.setup.js';
-import { RateLimitGuard } from '../src/core/rate-limit/rate-limit.guard.js';
-import { UserRateLimits } from '../src/core/rate-limit/user-rate-limits.js';
+import { rateLimitedException } from '../src/core/rate-limit/user-rate-limits.js';
 import type { AuthRequest } from '../src/modules/auth/auth.request.js';
 import { MessagesController } from '../src/modules/messages/messages.controller.js';
 import { MessagesService } from '../src/modules/messages/messages.service.js';
@@ -25,8 +24,6 @@ const USER = {
 const create = vi.fn().mockResolvedValue({ message: { id: 'created' }, created: true });
 const list = vi.fn().mockResolvedValue({ messages: [], hasMore: false });
 const update = vi.fn().mockResolvedValue({ id: 'updated' });
-// The send limit (UL-417) answers from here: allowed unless a test says otherwise.
-const consume = vi.fn().mockResolvedValue({ allowed: true });
 
 let app: INestApplication;
 let baseUrl: string;
@@ -36,8 +33,6 @@ beforeAll(async () => {
     controllers: [MessagesController],
     providers: [
       { provide: MessagesService, useValue: { create, list, update } },
-      { provide: UserRateLimits, useValue: { consume } },
-      RateLimitGuard,
       {
         provide: APP_GUARD,
         useValue: {
@@ -75,9 +70,8 @@ function patch(path: string, body: unknown) {
 }
 
 describe('POST /api/channels/:channelId/messages rate limit (UL-417)', () => {
-  it('answers 429 with retryAfterMs and Retry-After, and does not reach the service', async () => {
-    consume.mockResolvedValueOnce({ allowed: false, retryAfterMs: 3_200 });
-    create.mockClear();
+  it('answers 429 with retryAfterMs in the body and Retry-After in whole seconds', async () => {
+    create.mockRejectedValueOnce(rateLimitedException(3_200));
     const response = await post(`/api/channels/${CHANNEL}/messages`, {
       clientMsgId: KEY,
       body: 'hello',
@@ -91,8 +85,6 @@ describe('POST /api/channels/:channelId/messages rate limit (UL-417)', () => {
       error: 'Too Many Requests',
       retryAfterMs: 3_200,
     });
-    expect(consume).toHaveBeenLastCalledWith('message.send', USER.id);
-    expect(create).not.toHaveBeenCalled();
   });
 });
 

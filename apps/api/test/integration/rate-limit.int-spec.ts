@@ -21,6 +21,7 @@ const [BURST] = RATE_LIMIT_POLICIES['message.send'];
 describe('message send limit across two instances', () => {
   it('refuses the sixth message in 5 s: 3 through instance 1, 3 through instance 2', async () => {
     const channelId = await createChannel(stand.prisma);
+    const started = Date.now();
     const statuses: number[] = [];
     for (const app of [apps[0]!, apps[0]!, apps[0]!, apps[1]!, apps[1]!]) {
       statuses.push((await postMessage(app, channelId, `burst ${String(statuses.length)}`)).status);
@@ -28,6 +29,10 @@ describe('message send limit across two instances', () => {
     expect(statuses).toEqual([201, 201, 201, 201, 201]);
 
     const sixth = await postMessage(apps[1]!, channelId, 'one too many');
+    // A fixed window opens at the first hit: past 5 s a 201 here would be a slow CI, not a bug.
+    expect(Date.now() - started, 'the six sends took longer than the window').toBeLessThan(
+      BURST.windowMs,
+    );
 
     expect(sixth.status).toBe(429);
     const body = RateLimitedResponse.parse(await sixth.json());
@@ -84,6 +89,27 @@ describe('message send limit across two instances', () => {
     expect(MessageResponse.parse(await again.json())).toEqual(stored);
     expect(await stand.prisma.message.count({ where: { clientMsgId: key } })).toBe(1);
   }, 20_000);
+});
+
+describe('retries under the limit', () => {
+  it('answers a retry of a stored message while the user is over the limit', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const key = randomUUIDv7();
+    const first = await postMessage(apps[0]!, channelId, 'stored', key);
+    expect(first.status).toBe(201);
+    for (let i = 1; i < BURST.limit; i += 1) {
+      expect((await postMessage(apps[i % 2]!, channelId, `more ${String(i)}`)).status).toBe(201);
+    }
+    expect((await postMessage(apps[0]!, channelId, 'new and refused')).status).toBe(429);
+
+    // The answer to the first send was "lost": its retry still gets the stored message.
+    const retry = await postMessage(apps[1]!, channelId, 'stored', key);
+
+    expect(retry.status).toBe(201);
+    expect(MessageResponse.parse(await retry.json())).toEqual(
+      MessageResponse.parse(await first.json()),
+    );
+  });
 });
 
 describe('socket event limit across two instances', () => {

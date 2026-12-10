@@ -68,34 +68,31 @@ class Handlers {
 }
 
 function httpContext(handler: () => void, user: { id: string } | undefined) {
-  const setHeader = vi.fn();
   const context = {
     getHandler: () => handler,
-    switchToHttp: () => ({ getRequest: () => ({ user }), getResponse: () => ({ setHeader }) }),
+    switchToHttp: () => ({ getRequest: () => ({ user }) }),
   } as unknown as ExecutionContext;
-  return { context, setHeader };
+  return { context };
 }
 
 describe('RateLimitGuard', () => {
   it('lets a request under the limit through and counts it for the caller', async () => {
     const { limits, consume } = limitsAnswering({ allowed: true });
-    const { context, setHeader } = httpContext(Handlers.prototype.limited, { id: USER });
+    const { context } = httpContext(Handlers.prototype.limited, { id: USER });
     await expect(new RateLimitGuard(new Reflector(), limits).canActivate(context)).resolves.toBe(
       true,
     );
     expect(consume).toHaveBeenCalledOnce();
-    expect(setHeader).not.toHaveBeenCalled();
   });
 
-  it('answers 429 with Retry-After in whole seconds over the limit', async () => {
+  it('answers 429 with retryAfterMs over the limit', async () => {
     const { limits } = limitsAnswering({ allowed: false, retryAfterMs: 4_001 });
-    const { context, setHeader } = httpContext(Handlers.prototype.limited, { id: USER });
+    const { context } = httpContext(Handlers.prototype.limited, { id: USER });
     const error = await new RateLimitGuard(new Reflector(), limits)
       .canActivate(context)
       .catch((e: unknown) => e);
     expect((error as HttpException).getStatus()).toBe(429);
     expect((error as HttpException).getResponse()).toMatchObject({ retryAfterMs: 4_001 });
-    expect(setHeader).toHaveBeenCalledWith('Retry-After', '5');
   });
 
   it('does not count a route without a policy', async () => {
@@ -118,11 +115,10 @@ describe('RateLimitGuard', () => {
   it('passes a Redis failure on as it is (503), not as a refusal', async () => {
     const unavailable = new HttpException('unavailable', 503);
     const { limits } = limitsAnswering(unavailable);
-    const { context, setHeader } = httpContext(Handlers.prototype.limited, { id: USER });
+    const { context } = httpContext(Handlers.prototype.limited, { id: USER });
     await expect(new RateLimitGuard(new Reflector(), limits).canActivate(context)).rejects.toBe(
       unavailable,
     );
-    expect(setHeader).not.toHaveBeenCalled();
   });
 });
 

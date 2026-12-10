@@ -232,8 +232,8 @@ test('deleting a failed send clears it promptly with a full feed and a throttled
   expect(refresh.ok()).toBe(true);
   const { accessToken } = (await refresh.json()) as { accessToken: string };
   for (let index = 0; index < 50; index += 1) {
-    // Fifty sends in a row are far over the per-user send limit (UL-417).
-    await resetMessageSendQuota();
+    // Fifty sends in a row are far over the per-user send limit (UL-417: 5 per 5 s).
+    if (index % 5 === 0) await resetMessageSendQuota();
     const response = await page.request.post(MESSAGES_URL, {
       headers: { Authorization: `Bearer ${accessToken}` },
       data: {

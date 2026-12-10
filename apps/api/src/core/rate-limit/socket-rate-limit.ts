@@ -26,6 +26,9 @@ const logger = new Logger('SocketRateLimit');
  *   the very body a REST `429` carries;
  * - without one (`typing`), it is dropped silently.
  *
+ * A limited event reaches its handler after a Redis round trip, so a later unlimited event of
+ * the same socket can overtake it: map only events whose order does not matter (`typing`).
+ *
  * When Redis fails the event is dropped too, and an ack gets `service.unavailable`: an
  * unlimited pass is what the limit exists to prevent. Nothing is passed to `next(err)`, which
  * would reach the client as a socket `error` event instead of the ack.

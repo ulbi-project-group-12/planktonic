@@ -1,6 +1,5 @@
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
-import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { DEFAULT_AUTHOR_ID } from './default-author.js';
 import { MessagesController } from './messages.controller.js';
 import { MessagesService } from './messages.service.js';
@@ -9,15 +8,13 @@ const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const MESSAGE = '019a8f00-0000-7000-8000-000000000003';
 const KEY = '019a8f00-0000-7000-8000-000000000004';
 const SESSION_USER = '019a8f00-0000-7000-8000-000000000009';
-// The send limit's guard is resolved with the controller; these tests call the methods directly.
-const RATE_LIMITS = { provide: UserRateLimits, useValue: { consume: vi.fn() } };
 
 describe('MessagesController', () => {
   it('posts with the session user, key and body text and returns only the message', async () => {
     const create = vi.fn().mockResolvedValue({ message: { id: 'x' }, created: false });
     const moduleRef = await Test.createTestingModule({
       controllers: [MessagesController],
-      providers: [{ provide: MessagesService, useValue: { create } }, RATE_LIMITS],
+      providers: [{ provide: MessagesService, useValue: { create } }],
     }).compile();
 
     // Not the prototype's fixed author: a regression back to DEFAULT_AUTHOR_ID must fail here.
@@ -42,7 +39,7 @@ describe('MessagesController', () => {
     const update = vi.fn().mockResolvedValue({ id: MESSAGE, body: 'edited' });
     const moduleRef = await Test.createTestingModule({
       controllers: [MessagesController],
-      providers: [{ provide: MessagesService, useValue: { update } }, RATE_LIMITS],
+      providers: [{ provide: MessagesService, useValue: { update } }],
     }).compile();
 
     const user = {
@@ -69,7 +66,7 @@ describe('MessagesController', () => {
     });
     const moduleRef = await Test.createTestingModule({
       controllers: [MessagesController],
-      providers: [{ provide: MessagesService, useValue: { delete: remove } }, RATE_LIMITS],
+      providers: [{ provide: MessagesService, useValue: { delete: remove } }],
     }).compile();
 
     const user = {
