@@ -168,6 +168,7 @@ export {
   type MessageTask,
   UpdateMessageBody,
 } from './message.js';
+export { GetPinsResponse, PinResponse } from './pin.js';
 export {
   applyCatchUp,
   catchUp,

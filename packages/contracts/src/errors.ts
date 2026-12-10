@@ -140,6 +140,7 @@ export const ERROR_MESSAGES = {
   'message.edit_forbidden': 'Message editing forbidden',
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
+  'pin.forbidden': 'Pinning messages in this channel is forbidden',
 
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',

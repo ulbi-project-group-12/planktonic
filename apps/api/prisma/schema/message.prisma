@@ -23,6 +23,8 @@ model Message {
 
   /// Tasks created from this message (UL-283).
   sourceTasks   Task[]      @relation("TaskSourceMessage")
+  /// Where this message is pinned (UL-248); the soft delete removes these rows.
+  pins          Pin[]
 
   // Also the index for reading a channel in `seq` order.
   @@unique([channelId, seq])

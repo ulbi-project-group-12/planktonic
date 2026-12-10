@@ -36,6 +36,7 @@ model User {
 
   messages               Message[]         @relation("MessageAuthor")
   deletedMessages        Message[]         @relation("MessageDeletedBy")
+  pins                   Pin[]             @relation("PinPinnedBy")
   tasks                  Task[]
   taskEvents             TaskEvent[]
   workspaceMemberships   WorkspaceMember[]
