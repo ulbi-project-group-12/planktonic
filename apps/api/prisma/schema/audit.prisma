@@ -3,7 +3,7 @@
 //
 // Append-only. Nothing in the app updates or deletes a row, and the database refuses it too: the
 // audit_log_append_only trigger (migration 20261209150000_audit_log) raises on UPDATE and DELETE.
-// No foreign keys, on purpose (a recorded deviation from ADR-0003 "Внешние ключи"): the journal
+// No foreign keys, on purpose (a recorded deviation from the foreign-key convention of ADR-0003): the journal
 // must outlive its sessions and targets, and a cascade or SET NULL would be an UPDATE the trigger
 // refuses. Identifiers stay plain uuids and text.
 //
