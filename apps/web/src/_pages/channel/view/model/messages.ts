@@ -53,6 +53,7 @@ import {
   removePendingChannelSend,
 } from './composer-drafts';
 import { getNewMessagesStore, isUnseenMessage } from './new-messages';
+import { patchUnreadWindows } from './unread-window';
 import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
 
 /** Number of messages requested for one page. */
@@ -1101,6 +1102,7 @@ async function replaceMessageInCache(
   queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
     current ? applyMessageChange(current, message) : current,
   );
+  patchUnreadWindows(queryClient, channelId, message, isStaleCopy);
 }
 
 /**
@@ -1122,6 +1124,7 @@ export function applyMessageUpdatedEvent(
   queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (current) =>
     current ? applyMessageChange(current, message) : current,
   );
+  patchUnreadWindows(queryClient, channelId, message, isStaleCopy);
 }
 
 /**
@@ -1189,6 +1192,7 @@ export function applyMessageDeletedEvent(
   queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (current) =>
     current ? applyMessageChange(current, message) : current,
   );
+  patchUnreadWindows(queryClient, channelId, message, isStaleCopy);
 }
 
 /**

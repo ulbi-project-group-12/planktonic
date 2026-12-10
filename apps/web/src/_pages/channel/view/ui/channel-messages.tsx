@@ -13,6 +13,7 @@ import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
+import { useMarkChannelRead } from '@/entities/channel';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
@@ -23,6 +24,7 @@ import { useMessageEditing } from '../model/message-editing';
 import {
   appendTaskToMessage,
   buildFeedRows,
+  CHANNEL_MESSAGES_LIMIT,
   type FeedRow,
   keyOf,
   removeOutgoingMessage,
@@ -40,6 +42,8 @@ import {
 import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
+import { UnreadWindowFeed } from './unread-window-feed';
+import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
@@ -152,6 +156,41 @@ export function ChannelMessages({
   const currentUserId = me.data?.id;
   const messages = useChannelMessages(channelId, currentUserId);
   useLiveChannelMessages(channelId, currentUserId);
+  // A channel whose unread messages do not fit on the live page opens on the first of them, in a
+  // window of its own (UL-233); the live feed keeps loading and listening underneath.
+  const unreadTarget = useUnreadWindowTarget(
+    workspaceSlug,
+    channelId,
+    { projectKey: channelProjectKey, isConversation },
+    CHANNEL_MESSAGES_LIMIT,
+  );
+  const unreadWindow = useUnreadWindow(channelId, unreadTarget.aroundSeq);
+  const inUnreadWindow = unreadTarget.aroundSeq !== null;
+  const windowMessages = unreadWindow.data?.messages;
+  const { leave: leaveUnreadWindow } = unreadTarget;
+  // The newest message the reader has had on screen in the window: the read mark goes this far,
+  // not as far as the window has loaded ahead.
+  const [windowSeen, setWindowSeen] = useState<{ channelId: string; seq: string } | null>(null);
+  const onWindowSeen = useCallback(
+    (seq: string) => {
+      setWindowSeen((previous) =>
+        previous?.channelId === channelId && BigInt(previous.seq) >= BigInt(seq)
+          ? previous
+          : { channelId, seq },
+      );
+    },
+    [channelId],
+  );
+  // Where the live feed opens after the window reached its end: at the window's last message,
+  // so messages that arrived meanwhile wait below instead of being skipped over.
+  const [liveAnchor, setLiveAnchor] = useState<{ channelId: string; seq: string } | null>(null);
+  const leaveWindowAt = useCallback(
+    (newestSeq?: string) => {
+      setLiveAnchor(newestSeq === undefined ? null : { channelId, seq: newestSeq });
+      leaveUnreadWindow();
+    },
+    [channelId, leaveUnreadWindow],
+  );
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
@@ -203,6 +242,23 @@ export function ChannelMessages({
   const firstLoadFailed = !messages.data && (firstLoadStalled || stalledIn === channelId);
   const viewingHistory = messages.data?.isViewingHistory ?? false;
   const confirmed = messages.data?.messages ?? EMPTY_MESSAGES;
+  // Opening the channel reads it up to the newest message (UL-229). A window pinned in older
+  // history has no newest message to offer, and the server keeps the highest mark anyway.
+  // Nothing is marked before the unread state is known (the window decision would lose it), and in
+  // the unread window only as far as the reader has seen.
+  useMarkChannelRead(
+    workspaceSlug,
+    channelId,
+    unreadTarget.pending
+      ? undefined
+      : inUnreadWindow
+        ? windowSeen?.channelId === channelId
+          ? windowSeen.seq
+          : undefined
+        : viewingHistory
+          ? undefined
+          : confirmed.at(-1)?.seq,
+  );
   // Confirmed messages merged with this client's outgoing rows; the newest end of the list.
   const rows = useMemo(
     () => buildFeedRows(confirmed, pendingSends, currentUserId),
@@ -217,8 +273,8 @@ export function ChannelMessages({
   // so nothing goes stale. The refs always point at the latest render's values.
   const startEditRef = useRef(editing.start);
   startEditRef.current = editing.start;
-  const confirmedRef = useRef(confirmed);
-  confirmedRef.current = confirmed;
+  const confirmedRef = useRef<readonly MessageResponse[]>(confirmed);
+  confirmedRef.current = inUnreadWindow ? (windowMessages ?? EMPTY_MESSAGES) : confirmed;
   const messageActions = useMemo<MessageRowAction[]>(
     () => [
       {
@@ -377,6 +433,14 @@ export function ChannelMessages({
     frame = requestAnimationFrame(restore);
     return stop;
   }, [channelId, messages.isFetchingNextPage, oldestSeq, rows]);
+
+  // An own send lands in the live feed: the unread window gives way to it.
+  const windowSendCountRef = useRef(sendCount);
+  useEffect(() => {
+    if (windowSendCountRef.current === sendCount) return;
+    windowSendCountRef.current = sendCount;
+    if (inUnreadWindow) leaveUnreadWindow();
+  }, [sendCount, inUnreadWindow, leaveUnreadWindow]);
 
   // Whether the reader was at the newest end before the latest change. Updated on scroll, so it
   // describes the position the user chose, not the one a new message pushed the content to.
@@ -701,6 +765,20 @@ export function ChannelMessages({
     </>
   );
 
+  if (unreadTarget.aroundSeq !== null && !accessDenied) {
+    return withStatus(
+      <UnreadWindowFeed
+        channelId={channelId}
+        aroundSeq={unreadTarget.aroundSeq}
+        feed={unreadWindow}
+        currentUserId={currentUserId}
+        renderRow={renderFeedRow}
+        onSeen={onWindowSeen}
+        onLeave={leaveWindowAt}
+      />,
+    );
+  }
+
   // A first load that TanStack Query paused (the browser is offline) is not "loading": it falls
   // through to the error state below and resumes by itself when the network is back.
   if (messages.isPending && !firstLoadFailed && rows.length === 0) {
@@ -741,6 +819,16 @@ export function ChannelMessages({
     );
   }
 
+  // After the unread window: open at its last message when newer ones arrived meanwhile.
+  const anchorIndex =
+    liveAnchor?.channelId === channelId
+      ? rows.findIndex((row) => row.status === 'confirmed' && row.message.seq === liveAnchor.seq)
+      : -1;
+  const liveStartIndex =
+    anchorIndex >= 0 && anchorIndex < rows.length - 1
+      ? { index: anchorIndex, align: 'end' as const }
+      : { index: 'LAST' as const, align: 'end' as const };
+
   return withStatus(
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Virtuoso
@@ -754,7 +842,7 @@ export function ChannelMessages({
         className="min-h-0 flex-1 scroll-py-2 focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
         data={rows}
         firstItemIndex={firstItemIndex}
-        initialTopMostItemIndex={{ index: 'LAST', align: 'end' }}
+        initialTopMostItemIndex={liveStartIndex}
         computeItemKey={(_, row) => row.key}
         increaseViewportBy={{ top: 200, bottom: 200 }}
         totalListHeightChanged={(height) => {
