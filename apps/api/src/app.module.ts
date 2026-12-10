@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { SentryModule } from '@sentry/nestjs/setup';
 import { mayReadEnvFile, ROOT_ENV_FILE } from './core/config/env-file.js';
 import { validateEnv } from './core/config/env.js';
+import { AuditModule } from './core/audit/audit.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
 import { MetricsModule } from './core/metrics/metrics.module.js';
@@ -38,6 +39,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     LoggingModule,
     MetricsModule,
     PrismaModule,
+    AuditModule,
     // Before AuthModule: its global guard (the minimum app version, UL-493) must run before the
     // auth guard, so an outdated app gets 426 rather than 401. Global guards run in the order
     // their modules are registered; app-version.e2e-spec.ts checks it.

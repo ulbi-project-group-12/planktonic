@@ -1,0 +1,51 @@
+// Platform audit journal (UL-542, ADR-0007 §6): who did what, when, and the value before and
+// after, written only by the server, in the same transaction as the change (AuditService.record).
+//
+// Append-only. Nothing in the app updates or deletes a row, and the database refuses it too: the
+// audit_log_append_only trigger (migration 20261209150000_audit_log) raises on UPDATE and DELETE.
+// No foreign keys, on purpose (a recorded deviation from ADR-0003 "Внешние ключи"): the journal
+// must outlive its sessions and targets, and a cascade or SET NULL would be an UPDATE the trigger
+// refuses. Identifiers stay plain uuids and text.
+//
+// Raw SQL only (not expressed here): CHECK audit_log_actor_check — a USER row names the user,
+// CLI and SYSTEM rows name nobody; CHECK audit_log_action_check — dotted lower-case action names.
+
+enum AuditActorKind {
+  USER
+  CLI
+  SYSTEM
+
+  @@map("audit_actor_kind")
+}
+
+model AuditLog {
+  id              String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  actorKind       AuditActorKind @map("actor_kind")
+  /// The real person acting: the admin even inside an impersonation session. Null for CLI and
+  /// SYSTEM (audit_log_actor_check).
+  actorUserId     String?        @map("actor_user_id") @db.Uuid
+  /// The user the action is about (a role grant, an impersonation), when there is one.
+  subjectUserId   String?        @map("subject_user_id") @db.Uuid
+  impersonationId String?        @map("impersonation_id") @db.Uuid
+  sessionId       String?        @map("session_id") @db.Uuid
+  /// Dotted name, e.g. `settings.update`, `platform_role.grant`.
+  action          String
+  targetType      String?        @map("target_type")
+  targetId        String?        @map("target_id")
+  /// Masked before they are written (audit-mask.ts): never a secret longer than its last 4 chars.
+  before          Json?
+  after           Json?
+  reason          String?
+  requestId       String?        @map("request_id")
+  ip              String?        @db.Inet
+  userAgent       String?        @map("user_agent")
+  /// For CLI rows: the host and the OS user.
+  meta            Json?
+
+  @@index([createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@index([targetType, targetId, createdAt])
+  @@map("audit_log")
+}
