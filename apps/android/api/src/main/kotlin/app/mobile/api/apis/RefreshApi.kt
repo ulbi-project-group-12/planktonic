@@ -24,10 +24,10 @@ interface RefreshApi {
      *  - 401: Refresh credentials missing, expired or revoked
      *  - 503: Refresh is unavailable
      *
-     * @param authLogoutRequest Native apps only (&#x60;X-Client: ios|android&#x60;): the refresh token. The web sends no body, its token is the httpOnly cookie. (optional)
+     * @param authLogoutRequest A native app (&#x60;X-Client: ios|android&#x60;) sends &#x60;{ refreshToken }&#x60;. The web may send no body or &#x60;{}&#x60;: its token is the httpOnly cookie, and a body token is ignored.
      * @return [AuthRefresh200Response]
      */
     @POST("api/auth/refresh")
-    suspend fun authRefresh(@Body authLogoutRequest: AuthLogoutRequest? = null): AuthRefresh200Response
+    suspend fun authRefresh(@Body authLogoutRequest: AuthLogoutRequest): AuthRefresh200Response
 
 }

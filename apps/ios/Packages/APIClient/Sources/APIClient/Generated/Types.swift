@@ -500,7 +500,7 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/auth/logout/post(Auth_logout)`.
     public func authLogout(
         headers: Operations.AuthLogout.Input.Headers = .init(),
-        body: Operations.AuthLogout.Input.Body? = nil
+        body: Operations.AuthLogout.Input.Body
     ) async throws -> Operations.AuthLogout.Output {
         try await authLogout(Operations.AuthLogout.Input(
             headers: headers,
@@ -522,7 +522,7 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/auth/refresh/post(Auth_refresh)`.
     public func authRefresh(
         headers: Operations.AuthRefresh.Input.Headers = .init(),
-        body: Operations.AuthRefresh.Input.Body? = nil
+        body: Operations.AuthRefresh.Input.Body
     ) async throws -> Operations.AuthRefresh.Output {
         try await authRefresh(Operations.AuthRefresh.Input(
             headers: headers,

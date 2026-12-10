@@ -491,4 +491,31 @@ describe('RefreshService native clients (UL-492)', () => {
     await expect(h.service.refresh(older, true)).rejects.toBeInstanceOf(UnauthorizedException);
     expect(h.revoke).toHaveBeenCalledWith(sessionId, expect.any(Date));
   });
+
+  it('starts the next window at the rotation, not when the request arrived', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const h = await setup();
+      const token = makeRefreshToken(h.jwt);
+      h.findActiveByIdWithUser.mockResolvedValue(sessionRow({ refreshTokenHash: sha(token) }));
+      h.findActiveById.mockResolvedValue(user);
+      h.rotateRefreshToken.mockResolvedValue(true);
+      const arrived = Date.now();
+      // Signing the new token takes a while: the clock moves on before the rotation is written.
+      const sign = h.jwt.signAsync.bind(h.jwt);
+      vi.spyOn(h.jwt, 'signAsync').mockImplementation(
+        (...args: Parameters<JwtService['signAsync']>) => {
+          vi.setSystemTime(Date.now() + 2_000);
+          return sign(...args);
+        },
+      );
+
+      await h.service.refresh(token, true);
+
+      const rotatedAt = h.rotateRefreshToken.mock.calls[0]![3];
+      expect(rotatedAt.getTime()).toBeGreaterThanOrEqual(arrived + 2_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

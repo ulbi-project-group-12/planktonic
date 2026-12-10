@@ -112,13 +112,16 @@ export class RefreshService {
     );
     const newRefreshTokenHash = createHash('sha256').update(newRefreshToken).digest('hex');
 
-    const graceStart = new Date(now.getTime() - REFRESH_RETRY_GRACE_SECONDS * 1000);
+    // The rotation's own time, taken after signing and right before the statements: it starts the
+    // next retry window, so it must not lag behind the moment the token is really replaced.
+    const rotatedAt = new Date();
+    const graceStart = new Date(rotatedAt.getTime() - REFRESH_RETRY_GRACE_SECONDS * 1000);
     const rotated =
       (await this.sessionRepository.rotateRefreshToken(
         session.id,
         refreshTokenHash,
         newRefreshTokenHash,
-        now,
+        rotatedAt,
       )) ||
       // A native session whose concurrent request rotated this token a moment ago lands here too,
       // which is the same lost-response case. The statement re-checks every condition itself.
@@ -127,12 +130,13 @@ export class RefreshService {
           session.id,
           refreshTokenHash,
           newRefreshTokenHash,
-          now,
+          rotatedAt,
           graceStart,
         )));
     if (!rotated) {
-      // A concurrent request already consumed this token (web), or the window closed: reuse.
-      await this.revoke(session.id, now);
+      // A concurrent request already consumed this token (web), or the window closed or was
+      // already used: reuse.
+      await this.revoke(session.id, rotatedAt);
       throw new UnauthorizedException();
     }
 

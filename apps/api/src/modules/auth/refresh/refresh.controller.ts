@@ -55,9 +55,11 @@ export class RefreshController {
     operationId: 'Auth_refresh',
   })
   @ApiBody({
-    required: false,
+    // Required in the document so generated native clients never send a null body (Retrofit
+    // refuses one); the server still takes a request without a body, which is what the web sends.
+    required: true,
     description:
-      'Native apps only (`X-Client: ios|android`): the refresh token. The web sends no body, its token is the httpOnly cookie.',
+      'A native app (`X-Client: ios|android`) sends `{ refreshToken }`. The web may send no body or `{}`: its token is the httpOnly cookie, and a body token is ignored.',
   })
   @ApiZodResponse(200, 'New access token issued', RefreshResponseSchema)
   @ApiZodResponse(400, 'Invalid refresh body', ValidationErrorResponse)

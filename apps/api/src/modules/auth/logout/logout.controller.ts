@@ -24,9 +24,11 @@ export class LogoutController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'End the current device session', operationId: 'Auth_logout' })
   @ApiBody({
-    required: false,
+    // Required in the document so generated native clients never send a null body (Retrofit
+    // refuses one); the server still takes a request without a body, which is what the web sends.
+    required: true,
     description:
-      'Native apps only (`X-Client: ios|android`): the refresh token of the session to end. The web sends no body.',
+      'A native app (`X-Client: ios|android`) sends `{ refreshToken }` of the session to end. The web may send no body or `{}`: its token is the httpOnly cookie.',
   })
   @ApiZodResponse(200, 'Signed out', LogoutResponseSchema)
   @ApiZodResponse(400, 'Invalid logout body', ValidationErrorResponse)

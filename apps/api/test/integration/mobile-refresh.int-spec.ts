@@ -168,6 +168,18 @@ it('ends the session when a replaced native token comes back after the window', 
   expect(me.status).toBe(401);
 });
 
+it('accepts the replaced token only once inside the window', async () => {
+  await register();
+  const { sid, refreshToken } = await signInNative();
+  await refreshedToken(await refreshNative(refreshToken));
+  const retried = await refreshedToken(await refreshNative(refreshToken, 1));
+
+  // A second retry with the same replaced token is reuse, even inside the window.
+  expect((await refreshNative(refreshToken)).status).toBe(401);
+  expect((await sessionRow(sid)).revokedAt).not.toBeNull();
+  expect((await refreshNative(retried)).status).toBe(401);
+});
+
 it('ends the session when a token older than the replaced one comes back', async () => {
   await register();
   const { sid, refreshToken } = await signInNative();
@@ -260,4 +272,21 @@ it('signs a native app out with the body token, leaving other sessions', async (
   expect((await sessionRow(phone.sid)).revokedAt).not.toBeNull();
   expect((await sessionRow(tablet.sid)).revokedAt).toBeNull();
   expect((await refreshNative(phone.refreshToken)).status).toBe(401);
+});
+
+it('ends a web session from a native logout too: logout takes any channel', async () => {
+  await register();
+  const web = await login();
+  const webToken = cookieToken(web);
+  const { sid } = jwt.decode<{ sid: string }>(
+    LoginResponseSchema.parse(await web.json()).accessToken,
+  );
+
+  const logout = await fetch(await url('/auth/logout'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-client': 'ios', ...version },
+    body: JSON.stringify({ refreshToken: webToken }),
+  });
+  expect(logout.status).toBe(200);
+  expect((await sessionRow(sid)).revokedAt).not.toBeNull();
 });

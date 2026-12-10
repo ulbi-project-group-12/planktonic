@@ -5938,7 +5938,7 @@ public enum Operations {
                 /// - Remark: Generated from `#/paths/api/auth/logout/POST/requestBody/content/application\/json`.
                 case json(Operations.AuthLogout.Input.Body.JsonPayload)
             }
-            public var body: Operations.AuthLogout.Input.Body?
+            public var body: Operations.AuthLogout.Input.Body
             /// Creates a new `Input`.
             ///
             /// - Parameters:
@@ -5946,7 +5946,7 @@ public enum Operations {
             ///   - body:
             public init(
                 headers: Operations.AuthLogout.Input.Headers = .init(),
-                body: Operations.AuthLogout.Input.Body? = nil
+                body: Operations.AuthLogout.Input.Body
             ) {
                 self.headers = headers
                 self.body = body
@@ -6701,7 +6701,7 @@ public enum Operations {
                 /// - Remark: Generated from `#/paths/api/auth/refresh/POST/requestBody/content/application\/json`.
                 case json(Operations.AuthRefresh.Input.Body.JsonPayload)
             }
-            public var body: Operations.AuthRefresh.Input.Body?
+            public var body: Operations.AuthRefresh.Input.Body
             /// Creates a new `Input`.
             ///
             /// - Parameters:
@@ -6709,7 +6709,7 @@ public enum Operations {
             ///   - body:
             public init(
                 headers: Operations.AuthRefresh.Input.Headers = .init(),
-                body: Operations.AuthRefresh.Input.Body? = nil
+                body: Operations.AuthRefresh.Input.Body
             ) {
                 self.headers = headers
                 self.body = body

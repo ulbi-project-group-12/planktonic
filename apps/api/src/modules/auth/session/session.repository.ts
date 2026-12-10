@@ -370,8 +370,8 @@ export class SessionRepository {
 
   /**
    * The retry window of a native session (UL-492): the token the last rotation replaced is
-   * accepted once more while that rotation is newer than `graceStart`, and the current token is
-   * replaced again. The token the lost response carried stops working, so if it was really
+   * accepted once, while that rotation is newer than `graceStart`, and the current token is
+   * replaced again. The exchange clears the replaced token, so a second retry with it is reuse. The token the lost response carried stops working, so if it was really
    * received (two refreshes in flight), presenting it later ends the session as reuse. The window
    * stays anchored to the first rotation: repeating the old token never extends it. Web sessions
    * never match.
@@ -392,7 +392,7 @@ export class SessionRepository {
         previousRefreshTokenHash: previousHash,
         refreshRotatedAt: { gte: graceStart },
       },
-      data: { refreshTokenHash: newHash, lastUsedAt: now },
+      data: { refreshTokenHash: newHash, previousRefreshTokenHash: null, lastUsedAt: now },
     });
     return result.count > 0;
   }

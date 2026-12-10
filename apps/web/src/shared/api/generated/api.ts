@@ -790,7 +790,7 @@ export const getAuthRefreshUrl = () => {
  * @summary Refresh the access token
  */
 export const authRefresh = async (
-  authRefreshBody?: AuthRefreshBody,
+  authRefreshBody: AuthRefreshBody,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<AuthRefresh200> => {
   const getHeaders = (
@@ -859,9 +859,9 @@ export const getAuthRefreshMutationOptions = <
 };
 
 export type AuthRefreshMutationResult = NonNullable<Awaited<ReturnType<typeof authRefresh>>>;
-export type AuthRefreshMutationBody = AuthRefreshBody | undefined;
+export type AuthRefreshMutationBody = AuthRefreshBody;
 export type AuthRefreshMutationError = ErrorType<AuthRefresh400 | AuthRefresh401 | AuthRefresh503>;
-export type AuthRefreshMutationVariables = { data?: AuthRefreshBody };
+export type AuthRefreshMutationVariables = { data: AuthRefreshBody };
 
 /**
  * Rotates the refresh token: the one sent stops working. The web sends it as the httpOnly cookie; a native app (`X-Client: ios|android`) sends it as `refreshToken` and gets the new one in the body. Reusing a replaced token ends the session, except that a native app may repeat a refresh whose response it lost within a few seconds.
@@ -898,7 +898,7 @@ export const getAuthLogoutUrl = () => {
  * @summary End the current device session
  */
 export const authLogout = async (
-  authLogoutBody?: AuthLogoutBody,
+  authLogoutBody: AuthLogoutBody,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<AuthLogout200> => {
   const getHeaders = (
@@ -967,9 +967,9 @@ export const getAuthLogoutMutationOptions = <
 };
 
 export type AuthLogoutMutationResult = NonNullable<Awaited<ReturnType<typeof authLogout>>>;
-export type AuthLogoutMutationBody = AuthLogoutBody | undefined;
+export type AuthLogoutMutationBody = AuthLogoutBody;
 export type AuthLogoutMutationError = ErrorType<AuthLogout400 | AuthLogout503>;
-export type AuthLogoutMutationVariables = { data?: AuthLogoutBody };
+export type AuthLogoutMutationVariables = { data: AuthLogoutBody };
 
 /** @summary End the current device session */
 export const useAuthLogout = <
