@@ -543,7 +543,8 @@ to one UDP port, 7882, which Docker Desktop forwards to the Mac.
 with the CLI (`lk`, run from its pinned image), joins `alice` and `bob` to one room, each
 publishing a different tone, and passes only when each of them has subscribed to the other's
 audio track and the server reports both tracks as published. Exit 0 means the server relays
-audio both ways.
+audio both ways. It has not been run yet: the first run (on a laptop or on the server) checks
+how it reads the CLI's output, which may need adjusting for `lk` v2.20.1.
 
 ### Check it by ear (the test client)
 

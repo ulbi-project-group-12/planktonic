@@ -78,14 +78,17 @@ done
 
 # 3. Wait until each participant's log shows the other's track subscribed.
 subscribed() { # $1 = listener, $2 = publisher
-  docker logs "check-livekit-$1-$$" 2>&1 | grep -i 'subscribed' | grep -qi "$2"
+  local log
+  log=$(docker logs "check-livekit-$1-$$" 2>&1 | grep -i 'subscribed' || true)
+  grep -qi "$2" <<<"$log"
 }
 deadline=$((SECONDS + WAIT_SECONDS))
 until { subscribed alice bob && subscribed bob alice; } || ((SECONDS >= deadline)); do sleep 1; done
 
 participants=$(lk room participants list "$room" 2>&1 || true)
 for who in alice bob; do
-  if grep -A20 -i "$who" <<<"$participants" | grep -qi 'audio'; then
+  entry=$(grep -A20 -i "$who" <<<"$participants" || true)
+  if grep -qi 'audio' <<<"$entry"; then
     pass "server lists $who with a published audio track"
   else
     nok "server does not list $who with an audio track"
