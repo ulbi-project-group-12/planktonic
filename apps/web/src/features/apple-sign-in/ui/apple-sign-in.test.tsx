@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +8,7 @@ import { renderWithApi } from '@/shared/lib/testing';
 import { TwoFactorStepScope } from '@/features/two-factor-sign-in';
 import type { AppleSignInConfig, AppleSignInSuccess } from '../model/apple-js';
 import { resetAppleNonceCache } from '../model/apple-nonce';
-import { AppleSignIn } from './apple-sign-in';
+import { AppleSignIn, forgetAppleSharedName } from './apple-sign-in';
 
 const push = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -16,7 +16,8 @@ vi.mock('next/navigation', () => ({
 }));
 
 const SERVICES_ID = 'app.planktonic.web';
-const REDIRECT = 'https://planktonic.app/login';
+// On the page's own origin: Apple answers the popup from there.
+const REDIRECT = `${window.location.origin}/login`;
 const SUCCESS: AppleSignInSuccess = {
   authorization: { code: 'c.apple-code', id_token: 'apple.id.token' },
   user: { email: 'x@privaterelay.appleid.com', name: { firstName: 'Grace', lastName: ' ' } },
@@ -36,6 +37,7 @@ beforeEach(() => {
   sessionStore.setState({ accessToken: undefined });
   setAccessTokenProvider(undefined);
   resetAppleNonceCache();
+  forgetAppleSharedName();
   nonces = 0;
   sent = [];
   apple.init.mockReset();
@@ -199,5 +201,109 @@ describe('AppleSignIn', () => {
     await waitFor(() => {
       expect(container).toBeEmptyDOMElement();
     });
+  });
+
+  it('is not offered when the return URL is on another origin', async () => {
+    server.use(
+      http.post('*/api/auth/apple/nonce', () =>
+        HttpResponse.json({
+          nonce: nonceFor(1),
+          webClientId: SERVICES_ID,
+          webRedirectUri: 'https://elsewhere.example/login',
+        }),
+      ),
+    );
+    const { container } = renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
+
+    await waitFor(() => {
+      expect(container).toBeEmptyDOMElement();
+    });
+  });
+
+  it('opens the popup synchronously inside the click', async () => {
+    renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
+    const button = await screen.findByRole('button', { name: /Sign in with Apple/ });
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+
+    fireEvent.click(button);
+
+    // No await in between: anything async before signIn() would let the browser block the popup.
+    expect(apple.init).toHaveBeenCalledTimes(1);
+    expect(apple.signIn).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(push).toHaveBeenCalled();
+    });
+  });
+
+  it('alerts on a popup error that is not a cancel', async () => {
+    apple.signIn.mockRejectedValueOnce({ error: 'popup_blocked_by_browser' });
+    renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
+
+    await clickApple();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The Apple window didn’t open');
+  });
+
+  it('treats a declined authorization as a cancel', async () => {
+    apple.signIn.mockRejectedValueOnce({ error: 'user_cancelled_authorize' });
+    renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
+
+    await clickApple();
+
+    await waitFor(() => {
+      expect(apple.signIn).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('sends the name Apple shared once again on the retry after a failed call', async () => {
+    let calls = 0;
+    server.use(
+      http.post('*/api/auth/apple', async ({ request }) => {
+        calls += 1;
+        sent.push(await request.json());
+        return calls === 1
+          ? HttpResponse.json(
+              { statusCode: 503, code: 'auth.external_unavailable', message: 'x', error: 'x' },
+              { status: 503 },
+            )
+          : HttpResponse.json({ accessToken: 'access' });
+      }),
+    );
+    apple.signIn
+      .mockResolvedValueOnce(SUCCESS)
+      .mockResolvedValueOnce({ authorization: SUCCESS.authorization });
+    renderWithApi(<AppleSignIn next="/invite/abc" mode="signin" />, { locale: 'en' });
+
+    await clickApple();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await clickApple();
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/invite/abc');
+    });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ name: { givenName: 'Grace' } });
+  });
+
+  it('fetches a fresh nonce instead of opening the popup with an expired one', async () => {
+    const now = vi.spyOn(Date, 'now');
+    renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
+    const button = await screen.findByRole('button', { name: /Sign in with Apple/ });
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+    // The tab slept: the timer has not fired, but the nonce is past its age.
+    now.mockReturnValue(Date.now() + 9 * 60 * 1000);
+
+    fireEvent.click(button);
+
+    expect(apple.signIn).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(nonces).toBe(2);
+    });
+    now.mockRestore();
   });
 });

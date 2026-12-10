@@ -23,6 +23,32 @@ interface Ready {
   nonce: FetchedNonce<{ nonce: string; webClientId: string | null; webRedirectUri: string | null }>;
 }
 
+const NAME_PART_MAX_LENGTH = 100;
+
+/**
+ * Apple answers the popup by `postMessage` from the return URL's origin: on any other origin
+ * (www vs apex, a preview host, localhost against a configured api) the answer never arrives and
+ * the button would look broken, so it is not offered there.
+ */
+function sameOrigin(url: string): boolean {
+  try {
+    return new URL(url).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The name Apple shared on this page, kept for a retry: Apple sends it on the first authorization
+ * only, so a failed first call to the api would otherwise create the account without it.
+ */
+let rememberedName: ReturnType<typeof sharedName>;
+
+/** Tests only. */
+export function forgetAppleSharedName() {
+  rememberedName = undefined;
+}
+
 /** Apple's mark for the button (Sign in with Apple HIG: the logo with the label, black style). */
 function AppleLogo() {
   return (
@@ -34,8 +60,9 @@ function AppleLogo() {
 
 /** The name parts Apple shared, trimmed; absent parts are left out, as the api's contract wants. */
 function sharedName(user: AppleSignInSuccess['user']) {
-  const givenName = user?.name?.firstName?.trim();
-  const familyName = user?.name?.lastName?.trim();
+  // The api takes at most 100 characters a part.
+  const givenName = user?.name?.firstName?.trim().slice(0, NAME_PART_MAX_LENGTH).trim();
+  const familyName = user?.name?.lastName?.trim().slice(0, NAME_PART_MAX_LENGTH).trim();
   if (!givenName && !familyName) return undefined;
   return {
     ...(givenName ? { givenName } : {}),
@@ -95,7 +122,7 @@ export function AppleSignIn({ next, mode }: { next?: string; mode: 'signin' | 's
         }
         return;
       }
-      if (!nonce.webClientId || !nonce.webRedirectUri) {
+      if (!nonce.webClientId || !nonce.webRedirectUri || !sameOrigin(nonce.webRedirectUri)) {
         if (!effect.signal.aborted) setAvailable(false);
         return;
       }
@@ -129,6 +156,13 @@ export function AppleSignIn({ next, mode }: { next?: string; mode: 'signin' | 's
     if (!ready || busyRef.current) return;
     const { auth, nonce } = ready;
     if (!nonce.webClientId || !nonce.webRedirectUri) return;
+    // A tab that slept past the timer still holds an expired nonce: fetch a fresh one first rather
+    // than make the person finish Apple's popup for a refusal.
+    if (Date.now() - nonce.fetchedAt >= SIGN_IN_NONCE_MAX_AGE_MS) {
+      setReady(undefined);
+      setAttempt((value) => value + 1);
+      return;
+    }
     busyRef.current = true;
     setBusy(true);
     setError(undefined);
@@ -153,12 +187,15 @@ export function AppleSignIn({ next, mode }: { next?: string; mode: 'signin' | 's
       // Never offer the spent nonce again: the button waits for the next one.
       setReady(undefined);
       try {
-        const name = sharedName(answer.user);
+        const name = sharedName(answer.user) ?? rememberedName;
+        rememberedName = name;
         const result = await signInWithApple({
           identityToken: answer.authorization.id_token,
           authorizationCode: answer.authorization.code,
           ...(name ? { name } : {}),
         });
+        // The api has the account now; the name is not needed again.
+        rememberedName = undefined;
         if (result.kind === 'two_factor_required') {
           if (scopeTwoFactorStep) scopeTwoFactorStep(result.ticket);
           else setLocalTicket(result.ticket);
