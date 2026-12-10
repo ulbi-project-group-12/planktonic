@@ -31,16 +31,17 @@ const stand = useStand({
 interface UserOptions {
   platformRole?: PlatformRole | null;
   twoFactor?: boolean;
+  emailVerified?: boolean;
 }
 
 async function createUser(name: string, options: UserOptions = {}) {
-  const { platformRole = null, twoFactor = true } = options;
+  const { platformRole = null, twoFactor = true, emailVerified = true } = options;
   return stand.prisma.user.create({
     data: {
       name,
       email: `${name}@users.invalid`,
       passwordHash: '!',
-      emailVerifiedAt: new Date(),
+      emailVerifiedAt: emailVerified ? new Date() : null,
       totpEnabledAt: twoFactor ? new Date() : null,
       platformRole,
     },
@@ -97,6 +98,29 @@ describe('platform route access (ADR-0007 §2)', () => {
     const missingBody = (await missing.json()) as Record<string, unknown>;
     expect(probeBody).toEqual({ ...missingBody, message: 'Cannot GET /api/admin/probe' });
     expect(missingBody.message).toBe('Cannot GET /api/admin/no-such-route');
+  });
+
+  it('answers a user with an unconfirmed address like a missing route, not email_not_verified', async () => {
+    const user = await createUser('unconfirmed', { emailVerified: false });
+    const auth = await authorization(stand.apps[0]!, user.id);
+
+    const probe = await call('/admin/probe', auth);
+    const missing = await call('/admin/no-such-route', auth);
+
+    expect(probe.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(await probe.json()).toEqual({
+      ...((await missing.json()) as Record<string, unknown>),
+      message: 'Cannot GET /api/admin/probe',
+    });
+    // Other routes keep their order of checks: the unconfirmed address is still refused there.
+    const workspaces = await call('/workspaces', auth);
+    expect(workspaces.status).toBe(403);
+    await expect(workspaces.json()).resolves.toMatchObject({ code: 'auth.email_not_verified' });
+  });
+
+  it('answers 401 without a session, as on any protected route', async () => {
+    expect((await call('/admin/probe', null)).status).toBe(401);
   });
 
   it('serves a platform admin with 2FA', async () => {

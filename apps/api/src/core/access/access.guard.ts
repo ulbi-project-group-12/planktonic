@@ -2,13 +2,13 @@ import {
   type CanActivate,
   type ExecutionContext,
   Injectable,
-  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { z } from 'zod';
 import { AccessMetadata, type RouteAccess } from './access.metadata.js';
 import { AccessService } from './access.service.js';
+import { routeNotFound } from './route-not-found.js';
 import { apiError } from '../errors/api-error.js';
 
 interface AccessRequest {
@@ -16,14 +16,6 @@ interface AccessRequest {
   params?: Record<string, string | undefined>;
   method?: string;
   originalUrl?: string;
-}
-
-/**
- * Exactly what Nest answers for a path no controller serves (`Cannot GET /admin/...`): a platform
- * route must not tell a non-admin that it exists (ADR-0007 §2, P-4).
- */
-function routeNotFound({ method, originalUrl }: AccessRequest): NotFoundException {
-  return new NotFoundException(`Cannot ${method ?? 'GET'} ${originalUrl ?? '/'}`);
 }
 
 const workspaceIdSchema = z.uuid();
