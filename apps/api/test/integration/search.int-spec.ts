@@ -456,6 +456,25 @@ describe('GET /workspaces/:slug/search/messages', () => {
       expect(await foundIds(f.slug, 'DeletedThing')).toEqual([]);
     });
 
+    it('checks deleted_at itself, not only the emptied text', async () => {
+      const f = await fixture();
+      const message = await send(f.publicChannelId, 'useTombstoneThing here');
+      // Soft delete also empties body_text; here the text stays, so only the predicate hides it.
+      await stand.prisma.message.update({
+        where: { id: message.id },
+        data: { deletedAt: new Date() },
+      });
+      expect(await foundIds(f.slug, 'TombstoneThing')).toEqual([]);
+    });
+
+    it('finds nothing for a query of stop words only, instead of every similar word', async () => {
+      const f = await fixture();
+      // «потому» is a Russian stop word: full text has nothing to look for, while similarity
+      // would match the message by «потомучто».
+      await send(f.publicChannelId, 'потомучто релиз сдвинули');
+      expect((await search(f.slug, 'потому')).items).toEqual([]);
+    });
+
     it('is not used for a query shorter than three letters', async () => {
       const f = await fixture();
       // Full text does not match `ab` against `abx`; similarity would, but `ab` has too few
