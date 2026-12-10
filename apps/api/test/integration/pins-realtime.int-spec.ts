@@ -55,9 +55,11 @@ describe('pin:added and pin:removed after commit, across instances', () => {
     await hereEvents.waitForCount(1);
     await thereEvents.waitForCount(1);
     // The repeat had its chance to arrive before the unpin below is announced.
-    const removed = recordEvents(there, PIN_REMOVED_EVENT, PinRemovedEvent.parse);
+    const removedHere = recordEvents(here, PIN_REMOVED_EVENT, PinRemovedEvent.parse);
+    const removedThere = recordEvents(there, PIN_REMOVED_EVENT, PinRemovedEvent.parse);
     expect((await pinRequest(apps[0]!, 'DELETE', channelId, message.id)).status).toBe(204);
-    await removed.waitForCount(1);
+    await removedHere.waitForCount(1);
+    await removedThere.waitForCount(1);
     expect(hereEvents.events).toEqual([{ pin }]);
     expect(thereEvents.events).toEqual([{ pin }]);
   });

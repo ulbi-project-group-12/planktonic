@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GetPinsResponse, MessageResponse, PinResponse } from '@app/contracts';
 import { createQueryClient, getPinsListQueryKey } from '@/shared/api';
 import { subscribeToChannelPins } from './live-pins';
@@ -63,6 +63,7 @@ function setup(initial: GetPinsResponse | null = { pins: [pin(A)] }) {
   const queryClient = createQueryClient();
   const queryKey = getPinsListQueryKey(CHANNEL);
   if (initial !== null) queryClient.setQueryData(queryKey, initial);
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
   const socket = fakeSocket();
   unsubscribe = subscribeToChannelPins(
     CHANNEL,
@@ -71,7 +72,7 @@ function setup(initial: GetPinsResponse | null = { pins: [pin(A)] }) {
   );
   const ids = () =>
     queryClient.getQueryData<GetPinsResponse>(queryKey)?.pins.map((item) => item.messageId);
-  return { queryClient, queryKey, socket, ids };
+  return { queryClient, queryKey, socket, ids, invalidate };
 }
 
 describe('subscribeToChannelPins', () => {
@@ -137,5 +138,22 @@ describe('subscribeToChannelPins', () => {
     unsubscribe = undefined;
 
     expect(socket.handlers.size).toBe(0);
+  });
+
+  it('reads a cached list again on subscribe: events were missed while the channel was closed', () => {
+    const { invalidate, queryKey } = setup();
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey }, { cancelRefetch: false });
+  });
+
+  it('refetches after patching a pin event, restarting a fetch in flight', () => {
+    const { socket, invalidate, queryKey } = setup();
+    invalidate.mockClear();
+
+    socket.emit('pin:added', { pin: pin(B) });
+    socket.emit('pin:removed', { channelId: CHANNEL, messageId: A });
+
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenLastCalledWith({ queryKey });
   });
 });
