@@ -9,6 +9,11 @@ const UNREAD_LIST_KEY =
 
 type ListEntry = ChannelUnread & { id?: string; channelId?: string };
 
+function isUnreadList(queryKey: readonly unknown[], workspaceSlug: string): boolean {
+  const [first] = queryKey;
+  return typeof first === 'string' && UNREAD_LIST_KEY.exec(first)?.[1] === workspaceSlug;
+}
+
 /**
  * Writes a stored read state into every cached list of the workspace that has the channel, so the
  * badge goes away without a refetch. Only forward: a reply that lost a race with a newer list
@@ -22,10 +27,7 @@ export function applyChannelRead(
   const id = state.channelId.toLowerCase();
   queryClient.setQueriesData<ListEntry[]>(
     {
-      predicate: (query) => {
-        const [first] = query.queryKey;
-        return typeof first === 'string' && UNREAD_LIST_KEY.exec(first)?.[1] === workspaceSlug;
-      },
+      predicate: (query) => isUnreadList(query.queryKey, workspaceSlug),
     },
     (cached) =>
       cached?.map((entry) =>
@@ -63,6 +65,12 @@ export function useMarkChannelRead(
     channelMarkRead(channelId, { seq: latestSeq }).then(
       (state) => {
         applyChannelRead(queryClient, workspaceSlug, state);
+        // A list still loading was computed before this mark and would bring the badge back:
+        // drop that answer and load the list again.
+        void queryClient.invalidateQueries({
+          predicate: (query) =>
+            isUnreadList(query.queryKey, workspaceSlug) && query.state.fetchStatus === 'fetching',
+        });
       },
       () => undefined,
     );
