@@ -6,7 +6,9 @@ import { PresenceConnection } from './presence.connection.js';
 import { PresenceRepository } from './presence.repository.js';
 import {
   PRESENCE_HEARTBEAT_MS,
+  PRESENCE_SETTLE_MARGIN_MS,
   PRESENCE_SWEEP_BATCH,
+  PRESENCE_SWEEP_MAX_ROUNDS,
   PRESENCE_SWEEP_MS,
   PRESENCE_TIMINGS,
 } from './presence.timings.js';
@@ -80,16 +82,24 @@ export class PresenceService implements OnApplicationShutdown {
     this.sweeping = true;
     let offline = 0;
     try {
-      const due = await this.connection.run((store) => store.due(PRESENCE_SWEEP_BATCH));
-      for (const userId of due) {
-        try {
-          if (await this.connection.run((store) => store.sweep(userId))) {
-            offline += 1;
-            await this.announce(userId, 'offline');
+      // A full batch means more users may be due: keep going, so a dead replica with many users
+      // still fits the budget. Stop when a batch took nobody offline, or every user in it would be
+      // read again (a failing user stays due) and the loop would never end.
+      for (let round = 0; round < PRESENCE_SWEEP_MAX_ROUNDS; round += 1) {
+        const due = await this.connection.run((store) => store.due(PRESENCE_SWEEP_BATCH));
+        let swept = 0;
+        for (const userId of due) {
+          try {
+            if (await this.connection.run((store) => store.sweep(userId))) {
+              swept += 1;
+              await this.announce(userId, 'offline');
+            }
+          } catch (error) {
+            this.fail(`sweep the presence of user ${userId}`, error);
           }
-        } catch (error) {
-          this.fail(`sweep the presence of user ${userId}`, error);
         }
+        offline += swept;
+        if (due.length < PRESENCE_SWEEP_BATCH || swept === 0) break;
       }
     } catch (error) {
       this.fail('read the users due for the presence sweep', error);
@@ -144,7 +154,7 @@ export class PresenceService implements OnApplicationShutdown {
     const timer = setTimeout(() => {
       this.graceTimers.delete(userId);
       void this.settle(userId);
-    }, PRESENCE_TIMINGS.graceMs);
+    }, PRESENCE_TIMINGS.graceMs + PRESENCE_SETTLE_MARGIN_MS);
     timer.unref();
     this.graceTimers.set(userId, timer);
   }

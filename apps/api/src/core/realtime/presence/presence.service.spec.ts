@@ -8,9 +8,13 @@ import { PresenceService, type PresenceSocket } from './presence.service.js';
 import type { PresenceStore } from './presence.store.js';
 import {
   PRESENCE_HEARTBEAT_MS,
+  PRESENCE_SETTLE_MARGIN_MS,
   PRESENCE_SWEEP_BATCH,
+  PRESENCE_SWEEP_MAX_ROUNDS,
   PRESENCE_SWEEP_MS,
 } from './presence.timings.js';
+
+const SETTLE_AFTER_MS = PRESENCE_OFFLINE_GRACE_MS + PRESENCE_SETTLE_MARGIN_MS;
 
 vi.mock('@sentry/nestjs', () => ({
   withScope: (callback: (scope: { setTag: () => void }) => void) => {
@@ -94,7 +98,7 @@ describe('PresenceService', () => {
     store.settle.mockResolvedValue(true);
 
     await service.disconnected(socket('s1'));
-    await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS - 1);
+    await vi.advanceTimersByTimeAsync(SETTLE_AFTER_MS - 1);
     expect(store.settle).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
@@ -110,7 +114,7 @@ describe('PresenceService', () => {
     store.release.mockResolvedValue(Date.now() + PRESENCE_OFFLINE_GRACE_MS);
 
     await service.disconnected(socket('s1'));
-    await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS);
+    await vi.advanceTimersByTimeAsync(SETTLE_AFTER_MS);
 
     expect(store.settle).toHaveBeenCalledOnce();
     expect(publishToUsers).not.toHaveBeenCalled();
@@ -130,7 +134,7 @@ describe('PresenceService', () => {
     await service.disconnected(socket('s1'));
     await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS / 2);
     await service.disconnected(socket('s2'));
-    await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS);
+    await vi.advanceTimersByTimeAsync(SETTLE_AFTER_MS);
 
     expect(store.settle).toHaveBeenCalledOnce();
   });
@@ -174,6 +178,38 @@ describe('PresenceService', () => {
       userId: ADA,
       status: 'offline',
     });
+  });
+
+  it('reads the index again while batches come back full', async () => {
+    const { service, store } = setup();
+    const full = Array.from(
+      { length: PRESENCE_SWEEP_BATCH },
+      (_, index) => `user-${String(index)}`,
+    );
+    store.due.mockResolvedValueOnce(full).mockResolvedValueOnce([ADA]);
+    store.sweep.mockResolvedValue(true);
+
+    await expect(service.sweep()).resolves.toBe(PRESENCE_SWEEP_BATCH + 1);
+
+    expect(store.due).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops reading when a full batch takes nobody offline, and after the round limit', async () => {
+    const { service, store } = setup();
+    const full = Array.from(
+      { length: PRESENCE_SWEEP_BATCH },
+      (_, index) => `user-${String(index)}`,
+    );
+    store.due.mockResolvedValue(full);
+    store.sweep.mockResolvedValue(false);
+
+    await service.sweep();
+    expect(store.due).toHaveBeenCalledOnce();
+
+    store.due.mockClear();
+    store.sweep.mockResolvedValue(true);
+    await service.sweep();
+    expect(store.due).toHaveBeenCalledTimes(PRESENCE_SWEEP_MAX_ROUNDS);
   });
 
   it('runs one sweep at a time on a replica', async () => {
