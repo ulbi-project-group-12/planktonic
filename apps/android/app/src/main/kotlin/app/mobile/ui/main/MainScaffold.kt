@@ -18,6 +18,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,9 +32,10 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.rememberNavBackStack
 import app.mobile.R
 import app.mobile.ui.chats.ChannelListKey
-import app.mobile.ui.chats.ChannelRow
 import app.mobile.ui.chats.ChatsListDetail
+import app.mobile.ui.chats.ChatsUi
 import app.mobile.ui.chats.closeChannel
+import app.mobile.ui.chats.openChannel
 
 /** The four top-level destinations (UL-536). */
 enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
@@ -51,17 +53,29 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
  * The selected tab and the chats back stack are saved state, so they survive rotation, folding and
  * resizing. The chats back stack lives here rather than inside the chats tab so that it also survives
  * switching tabs.
+ *
+ * [onNewMessage] starts a conversation (UL-516); once it exists, [openedChannel] names it and the
+ * shell opens it, then calls [onOpenedHandled].
  */
 @Composable
 fun MainScaffold(
-    channels: List<ChannelRow>,
+    chats: ChatsUi,
     profile: @Composable () -> Unit,
     adaptiveInfo: WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
     initialDestination: Destination = Destination.CHATS,
     workspaceSwitcher: (@Composable () -> Unit)? = null,
+    onNewMessage: () -> Unit = {},
+    openedChannel: String? = null,
+    onOpenedHandled: () -> Unit = {},
 ) {
     var destination by rememberSaveable { mutableStateOf(initialDestination) }
     val chatsBackStack = rememberNavBackStack(ChannelListKey)
+    LaunchedEffect(openedChannel) {
+        val id = openedChannel ?: return@LaunchedEffect
+        destination = Destination.CHATS
+        chatsBackStack.openChannel(id)
+        onOpenedHandled()
+    }
     val suiteType: NavigationSuiteType = NavigationSuiteScaffoldDefaults.navigationSuiteType(adaptiveInfo)
     NavigationSuiteScaffold(
         navigationItems = {
@@ -79,10 +93,10 @@ fun MainScaffold(
         primaryActionContent = {
             ExtendedFloatingActionButton(
                 onClick = {
-                    // The composer for a new conversation arrives with UL-516/UL-517; until then the
-                    // action opens the conversation list it will start from.
+                    // The list behind the people picker, so the new conversation opens from it.
                     destination = Destination.CHATS
                     chatsBackStack.closeChannel()
+                    onNewMessage()
                 },
                 icon = { Icon(painterResource(R.drawable.ic_new_message), contentDescription = null) },
                 text = { Text(stringResource(R.string.new_message)) },
@@ -91,9 +105,9 @@ fun MainScaffold(
     ) {
         when (destination) {
             Destination.CHATS -> if (workspaceSwitcher != null) {
-                ChatsListDetail(chatsBackStack, channels, adaptiveInfo, title = workspaceSwitcher)
+                ChatsListDetail(chatsBackStack, chats, adaptiveInfo, title = workspaceSwitcher)
             } else {
-                ChatsListDetail(chatsBackStack, channels, adaptiveInfo)
+                ChatsListDetail(chatsBackStack, chats, adaptiveInfo)
             }
             Destination.TASKS -> ComingSoon(Destination.TASKS)
             Destination.SEARCH -> ComingSoon(Destination.SEARCH)

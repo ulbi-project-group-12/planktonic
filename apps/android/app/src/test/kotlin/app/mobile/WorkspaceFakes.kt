@@ -60,6 +60,8 @@ class FakeWorkspaceApi : WorkspaceApi {
         WorkspaceGetBySlug200Response(false, UUID.randomUUID(), slug, WorkspaceGetBySlug200Response.Role.MEMBER, slug)
     }
     var create: (WorkspaceCreateRequest) -> WorkspaceList200ResponseInner = { workspace(it.slug, it.name) }
+    var projects: (String) -> List<ProjectList200ResponseInner> = { emptyList() }
+    var members: (String) -> List<WorkspaceListMembers200ResponseInner> = { emptyList() }
 
     override suspend fun workspaceList() = list()
 
@@ -75,7 +77,7 @@ class FakeWorkspaceApi : WorkspaceApi {
 
     override suspend fun projectGetByKey(slug: String, key: String): ProjectGetByKey200Response = unused()
 
-    override suspend fun projectList(slug: String): List<ProjectList200ResponseInner> = unused()
+    override suspend fun projectList(slug: String): List<ProjectList200ResponseInner> = projects(slug)
 
     override suspend fun projectUpdate(slug: String, key: String, projectUpdateRequest: ProjectUpdateRequest): ProjectList200ResponseInner =
         unused()
@@ -86,7 +88,7 @@ class FakeWorkspaceApi : WorkspaceApi {
         inviteCreateRequest: InviteCreateRequest,
     ): WorkspaceListMembers200ResponseInner = unused()
 
-    override suspend fun workspaceListMembers(slug: String): List<WorkspaceListMembers200ResponseInner> = unused()
+    override suspend fun workspaceListMembers(slug: String): List<WorkspaceListMembers200ResponseInner> = members(slug)
 
     override suspend fun workspaceRemoveMember(slug: String, userId: UUID): Unit = unused()
 }
@@ -110,4 +112,4 @@ class FakeInviteApi : InviteApi {
     override suspend fun inviteRevoke(inviteId: UUID): Unit = unused()
 }
 
-private fun unused(): Nothing = throw UnsupportedOperationException("not used by the app yet")
+internal fun unused(): Nothing = throw UnsupportedOperationException("not used by the app yet")

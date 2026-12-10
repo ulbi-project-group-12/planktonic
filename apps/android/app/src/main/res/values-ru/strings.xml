@@ -72,6 +72,13 @@
     <string name="chats_select">Выберите разговор</string>
     <string name="chats_not_found">Разговор не найден</string>
     <string name="chats_feed_placeholder">Сообщения появятся в следующей версии.</string>
+    <string name="chats_section_direct">Личные сообщения</string>
+    <string name="chats_private">Приватный канал</string>
+    <string name="chats_deactivated">Деактивирован</string>
+    <string name="chats_unread">Непрочитанных: %1$d</string>
+    <string name="chats_sync_failed">Не удалось обновить список. Потяните вниз, чтобы повторить.</string>
+    <string name="new_message_nobody">В этом пространстве пока больше никого нет.</string>
+    <string name="new_message_forbidden">Этому человеку нельзя написать.</string>
     <string name="coming_soon">Этот раздел появится в одной из следующих версий.</string>
     <string name="action_back">Назад</string>
 

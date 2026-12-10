@@ -74,6 +74,13 @@
     <string name="chats_select">Select a conversation</string>
     <string name="chats_not_found">Conversation not found</string>
     <string name="chats_feed_placeholder">Messages arrive with the next version.</string>
+    <string name="chats_section_direct">Direct messages</string>
+    <string name="chats_private">Private channel</string>
+    <string name="chats_deactivated">Deactivated</string>
+    <string name="chats_unread">Unread: %1$d</string>
+    <string name="chats_sync_failed">Could not update the list. Pull down to try again.</string>
+    <string name="new_message_nobody">There is no one else in this workspace yet.</string>
+    <string name="new_message_forbidden">You cannot write to this person.</string>
     <string name="coming_soon">This section arrives in a later version.</string>
     <string name="action_back">Back</string>
 

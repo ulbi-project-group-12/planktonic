@@ -83,6 +83,14 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
   invitation link (`/invite/<token>`, from an App Link once UL-494 lands, or pasted) waits in memory
   through sign-in and is accepted right after; the token is a secret and is never persisted or
   logged.
+- **Channels and direct messages** (UL-516): `chats/ConversationRepository.kt` caches each
+  workspace's conversations in Room — the channels of every project (`GET …/projects`, then
+  `GET …/projects/:key/channels`, archived ones left out), then direct messages and groups — and the
+  chats tab shows them under sticky section headers. The list refreshes when the workspace changes,
+  when the app returns to the foreground and on a pull; realtime events (UL-518) will refresh it
+  too, never polling. "New message" lists the workspace's people and opens the direct message with
+  the one picked (`POST …/direct-messages`). The server has no unread counts yet, so the row's badge
+  stays hidden until it does.
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the

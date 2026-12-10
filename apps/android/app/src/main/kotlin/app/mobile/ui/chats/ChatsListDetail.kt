@@ -1,5 +1,6 @@
 package app.mobile.ui.chats
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -17,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -24,11 +28,15 @@ import androidx.compose.material3.adaptive.WindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -39,10 +47,39 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import app.mobile.R
+import app.mobile.data.local.ConversationKind
 import kotlinx.serialization.Serializable
 
-/** One row of the conversation list. The data arrives with UL-516 (channels and DMs). */
-data class ChannelRow(val id: String, val name: String, val preview: String?)
+/** One row of the conversation list (UL-516). [unread] is null while the server has no counts. */
+data class ChannelRow(
+    val id: String,
+    val name: String,
+    val preview: String? = null,
+    val kind: ConversationKind = ConversationKind.CHANNEL,
+    val isPrivate: Boolean = false,
+    val active: Boolean = true,
+    val unread: Int? = null,
+)
+
+sealed interface SectionTitle {
+    data class Project(val name: String) : SectionTitle
+
+    /** Direct messages and group conversations. */
+    data object Direct : SectionTitle
+}
+
+/** A block of the list under a sticky header: one project's channels, or the direct messages. */
+data class ChannelSection(val key: String, val title: SectionTitle, val rows: List<ChannelRow>)
+
+/** What the chats tab shows and how it asks for fresh data. */
+data class ChatsUi(
+    val sections: List<ChannelSection>,
+    val refreshing: Boolean = false,
+    val syncFailed: Boolean = false,
+    val onRefresh: () -> Unit = {},
+) {
+    val rows: List<ChannelRow> get() = sections.flatMap { it.rows }
+}
 
 /** The chats tab's back stack: the list, and at most one open conversation on top. */
 @Serializable
@@ -72,7 +109,7 @@ fun NavBackStack<NavKey>.closeChannel() {
 @Composable
 fun ChatsListDetail(
     backStack: NavBackStack<NavKey>,
-    channels: List<ChannelRow>,
+    chats: ChatsUi,
     adaptiveInfo: WindowAdaptiveInfo,
     title: @Composable () -> Unit = { Text(stringResource(R.string.nav_chats)) },
 ) {
@@ -87,11 +124,11 @@ fun ChatsListDetail(
         sceneStrategy = strategy,
         entryProvider = entryProvider {
             entry<ChannelListKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoChannelSelected() })) {
-                ChannelListPane(channels, selectedId, onOpen = backStack::openChannel, title = title)
+                ChannelListPane(chats, selectedId, onOpen = backStack::openChannel, title = title)
             }
             entry<ChannelKey>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
                 ChannelPane(
-                    channel = channels.firstOrNull { it.id == key.id },
+                    channel = chats.rows.firstOrNull { it.id == key.id },
                     showBack = !twoPane,
                     onBack = { backStack.removeLastOrNull() },
                 )
@@ -100,10 +137,10 @@ fun ChatsListDetail(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ChannelListPane(
-    channels: List<ChannelRow>,
+    chats: ChatsUi,
     selectedId: String?,
     onOpen: (String) -> Unit,
     title: @Composable () -> Unit = { Text(stringResource(R.string.nav_chats)) },
@@ -111,26 +148,88 @@ fun ChannelListPane(
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         // The title slot holds the workspace switcher (UL-515).
         TopAppBar(title = title)
-        if (channels.isEmpty()) {
-            Message(stringResource(R.string.chats_empty))
-            return@Column
-        }
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(channels, key = { it.id }) { channel ->
-                val selected = channel.id == selectedId
-                ListItem(
-                    headlineContent = { Text(channel.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = channel.preview?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-                    colors = if (selected) {
-                        ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                    } else {
-                        ListItemDefaults.colors()
-                    },
-                    modifier = Modifier.semantics { this.selected = selected }.clickable { onOpen(channel.id) },
-                )
-                HorizontalDivider()
+        PullToRefreshBox(isRefreshing = chats.refreshing, onRefresh = chats.onRefresh, modifier = Modifier.fillMaxSize()) {
+            // Always a list, even when empty, so that a pull works on every state.
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (chats.syncFailed) {
+                    item(key = "sync-failed") {
+                        Text(
+                            stringResource(R.string.chats_sync_failed),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                if (chats.sections.isEmpty()) {
+                    item(key = "empty") {
+                        Box(Modifier.fillParentMaxSize()) {
+                            if (!chats.refreshing) Message(stringResource(R.string.chats_empty))
+                        }
+                    }
+                }
+                chats.sections.forEach { section ->
+                    stickyHeader(key = "header:${section.key}") { SectionHeader(section.title) }
+                    items(section.rows, key = { "${section.key}:${it.id}" }) { channel ->
+                        ChannelListItem(channel, selected = channel.id == selectedId, onOpen = onOpen)
+                        HorizontalDivider()
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: SectionTitle) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            when (title) {
+                is SectionTitle.Project -> title.name
+                SectionTitle.Direct -> stringResource(R.string.chats_section_direct)
+            },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+        )
+    }
+}
+
+@Composable
+private fun ChannelListItem(channel: ChannelRow, selected: Boolean, onOpen: (String) -> Unit) {
+    val unread = channel.unread?.takeIf { it > 0 }
+    val unreadLabel = unread?.let { stringResource(R.string.chats_unread, it) }
+    val supporting = if (channel.active) channel.preview else stringResource(R.string.chats_deactivated)
+    ListItem(
+        headlineContent = { Text(channel.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = supporting?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        leadingContent = { ChannelIcon(channel) },
+        trailingContent = unread?.let { count ->
+            {
+                Badge(Modifier.clearAndSetSemantics { contentDescription = unreadLabel.orEmpty() }) {
+                    Text(if (count > 99) "99+" else count.toString())
+                }
+            }
+        },
+        colors = if (selected) {
+            ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        } else {
+            ListItemDefaults.colors()
+        },
+        modifier = Modifier.semantics { this.selected = selected }.clickable { onOpen(channel.id) },
+    )
+}
+
+@Composable
+private fun ChannelIcon(channel: ChannelRow) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    when {
+        channel.kind == ConversationKind.DIRECT -> Icon(painterResource(R.drawable.ic_nav_profile), contentDescription = null, tint = tint)
+        channel.kind == ConversationKind.GROUP -> Icon(painterResource(R.drawable.ic_group), contentDescription = null, tint = tint)
+        channel.isPrivate -> Icon(painterResource(R.drawable.ic_lock), contentDescription = stringResource(R.string.chats_private), tint = tint)
+        else -> Text("#", style = MaterialTheme.typography.titleMedium, color = tint, modifier = Modifier.width(24.dp), textAlign = TextAlign.Center)
     }
 }
 
