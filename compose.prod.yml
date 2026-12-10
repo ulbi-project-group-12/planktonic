@@ -147,7 +147,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp
-    environment:
+    # Shared with the worker, which validates the same schema (one env, two entry points).
+    environment: &api-environment
       DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB}
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
       API_BEHIND_TRAEFIK: 'true'
@@ -248,16 +249,54 @@ services:
       - data
     restart: 'no'
 
-  # Phase 7: the worker is the api image with the worker entry point (BullMQ processors). It has
-  # no Traefik labels and no published port: it talks to Postgres, Redis and S3 on `data` and
-  # reaches the outside (Telegram, LLM) through `edge`.
-  # worker:
-  #   <<: *defaults
-  #   image: ${IMAGE_PREFIX:-app}-api:${APP_VERSION:-local}
-  #   command: ['node', 'dist/worker.js']
-  #   environment: # same DATABASE_URL and REDIS_URL as the api
-  #   depends_on: # postgres, redis (healthy) and migrate (completed), as the api
-  #   networks: [edge, data]
+  # The BullMQ worker (UL-254, UL-257): the api image with the worker entry point. No Traefik
+  # labels and no published port: it talks to Postgres, Redis and S3 on `data` and reaches the
+  # outside (Telegram, LLM, GitHub) through `edge`. scripts/deploy.sh replaces it after the api
+  # replicas, new before old, so two workers overlap for a moment: BullMQ and the outbox relay
+  # (FOR UPDATE SKIP LOCKED, UL-256) are made for that.
+  worker:
+    <<: *defaults
+    image: ${IMAGE_PREFIX:-app}-api:${APP_VERSION:-local}
+    command: ['node', 'dist/worker.js']
+    init: true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      <<: *api-environment
+      # Liveness without an HTTP port: the worker rewrites this file every 10 s once its
+      # processors run (apps/api/src/core/queue/worker-heartbeat.ts).
+      WORKER_HEARTBEAT_FILE: /tmp/worker-heartbeat
+      # After SIGTERM the worker waits this long for its active jobs, then exits (UL-255);
+      # below stop_grace_period, so it never ends in SIGKILL.
+      WORKER_SHUTDOWN_TIMEOUT_MS: ${WORKER_SHUTDOWN_TIMEOUT_MS:-25000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # As the api: on a first `up`, the schema is migrated before any job runs.
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - edge
+      - data
+    healthcheck:
+      <<: *node-healthcheck
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('node:fs').stat('/tmp/worker-heartbeat', (e, s) => { process.exitCode = !e && Date.now() - s.mtimeMs < 30000 ? 0 : 1 })"
+    stop_grace_period: 30s
+    deploy:
+      # One worker: two would only add throughput, which nothing needs yet.
+      replicas: 1
+      resources:
+        limits:
+          memory: 512M
 
   postgres:
     <<: *defaults

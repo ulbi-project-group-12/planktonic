@@ -190,6 +190,9 @@ export const envSchema = z.object({
     emptyAsUnset,
     z.coerce.number().int().min(1000).max(600_000).default(25_000),
   ),
+  // Worker only (UL-257): a file the worker rewrites every 10 s once it has started, for the
+  // container healthcheck (it has no HTTP port). Unset: no heartbeat (host development).
+  WORKER_HEARTBEAT_FILE: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
 });
 
 export type Env = z.output<typeof envSchema>;
