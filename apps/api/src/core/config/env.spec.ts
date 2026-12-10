@@ -32,6 +32,7 @@ describe('validateEnv', () => {
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
+      ADMIN_MODE_TTL_MINUTES: 60,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
     });
@@ -60,6 +61,7 @@ describe('validateEnv', () => {
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
+      ADMIN_MODE_TTL_MINUTES: 60,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
     });

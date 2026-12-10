@@ -82,6 +82,8 @@ export const ErrorCode = {
   usertime_zone_invalid: 'user.time_zone_invalid',
   platformtwo_factor_required: 'platform.two_factor_required',
   platformadmin_has_no_workspace_roles: 'platform.admin_has_no_workspace_roles',
+  platformadmin_mode_required: 'platform.admin_mode_required',
+  platformtwo_factor_locked: 'platform.two_factor_locked',
   workspacenot_found: 'workspace.not_found',
   workspaceslug_invalid: 'workspace.slug_invalid',
   workspaceslug_reserved: 'workspace.slug_reserved',

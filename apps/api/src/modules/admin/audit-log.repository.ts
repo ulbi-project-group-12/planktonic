@@ -3,6 +3,11 @@ import type { AuditLogQuery } from '@app/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 
+/** A LIKE pattern that matches `value` literally (Postgres' default escape character is `\`). */
+function likeLiteral(value: string): string {
+  return value.replace(/[\\%_]/g, (character) => `\\${character}`);
+}
+
 /**
  * Reads audit_log for the admin journal (UL-542, ADR-0007 §6). Read only: the journal is written
  * by AuditService.record alone and has no update or delete anywhere.
@@ -22,8 +27,10 @@ export class AuditLogRepository {
     if (query.actorKind !== undefined) where.actorKind = query.actorKind;
     if (query.action !== undefined) {
       where.action = query.action.endsWith('.*')
-        ? // `admin_mode.*`: every action under `admin_mode.`, never `admin_modes.x`.
-          { startsWith: query.action.slice(0, -1) }
+        ? // `admin_mode.*`: every action under `admin_mode.`. Prisma passes `startsWith` into LIKE
+          // unescaped, so `_` would match any character (`adminxmode.enter`): escape it, and `%`
+          // and the escape character itself, for Postgres' default LIKE escape `\`.
+          { startsWith: likeLiteral(query.action.slice(0, -1)) }
         : query.action;
     }
     if (query.from !== undefined || query.to !== undefined) {

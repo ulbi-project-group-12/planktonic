@@ -39,6 +39,7 @@ describe('pnpm openapi:export', () => {
       ),
     );
     expect(operations.sort()).toEqual([
+      'delete /api/admin/mode Admin_exitMode',
       'delete /api/auth/linked-accounts/github Auth_unlinkGithub',
       'delete /api/auth/sessions Auth_revokeOtherSessions',
       'delete /api/auth/sessions/{sessionId} Auth_revokeSession',
@@ -46,6 +47,8 @@ describe('pnpm openapi:export', () => {
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
+      'get /api/admin/audit Admin_audit',
+      'get /api/admin/mode Admin_mode',
       'get /api/auth/github Auth_startGithub',
       'get /api/auth/github/callback Auth_githubCallback',
       'get /api/auth/linked-accounts Auth_listLinkedAccounts',
@@ -78,6 +81,7 @@ describe('pnpm openapi:export', () => {
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',
       'patch /api/workspaces/{slug}/projects/{key} Project_update',
       'patch /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_update',
+      'post /api/admin/mode Admin_enterMode',
       'post /api/auth/email-link Auth_requestEmailLink',
       'post /api/auth/email-link/verify Auth_verifyEmailLink',
       'post /api/auth/github/complete Auth_githubComplete',

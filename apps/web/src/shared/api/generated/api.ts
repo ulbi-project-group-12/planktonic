@@ -21,6 +21,23 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AdminAudit200,
+  AdminAudit400,
+  AdminAudit401,
+  AdminAudit403,
+  AdminAuditParams,
+  AdminEnterMode200,
+  AdminEnterMode400,
+  AdminEnterMode401,
+  AdminEnterMode403,
+  AdminEnterMode429,
+  AdminEnterModeBody,
+  AdminExitMode200,
+  AdminExitMode401,
+  AdminExitMode403,
+  AdminMode200,
+  AdminMode401,
+  AdminMode403,
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
   AuthCompleteGithubLink409,
@@ -3197,6 +3214,421 @@ export const useAuthUnlinkGithub = <
 ): UseMutationResult<Awaited<ReturnType<typeof authUnlinkGithub>>, TError, void, TContext> => {
   return useMutation(getAuthUnlinkGithubMutationOptions(options), queryClient);
 };
+
+export const getAdminModeUrl = () => {
+  return `/api/admin/mode`;
+};
+
+/**
+ * @summary Get Admin Mode of the current session
+ */
+export const adminMode = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminMode200> => {
+  return apiFetch<AdminMode200>(getAdminModeUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminModeQueryKey = () => {
+  return [`/api/admin/mode`] as const;
+};
+
+export const getAdminModeQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminMode>>,
+  TError = ErrorType<AdminMode401 | AdminMode403>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminMode>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminModeQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminMode>>> = ({ signal }) =>
+    adminMode({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminMode>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminModeQueryResult = NonNullable<Awaited<ReturnType<typeof adminMode>>>;
+export type AdminModeQueryError = ErrorType<AdminMode401 | AdminMode403>;
+
+/** @summary Get Admin Mode of the current session */
+export function useAdminMode<
+  TData = Awaited<ReturnType<typeof adminMode>>,
+  TError = ErrorType<AdminMode401 | AdminMode403>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminMode>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminMode>>,
+          TError,
+          Awaited<ReturnType<typeof adminMode>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get Admin Mode of the current session */
+export function useAdminMode<
+  TData = Awaited<ReturnType<typeof adminMode>>,
+  TError = ErrorType<AdminMode401 | AdminMode403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminMode>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminMode>>,
+          TError,
+          Awaited<ReturnType<typeof adminMode>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get Admin Mode of the current session */
+export function useAdminMode<
+  TData = Awaited<ReturnType<typeof adminMode>>,
+  TError = ErrorType<AdminMode401 | AdminMode403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminMode>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get Admin Mode of the current session */
+export function useAdminMode<
+  TData = Awaited<ReturnType<typeof adminMode>>,
+  TError = ErrorType<AdminMode401 | AdminMode403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminMode>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminModeQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminEnterModeUrl = () => {
+  return `/api/admin/mode`;
+};
+
+/**
+ * @summary Enter Admin Mode with an authentication or recovery code
+ */
+export const adminEnterMode = async (
+  adminEnterModeBody: AdminEnterModeBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminEnterMode200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminEnterMode200>(getAdminEnterModeUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminEnterModeBody),
+  });
+};
+
+export const getAdminEnterModeMutationKey = () => ['adminEnterMode'] as const;
+
+export const getAdminEnterModeMutationOptions = <
+  TError = ErrorType<AdminEnterMode400 | AdminEnterMode401 | AdminEnterMode403 | AdminEnterMode429>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminEnterMode>>,
+    TError,
+    AdminEnterModeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminEnterMode>>,
+  TError,
+  AdminEnterModeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminEnterModeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminEnterMode>>,
+    AdminEnterModeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminEnterMode(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminEnterModeMutationResult = NonNullable<Awaited<ReturnType<typeof adminEnterMode>>>;
+export type AdminEnterModeMutationBody = AdminEnterModeBody;
+export type AdminEnterModeMutationError = ErrorType<
+  AdminEnterMode400 | AdminEnterMode401 | AdminEnterMode403 | AdminEnterMode429
+>;
+export type AdminEnterModeMutationVariables = { data: AdminEnterModeBody };
+
+/** @summary Enter Admin Mode with an authentication or recovery code */
+export const useAdminEnterMode = <
+  TError = ErrorType<AdminEnterMode400 | AdminEnterMode401 | AdminEnterMode403 | AdminEnterMode429>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminEnterMode>>,
+      TError,
+      AdminEnterModeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminEnterMode>>,
+  TError,
+  AdminEnterModeMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminEnterModeMutationOptions(options), queryClient);
+};
+
+export const getAdminExitModeUrl = () => {
+  return `/api/admin/mode`;
+};
+
+/**
+ * @summary Leave Admin Mode
+ */
+export const adminExitMode = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminExitMode200> => {
+  return apiFetch<AdminExitMode200>(getAdminExitModeUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getAdminExitModeMutationKey = () => ['adminExitMode'] as const;
+
+export const getAdminExitModeMutationOptions = <
+  TError = ErrorType<AdminExitMode401 | AdminExitMode403>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof adminExitMode>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof adminExitMode>>, TError, void, TContext> => {
+  const mutationKey = getAdminExitModeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminExitMode>>, void> = () => {
+    return adminExitMode(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminExitModeMutationResult = NonNullable<Awaited<ReturnType<typeof adminExitMode>>>;
+
+export type AdminExitModeMutationError = ErrorType<AdminExitMode401 | AdminExitMode403>;
+
+/** @summary Leave Admin Mode */
+export const useAdminExitMode = <
+  TError = ErrorType<AdminExitMode401 | AdminExitMode403>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminExitMode>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof adminExitMode>>, TError, void, TContext> => {
+  return useMutation(getAdminExitModeMutationOptions(options), queryClient);
+};
+
+export const getAdminAuditUrl = (params?: AdminAuditParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/audit?${stringifiedParams}`
+    : `/api/admin/audit`;
+};
+
+/**
+ * @summary List the audit journal, newest first
+ */
+export const adminAudit = async (
+  params?: AdminAuditParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminAudit200> => {
+  return apiFetch<AdminAudit200>(getAdminAuditUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminAuditQueryKey = (params?: AdminAuditParams) => {
+  return [`/api/admin/audit`, ...(params ? [params] : [])] as const;
+};
+
+export const getAdminAuditQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminAudit>>,
+  TError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>,
+>(
+  params?: AdminAuditParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAudit>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminAuditQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminAudit>>> = ({ signal }) =>
+    adminAudit(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminAudit>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminAuditQueryResult = NonNullable<Awaited<ReturnType<typeof adminAudit>>>;
+export type AdminAuditQueryError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>;
+
+/** @summary List the audit journal, newest first */
+export function useAdminAudit<
+  TData = Awaited<ReturnType<typeof adminAudit>>,
+  TError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>,
+>(
+  params: undefined | AdminAuditParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAudit>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminAudit>>,
+          TError,
+          Awaited<ReturnType<typeof adminAudit>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the audit journal, newest first */
+export function useAdminAudit<
+  TData = Awaited<ReturnType<typeof adminAudit>>,
+  TError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>,
+>(
+  params?: AdminAuditParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAudit>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminAudit>>,
+          TError,
+          Awaited<ReturnType<typeof adminAudit>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the audit journal, newest first */
+export function useAdminAudit<
+  TData = Awaited<ReturnType<typeof adminAudit>>,
+  TError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>,
+>(
+  params?: AdminAuditParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAudit>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the audit journal, newest first */
+export function useAdminAudit<
+  TData = Awaited<ReturnType<typeof adminAudit>>,
+  TError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>,
+>(
+  params?: AdminAuditParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAudit>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminAuditQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getChannelListDirectMessagesUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/direct-messages`;
