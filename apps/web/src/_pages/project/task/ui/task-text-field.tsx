@@ -47,7 +47,7 @@ interface Draft {
 /**
  * Inline edit of the task title or description (UL-277). The view shows the cached task — the
  * optimistic value while saving, the server state after a failure — and the save status under it
- * keeps the user's text with "Retry". "Edit" opens the editor on the current value, or on
+ * keeps the user's text with Retry. Edit opens the editor on the current value, or on
  * the kept text after a failure, and the base for the optimistic version is taken at that moment.
  */
 export function TaskTextField({
@@ -75,8 +75,9 @@ export function TaskTextField({
   const label = t(field === 'title' ? 'edit.titleLabel' : 'edit.descriptionLabel');
 
   const open = () => {
+    // The failure stays until the user submits: cancelling the editor brings the banner and the
+    // kept text back instead of losing them.
     const kept = state.status === 'conflict' || state.status === 'error' ? state.value : undefined;
-    mutation.dismiss();
     setTouched(false);
     setDraft({ text: kept ?? current, base: { version: task.version, value: current } });
   };
@@ -130,12 +131,20 @@ export function TaskTextField({
     setTouched(true);
     if (validation !== undefined) return;
     setDraft(null);
-    // The user kept the value they started from: no request, no event.
-    if (value === draft.base.value) return;
+    // The user kept the value they started from: no request, no event, and the failure the edit
+    // answered is settled.
+    if (value === draft.base.value) {
+      mutation.dismiss();
+      return;
+    }
     mutation.save(value, draft.base);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
+    // Keys that confirm or cancel an IME composition are not ours. Safari ends the composition
+    // before the Enter keydown, so only keyCode 229 tells that Enter apart there.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- the only signal Safari gives here
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       close();
@@ -144,7 +153,7 @@ export function TaskTextField({
     const submitKey = multiline
       ? event.key === 'Enter' && (event.ctrlKey || event.metaKey)
       : event.key === 'Enter';
-    if (submitKey && !event.nativeEvent.isComposing) {
+    if (submitKey) {
       event.preventDefault();
       submit();
     }
