@@ -38,8 +38,8 @@ function updateEntries(
 /**
  * The channel was read up to `lastReadSeq`: a mark's reply, or `read:updated` from another tab
  * (UL-230). Only forward: an older pointer — a reply that lost a race, an event that arrived after
- * a fresher list load — changes nothing. Without the server's count (the event has none), the
- * count drops by how far the pointer moved: `unread = lastSeq − lastReadSeq`, seqs are gapless.
+ * a fresher list load — changes nothing. The count drops by how far the pointer moved
+ * (`unread = lastSeq − lastReadSeq`, seqs are gapless), never below the server's count if any.
  */
 export function applyChannelRead(
   queryClient: QueryClient,
@@ -49,8 +49,10 @@ export function applyChannelRead(
   updateEntries(queryClient, state.channelId, (entry) => {
     const previous = BigInt(entry.lastReadSeq);
     if (next <= previous) return entry;
-    const unreadCount =
-      state.unreadCount ?? Math.max(0, entry.unreadCount - Number(next - previous));
+    // The count drops by how far the pointer moved. A server count is a floor, not the answer:
+    // a message that arrived after the server computed it (a late mark reply) still counts.
+    const moved = Math.max(0, entry.unreadCount - Number(next - previous));
+    const unreadCount = Math.max(state.unreadCount ?? 0, moved);
     return { ...entry, lastReadSeq: state.lastReadSeq, unreadCount };
   });
 }
@@ -81,13 +83,20 @@ export function findChannelUnread(
 ): ChannelUnread | undefined {
   const id = channelId.toLowerCase();
   for (const [, data] of queryClient.getQueriesData<ListEntry[]>({
-    predicate: (query) => {
-      const [first] = query.queryKey;
-      return typeof first === 'string' && UNREAD_LIST_KEY.test(first);
-    },
+    predicate: (query) => isUnreadListKey(query.queryKey),
   })) {
     const entry = data?.find((item) => (item.id ?? item.channelId)?.toLowerCase() === id);
     if (entry) return { lastReadSeq: entry.lastReadSeq, unreadCount: entry.unreadCount };
   }
   return undefined;
+}
+
+/**
+ * A list request still in flight read the database before the change just written into the cache
+ * and would undo it when it lands: drop that answer and load the list again.
+ */
+export function refetchLoadingUnreadLists(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({
+    predicate: (query) => isUnreadListKey(query.queryKey) && query.state.fetchStatus === 'fetching',
+  });
 }
