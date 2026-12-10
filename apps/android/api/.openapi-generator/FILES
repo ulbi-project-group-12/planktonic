@@ -10,6 +10,7 @@ src/main/kotlin/app/mobile/api/apis/LogoutApi.kt
 src/main/kotlin/app/mobile/api/apis/MeApi.kt
 src/main/kotlin/app/mobile/api/apis/MessagesApi.kt
 src/main/kotlin/app/mobile/api/apis/MobileConfigApi.kt
+src/main/kotlin/app/mobile/api/apis/PushDevicesApi.kt
 src/main/kotlin/app/mobile/api/apis/RefreshApi.kt
 src/main/kotlin/app/mobile/api/apis/RegisterApi.kt
 src/main/kotlin/app/mobile/api/apis/SessionsApi.kt
@@ -137,6 +138,9 @@ src/main/kotlin/app/mobile/api/models/ProjectCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/ProjectGetByKey200Response.kt
 src/main/kotlin/app/mobile/api/models/ProjectList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ProjectUpdateRequest.kt
+src/main/kotlin/app/mobile/api/models/PushDevice.kt
+src/main/kotlin/app/mobile/api/models/PushDevicesRemove404Response.kt
+src/main/kotlin/app/mobile/api/models/RegisterPushDeviceRequest.kt
 src/main/kotlin/app/mobile/api/models/TaskCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerSourceMessage.kt

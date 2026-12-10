@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 
 import app.mobile.api.models.AuthListSessions401Response
 import app.mobile.api.models.AuthRequestEmailLink400Response
+import app.mobile.api.models.AuthRequestEmailLink503Response
 import app.mobile.api.models.PushDevice
 import app.mobile.api.models.PushDevicesRemove404Response
 import app.mobile.api.models.RegisterPushDeviceRequest
