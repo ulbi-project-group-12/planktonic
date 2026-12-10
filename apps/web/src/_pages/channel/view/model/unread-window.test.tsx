@@ -259,14 +259,75 @@ describe('patchUnreadWindows', () => {
 describe('useUnreadWindowTarget', () => {
   function TargetProbe({
     channelId,
+    projectKey = null,
     observe,
   }: {
     channelId: string;
+    projectKey?: string | null;
     observe: (target: ReturnType<typeof useUnreadWindowTarget>) => void;
   }) {
-    observe(useUnreadWindowTarget(SLUG, channelId, 50));
+    observe(
+      useUnreadWindowTarget(
+        SLUG,
+        channelId,
+        { projectKey, isConversation: projectKey === null },
+        50,
+      ),
+    );
     return null;
   }
+
+  it('waits for the channel list before deciding, so a reload still opens on the unread', async () => {
+    let answer: (() => void) | undefined;
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/projects/WEB/channels`, async () => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        return HttpResponse.json([
+          {
+            id: CHANNEL,
+            name: 'general',
+            description: '',
+            type: 'PUBLIC',
+            archivedAt: null,
+            lastReadSeq: '100',
+            unreadCount: 120,
+          },
+        ]);
+      }),
+    );
+    let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+    renderWithApi(
+      <TargetProbe channelId={CHANNEL} projectKey="WEB" observe={(next) => (target = next)} />,
+    );
+    expect(target).toMatchObject({ pending: true, aroundSeq: null });
+
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+    act(() => {
+      answer?.();
+    });
+    await waitFor(() => {
+      expect(target).toMatchObject({ pending: false, aroundSeq: '101' });
+    });
+  });
+
+  it('decides "no window" when the list fails', async () => {
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/projects/WEB/channels`, () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+    renderWithApi(
+      <TargetProbe channelId={CHANNEL} projectKey="WEB" observe={(next) => (target = next)} />,
+    );
+    await waitFor(() => {
+      expect(target).toMatchObject({ pending: false, aroundSeq: null });
+    });
+  });
 
   it('decides once when the channel opens, and leave returns to the live feed', () => {
     const queryClient = createQueryClient({ retry: false });

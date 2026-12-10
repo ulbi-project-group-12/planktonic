@@ -7,8 +7,13 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type { ChannelUnread, MessageResponse } from '@app/contracts';
-import { findChannelUnread } from '@/entities/channel';
-import { messagesList, type MessagesList200 } from '@/shared/api';
+import { findChannelUnread, useGroupConversations } from '@/entities/channel';
+import {
+  messagesList,
+  type MessagesList200,
+  useChannelList,
+  useChannelListDirectMessages,
+} from '@/shared/api';
 
 /**
  * A window of the channel's history around its first unread message (UL-233), apart from the live
@@ -121,29 +126,56 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
 }
 
 /**
- * Which window the open channel shows. Decided once per channel, when it opens, from the unread
- * state the sidebar lists hold at that moment: opening the channel marks it read right away
- * (UL-229), so a later look would always find nothing unread. `leave` returns to the live feed for
- * the rest of the visit.
+ * Which window the open channel shows. Decided once per channel, from the unread state of the
+ * sidebar list that carries the channel: its project's channel list, or the DM and group lists for
+ * a conversation. Until that list has answered (a reload, a new tab or a direct link open the
+ * channel before the sidebar has loaded), the decision is `pending`, and the feed must not mark the
+ * channel read meanwhile: opening it marks it read right away (UL-229), and the unread position
+ * would be gone before it was known. A list that failed decides "no window". `leave` returns to
+ * the live feed for the rest of the visit.
  */
 export function useUnreadWindowTarget(
   workspaceSlug: string,
   channelId: string,
+  scope: { projectKey: string | null; isConversation: boolean },
   livePageSize: number,
-): { aroundSeq: string | null; leave: () => void } {
+): { aroundSeq: string | null; pending: boolean; leave: () => void } {
   const queryClient = useQueryClient();
-  const decide = () =>
-    firstUnreadTarget(findChannelUnread(queryClient, workspaceSlug, channelId), livePageSize);
-  const [target, setTarget] = useState(() => ({ channelId, aroundSeq: decide() }));
+  // The same queries the sidebar runs: shared from the cache, and their answers re-render this.
+  const channels = useChannelList(workspaceSlug, scope.projectKey ?? '', {
+    query: { enabled: scope.projectKey !== null },
+  });
+  const directMessages = useChannelListDirectMessages(workspaceSlug, {
+    query: { enabled: scope.isConversation },
+  });
+  const groups = useGroupConversations(workspaceSlug, scope.isConversation);
+  const settled = (query: { isSuccess: boolean; isError: boolean }) =>
+    query.isSuccess || query.isError;
+  const listsSettled = scope.isConversation
+    ? settled(directMessages) && settled(groups)
+    : scope.projectKey === null || settled(channels);
+
+  const [target, setTarget] = useState<{
+    channelId: string;
+    aroundSeq: string | null;
+    pending: boolean;
+  }>({ channelId, aroundSeq: null, pending: true });
   let current = target;
-  if (target.channelId !== channelId) {
-    current = { channelId, aroundSeq: decide() };
-    setTarget(current);
+  if (current.channelId !== channelId) {
+    current = { channelId, aroundSeq: null, pending: true };
   }
+  if (current.pending) {
+    const unread = findChannelUnread(queryClient, workspaceSlug, channelId);
+    if (unread !== undefined || listsSettled) {
+      current = { channelId, aroundSeq: firstUnreadTarget(unread, livePageSize), pending: false };
+    }
+  }
+  if (current !== target) setTarget(current);
   return {
     aroundSeq: current.aroundSeq,
+    pending: current.pending,
     leave: () => {
-      setTarget({ channelId, aroundSeq: null });
+      setTarget({ channelId, aroundSeq: null, pending: false });
     },
   };
 }

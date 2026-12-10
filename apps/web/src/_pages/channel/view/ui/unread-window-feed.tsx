@@ -38,8 +38,13 @@ interface UnreadWindowFeedProps {
   feed: UnreadWindowQuery;
   currentUserId: string | undefined;
   renderRow: (row: FeedRow) => ReactNode;
-  /** Back to the live feed at the newest messages (the button, or the feed reached them). */
-  onLeave: () => void;
+  /** The newest message on screen so far: the read mark follows it. */
+  onSeen: (seq: string) => void;
+  /**
+   * Back to the live feed: at the newest messages (the button), or at `newestSeq` when the window
+   * reached its end (newer messages that arrived meanwhile then wait below it).
+   */
+  onLeave: (newestSeq?: string) => void;
 }
 
 /**
@@ -53,6 +58,7 @@ export function UnreadWindowFeed({
   feed,
   currentUserId,
   renderRow,
+  onSeen,
   onLeave,
 }: UnreadWindowFeedProps) {
   const t = useTranslations('chat.feed');
@@ -60,6 +66,7 @@ export function UnreadWindowFeed({
   const messages = feed.data?.messages ?? EMPTY;
   // Confirmed rows only: own sends go to the live feed, which a send switches back to.
   const rows = useMemo(() => buildFeedRows(messages, [], currentUserId), [messages, currentUserId]);
+  const firstIndex = windowFirstItemIndex(messages, aroundSeq);
   const {
     fetchNextPage,
     fetchPreviousPage,
@@ -79,7 +86,13 @@ export function UnreadWindowFeed({
               <Button type="button" variant="secondary" onClick={() => void feed.refetch()}>
                 {tCommon('retry')}
               </Button>
-              <Button type="button" variant="subtle" onClick={onLeave}>
+              <Button
+                type="button"
+                variant="subtle"
+                onClick={() => {
+                  onLeave();
+                }}
+              >
                 {t('backToLatest')}
               </Button>
             </div>
@@ -102,21 +115,25 @@ export function UnreadWindowFeed({
         aria-label={t('label')}
         className="min-h-0 flex-1 scroll-py-2 focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
         data={rows}
-        firstItemIndex={windowFirstItemIndex(messages, aroundSeq)}
+        firstItemIndex={firstIndex}
         initialTopMostItemIndex={{ index: firstUnreadIndex(messages, aroundSeq), align: 'start' }}
         computeItemKey={(_, row) => row.key}
         increaseViewportBy={{ top: 200, bottom: 200 }}
+        // One fetch at a time per infinite query: a request in the other direction would be a no-op.
         startReached={() => {
-          if (hasPreviousPage && !isFetchingPreviousPage) {
-            void fetchPreviousPage({ cancelRefetch: false });
-          }
+          if (hasPreviousPage && !feed.isFetching) void fetchPreviousPage({ cancelRefetch: false });
         }}
         endReached={() => {
-          if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false });
+          if (hasNextPage && !feed.isFetching) void fetchNextPage({ cancelRefetch: false });
+        }}
+        rangeChanged={({ endIndex }) => {
+          // The range counts from `firstItemIndex`; the newest row on screen moves the read mark.
+          const row = rows[endIndex - firstIndex];
+          if (row?.status === 'confirmed') onSeen(row.message.seq);
         }}
         atBottomStateChange={(atBottom) => {
           // The newest message is on screen: the live feed shows the same end, and keeps it live.
-          if (atBottom && !hasNextPage && !isFetchingNextPage) onLeave();
+          if (atBottom && !hasNextPage && !feed.isFetching) onLeave(messages.at(-1)?.seq);
         }}
         itemContent={(_, row) => <div className="py-0.5">{renderRow(row)}</div>}
       />
@@ -129,7 +146,14 @@ export function UnreadWindowFeed({
         {isFetchingNextPage ? (
           <Spinner size="s" role="status" aria-label={t('loadingNewer')} />
         ) : null}
-        <Button type="button" size="s" variant="secondary" onClick={onLeave}>
+        <Button
+          type="button"
+          size="s"
+          variant="secondary"
+          onClick={() => {
+            onLeave();
+          }}
+        >
           <ArrowDown className="size-3.5" aria-hidden />
           {t('backToLatest')}
         </Button>

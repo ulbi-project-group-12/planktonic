@@ -158,11 +158,39 @@ export function ChannelMessages({
   useLiveChannelMessages(channelId, currentUserId);
   // A channel whose unread messages do not fit on the live page opens on the first of them, in a
   // window of its own (UL-233); the live feed keeps loading and listening underneath.
-  const unreadTarget = useUnreadWindowTarget(workspaceSlug, channelId, CHANNEL_MESSAGES_LIMIT);
+  const unreadTarget = useUnreadWindowTarget(
+    workspaceSlug,
+    channelId,
+    { projectKey: channelProjectKey, isConversation },
+    CHANNEL_MESSAGES_LIMIT,
+  );
   const unreadWindow = useUnreadWindow(channelId, unreadTarget.aroundSeq);
   const inUnreadWindow = unreadTarget.aroundSeq !== null;
   const windowMessages = unreadWindow.data?.messages;
   const { leave: leaveUnreadWindow } = unreadTarget;
+  // The newest message the reader has had on screen in the window: the read mark goes this far,
+  // not as far as the window has loaded ahead.
+  const [windowSeen, setWindowSeen] = useState<{ channelId: string; seq: string } | null>(null);
+  const onWindowSeen = useCallback(
+    (seq: string) => {
+      setWindowSeen((previous) =>
+        previous?.channelId === channelId && BigInt(previous.seq) >= BigInt(seq)
+          ? previous
+          : { channelId, seq },
+      );
+    },
+    [channelId],
+  );
+  // Where the live feed opens after the window reached its end: at the window's last message,
+  // so messages that arrived meanwhile wait below instead of being skipped over.
+  const [liveAnchor, setLiveAnchor] = useState<{ channelId: string; seq: string } | null>(null);
+  const leaveWindowAt = useCallback(
+    (newestSeq?: string) => {
+      setLiveAnchor(newestSeq === undefined ? null : { channelId, seq: newestSeq });
+      leaveUnreadWindow();
+    },
+    [channelId, leaveUnreadWindow],
+  );
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
@@ -216,15 +244,20 @@ export function ChannelMessages({
   const confirmed = messages.data?.messages ?? EMPTY_MESSAGES;
   // Opening the channel reads it up to the newest message (UL-229). A window pinned in older
   // history has no newest message to offer, and the server keeps the highest mark anyway.
-  // In the unread window, reading moves the mark as far as the window has loaded.
+  // Nothing is marked before the unread state is known (the window decision would lose it), and in
+  // the unread window only as far as the reader has seen.
   useMarkChannelRead(
     workspaceSlug,
     channelId,
-    inUnreadWindow
-      ? windowMessages?.at(-1)?.seq
-      : viewingHistory
-        ? undefined
-        : confirmed.at(-1)?.seq,
+    unreadTarget.pending
+      ? undefined
+      : inUnreadWindow
+        ? windowSeen?.channelId === channelId
+          ? windowSeen.seq
+          : undefined
+        : viewingHistory
+          ? undefined
+          : confirmed.at(-1)?.seq,
   );
   // Confirmed messages merged with this client's outgoing rows; the newest end of the list.
   const rows = useMemo(
@@ -740,7 +773,8 @@ export function ChannelMessages({
         feed={unreadWindow}
         currentUserId={currentUserId}
         renderRow={renderFeedRow}
-        onLeave={leaveUnreadWindow}
+        onSeen={onWindowSeen}
+        onLeave={leaveWindowAt}
       />,
     );
   }
@@ -785,6 +819,16 @@ export function ChannelMessages({
     );
   }
 
+  // After the unread window: open at its last message when newer ones arrived meanwhile.
+  const anchorIndex =
+    liveAnchor?.channelId === channelId
+      ? rows.findIndex((row) => row.status === 'confirmed' && row.message.seq === liveAnchor.seq)
+      : -1;
+  const liveStartIndex =
+    anchorIndex >= 0 && anchorIndex < rows.length - 1
+      ? { index: anchorIndex, align: 'end' as const }
+      : { index: 'LAST' as const, align: 'end' as const };
+
   return withStatus(
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Virtuoso
@@ -798,7 +842,7 @@ export function ChannelMessages({
         className="min-h-0 flex-1 scroll-py-2 focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
         data={rows}
         firstItemIndex={firstItemIndex}
-        initialTopMostItemIndex={{ index: 'LAST', align: 'end' }}
+        initialTopMostItemIndex={liveStartIndex}
         computeItemKey={(_, row) => row.key}
         increaseViewportBy={{ top: 200, bottom: 200 }}
         totalListHeightChanged={(height) => {
