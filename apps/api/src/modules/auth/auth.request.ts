@@ -11,6 +11,8 @@ export interface AuthenticatedUser {
 
 export interface AuthRequest {
   headers: { authorization?: string };
+  method?: string;
+  originalUrl?: string;
   user?: AuthenticatedUser;
   sessionId?: string;
 }
