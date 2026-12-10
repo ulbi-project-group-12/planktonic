@@ -43,13 +43,17 @@
     "author": "Author",
     "created": "Created",
     "description": "Description",
-    "noDescription": "No description"
+    "noDescription": "No description",
+    "priority": "Priority",
+    "due": "Due"
   },
   "columns": {
     "key": "Key",
     "title": "Title",
     "status": "Status",
-    "author": "Author"
+    "author": "Author",
+    "priority": "Priority",
+    "due": "Due"
   },
   "status": {
     "todo": "To do",
@@ -75,5 +79,20 @@
     "open": "Open in channel",
     "deleted": "The message was deleted.",
     "noAccess": "You can’t read the channel of this message."
+  },
+  "priority": {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "urgent": "Urgent"
+  },
+  "due": {
+    "none": "No due date",
+    "overdue": "Overdue",
+    "clear": "Remove"
+  },
+  "planning": {
+    "failed": "Couldn’t save the change",
+    "conflict": "Someone changed the task first — the card now shows the current version"
   }
 }

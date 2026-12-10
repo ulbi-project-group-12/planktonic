@@ -22,6 +22,8 @@ const task = {
   author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Ann' },
   version: 1,
   createdAt: '2026-12-03T09:00:00.000Z',
+  priority: 'MEDIUM',
+  dueAt: null,
 } as const;
 
 describe('task contracts', () => {
@@ -164,5 +166,32 @@ describe('task contracts', () => {
     expect(
       TaskVersionConflictResponseSchema.safeParse({ ...conflict, task: undefined }).success,
     ).toBe(false);
+  });
+
+  it('accepts priority and a deadline with any offset, and null to clear it (UL-279)', () => {
+    expect(
+      UpdateTaskRequestSchema.parse({
+        version: 3,
+        priority: 'URGENT',
+        dueAt: '2026-12-20T18:00:00+03:00',
+      }),
+    ).toEqual({ version: 3, priority: 'URGENT', dueAt: '2026-12-20T18:00:00+03:00' });
+    expect(UpdateTaskRequestSchema.parse({ version: 3, dueAt: null })).toEqual({
+      version: 3,
+      dueAt: null,
+    });
+    for (const dueAt of ['2026-12-20', 'tomorrow', '2026-12-20T18:00:00']) {
+      expect(UpdateTaskRequestSchema.safeParse({ version: 3, dueAt }).success).toBe(false);
+    }
+    expect(UpdateTaskRequestSchema.safeParse({ version: 3, priority: 'CRITICAL' }).success).toBe(
+      false,
+    );
+  });
+
+  it('requires priority and a nullable UTC deadline in the response (UL-279)', () => {
+    expect(
+      TaskResponseSchema.parse({ ...task, priority: 'HIGH', dueAt: '2026-12-20T15:00:00.000Z' }),
+    ).toMatchObject({ priority: 'HIGH', dueAt: '2026-12-20T15:00:00.000Z' });
+    expect(TaskResponseSchema.safeParse({ ...task, priority: undefined }).success).toBe(false);
   });
 });

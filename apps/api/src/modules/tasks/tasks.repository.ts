@@ -6,9 +6,10 @@ import {
   type ColumnCategory,
   Prisma,
   type ProjectRole,
+  type TaskPriority,
   type WsRole,
 } from '../../generated/prisma/client.js';
-import { TASK_PATCH_FIELDS, type TaskPatchData } from './task-patch-fields.js';
+import { TASK_PATCH_FIELDS, type TaskPatchData, type TaskPatchValue } from './task-patch-fields.js';
 
 export interface TaskRow {
   id: string;
@@ -18,6 +19,8 @@ export interface TaskRow {
   version: number;
   createdAt: Date;
   sourceMessageId: string | null;
+  priority: TaskPriority;
+  dueAt: Date | null;
   project: { key: string };
   author: { id: string; name: string };
   column: { category: ColumnCategory };
@@ -281,11 +284,11 @@ export class TasksRepository {
 
       const changes: {
         field: (typeof TASK_PATCH_FIELDS)[number];
-        before: string;
-        after: string;
+        before: TaskPatchValue;
+        after: TaskPatchValue;
       }[] = [];
       for (const field of TASK_PATCH_FIELDS) {
-        const after = input[field.key];
+        const after = field.read ? field.read(input) : input[field.key];
         if (after === undefined) continue;
         const before = field.current(task);
         if (!Object.is(before, after)) changes.push({ field, before, after });
@@ -315,8 +318,9 @@ export class TasksRepository {
           actorType: 'USER' as const,
           actorId: userId,
           kind: field.eventKind,
-          before,
-          after,
+          ...(field.event
+            ? field.event(before, after)
+            : { before: before ?? Prisma.JsonNull, after: after ?? Prisma.JsonNull }),
           deliveryId: null,
         })),
       });
