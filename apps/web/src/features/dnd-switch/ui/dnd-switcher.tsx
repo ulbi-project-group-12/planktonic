@@ -186,6 +186,12 @@ export function DndSwitcher({ className }: { className?: string }) {
               setWallTime(event.target.value);
               setFieldError(undefined);
             }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                submitTime();
+              }
+            }}
           />
         </Field>
       </Modal>

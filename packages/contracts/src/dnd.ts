@@ -24,6 +24,9 @@ export const DND_MORNING_HOUR = 9;
 /** The longest period "do not disturb" can be set for, in milliseconds: 7 days. */
 export const DND_MAX_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** `until` as the contract takes it: ISO 8601 with an offset, never a zone-less local time. */
+const DndUntil = z.iso.datetime({ offset: true });
+
 export const SetDndRequestSchema = z
   .object({
     preset: DndPreset.meta({
@@ -32,15 +35,12 @@ export const SetDndRequestSchema = z
         '`until`: until the moment in `until`.',
       example: 'morning',
     }),
-    until: z.iso
-      .datetime({ offset: true })
-      .meta({
-        description:
-          'End of the period, ISO 8601 with an offset. Required with `preset: until`, ' +
-          'otherwise not allowed. Must be in the future and at most 7 days ahead.',
-        example: '2026-12-11T09:00:00.000Z',
-      })
-      .optional(),
+    until: DndUntil.meta({
+      description:
+        'End of the period, ISO 8601 with an offset. Required with `preset: until`, ' +
+        'otherwise not allowed. Must be in the future and at most 7 days ahead.',
+      example: '2026-12-11T09:00:00.000Z',
+    }).optional(),
   })
   .superRefine((body, ctx) => {
     if (body.preset !== 'until') {
@@ -63,6 +63,9 @@ export const SetDndRequestSchema = z
       });
       return;
     }
+    // A malformed value already has its format issue; `Date.parse` would read a zone-less time in
+    // the parser's own zone and add a second, machine-dependent one.
+    if (!DndUntil.safeParse(body.until).success) return;
     // The bound is checked against the clock of whoever parses: the api re-parses every request,
     // so its own clock decides.
     const until = Date.parse(body.until);

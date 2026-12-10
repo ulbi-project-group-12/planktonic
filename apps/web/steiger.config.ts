@@ -21,6 +21,12 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // "Do not disturb" (UL-351) lives in the header today; the notification settings page (UL-350)
+    // and the mobile menu will offer the same switch, so it stays a feature of its own.
+    files: ['./src/features/dnd-switch/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The FSD Next.js guide renames app/pages to _app/_pages so they cannot clash with Next's
     // routing folders (D-17); @feature-sliced/filesystem maps them, but this rule compares raw names.
     files: ['./src/_app/**', './src/_pages/**'],
