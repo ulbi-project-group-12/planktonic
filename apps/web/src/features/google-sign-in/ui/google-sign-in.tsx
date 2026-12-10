@@ -1,20 +1,14 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  authGoogleNonce,
-  getWorkspaceListQueryOptions,
-  isApiError,
-  signInWithGoogle,
-  useApiErrorText,
-} from '@/shared/api';
-import { consumeVerificationContinuation, routes } from '@/shared/config';
-import { Alert, Typography } from '@/shared/ui';
+import { isApiError, signInWithGoogle, useApiErrorText } from '@/shared/api';
+import { Alert, Button, Typography } from '@/shared/ui';
 import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { loadGoogleIdentity } from '../model/google-identity';
+import { GOOGLE_NONCE_MAX_AGE_MS, getGoogleNonce, spendGoogleNonce } from '../model/google-nonce';
+import { useFinishSignIn } from '../model/use-finish-sign-in';
+import { useGoogleTwoFactorStep } from './google-sign-in-scope';
 
 /** GIS renders a button of a fixed pixel width; the auth cards are 336 px wide inside. */
 const DEFAULT_BUTTON_WIDTH = 336;
@@ -23,67 +17,62 @@ const DEFAULT_BUTTON_WIDTH = 336;
  * Sign-in and sign-up with Google (UL-527) through Google Identity Services. The api hands out a
  * single-use nonce and the web client id; GIS renders Google's own button and calls back with an
  * ID token carrying that nonce; the api verifies it and answers like a password sign-in — a
- * session, or the second-factor challenge, shown here with the shared code form.
+ * session, or the second-factor challenge. Inside a `GoogleSignInScope` the code form replaces
+ * the whole card body; without one it replaces this block.
  *
  * Every attempt spends its nonce, so a failed one fetches a fresh nonce and re-initializes the
- * button. Without Google sign-in on the server (503, no web client id) or with the script blocked,
- * the block renders nothing: the other ways to sign in stay.
+ * button; an unused nonce is swapped before the api forgets it. Without Google sign-in on the
+ * server (503, no web client id) or with the script blocked, the block renders nothing: the other
+ * ways to sign in stay. Any other failure to get a nonce shows an error with a retry.
  */
 export function GoogleSignIn({ next, mode }: { next?: string; mode: 'signin' | 'signup' }) {
   const t = useTranslations('auth');
   const tCommon = useTranslations('common');
   const locale = useLocale();
-  const router = useRouter();
-  const queryClient = useQueryClient();
   const apiErrorText = useApiErrorText();
+  const finishSignIn = useFinishSignIn(next);
+  const scopeTwoFactorStep = useGoogleTwoFactorStep();
   const containerRef = useRef<HTMLDivElement>(null);
+  const busyRef = useRef(false);
   const [attempt, setAttempt] = useState(0);
   const [available, setAvailable] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [twoFactorTicket, setTwoFactorTicket] = useState<string>();
+  const [nonceFailed, setNonceFailed] = useState(false);
+  const [localTicket, setLocalTicket] = useState<string>();
 
-  const finishSignIn = useCallback(async () => {
-    // Answers cached for whoever used this tab before belong to another account.
-    queryClient.removeQueries();
-    const destination = routes.afterLogin(next);
-    if (destination !== routes.workspaces()) {
-      consumeVerificationContinuation(destination);
-      router.push(destination);
-      return;
-    }
-    const workspaces = await queryClient
-      .query(getWorkspaceListQueryOptions())
-      .catch(() => undefined);
-    const fallback = workspaces?.length === 0 ? routes.workspaceCreate() : destination;
-    consumeVerificationContinuation(fallback);
-    router.push(fallback);
-  }, [next, queryClient, router]);
+  const errorText = useCallback(
+    (caught: unknown, fallback: string) =>
+      isApiError(caught) ? apiErrorText(caught, fallback) : tCommon('errors.network'),
+    [apiErrorText, tCommon],
+  );
 
   const submit = useCallback(
     async (idToken: string) => {
+      // GIS can call back twice (a second click while the first answer is on its way); both would
+      // carry the same nonce, and the second would undo the first one's session.
+      if (busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
       setError(undefined);
       try {
         const result = await signInWithGoogle(idToken);
         if (result.kind === 'two_factor_required') {
-          setTwoFactorTicket(result.ticket);
+          if (scopeTwoFactorStep) scopeTwoFactorStep(result.ticket);
+          else setLocalTicket(result.ticket);
           return;
         }
         await finishSignIn();
       } catch (caught) {
-        setError(
-          isApiError(caught)
-            ? apiErrorText(caught, 'auth.external_token_invalid')
-            : tCommon('errors.network'),
-        );
+        setError(errorText(caught, 'auth.external_token_invalid'));
         // The nonce is spent: the next try needs a new one.
         setAttempt((value) => value + 1);
       } finally {
+        busyRef.current = false;
         setBusy(false);
       }
     },
-    [apiErrorText, finishSignIn, tCommon],
+    [errorText, finishSignIn, scopeTwoFactorStep],
   );
 
   // GIS keeps the callback it was initialized with; the ref lets it call the current `submit`
@@ -94,14 +83,21 @@ export function GoogleSignIn({ next, mode }: { next?: string; mode: 'signin' | '
   }, [submit]);
 
   useEffect(() => {
-    if (twoFactorTicket) return;
+    if (localTicket) return;
     const effect = new AbortController();
+    let expiry: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
-      let config: { nonce: string; webClientId: string | null };
+      let config;
       try {
-        config = await authGoogleNonce();
-      } catch {
-        if (!effect.signal.aborted) setAvailable(false);
+        config = await getGoogleNonce();
+      } catch (caught) {
+        if (effect.signal.aborted) return;
+        if (isApiError(caught) && caught.status === 503) {
+          setAvailable(false);
+        } else {
+          setError(errorText(caught, 'auth.external_unavailable'));
+          setNonceFailed(true);
+        }
         return;
       }
       const clientId = config.webClientId;
@@ -113,17 +109,21 @@ export function GoogleSignIn({ next, mode }: { next?: string; mode: 'signin' | '
       try {
         gis = await loadGoogleIdentity();
       } catch {
+        // Blocked or offline: the other sign-in methods are there.
         if (!effect.signal.aborted) setAvailable(false);
         return;
       }
       const element = containerRef.current;
       if (effect.signal.aborted || !element) return;
+      const nonce = config.nonce;
       gis.initialize({
         client_id: clientId,
-        nonce: config.nonce,
+        nonce,
         use_fedcm_for_button: true,
         callback: (response) => {
-          if (response.credential) void submitRef.current(response.credential);
+          if (!response.credential) return;
+          spendGoogleNonce(nonce);
+          void submitRef.current(response.credential);
         },
       });
       element.replaceChildren();
@@ -136,20 +136,28 @@ export function GoogleSignIn({ next, mode }: { next?: string; mode: 'signin' | '
         width: Math.min(400, element.offsetWidth || DEFAULT_BUTTON_WIDTH),
         locale,
       });
+      setNonceFailed(false);
+      // Swap the nonce before the api forgets it, so a click after a long pause still works.
+      expiry = setTimeout(
+        () => {
+          setAttempt((value) => value + 1);
+        },
+        Math.max(0, config.fetchedAt + GOOGLE_NONCE_MAX_AGE_MS - Date.now()),
+      );
     })();
     return () => {
       effect.abort();
+      clearTimeout(expiry);
     };
-  }, [attempt, locale, mode, twoFactorTicket]);
+  }, [attempt, errorText, locale, mode, localTicket]);
 
-  if (twoFactorTicket) {
+  if (localTicket) {
     return (
       <TwoFactorSignInForm
-        ticket={twoFactorTicket}
+        ticket={localTicket}
         onSignedIn={finishSignIn}
         onBack={() => {
-          setTwoFactorTicket(undefined);
-          setAttempt((value) => value + 1);
+          setLocalTicket(undefined);
         }}
         backLabel={t('google.back')}
       />
@@ -159,10 +167,24 @@ export function GoogleSignIn({ next, mode }: { next?: string; mode: 'signin' | '
   return (
     <div className="flex w-full flex-col gap-3" aria-busy={busy}>
       {error ? <Alert palette="danger" title={t('google.failed')} description={error} /> : null}
+      {nonceFailed ? (
+        <Button
+          variant="secondary"
+          size="l"
+          fullWidth
+          onClick={() => {
+            setError(undefined);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          {tCommon('actions.retry')}
+        </Button>
+      ) : null}
       <div
         ref={containerRef}
         data-testid="google-sign-in"
-        className="flex min-h-10 w-full justify-center"
+        className={`flex min-h-10 w-full justify-center${busy ? ' pointer-events-none opacity-50' : ''}`}
+        hidden={nonceFailed}
       />
       {/* Like the GitHub button, a Google sign-in creates the account when none matches: the
           click is the consent, named by this line. */}

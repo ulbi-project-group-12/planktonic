@@ -1,7 +1,7 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
-import { GoogleSignIn } from '@/features/google-sign-in';
+import { GoogleSignIn, GoogleSignInScope } from '@/features/google-sign-in';
 import { routes } from '@/shared/config';
 import { BrandMark } from '@/shared/ui/brand-mark';
 import { buttonClassName } from '@/shared/ui/button';
@@ -28,42 +28,45 @@ export function LoginPage({ next }: { next?: string } = {}) {
             {t('brand.tagline')}
           </Typography>
         </div>
-        <LoginForm next={next} />
-        <div aria-hidden className="flex w-full items-center gap-3">
-          <div className="h-px flex-1 bg-line" />
-          <span className="text-body-xs leading-6 text-fg-muted">{t('login.or')}</span>
-          <div className="h-px flex-1 bg-line" />
-        </div>
-        <NextLink
-          href={routes.emailLinkSignIn(next)}
-          className={buttonClassName({
-            variant: 'secondary',
-            size: 'l',
-            fullWidth: true,
-            className: 'text-[15px] leading-6',
-          })}
-        >
-          {t('login.emailLink')}
-        </NextLink>
-        <GoogleSignIn next={next} mode="signin" />
-        {/* A plain anchor, never the router: the api's start route answers with a redirect
+        {/* A Google sign-in that needs the second factor swaps every method for the code form. */}
+        <GoogleSignInScope next={next}>
+          <LoginForm next={next} />
+          <div aria-hidden className="flex w-full items-center gap-3">
+            <div className="h-px flex-1 bg-line" />
+            <span className="text-body-xs leading-6 text-fg-muted">{t('login.or')}</span>
+            <div className="h-px flex-1 bg-line" />
+          </div>
+          <NextLink
+            href={routes.emailLinkSignIn(next)}
+            className={buttonClassName({
+              variant: 'secondary',
+              size: 'l',
+              fullWidth: true,
+              className: 'text-[15px] leading-6',
+            })}
+          >
+            {t('login.emailLink')}
+          </NextLink>
+          <GoogleSignIn next={next} mode="signin" />
+          {/* A plain anchor, never the router: the api's start route answers with a redirect
             chain to GitHub and back, and only a full navigation can follow it. */}
-        <a
-          href={routes.githubSignIn(next)}
-          className={buttonClassName({
-            variant: 'secondary',
-            size: 'l',
-            fullWidth: true,
-            className: 'text-[15px] leading-6',
-          })}
-        >
-          {t('login.github')}
-        </a>
-        {/* A GitHub sign-in creates the account when none matches, so this button is a sign-up
+          <a
+            href={routes.githubSignIn(next)}
+            className={buttonClassName({
+              variant: 'secondary',
+              size: 'l',
+              fullWidth: true,
+              className: 'text-[15px] leading-6',
+            })}
+          >
+            {t('login.github')}
+          </a>
+          {/* A GitHub sign-in creates the account when none matches, so this button is a sign-up
             as much as the register page's one: the same consent line as there. */}
-        <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
-          {t('github.terms')}
-        </Typography>
+          <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
+            {t('github.terms')}
+          </Typography>
+        </GoogleSignInScope>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
           {t('login.noAccount')}{' '}
           <Link href={routes.register(next)} className="font-bold leading-6">

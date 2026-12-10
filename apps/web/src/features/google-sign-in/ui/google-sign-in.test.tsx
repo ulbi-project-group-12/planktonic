@@ -1,18 +1,20 @@
 import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import type { GoogleAccountsId, GsiCredentialResponse } from '../model/google-identity';
+import { resetGoogleNonceCache } from '../model/google-nonce';
 import { GoogleSignIn } from './google-sign-in';
+import { GoogleSignInScope } from './google-sign-in-scope';
 
 const push = vi.fn();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
 }));
 
-const NONCE = 'n'.repeat(43);
 const CLIENT_ID = 'web-client.apps.googleusercontent.com';
 
 let callback: ((response: GsiCredentialResponse) => void) | undefined;
@@ -29,11 +31,14 @@ const gis = {
 };
 
 let nonces = 0;
+const nonceFor = (n: number) => String(n).padStart(43, 'n');
+
 beforeEach(() => {
   push.mockReset();
-  // A session left by an earlier test would send its token and take the refresh path on a 401.
+  // A session left by an earlier test would send its token with every request.
   sessionStore.setState({ accessToken: undefined });
   setAccessTokenProvider(undefined);
+  resetGoogleNonceCache();
   callback = undefined;
   nonces = 0;
   gis.initialize.mockClear();
@@ -42,7 +47,7 @@ beforeEach(() => {
   server.use(
     http.post('*/api/auth/google/nonce', () => {
       nonces += 1;
-      return HttpResponse.json({ nonce: NONCE, webClientId: CLIENT_ID });
+      return HttpResponse.json({ nonce: nonceFor(nonces), webClientId: CLIENT_ID });
     }),
   );
 });
@@ -61,6 +66,23 @@ async function signInWith(credential: string) {
   });
 }
 
+function answerTwoFactorRequired() {
+  server.use(
+    http.post('*/api/auth/google', () =>
+      HttpResponse.json(
+        {
+          statusCode: 401,
+          code: 'auth.two_factor_required',
+          message: 'Two-factor authentication required',
+          error: 'Unauthorized',
+          twoFactorTicket: 't'.repeat(43),
+        },
+        { status: 401 },
+      ),
+    ),
+  );
+}
+
 describe('GoogleSignIn', () => {
   it('renders Google’s button with the api nonce and client id', async () => {
     renderWithApi(<GoogleSignIn mode="signup" />, { locale: 'en' });
@@ -69,12 +91,29 @@ describe('GoogleSignIn', () => {
       expect(gis.renderButton).toHaveBeenCalled();
     });
     expect(gis.initialize).toHaveBeenCalledWith(
-      expect.objectContaining({ client_id: CLIENT_ID, nonce: NONCE }),
+      expect.objectContaining({ client_id: CLIENT_ID, nonce: nonceFor(1) }),
     );
     expect(gis.renderButton.mock.calls[0]?.[1]).toMatchObject({ text: 'signup_with' });
     expect(
       screen.getByText('By continuing with Google, you accept the terms of use'),
     ).toBeInTheDocument();
+  });
+
+  it('reuses an unspent nonce on the next page instead of asking the api again', async () => {
+    const first = renderWithApi(<GoogleSignIn mode="signin" />, { locale: 'en' });
+    await waitFor(() => {
+      expect(gis.renderButton).toHaveBeenCalledTimes(1);
+    });
+    first.unmount();
+
+    renderWithApi(<GoogleSignIn mode="signup" />, { locale: 'en' });
+    await waitFor(() => {
+      expect(gis.renderButton).toHaveBeenCalledTimes(2);
+    });
+    expect(nonces).toBe(1);
+    expect(gis.initialize).toHaveBeenLastCalledWith(
+      expect.objectContaining({ nonce: nonceFor(1) }),
+    );
   });
 
   it('sends the ID token and moves on to the return address', async () => {
@@ -95,21 +134,8 @@ describe('GoogleSignIn', () => {
     expect(sent).toEqual({ idToken: 'id.token.jwt' });
   });
 
-  it('asks for the second factor like the password sign-in', async () => {
-    server.use(
-      http.post('*/api/auth/google', () =>
-        HttpResponse.json(
-          {
-            statusCode: 401,
-            code: 'auth.two_factor_required',
-            message: 'Two-factor authentication required',
-            error: 'Unauthorized',
-            twoFactorTicket: 't'.repeat(43),
-          },
-          { status: 401 },
-        ),
-      ),
-    );
+  it('asks for the second factor in place of the block when used on its own', async () => {
+    answerTwoFactorRequired();
     renderWithApi(<GoogleSignIn mode="signin" />, { locale: 'en' });
 
     await signInWith('id.token.jwt');
@@ -119,7 +145,34 @@ describe('GoogleSignIn', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('explains a refusal and prepares a new nonce for the next try', async () => {
+  it('inside a scope, swaps every sign-in method for the code form and back', async () => {
+    const user = userEvent.setup();
+    answerTwoFactorRequired();
+    renderWithApi(
+      <GoogleSignInScope>
+        <button type="button">Password sign-in</button>
+        <GoogleSignIn mode="signin" />
+      </GoogleSignInScope>,
+      { locale: 'en' },
+    );
+
+    await signInWith('id.token.jwt');
+
+    expect(await screen.findByLabelText(/Authentication code/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Password sign-in' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Back to sign-in options' }));
+
+    expect(screen.getByRole('button', { name: 'Password sign-in' })).toBeInTheDocument();
+    // The first nonce went with the attempt: the button comes back with a new one.
+    await waitFor(() => {
+      expect(gis.initialize).toHaveBeenLastCalledWith(
+        expect.objectContaining({ nonce: nonceFor(2) }),
+      );
+    });
+  });
+
+  it('explains a refusal and re-initializes the button with a new nonce', async () => {
     server.use(
       http.post('*/api/auth/google', () =>
         HttpResponse.json(
@@ -139,8 +192,59 @@ describe('GoogleSignIn', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t sign in with Google');
     await waitFor(() => {
-      expect(nonces).toBe(2);
+      expect(gis.initialize).toHaveBeenLastCalledWith(
+        expect.objectContaining({ nonce: nonceFor(2) }),
+      );
     });
+  });
+
+  it('ignores a second credential while the first is on its way', async () => {
+    let calls = 0;
+    server.use(
+      http.post('*/api/auth/google', async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return HttpResponse.json({ accessToken: 'access' });
+      }),
+    );
+    renderWithApi(<GoogleSignIn next="/invite/abc" mode="signin" />, { locale: 'en' });
+
+    await signInWith('first.token');
+    await signInWith('second.token');
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/invite/abc');
+    });
+    expect(calls).toBe(1);
+  });
+
+  it('keeps the block with a retry when the nonce request fails for a passing reason', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post(
+        '*/api/auth/google/nonce',
+        () =>
+          HttpResponse.json(
+            {
+              statusCode: 429,
+              code: 'auth.too_many_external_requests',
+              message: 'x',
+              retryAfterSeconds: 30,
+            },
+            { status: 429 },
+          ),
+        { once: true },
+      ),
+    );
+    renderWithApi(<GoogleSignIn mode="signin" />, { locale: 'en' });
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => {
+      expect(gis.renderButton).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('renders nothing when the server has no Google sign-in', async () => {
