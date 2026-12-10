@@ -302,19 +302,50 @@ describe('TaskView', () => {
     });
   });
 
-  it('rolls back a refused assignment and offers a retry', async () => {
+  it('rolls back an assignee the server refuses, without a retry that cannot help', async () => {
     useTaskApi();
-    let refuse = true;
     const received = usePatchApi(() =>
-      refuse
+      HttpResponse.json(
+        {
+          statusCode: 400,
+          code: 'task.assignee_not_member',
+          message: 'The assignee must be a member of the project',
+          error: 'Bad Request',
+        },
+        { status: 400 },
+      ),
+    );
+
+    renderWithApi(view(), { locale: 'ru' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeEnabled();
+    });
+    await pickAssignee('Борис Петров');
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Не удалось сохранить исполнителя');
+    expect(alert).toHaveTextContent('Исполнителем может быть только участник проекта.');
+    expect(alert).toHaveTextContent('Борис Петров');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toHaveTextContent('Не назначен');
+    });
+    expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
+    expect(received).toHaveLength(1);
+  });
+
+  it('offers a retry after a server failure and saves on it', async () => {
+    useTaskApi();
+    let fail = true;
+    const received = usePatchApi(() =>
+      fail
         ? HttpResponse.json(
             {
-              statusCode: 400,
-              code: 'task.assignee_not_member',
-              message: 'The assignee must be a member of the project',
-              error: 'Bad Request',
+              statusCode: 500,
+              code: 'server.internal',
+              message: 'Internal server error',
+              error: 'Internal Server Error',
             },
-            { status: 400 },
+            { status: 500 },
           )
         : HttpResponse.json({ ...taskBody, assignee: BORIS, version: 2 }),
     );
@@ -324,22 +355,21 @@ describe('TaskView', () => {
       expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeEnabled();
     });
     await pickAssignee('Борис Петров');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось сохранить исполнителя');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Исполнителем может быть только участник проекта.',
-    );
-    expect(screen.getByRole('button', { name: /Исполнитель/ })).toHaveTextContent('Не назначен');
-
-    refuse = false;
+    fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Повторить' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Исполнитель/ })).toHaveTextContent('Борис Петров');
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(received).toHaveLength(2);
+    expect(received).toEqual([
+      { version: 1, assigneeId: BORIS.id },
+      { version: 1, assigneeId: BORIS.id },
+    ]);
   });
 
-  it('shows the current task on 409 and retries against its version', async () => {
+  it('re-sends at the newer version when a 409 changed only other fields', async () => {
     useTaskApi();
     const current = { ...taskBody, title: 'Переименовали', version: 3 };
     const received = usePatchApi(({ version }) =>
@@ -364,12 +394,10 @@ describe('TaskView', () => {
     await pickAssignee('Борис Петров');
 
     expect(await screen.findByRole('heading', { name: 'Переименовали' })).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Задачу изменили в другом месте');
-    await userEvent.click(screen.getByRole('button', { name: 'Повторить' }));
-
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Исполнитель/ })).toHaveTextContent('Борис Петров');
     });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(received).toEqual([
       { version: 1, assigneeId: BORIS.id },
       { version: 3, assigneeId: BORIS.id },

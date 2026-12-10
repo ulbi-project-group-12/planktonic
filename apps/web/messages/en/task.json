@@ -78,10 +78,29 @@
     "deleted": "The message was deleted.",
     "noAccess": "You can’t read the channel of this message."
   },
+  "edit": {
+    "action": "Edit",
+    "editTitle": "Edit title",
+    "editDescription": "Edit description",
+    "titleLabel": "Task title",
+    "descriptionLabel": "Task description",
+    "saveHint": "Enter to save, Esc to cancel",
+    "saveDescriptionHint": "Ctrl+Enter to save, Esc to cancel",
+    "saving": "Saving…",
+    "failed": "Couldn't save the {field}",
+    "failedHint": "Showing the saved value. Your version: “{value}”.",
+    "conflict": "Someone else changed the task",
+    "conflictHint": "Showing the current value. Your version: “{value}”. Retry saves it over.",
+    "empty": "empty",
+    "fieldNames": {
+      "title": "title",
+      "description": "description",
+      "assigneeId": "assignee"
+    }
+  },
   "assignee": {
     "none": "Unassigned",
     "choose": "Choose an assignee",
-    "membersFailed": "Couldn’t load the project members",
-    "conflict": "The task was changed elsewhere. It now shows the current state — try again."
+    "membersFailed": "Couldn’t load the project members"
   }
 }

@@ -3,9 +3,9 @@
 import { useId, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import type { TaskPerson, TaskResponse } from '@app/contracts';
-import { hasApiStatus, useApiErrorText, useTaskListAssignees } from '@/shared/api';
-import { Avatar, Button, Select, Typography } from '@/shared/ui';
-import { useAssignTask } from '../model/use-assign-task';
+import { TaskFieldSaveStatus, taskAssigneeField, useTaskFieldMutation } from '@/entities/task';
+import { useTaskListAssignees } from '@/shared/api';
+import { Avatar, Select, Typography } from '@/shared/ui';
 
 interface TaskAssigneeFieldProps {
   task: TaskResponse;
@@ -13,48 +13,53 @@ interface TaskAssigneeFieldProps {
   projectKey: string;
 }
 
-/** The option value of «nobody»: the Select works with strings, a uuid is never empty. */
+/** The option value of «nobody»: the Select works with strings, and a uuid is never empty. */
 const NOBODY = '';
 
 /**
- * The assignee of the card (UL-278): the person with an avatar and a picker of the project's
- * active members, with «Unassigned» to clear it. A refused change rolls back and offers a retry
- * against the task as the server now has it; a person who has left the project stays shown until
- * someone picks another one, but is no longer offered.
+ * The assignee of the card (UL-278): the avatar and a picker of the project's active members,
+ * with «Не назначен» to clear it. Saving goes through the shared field mutation (UL-277): the card
+ * shows the new person at once, a refused change rolls back, and a conflict keeps the choice for
+ * «Повторить». A person who has left the project stays shown until someone picks another one, but
+ * is no longer offered.
  */
 export function TaskAssigneeField({ task, workspaceSlug, projectKey }: TaskAssigneeFieldProps) {
   const t = useTranslations('task');
-  const tCommon = useTranslations('common');
-  const errorText = useApiErrorText();
   const labelId = useId();
   const members = useTaskListAssignees(workspaceSlug, projectKey);
-  const assign = useAssignTask(workspaceSlug, projectKey, task.key);
 
-  const people = useMemo<TaskPerson[]>(() => members.data ?? [], [members.data]);
   const current = task.assignee;
-  const options = useMemo(() => {
-    // A person who has left the project is no longer offered, yet stays assigned: keep them in
-    // the list as the selected value so the field names them instead of a placeholder.
-    const listed =
-      current === null || people.some((person) => person.id === current.id)
-        ? people
-        : [...people, current];
-    return [
+  const people = useMemo<TaskPerson[]>(() => {
+    const offered = members.data ?? [];
+    // Keep a former member who is still assigned in the list, so the field names them instead of
+    // a placeholder and a rollback can restore them.
+    return current === null || offered.some(({ id }) => id === current.id)
+      ? offered
+      : [...offered, current];
+  }, [current, members.data]);
+  const field = useMemo(() => taskAssigneeField(people), [people]);
+  const mutation = useTaskFieldMutation({ workspaceSlug, projectKey, taskKey: task.key, field });
+  const { state } = mutation;
+
+  const options = useMemo(
+    () => [
       { value: NOBODY, label: t('assignee.none') },
-      ...listed.map((person) => ({ value: person.id, label: person.name })),
-    ];
-  }, [current, people, t]);
+      ...people.map((person) => ({ value: person.id, label: person.name })),
+    ],
+    [people, t],
+  );
+  const nameOf = (assigneeId: string | null) =>
+    assigneeId === null
+      ? t('assignee.none')
+      : (people.find(({ id }) => id === assigneeId)?.name ?? assigneeId);
 
-  const choose = (assigneeId: string) => {
-    if (assigneeId === (task.assignee?.id ?? NOBODY)) return;
-    const assignee =
-      assigneeId === NOBODY ? null : (people.find((person) => person.id === assigneeId) ?? null);
-    if (assigneeId !== NOBODY && assignee === null) return;
-    assign.mutate({ assignee, version: task.version });
+  const choose = (value: string) => {
+    const assigneeId = value === NOBODY ? null : value;
+    const base = { version: task.version, value: field.read(task) };
+    if (assigneeId === base.value) return;
+    mutation.dismiss();
+    mutation.save(assigneeId, base);
   };
-
-  const failed = assign.isError ? assign.error : undefined;
-  const lastTry = assign.variables;
 
   return (
     <div className="flex flex-col gap-2">
@@ -63,16 +68,16 @@ export function TaskAssigneeField({ task, workspaceSlug, projectKey }: TaskAssig
       </Typography>
       <div className="flex items-center gap-2">
         {/* No name renders the avatar's «nobody» silhouette. */}
-        <Avatar name={task.assignee?.name ?? ''} size="m" />
+        <Avatar name={current?.name ?? ''} size="m" />
         <Select
           aria-labelledby={labelId}
           options={options}
-          value={[task.assignee?.id ?? NOBODY]}
+          value={[current?.id ?? NOBODY]}
           onValueChange={([value]) => {
             choose(value ?? NOBODY);
           }}
           searchable={people.length > 7}
-          disabled={assign.isPending || members.isPending || members.isError}
+          disabled={state.status === 'saving' || members.isPending || members.isError}
           placeholder={t('assignee.choose')}
           className="w-64 max-w-full"
         />
@@ -82,23 +87,13 @@ export function TaskAssigneeField({ task, workspaceSlug, projectKey }: TaskAssig
           {t('assignee.membersFailed')}
         </Typography>
       ) : null}
-      {failed !== undefined && lastTry !== undefined ? (
-        <div role="alert" className="flex flex-wrap items-center gap-2">
-          <Typography size="caption" color="danger">
-            {hasApiStatus(failed, 409) ? t('assignee.conflict') : errorText(failed)}
-          </Typography>
-          <Button
-            type="button"
-            variant="secondary"
-            size="s"
-            onClick={() => {
-              assign.mutate({ assignee: lastTry.assignee, version: task.version });
-            }}
-          >
-            {tCommon('actions.retry')}
-          </Button>
-        </div>
-      ) : null}
+      <TaskFieldSaveStatus
+        fieldName={t('edit.fieldNames.assigneeId')}
+        state={state}
+        format={nameOf}
+        onRetry={mutation.retry}
+        onDismiss={mutation.dismiss}
+      />
     </div>
   );
 }
