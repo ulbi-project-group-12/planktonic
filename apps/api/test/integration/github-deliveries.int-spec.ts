@@ -5,10 +5,13 @@
 // generated, never a real one.
 import { createHmac } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
+import { Test, type TestingModule } from '@nestjs/testing';
 import type { Queue } from 'bullmq';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { githubWebhookJobId } from '../../src/modules/github/github-delivery.service.js';
+import { WorkerModule } from '../../src/worker.module.js';
 import { useStand } from './support/stand.js';
 
 const SECRET = await vi.hoisted(async () => {
@@ -37,12 +40,13 @@ async function deliver(
   body = BODY,
   signature: string | null = sign(body),
   deliveryId = DELIVERY_ID,
+  event = 'pull_request',
 ): Promise<number> {
   const response = await fetch(`${await stand.apps[0]!.getUrl()}/api/github/webhooks`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      'x-github-event': 'pull_request',
+      'x-github-event': event,
       'x-github-delivery': deliveryId,
       ...(signature === null ? {} : { 'x-hub-signature-256': signature }),
     },
@@ -114,5 +118,48 @@ describe('POST /api/github/webhooks on the stand (UL-318)', () => {
 
     expect(await stand.prisma.githubDelivery.count()).toBe(0);
     expect(await jobCount()).toBe(0);
+  });
+});
+
+const workers: TestingModule[] = [];
+
+afterEach(async () => {
+  for (const worker of workers.splice(0)) await worker.close();
+});
+
+/** The worker process, as worker.ts starts it minus the pino logger (queue.int-spec.ts). */
+async function startWorker(): Promise<void> {
+  const moduleRef = await Test.createTestingModule({ imports: [WorkerModule] })
+    .overrideProvider(INSTANCE_ID)
+    .useValue('test-worker-1')
+    .compile();
+  workers.push(moduleRef);
+  await moduleRef.init();
+}
+
+async function statusOf(deliveryId: string): Promise<string | undefined> {
+  const row = await stand.prisma.githubDelivery.findUnique({ where: { deliveryId } });
+  return row?.status;
+}
+
+describe('github.webhook worker on the stand (UL-319)', () => {
+  it('settles a listed event DONE and an unlisted one IGNORED, one attempt each', async () => {
+    const ignoredId = '0b989ba4-242f-11e5-81e1-c7b6ca3f48d1';
+    const issues = JSON.stringify({ action: 'opened', issue: { number: 1 } });
+    expect(await deliver()).toBe(202);
+    expect(await deliver(issues, sign(issues), ignoredId, 'issues')).toBe(202);
+
+    await startWorker();
+
+    await expect.poll(() => statusOf(DELIVERY_ID), { timeout: 10_000 }).toBe('DONE');
+    await expect.poll(() => statusOf(ignoredId), { timeout: 10_000 }).toBe('IGNORED');
+    const rows = await stand.prisma.githubDelivery.findMany({ orderBy: { deliveryId: 'asc' } });
+    for (const row of rows) {
+      expect(row.attempts).toBe(1);
+      expect(row.lastError).toBeNull();
+      expect(row.processedAt).toBeInstanceOf(Date);
+    }
+    // A redelivery of a settled delivery stays a duplicate.
+    expect(await deliver()).toBe(200);
   });
 });

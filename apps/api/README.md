@@ -374,6 +374,23 @@ answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
   failed. GitHub does not retry by itself; its manual redelivery then queues it, since a `PENDING`
   row is always queued again under the same job id (a no-op while the job exists).
 
+The worker settles each delivery (UL-319, `GithubWebhookProcessor` in `GithubWorkerModule`,
+imported by `WorkerModule` only):
+
+- **`IGNORED`**: the event or action is not in architecture §8 "Events"
+  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`);
+- **`DONE`**: every handler of the event and action succeeded (a listed event with no handler
+  yet is `DONE` too);
+- **`FAILED`**: the job's last attempt failed (5 attempts, exponential pauses), or a handler threw
+  BullMQ's `UnrecoverableError`; the row keeps `last_error` and `attempts`. An earlier failure
+  stays `PENDING` and BullMQ retries it.
+
+A handler of an event is a provider marked `@HandlesGithubEvent('pull_request', ['closed'])`
+(actions optional) that implements `GithubEventHandler.handle(delivery)`; list it in
+`GithubWorkerModule` (or a module imported there) and `GithubEventRouter` finds it, without a
+change to the processor. A handler of an event or action §8 does not list stops the worker at
+startup. A retry runs every handler of the delivery again, so handlers must be idempotent.
+
 Locally, forward your App's smee channel to the api:
 
 ```bash
