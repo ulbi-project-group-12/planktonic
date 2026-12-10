@@ -1,6 +1,7 @@
 export {
   type ComposerUpload,
   FileTooLargeError,
+  failureOf,
   FileTypeNotAllowedError,
   fileTypeOf,
   putWithProgress,
@@ -8,8 +9,13 @@ export {
   UploadAbortedError,
   type PutOptions,
   type UploadTransport,
-  uploadErrorCode,
   uploadFile,
   useFileUploads,
 } from './model/file-uploads';
 export { ComposerAttachments } from './ui/composer-attachments';
+export {
+  canRetry,
+  UPLOAD_FAILURES,
+  type UploadFailure,
+  type UploadFailureReason,
+} from './model/upload-errors';

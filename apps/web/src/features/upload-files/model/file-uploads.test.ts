@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/shared/api';
 import { FILE_MAX_SIZE_BYTES, type FileResponse, type UploadUrlResponse } from '@app/contracts';
 import {
   FileTooLargeError,
@@ -9,10 +10,11 @@ import {
   StorageUploadError,
   UploadAbortedError,
   type UploadTransport,
-  uploadErrorCode,
+  failureOf,
   uploadFile,
   useFileUploads,
 } from './file-uploads';
+import { canRetry } from './upload-errors';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const FILE_ID = '00000000-0000-7000-8000-00000000000f';
@@ -113,10 +115,42 @@ describe('uploadFile', () => {
   });
 });
 
-describe('uploadErrorCode', () => {
-  it('reads a failed PUT as request.failed', () => {
-    expect(uploadErrorCode(new StorageUploadError(403))).toBe('request.failed');
-    expect(uploadErrorCode(new Error('offline'))).toBe('request.failed');
+describe('failureOf (UL-272)', () => {
+  const now = Date.parse('2026-12-10T10:00:00.000Z');
+
+  it.each([
+    ['too large, before any request', new FileTooLargeError(), 'too_large', false],
+    ['a type not allowed, before any request', new FileTypeNotAllowedError(), 'type', false],
+    ['no answer from S3', new StorageUploadError(null), 'network', true],
+    ['S3 refusing an expired link', new StorageUploadError(403), 'expired', true],
+    ['another S3 status', new StorageUploadError(500), 'failed', true],
+    ['the api unreachable', new TypeError('Failed to fetch'), 'network', true],
+    ['the api: 413', new ApiError(413, { code: 'file.too_large' }), 'too_large', false],
+    ['the api: 415', new ApiError(415, { code: 'file.type_mismatch' }), 'type', false],
+    ['the api: 403', new ApiError(403, { code: 'file.upload_forbidden' }), 'forbidden', false],
+    ['the api: 409', new ApiError(409, { code: 'file.size_mismatch' }), 'failed', true],
+  ])('reads %s', (_name, error, reason, retry) => {
+    const failure = failureOf(error, now);
+    expect(failure.reason).toBe(reason);
+    expect(canRetry(failure)).toBe(retry);
+  });
+
+  it('keeps the api code and the limit for the text', () => {
+    expect(failureOf(new FileTooLargeError())).toEqual({
+      reason: 'too_large',
+      code: 'file.too_large',
+      params: { maximum: FILE_MAX_SIZE_BYTES },
+    });
+    expect(failureOf(new ApiError(415, { code: 'file.type_mismatch' }))).toMatchObject({
+      code: 'file.type_mismatch',
+    });
+  });
+
+  it('reads the wait of RATE_LIMITED from retryAfterMs or retryAfterSeconds', () => {
+    expect(
+      failureOf(new ApiError(429, { code: 'request.too_many', retryAfterMs: 30_000 }), now),
+    ).toEqual({ reason: 'rate_limited', code: 'request.too_many', retryAt: now + 30_000 });
+    expect(failureOf(new ApiError(429, { retryAfterSeconds: 5 }), now).retryAt).toBe(now + 5000);
   });
 });
 
@@ -159,7 +193,7 @@ describe('useFileUploads', () => {
     });
     await waitFor(() => {
       expect(result.current.uploads).toMatchObject([
-        { status: 'error', errorCode: 'file.too_large' },
+        { status: 'error', failure: { reason: 'too_large', code: 'file.too_large' } },
       ]);
     });
     expect(calls.createUploadUrl).not.toHaveBeenCalled();

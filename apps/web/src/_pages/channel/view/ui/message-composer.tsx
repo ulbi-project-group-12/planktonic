@@ -58,6 +58,7 @@ export function MessageComposer({
     uploads,
     add: addFiles,
     remove: removeUpload,
+    retry: retryUpload,
     clear: clearUploads,
   } = useFileUploads(channelId);
   // Files go with the message once uploaded (UL-263); a send waits while any is still uploading.
@@ -230,7 +231,7 @@ export function MessageComposer({
             </div>
           ) : null}
         </div>
-        <ComposerAttachments uploads={uploads} onRemove={removeUpload} />
+        <ComposerAttachments uploads={uploads} onRemove={removeUpload} onRetry={retryUpload} />
         <div className="flex items-center justify-between gap-2 px-3 py-2">
           <Tooltip content={t('attachTooltip')}>
             <Button
