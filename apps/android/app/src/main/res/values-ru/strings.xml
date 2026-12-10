@@ -62,4 +62,14 @@
     <string name="error_link_expired">Ссылка недействительна или устарела. Отправьте новое письмо.</string>
     <string name="error_offline">Нет связи с сервером. Проверьте сеть и попробуйте ещё раз.</string>
     <string name="error_unavailable">Сервер сейчас не может это сделать. Попробуйте позже.</string>
+    <string name="email_link_open">Войти по ссылке из письма</string>
+    <string name="email_link_title">Вход по email</string>
+    <string name="email_link_hint">Мы пришлём ссылку для входа и 6-значный код. Откройте ссылку на этом телефоне или введите код здесь.</string>
+    <string name="email_link_send">Отправить письмо</string>
+    <string name="email_link_sent">Если у %1$s есть аккаунт, письмо со ссылкой и кодом уже в пути. Откройте ссылку или введите код.</string>
+    <string name="email_link_code_field">Код из письма</string>
+    <string name="email_link_change_address">Другой адрес</string>
+    <string name="email_link_to_password">Войти с паролем</string>
+    <string name="email_link_already_signed_in">Вы уже вошли. Чтобы войти по этой ссылке, сначала выйдите и откройте её снова.</string>
+    <string name="error_email_link_invalid">Ссылка или код неверны, уже использованы или устарели. Отправьте новое письмо.</string>
 </resources>

@@ -2,6 +2,8 @@ package app.mobile.ui.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.mobile.auth.AppDestination
+import app.mobile.auth.AppLinks
 import app.mobile.auth.AuthRepository
 import app.mobile.auth.AuthResult
 import app.mobile.auth.Session
@@ -10,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -19,10 +23,13 @@ import javax.inject.Inject
 data class FormState(val busy: Boolean = false, val result: AuthResult? = null)
 
 /** What a success just did, for a one-line confirmation on the home screen. */
-enum class Notice { EMAIL_CONFIRMED, CONFIRMATION_SENT }
+enum class Notice { EMAIL_CONFIRMED, CONFIRMATION_SENT, ALREADY_SIGNED_IN }
 
 @HiltViewModel
-class AuthViewModel @Inject constructor(private val repository: AuthRepository) : ViewModel() {
+class AuthViewModel @Inject constructor(
+    private val repository: AuthRepository,
+    private val appLinks: AppLinks,
+) : ViewModel() {
     /** null until the stored session has been read: a blank frame, never a flash of the sign-in form. */
     val session: StateFlow<Session?> =
         repository.session.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -39,20 +46,78 @@ class AuthViewModel @Inject constructor(private val repository: AuthRepository) 
     private val noticeState = MutableStateFlow<Notice?>(null)
     val notice: StateFlow<Notice?> = noticeState.asStateFlow()
 
+    private val emailLinkAddress = MutableStateFlow<String?>(null)
+
+    /** The address a sign-in letter was just sent to: the screen then asks for its code (UL-513). */
+    val emailLinkSentTo: StateFlow<String?> = emailLinkAddress.asStateFlow()
+
+    private val destinationState = MutableStateFlow<AppDestination?>(null)
+
+    /**
+     * Where a sign-in by the letter asked to continue (its `next`, e.g. an invite), until the
+     * signed-in screens take it with [consumeDestination].
+     */
+    val destination: StateFlow<AppDestination?> = destinationState.asStateFlow()
+
     init {
         // Keep the stored profile current (email confirmed on the web, a new name); offline it stays.
         viewModelScope.launch { repository.refreshProfile() }
-    }
-
-    fun signIn(email: String, password: String) = submit {
-        when (val result = repository.signIn(email, password)) {
-            is AuthResult.TwoFactorRequired -> {
-                twoFactorTicket.value = result.ticket
-                AuthResult.Success
+        // A sign-in link that opened the app (UL-513): spent once, after any form in flight.
+        viewModelScope.launch {
+            appLinks.emailLinkToken.filterNotNull().collect { _ ->
+                formState.first { !it.busy }
+                val token = appLinks.takeEmailLinkToken() ?: return@collect
+                if (repository.session.first() is Session.SignedIn) {
+                    // Never switch accounts behind the user's back; the link stays unspent.
+                    noticeState.value = Notice.ALREADY_SIGNED_IN
+                } else {
+                    twoFactorTicket.value = null
+                    emailLinkAddress.value = null
+                    submit { twoFactorOr(repository.signInWithEmailLink(token, ::arrive)) }
+                }
             }
-            else -> result
         }
     }
+
+    fun signIn(email: String, password: String) = submit { twoFactorOr(repository.signIn(email, password)) }
+
+    /** Emails a sign-in link and code; on success the screen switches to entering the code. */
+    fun requestEmailLink(email: String) = submit {
+        val result = repository.requestEmailLink(email)
+        if (result == AuthResult.Success) emailLinkAddress.value = email.trim()
+        result
+    }
+
+    /** The letter's 6-digit code, typed instead of opening the link. */
+    fun signInWithEmailCode(code: String) {
+        val email = emailLinkAddress.value ?: return
+        submit { twoFactorOr(repository.signInWithEmailCode(email, code, ::arrive)) }
+    }
+
+    /** Back from "check your email" to the address field. */
+    fun cancelEmailLink() {
+        if (formState.value.busy) return
+        emailLinkAddress.value = null
+        formState.value = FormState()
+    }
+
+    fun consumeDestination() {
+        destinationState.value = null
+    }
+
+    private fun arrive(destination: AppDestination) {
+        emailLinkAddress.value = null
+        destinationState.value = destination.takeUnless { it == AppDestination.Home }
+    }
+
+    /** A sign-in that needs a second factor opens that step instead of showing an error. */
+    private fun twoFactorOr(result: AuthResult): AuthResult =
+        if (result is AuthResult.TwoFactorRequired) {
+            twoFactorTicket.value = result.ticket
+            AuthResult.Success
+        } else {
+            result
+        }
 
     /** The second factor (UL-512). An expired ticket sends the user back to the password form. */
     fun completeTwoFactor(code: String) {
@@ -60,6 +125,7 @@ class AuthViewModel @Inject constructor(private val repository: AuthRepository) 
         submit {
             val result = repository.completeTwoFactor(ticket, code)
             if (result == AuthResult.Success || result == AuthResult.TwoFactorExpired) twoFactorTicket.value = null
+            if (result == AuthResult.Success) emailLinkAddress.value = null
             result
         }
     }
@@ -84,6 +150,7 @@ class AuthViewModel @Inject constructor(private val repository: AuthRepository) 
             repository.signOut()
             formState.value = FormState()
             noticeState.value = null
+            destinationState.value = null
         }
     }
 

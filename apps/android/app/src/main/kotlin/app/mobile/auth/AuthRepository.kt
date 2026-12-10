@@ -1,5 +1,6 @@
 package app.mobile.auth
 
+import app.mobile.api.apis.EmailLinkApi
 import app.mobile.api.apis.EmailVerificationApi
 import app.mobile.api.apis.LoginApi
 import app.mobile.api.apis.LogoutApi
@@ -10,8 +11,11 @@ import app.mobile.api.infrastructure.Serializer
 import app.mobile.api.models.AuthLoginRequest
 import app.mobile.api.models.AuthLogoutRequest
 import app.mobile.api.models.AuthRegisterRequest
+import app.mobile.api.models.AuthRequestEmailLinkRequest
 import app.mobile.api.models.AuthTwoFactorLoginRequest
+import app.mobile.api.models.AuthVerifyEmailLink200Response
 import app.mobile.api.models.AuthVerifyEmailLinkRequestAnyOf
+import app.mobile.api.models.AuthVerifyEmailLinkRequestAnyOf1
 import app.mobile.data.local.CurrentUserDao
 import app.mobile.data.local.CurrentUserEntity
 import kotlinx.coroutines.CancellationException
@@ -85,6 +89,8 @@ class AuthRepository @Inject constructor(
     private val emailVerificationApi: EmailVerificationApi,
     private val logoutApi: LogoutApi,
     private val twoFactorApi: TwoFactorApi,
+    private val emailLinkApi: EmailLinkApi,
+    private val emailLinkSignInApi: EmailLinkSignInApi,
 ) {
     val session: Flow<Session> =
         combine(store.tokens.map { it != null }.distinctUntilChanged(), users.observe()) { signedIn, user ->
@@ -103,6 +109,35 @@ class AuthRepository @Inject constructor(
     suspend fun completeTwoFactor(ticket: String, code: String): AuthResult = call {
         val answer = twoFactorApi.authTwoFactorLogin(AuthTwoFactorLoginRequest(code = code.trim(), ticket = ticket))
         startSession(answer.accessToken, answer.refreshToken)
+    }
+
+    /**
+     * Emails a sign-in link and code (UL-513). The server answers the same for any well-formed
+     * address, registered or not, so success says only that the request was accepted.
+     */
+    suspend fun requestEmailLink(email: String): AuthResult = call {
+        emailLinkApi.authRequestEmailLink(AuthRequestEmailLinkRequest(email.trim()))
+        AuthResult.Success
+    }
+
+    /**
+     * Signs in with the token of the letter's link (UL-513). With two-factor authentication on, the
+     * result is [AuthResult.TwoFactorRequired], as for a password. [onNext] gets the `next` path
+     * the link was requested with, once the session has started.
+     */
+    suspend fun signInWithEmailLink(token: String, onNext: (AppDestination) -> Unit = {}): AuthResult = call {
+        emailLinkSession(emailLinkSignInApi.verifyToken(AuthVerifyEmailLinkRequestAnyOf(token)), onNext)
+    }
+
+    /** The same with the address and the letter's 6-digit code, typed by hand. */
+    suspend fun signInWithEmailCode(email: String, code: String, onNext: (AppDestination) -> Unit = {}): AuthResult = call {
+        emailLinkSession(emailLinkSignInApi.verifyCode(AuthVerifyEmailLinkRequestAnyOf1(code.trim(), email.trim())), onNext)
+    }
+
+    private suspend fun emailLinkSession(answer: AuthVerifyEmailLink200Response, onNext: (AppDestination) -> Unit): AuthResult {
+        val result = startSession(answer.accessToken, answer.refreshToken)
+        if (result == AuthResult.Success) onNext(AppDestination.parse(answer.next))
+        return result
     }
 
     private suspend fun startSession(accessToken: String, refreshToken: String?): AuthResult {
