@@ -200,6 +200,8 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  PRESENCE_CHANGED_EVENT,
+  PresenceChangedEvent,
   type ServerToClientEvents,
   SOCKET_CONNECT_ERROR_CODES,
   SOCKET_PATH,
@@ -207,6 +209,13 @@ export {
   SocketConnectErrorData,
   SocketHandshakeAuth,
 } from './realtime.js';
+export {
+  PRESENCE_OFFLINE_GRACE_MS,
+  PRESENCE_STATUSES,
+  PresenceStatus,
+  type WorkspacePresenceResponse,
+  WorkspacePresenceResponseSchema,
+} from './presence.js';
 export {
   ERROR_CODES,
   ERROR_MESSAGES,

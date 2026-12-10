@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MessageResponse } from './message.js';
+import { PresenceStatus } from './presence.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -107,6 +108,7 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const PRESENCE_CHANGED_EVENT = 'presence:changed';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -210,6 +212,24 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `presence:changed`: a user went online (their first socket opened) or offline (their last socket
+ * closed and the grace period passed without a new one) (UL-237, STACK §4.5). Sent to the
+ * `user:{id}` rooms of everyone who shares a workspace with that user at the moment of sending,
+ * the user included, so it follows workspace membership without rooms that would have to change
+ * while a socket lives (ADR-0006). One event per change, whatever the number of shared
+ * workspaces. Never sent for a second tab or a reconnect within the grace period.
+ *
+ * At most once: after every `connect` the client reloads the snapshot
+ * (`GET /workspaces/:slug/presence`, presence.ts) instead of trusting the events it may have missed.
+ */
+export const PresenceChangedEvent = z.object({
+  userId: z.uuid(),
+  status: PresenceStatus,
+});
+
+export type PresenceChangedEvent = z.infer<typeof PresenceChangedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -221,6 +241,7 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [PRESENCE_CHANGED_EVENT]: (event: PresenceChangedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */
