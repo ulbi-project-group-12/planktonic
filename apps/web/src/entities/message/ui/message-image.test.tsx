@@ -171,7 +171,9 @@ describe('ImageLightbox (UL-269)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    expect(preview).toHaveFocus();
+    await waitFor(() => {
+      expect(preview).toHaveFocus();
+    });
   });
 
   it('closes with the close button', async () => {
@@ -184,7 +186,9 @@ describe('ImageLightbox (UL-269)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    expect(preview).toHaveFocus();
+    await waitFor(() => {
+      expect(preview).toHaveFocus();
+    });
   });
 
   it('closes on a click outside the picture', async () => {

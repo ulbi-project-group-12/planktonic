@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import {
   Download,
@@ -52,6 +52,15 @@ export function MessageAttachments({ attachments, downloadEnvironment }: Message
 
   // The image shown large (UL-269); the lightbox lives with the attachments of one message.
   const [opened, setOpened] = useState<MessageAttachment | null>(null);
+  // The preview that opened the lightbox. The kit's Modal has no Dialog.Trigger, so Radix has
+  // nothing to give the focus back to on close: it is returned here, once the window is closed
+  // and its focus trap released.
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (opened !== null) return;
+    openerRef.current?.focus();
+    openerRef.current = null;
+  }, [opened]);
 
   const failed = (error: unknown) => {
     toast({
@@ -76,7 +85,8 @@ export function MessageAttachments({ attachments, downloadEnvironment }: Message
             <li key={attachment.fileId}>
               <MessageImage
                 attachment={attachment}
-                onOpen={() => {
+                onOpen={(preview) => {
+                  openerRef.current = preview;
                   setOpened(attachment);
                 }}
               />

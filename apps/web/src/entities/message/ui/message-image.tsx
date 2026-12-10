@@ -34,7 +34,7 @@ export function imageBox(width: number | null, height: number | null): CSSProper
 interface MessageImageProps {
   attachment: MessageAttachment;
   /** Opens the image large, in the lightbox (UL-269). */
-  onOpen: () => void;
+  onOpen: (preview: HTMLButtonElement) => void;
 }
 
 /**
@@ -67,7 +67,9 @@ export function MessageImage({ attachment, onOpen }: MessageImageProps) {
     <button
       type="button"
       style={style}
-      onClick={onOpen}
+      onClick={(event) => {
+        onOpen(event.currentTarget);
+      }}
       aria-label={t('openImage', { name: attachment.name })}
       className="relative block overflow-hidden rounded-md border border-line bg-sunken focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
       data-testid="message-image-box"
