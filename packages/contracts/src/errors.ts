@@ -95,6 +95,11 @@ export const ERROR_MESSAGES = {
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 
+  // Platform admin (ADR-0007).
+  'platform.two_factor_required': 'Turn on two-factor authentication to use the platform admin',
+  'platform.admin_has_no_workspace_roles':
+    'A platform admin account cannot create or join workspaces',
+
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',
   'workspace.slug_reserved': 'This slug is reserved',
