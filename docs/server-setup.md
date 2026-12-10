@@ -265,6 +265,13 @@ The edge certificate is checked with
 `openssl s_client -connect 127.0.0.1:443 -servername staging.<domain> </dev/null | openssl x509 -noout -issuer -dates`
 on the server.
 
+### 10. The first platform admin
+
+The platform admin role is granted from the api container, never from the interface or `.env`:
+register a separate account, confirm it, turn on 2FA, then
+`docker compose exec api node dist/cli.js platform-admin grant <email>`. The full guide, with
+`revoke`, `reset-2fa` and `list`, is [platform-admin.md](platform-admin.md).
+
 ## Deploys
 
 | Trigger                         | Workflow      | Stack      | Image tag           |
