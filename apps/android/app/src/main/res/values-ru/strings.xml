@@ -62,4 +62,16 @@
     <string name="error_link_expired">Ссылка недействительна или устарела. Отправьте новое письмо.</string>
     <string name="error_offline">Нет связи с сервером. Проверьте сеть и попробуйте ещё раз.</string>
     <string name="error_unavailable">Сервер сейчас не может это сделать. Попробуйте позже.</string>
+
+    <string name="nav_chats">Чаты</string>
+    <string name="nav_tasks">Задачи</string>
+    <string name="nav_search">Поиск</string>
+    <string name="nav_profile">Профиль</string>
+    <string name="new_message">Новое сообщение</string>
+    <string name="chats_empty">Разговоров пока нет.</string>
+    <string name="chats_select">Выберите разговор</string>
+    <string name="chats_not_found">Разговор не найден</string>
+    <string name="chats_feed_placeholder">Сообщения появятся в следующей версии.</string>
+    <string name="coming_soon">Этот раздел появится в одной из следующих версий.</string>
+    <string name="action_back">Назад</string>
 </resources>

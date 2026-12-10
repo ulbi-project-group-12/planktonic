@@ -69,6 +69,14 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
   treats as reuse and answers by ending the session. The refresh call has its own client without
   the authenticator. Sign-out revokes the session (`POST /api/auth/logout`), then clears it locally,
   even offline.
+- **Adaptive layout** (UL-536): `ui/main/MainScaffold.kt` is a `NavigationSuiteScaffold` — a bottom
+  bar on a phone, a rail from 600dp — chosen from the window size, never the device type, with
+  "New message" in the primary action slot. Chats are list-detail with Navigation 3
+  (`ListDetailSceneStrategy`): side by side when the window has room for two panes, and then the
+  conversation has no back arrow. The open conversation is saved state and survives rotation,
+  folding and resizing. The manifest never locks orientation or size (`ManifestTest`).
+  `AdaptiveNavigationTest` checks compact, medium and expanded under Robolectric and takes
+  Roborazzi screenshots (`make screenshots` records them into `app/screenshots`).
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the

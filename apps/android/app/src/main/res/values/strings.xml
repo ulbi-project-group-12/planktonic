@@ -64,4 +64,16 @@
     <string name="error_link_expired">This link is invalid or has expired. Send a new letter.</string>
     <string name="error_offline">No connection to the server. Check the network and try again.</string>
     <string name="error_unavailable">The server cannot do this right now. Try again later.</string>
+
+    <string name="nav_chats">Chats</string>
+    <string name="nav_tasks">Tasks</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_profile">Profile</string>
+    <string name="new_message">New message</string>
+    <string name="chats_empty">No conversations yet.</string>
+    <string name="chats_select">Select a conversation</string>
+    <string name="chats_not_found">Conversation not found</string>
+    <string name="chats_feed_placeholder">Messages arrive with the next version.</string>
+    <string name="coming_soon">This section arrives in a later version.</string>
+    <string name="action_back">Back</string>
 </resources>

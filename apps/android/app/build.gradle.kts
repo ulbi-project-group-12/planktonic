@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.roborazzi)
 }
 
 // The product name and slug come from packages/config/product.ts (name-guard, D-35), so this file
@@ -128,6 +129,8 @@ android {
     testOptions {
         // Plain JVM unit tests: android.* calls return defaults instead of throwing.
         unitTests.isReturnDefaultValues = true
+        // The screenshot tests (UL-536) render real resources under Robolectric.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -162,6 +165,10 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.compose.material3.navigation.suite)
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.compose.material3.adaptive.navigation3)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
@@ -171,4 +178,12 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
+    // createComposeRule() needs an empty activity in the debug manifest.
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

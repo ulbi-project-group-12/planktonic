@@ -1,0 +1,165 @@
+package app.mobile.ui.chats
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.WindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.ui.NavDisplay
+import app.mobile.R
+import kotlinx.serialization.Serializable
+
+/** One row of the conversation list. The data arrives with UL-516 (channels and DMs). */
+data class ChannelRow(val id: String, val name: String, val preview: String?)
+
+/** The chats tab's back stack: the list, and at most one open conversation on top. */
+@Serializable
+data object ChannelListKey : NavKey
+
+@Serializable
+data class ChannelKey(val id: String) : NavKey
+
+/** Opens [id], replacing the conversation that was open: list → one detail, never a pile of them. */
+fun NavBackStack<NavKey>.openChannel(id: String) {
+    removeAll { it is ChannelKey }
+    add(ChannelKey(id))
+}
+
+/** Back to the bare list, e.g. before starting a new message. */
+fun NavBackStack<NavKey>.closeChannel() {
+    removeAll { it is ChannelKey }
+}
+
+/**
+ * Chats as list-detail (UL-536) with Navigation 3: one pane on a phone (the list, then the
+ * conversation on top of it), both side by side when the window has room for two panes. The back
+ * stack is the caller's, saved with rememberNavBackStack, so the open conversation survives rotation,
+ * folding and window resizing; only the presentation changes.
+ */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+fun ChatsListDetail(backStack: NavBackStack<NavKey>, channels: List<ChannelRow>, adaptiveInfo: WindowAdaptiveInfo) {
+    val directive = calculatePaneScaffoldDirective(adaptiveInfo)
+    // Two panes: the list stays visible, so the conversation has no back arrow.
+    val twoPane = directive.maxHorizontalPartitions > 1
+    val strategy = rememberListDetailSceneStrategy<NavKey>(directive = directive)
+    val selectedId = (backStack.lastOrNull() as? ChannelKey)?.id
+    NavDisplay(
+        backStack = backStack,
+        onBack = { backStack.removeLastOrNull() },
+        sceneStrategy = strategy,
+        entryProvider = entryProvider {
+            entry<ChannelListKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoChannelSelected() })) {
+                ChannelListPane(channels, selectedId, onOpen = backStack::openChannel)
+            }
+            entry<ChannelKey>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
+                ChannelPane(
+                    channel = channels.firstOrNull { it.id == key.id },
+                    showBack = !twoPane,
+                    onBack = { backStack.removeLastOrNull() },
+                )
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChannelListPane(channels: List<ChannelRow>, selectedId: String?, onOpen: (String) -> Unit) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        TopAppBar(title = { Text(stringResource(R.string.nav_chats)) })
+        if (channels.isEmpty()) {
+            Message(stringResource(R.string.chats_empty))
+            return@Column
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(channels, key = { it.id }) { channel ->
+                val selected = channel.id == selectedId
+                ListItem(
+                    headlineContent = { Text(channel.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = channel.preview?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    colors = if (selected) {
+                        ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    } else {
+                        ListItemDefaults.colors()
+                    },
+                    modifier = Modifier.semantics { this.selected = selected }.clickable { onOpen(channel.id) },
+                )
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChannelPane(channel: ChannelRow?, showBack: Boolean, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        TopAppBar(
+            title = { Text(channel?.name ?: stringResource(R.string.chats_not_found), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = {
+                if (showBack) {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+                    }
+                }
+            },
+        )
+        // The feed and the composer arrive with UL-517.
+        Message(stringResource(R.string.chats_feed_placeholder))
+    }
+}
+
+@Composable
+fun NoChannelSelected() {
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) { Message(stringResource(R.string.chats_select)) }
+}
+
+@Composable
+private fun Message(text: String) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}

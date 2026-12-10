@@ -48,6 +48,7 @@ import app.mobile.auth.AuthRepository
 import app.mobile.auth.AuthResult
 import app.mobile.auth.Session
 import app.mobile.auth.User
+import app.mobile.ui.main.MainScaffold
 import kotlinx.coroutines.delay
 import kotlin.math.min
 
@@ -59,7 +60,8 @@ const val PASSWORD_MIN_LENGTH = 15
 fun SessionRoot(
     viewModel: AuthViewModel = viewModel(),
     signedIn: @Composable (user: User?, onSignOut: () -> Unit) -> Unit = { user, onSignOut ->
-        SignedInHome(user, viewModel, onSignOut)
+        // Conversations arrive with UL-516; the profile tab holds the account (UL-511/UL-512).
+        MainScaffold(channels = emptyList(), profile = { SignedInHome(user, viewModel, onSignOut) })
     },
 ) {
     val session by viewModel.session.collectAsStateWithLifecycle()
@@ -236,7 +238,7 @@ private fun rememberRetryCountdown(result: AuthResult?): Int {
 
 private const val MAX_RETRY_WAIT = 60
 
-/** Home for now: who is signed in, the email confirmation and sign-out. Workspaces are UL-515. */
+/** The profile tab: who is signed in, the email confirmation and sign-out. Workspaces are UL-515. */
 @Composable
 fun SignedInHome(user: User?, viewModel: AuthViewModel, onSignOut: () -> Unit) {
     val form by viewModel.form.collectAsStateWithLifecycle()
