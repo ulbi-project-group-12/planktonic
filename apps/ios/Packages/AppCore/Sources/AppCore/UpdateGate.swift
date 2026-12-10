@@ -58,10 +58,13 @@ public final class UpdateGate {
 
     private let appVersion: AppVersion
     private let loadRule: @Sendable () async throws -> MobilePlatformRule
-    /// Bumped by every `check()` and `require(_:)`. A check applies its answer only if nothing newer
-    /// happened while it waited: the app checks on each return to the foreground, so two requests
-    /// can overlap and finish out of order.
-    private var generation = 0
+    /// The app checks on each return to the foreground, so two requests can overlap and finish out
+    /// of order. Each check takes a ticket when it starts; an answer is applied only if no newer
+    /// answer and no 426 came first. A check that fails applies nothing, so it never hides another
+    /// check's answer.
+    private var ticketsIssued = 0
+    /// The newest ticket whose outcome is on screen; `require(_:)` moves it past every check in flight.
+    private var appliedTicket = 0
 
     public init(
         appVersion: AppVersion,
@@ -78,23 +81,24 @@ public final class UpdateGate {
 
     /// Asks the api for the minimum version and compares it with this build.
     public func check() async {
-        generation += 1
-        let current = generation
+        ticketsIssued += 1
+        let ticket = ticketsIssued
         let rule: MobilePlatformRule
         do {
             rule = try await loadRule()
         } catch {
             return  // offline or the api is down: keep the last known state
         }
-        guard current == generation else { return }  // a newer check or a 426 came meanwhile
+        guard ticket > appliedTicket else { return }  // a newer answer or a 426 came meanwhile
         guard let requirement = UpdateRequirement(minVersion: rule.minVersion, storeURL: rule.storeURL)
         else { return }
+        appliedTicket = ticket
         apply(requirement)
     }
 
     /// A 426 from the api: it has already compared the versions, so the gate closes.
     public func require(_ requirement: UpdateRequirement) {
-        generation += 1
+        appliedTicket = ticketsIssued
         state = .updateRequired(requirement)
     }
 

@@ -75,16 +75,20 @@ struct UpdateGateTests {
     /// Hands each `loadRule` call a continuation the test resumes when it chooses, so answers can
     /// arrive out of order.
     private actor Responder {
-        private var pending: [CheckedContinuation<MobilePlatformRule, Never>] = []
+        private var pending: [CheckedContinuation<MobilePlatformRule, any Error>] = []
 
         var count: Int { pending.count }
 
-        func next() async -> MobilePlatformRule {
-            await withCheckedContinuation { pending.append($0) }
+        func next() async throws -> MobilePlatformRule {
+            try await withCheckedThrowingContinuation { pending.append($0) }
         }
 
         func answer(_ index: Int, minVersion: String) {
             pending[index].resume(returning: MobilePlatformRule(minVersion: minVersion, storeURL: nil))
+        }
+
+        func fail(_ index: Int) {
+            pending[index].resume(throwing: Offline())
         }
 
         func waitFor(_ calls: Int) async {
@@ -94,7 +98,7 @@ struct UpdateGateTests {
 
     @Test func anOlderAnswerArrivingLateIsIgnored() async throws {
         let responder = Responder()
-        let gate = try gate(version: "1.9.0") { await responder.next() }
+        let gate = try gate(version: "1.9.0") { try await responder.next() }
 
         let first = Task { await gate.check() }
         await responder.waitFor(1)
@@ -109,9 +113,26 @@ struct UpdateGateTests {
         #expect(gate.state == .updateRequired(UpdateRequirement(minVersion: AppVersion(major: 2, minor: 0, patch: 0), storeURL: nil)))
     }
 
+    @Test func aFailedNewerCheckDoesNotHideAnOlderAnswer() async throws {
+        let responder = Responder()
+        let gate = try gate(version: "1.9.0") { try await responder.next() }
+
+        let first = Task { await gate.check() }
+        await responder.waitFor(1)
+        let second = Task { await gate.check() }
+        await responder.waitFor(2)
+
+        await responder.fail(1)
+        await second.value
+        await responder.answer(0, minVersion: "2.0.0")
+        await first.value
+
+        #expect(gate.state == .updateRequired(UpdateRequirement(minVersion: AppVersion(major: 2, minor: 0, patch: 0), storeURL: nil)))
+    }
+
     @Test func aRefusalWinsOverACheckInFlight() async throws {
         let responder = Responder()
-        let gate = try gate(version: "1.9.0") { await responder.next() }
+        let gate = try gate(version: "1.9.0") { try await responder.next() }
 
         let check = Task { await gate.check() }
         await responder.waitFor(1)

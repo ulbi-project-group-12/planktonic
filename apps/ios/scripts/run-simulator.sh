@@ -24,8 +24,9 @@ devices=$(xcrun simctl list devices available |
 if [ -n "$wanted" ]; then
   case "$wanted" in
     *-*-*-*-*) device=$wanted ;;
-    # A name is compared as text, never as a pattern: "QA." must not pick "QAx".
-    *) device=$(printf '%s\n' "$devices" | WANTED=$wanted awk -F "$tab" '$2 == ENVIRON["WANTED"] { u = $1 } END { print u }') ;;
+    # A name is compared as text, never as a pattern ("QA." must not pick "QAx") or a number
+    # (appending "" keeps awk from reading "01" and "1" as equal).
+    *) device=$(printf '%s\n' "$devices" | WANTED=$wanted awk -F "$tab" '($2 "") == (ENVIRON["WANTED"] "") { u = $1 } END { print u }') ;;
   esac
 else
   device=$(printf '%s\n' "$devices" | awk -F "$tab" '$3 == "Booted" { print $1; exit }')
