@@ -115,7 +115,7 @@ export class SearchRepository {
 
   /**
    * The fallback for typos and parts of identifiers (UL-367): messages whose text contains
-   * something similar to `text` — `деплй` finds `деплой`, `ConnectionStore` finds
+   * something similar to `text` — `migrtion` finds `migration`, `ConnectionStore` finds
    * `useConnectionStore`. Best first by `word_similarity`, ties newest first.
    *
    * `text <% body_text` is true when some extent of `body_text` has a `word_similarity` with
