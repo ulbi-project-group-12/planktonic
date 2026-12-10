@@ -14,7 +14,7 @@ struct RootView: View {
             if case .updateRequired(let requirement) = gate.state {
                 UpdateRequiredView(requirement: requirement)
             } else if case .signedIn(let user) = session.state {
-                HomeView(configuration: configuration, session: session, workspaces: workspaces, user: user)
+                MainShell(configuration: configuration, session: session, workspaces: workspaces, user: user)
             } else {
                 AuthFlowView(configuration: configuration, session: session)
                     // Signed out (UL-503): the next user starts from their own list, not this

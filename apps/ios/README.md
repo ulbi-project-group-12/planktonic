@@ -78,6 +78,18 @@ each return to the foreground the app reads `GET /api/config/mobile`; below `ios
 only the update screen, with a button to the App Store page when the api has one. A `426` from any
 request does the same. Offline, the app stays usable: the api still refuses an old version.
 
+## Navigation
+
+The app runs on iPhone and iPad (UL-535). `MainShell` picks the layout by `horizontalSizeClass`,
+not by device. A compact width (iPhone, or a narrow Split View window on iPad) gets a `TabView`
+with Chats, Tasks, Search and Profile. Search is `Tab(role: .search)`, and on iOS 26 the tab bar
+shrinks while a list scrolls down. A regular width gets a three-column `NavigationSplitView`: the
+sidebar, the section's list, then the channel.
+
+Both layouts draw one `AppNavigation` (in AppCore), so rotating or resizing keeps the open section
+and channel. ⌘N starts a new message and ⌘K jumps to a channel; holding ⌘ lists both. Bars and
+sheets keep their system backgrounds, so Liquid Glass applies with no extra code.
+
 ## Universal Links
 
 The sign-in letter links to `https://<host>/login/link#<token>` (UL-501). The token travels in the

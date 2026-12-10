@@ -101,12 +101,32 @@
         }
       }
     },
+    "Chats": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чаты"
+          }
+        }
+      }
+    },
     "Check the fields and try again.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Проверьте поля и попробуйте снова."
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть"
           }
         }
       }
@@ -211,6 +231,26 @@
         }
       }
     },
+    "Direct messages": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Личные сообщения"
+          }
+        }
+      }
+    },
+    "Direct messages are coming soon.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Личные сообщения скоро появятся."
+          }
+        }
+      }
+    },
     "Done": {
       "localizations": {
         "ru": {
@@ -267,6 +307,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Окружение"
+          }
+        }
+      }
+    },
+    "Go to channel": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перейти к каналу"
           }
         }
       }
@@ -351,6 +401,16 @@
         }
       }
     },
+    "New message": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новое сообщение"
+          }
+        }
+      }
+    },
     "New workspace": {
       "localizations": {
         "ru": {
@@ -411,6 +471,36 @@
         }
       }
     },
+    "Profile": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Профиль"
+          }
+        }
+      }
+    },
+    "Projects": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проекты"
+          }
+        }
+      }
+    },
+    "Projects are coming soon.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проекты скоро появятся."
+          }
+        }
+      }
+    },
     "Register": {
       "localizations": {
         "ru": {
@@ -427,6 +517,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Повторите пароль"
+          }
+        }
+      }
+    },
+    "Search": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск"
+          }
+        }
+      }
+    },
+    "Search is coming soon.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск скоро появится."
+          }
+        }
+      }
+    },
+    "Select a channel": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите канал"
           }
         }
       }
@@ -541,12 +661,42 @@
         }
       }
     },
+    "Tasks": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Задачи"
+          }
+        }
+      }
+    },
+    "Tasks are coming soon.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Задачи скоро появятся."
+          }
+        }
+      }
+    },
     "The app follows the language of your device. You can pick another one for this app in Settings.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Приложение использует язык устройства. Другой язык для него можно выбрать в Настройках."
+          }
+        }
+      }
+    },
+    "The channel feed is coming soon.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лента канала скоро появится."
           }
         }
       }
