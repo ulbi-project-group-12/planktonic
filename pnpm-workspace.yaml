@@ -122,5 +122,6 @@ catalog:
   bullmq: 6.7.2
   ioredis: 6.0.0
   livekit-server-sdk: 2.20.1
+  livekit-client: 2.25.0
   qrcode: 1.5.4
   '@types/qrcode': 1.5.6

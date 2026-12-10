@@ -134,5 +134,29 @@
   "inviteExpired": "This invitation has expired",
   "inviteUnavailable": "This invitation is unavailable",
   "acceptFailed": "Couldn’t accept the invitation",
-  "acceptInvite": "Accept invitation"
+  "acceptInvite": "Accept invitation",
+  "voice": {
+    "label": "Voice room",
+    "join": "Join voice",
+    "switchHere": "Move call here",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "leave": "Leave",
+    "leaveOther": "Leave call in another channel",
+    "enableAudio": "Turn on sound",
+    "status": {
+      "idle": "",
+      "connecting": "Connecting to the voice room…",
+      "connected": "In the voice room",
+      "reconnecting": "Reconnecting to the voice room…"
+    },
+    "error": {
+      "noAccess": "You cannot join this channel's voice room.",
+      "notConfigured": "Voice rooms are not set up on this server.",
+      "tokenFailed": "Could not join the voice room. Try again.",
+      "connectFailed": "Could not connect to the voice server. Try again.",
+      "micUnavailable": "Microphone unavailable: allow access in the browser. You can still listen.",
+      "dropped": "The call ended: the connection was lost."
+    }
+  }
 }

@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
+import { VoiceRoomControls } from '@/features/voice-room';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
@@ -108,6 +109,11 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           </Typography>
           {isPrivate || channel.data.type === 'PUBLIC' ? (
             <div className="ml-auto flex flex-wrap justify-end gap-2">
+              <VoiceRoomControls
+                workspaceSlug={workspaceSlug}
+                channelId={channelId}
+                disabled={isArchived}
+              />
               <ChannelMembers
                 key={channelId}
                 workspaceSlug={workspaceSlug}
