@@ -1,9 +1,10 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import type { MessageAttachment } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { markFileReady } from '../api/file-links';
 import { MessageAttachments } from './message-attachments';
 import { imageBox, IMAGE_MAX_HEIGHT, IMAGE_MAX_WIDTH } from './message-image';
 
@@ -141,5 +142,37 @@ describe('MessageAttachments images (UL-267)', () => {
     await waitFor(() => {
       expect(environment.fetchLink).toHaveBeenCalledWith(image(1).fileId);
     });
+  });
+});
+
+describe('MessageImage on file:ready (UL-268)', () => {
+  it('turns a PENDING placeholder into the preview, in a box of the real size', async () => {
+    const calls: string[][] = [];
+    signs(calls);
+    const pending = image(1, { status: 'PENDING', width: null, height: null });
+    const { queryClient } = renderWithApi(<MessageAttachments attachments={[pending]} />);
+    expect(screen.getByText('Preparing preview…')).toBeInTheDocument();
+    expect(screen.getByTestId('message-image-box')).toHaveStyle({ aspectRatio: '240 / 180' });
+
+    // The cached row may still say PENDING (the event came first): the record by file id wins.
+    act(() => {
+      markFileReady(queryClient, pending.fileId, { width: 900, height: 1600 });
+    });
+
+    const picture = await screen.findByAltText('photo-1.jpg');
+    expect(picture).toHaveAttribute('src', expect.stringContaining('/thumb_320.webp'));
+    expect(screen.getByTestId('message-image-box')).toHaveStyle({ aspectRatio: '900 / 1600' });
+    expect(calls).toEqual([[pending.fileId]]);
+  });
+
+  it('leaves a REJECTED image unavailable whatever was recorded', () => {
+    const rejected = image(1, { status: 'REJECTED' });
+    const { queryClient } = renderWithApi(<MessageAttachments attachments={[rejected]} />);
+    act(() => {
+      markFileReady(queryClient, rejected.fileId, { width: 900, height: 1600 });
+    });
+    expect(screen.getByTestId('message-image-box')).toHaveTextContent(
+      'Image photo-1.jpg is unavailable',
+    );
   });
 });

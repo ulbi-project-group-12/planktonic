@@ -406,6 +406,11 @@ renders `thumb_320.webp` and `preview_1280.webp` with sharp next to it
 - Every step is safe to repeat: the preview keys depend only on the file, and READY/REJECTED are
   set only from a completed PENDING row, so a second run finds the file settled and does nothing.
   A repeated `complete` returns the PENDING file and writes no second event.
+- A completed image may be sent with a message while still PENDING (UL-268): the feed shows a
+  placeholder. Once READY is stored, the job sends `file:ready` (`publishToChannel`, through
+  `rt:relay`) to the readers of that message's channel, and the client sets the attachment READY
+  in its cached feed. An image READY before its message is sent gets no event; a client that
+  missed the event reads READY with the message.
 
 ## Prisma 7
 

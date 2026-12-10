@@ -5,3 +5,4 @@ export {
   type MessageRowMessage,
   type MessageRowProps,
 } from './ui/message-row';
+export { markFileReady, type ReadyFileSize } from './api/file-links';

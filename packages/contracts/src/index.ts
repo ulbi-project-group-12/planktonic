@@ -221,6 +221,8 @@ export {
   ChannelRemovedEvent,
   ChannelUpdatedEvent,
   type ClientToServerEvents,
+  FILE_READY_EVENT,
+  FileReadyEvent,
   CONNECTION_STATES,
   type ConnectionState,
   MESSAGE_DELETED_EVENT,

@@ -9,6 +9,8 @@ import {
 } from '@tanstack/react-query';
 import {
   catchUp,
+  FILE_READY_EVENT,
+  FileReadyEvent,
   isSeqGap,
   isStaleCopy,
   maxSeq,
@@ -44,6 +46,7 @@ import {
   useMessagesDelete,
 } from '@/shared/api';
 import { invalidateChannelDetail } from '@/entities/channel';
+import { markFileReady } from '@/entities/message';
 import {
   addPendingChannelSend,
   confirmPendingChannelSend,
@@ -754,6 +757,9 @@ export function subscribeToChannelMessages(
   const onMessageDeleted = (payload: unknown) => {
     applyMessageDeletedEvent(queryClient, channelId, payload);
   };
+  const onFileReady = (payload: unknown) => {
+    applyFileReadyEvent(queryClient, channelId, payload);
+  };
   const unregisterCatchUp = registerCatchUp(() =>
     catchUpChannelMessages(queryClient, channelId, 'restart'),
   );
@@ -761,6 +767,7 @@ export function subscribeToChannelMessages(
   socket.on(MESSAGE_NEW_EVENT, onMessage);
   socket.on(MESSAGE_UPDATED_EVENT, onMessageUpdated);
   socket.on(MESSAGE_DELETED_EVENT, onMessageDeleted);
+  socket.on(FILE_READY_EVENT, onFileReady);
 
   const queryKey = messagesQueryKey(channelId);
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
@@ -776,6 +783,7 @@ export function subscribeToChannelMessages(
     socket.off(MESSAGE_NEW_EVENT, onMessage);
     socket.off(MESSAGE_UPDATED_EVENT, onMessageUpdated);
     socket.off(MESSAGE_DELETED_EVENT, onMessageDeleted);
+    socket.off(FILE_READY_EVENT, onFileReady);
   };
 }
 
@@ -1125,6 +1133,50 @@ export function applyMessageUpdatedEvent(
   queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (current) =>
     current ? applyMessageChange(current, message) : current,
   );
+}
+
+/**
+ * Applies one live `file:ready` (UL-268): the worker made an image's previews. The attachment of
+ * the cached row turns READY with its size, in place, so its box takes the real proportions and
+ * the image asks for its links (`POST /files/sign`). The file is also recorded by id
+ * (`markFileReady`): the event may come before `message:new` brings the row. Invalid payloads and
+ * other channels are ignored; a row that already has it READY is left as it is.
+ */
+export function applyFileReadyEvent(
+  queryClient: QueryClient,
+  channelId: string,
+  payload: unknown,
+): void {
+  const parsed = FileReadyEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('file:ready: ignored an invalid payload', parsed.error);
+    return;
+  }
+  const { messageId, fileId, width, height } = parsed.data;
+  if (parsed.data.channelId !== channelId) return;
+  markFileReady(queryClient, fileId, { width, height });
+  queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (current) => {
+    if (!current) return current;
+    const pages = current.pages.map((page) => {
+      const messages = page.messages.map((message) => {
+        if (message.id !== messageId || !message.attachments) return message;
+        const attachments = message.attachments.map((attachment) =>
+          attachment.fileId === fileId && attachment.status === 'PENDING'
+            ? { ...attachment, status: 'READY' as const, width, height }
+            : attachment,
+        );
+        return attachments.some((attachment, index) => attachment !== message.attachments?.[index])
+          ? { ...message, attachments }
+          : message;
+      });
+      return messages.some((message, index) => message !== page.messages[index])
+        ? { ...page, messages }
+        : page;
+    });
+    return pages.some((page, index) => page !== current.pages[index])
+      ? { ...current, pages }
+      : current;
+  });
 }
 
 /**

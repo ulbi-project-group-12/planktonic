@@ -1,7 +1,9 @@
 import { Processor } from '@nestjs/bullmq';
+import { FILE_READY_EVENT } from '@app/contracts';
 import { type Job, UnrecoverableError } from 'bullmq';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { StorageService } from '../../core/storage/storage.service.js';
 import { FilesRepository } from './files.repository.js';
 import {
@@ -36,6 +38,8 @@ export type FilePreviewResult =
  *   the last one the file stays PENDING and the job stays in the failed set for 14 days, where it
  *   can be retried by hand.
  *
+ * Once READY is stored, `file:ready` goes to the readers of the image's message (UL-268).
+ *
  * A provider of `WorkerModule` only.
  */
 @Processor(QUEUES.filesProcess)
@@ -43,6 +47,7 @@ export class FilePreviewProcessor extends QueueProcessor {
   constructor(
     private readonly files: FilesRepository,
     private readonly storage: StorageService,
+    private readonly realtime: RealtimePublisher,
   ) {
     super();
   }
@@ -71,6 +76,31 @@ export class FilePreviewProcessor extends QueueProcessor {
     if (!(await this.files.markImageReady(file.id, rendered.width, rendered.height))) {
       return { outcome: 'skipped', reason: 'settled by another run' };
     }
+    await this.announce(file.id, rendered.width, rendered.height);
     return { outcome: 'ready', width: rendered.width, height: rendered.height };
+  }
+
+  /**
+   * `file:ready` to the readers of the message the image is attached to (UL-268), after READY is
+   * committed. Not attached yet: nobody to tell, the message will carry READY when it is sent. The
+   * event is at most once and only a hint, so a failure to send it never fails the job: READY is
+   * already stored, and a client that missed it sees the preview on its next read.
+   */
+  private async announce(fileId: string, width: number, height: number): Promise<void> {
+    try {
+      const target = await this.files.findLiveMessageOf(fileId);
+      if (target === null) return;
+      await this.realtime.publishToChannel(target.channelId, FILE_READY_EVENT, {
+        channelId: target.channelId,
+        messageId: target.messageId,
+        fileId,
+        width,
+        height,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `File ${fileId}: file:ready not sent: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }

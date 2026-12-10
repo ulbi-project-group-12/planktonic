@@ -2,6 +2,7 @@
 import { type Job, UnrecoverableError } from 'bullmq';
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { StorageService } from '../../core/storage/storage.service.js';
 import {
   type FilePreviewJob,
@@ -34,7 +35,13 @@ const files = {
   findById: vi.fn<FilesRepository['findById']>(),
   markImageReady: vi.fn<FilesRepository['markImageReady']>(),
   rejectImage: vi.fn<FilesRepository['rejectImage']>(),
+  findLiveMessageOf: vi.fn<FilesRepository['findLiveMessageOf']>(),
 };
+const realtime = {
+  publishToChannel: vi.fn<RealtimePublisher['publishToChannel']>(),
+};
+const CHANNEL = '00000000-0000-7000-8000-000000000001';
+const MESSAGE = '00000000-0000-7000-8000-000000000003';
 const storage = {
   read: vi.fn<StorageService['read']>(),
   write: vi.fn<StorageService['write']>(),
@@ -43,6 +50,7 @@ const storage = {
 const processor = new FilePreviewProcessor(
   files as unknown as FilesRepository,
   storage as unknown as StorageService,
+  realtime as unknown as RealtimePublisher,
 );
 
 function job(): Job<FilePreviewJob, FilePreviewResult> {
@@ -55,7 +63,13 @@ function job(): Job<FilePreviewJob, FilePreviewResult> {
 let photo: Buffer | undefined;
 
 beforeEach(async () => {
-  for (const mock of [...Object.values(files), ...Object.values(storage)]) mock.mockReset();
+  for (const mock of [
+    ...Object.values(files),
+    ...Object.values(storage),
+    ...Object.values(realtime),
+  ]) {
+    mock.mockReset();
+  }
   photo ??= await sharp({
     create: { width: 1600, height: 900, channels: 3, background: { r: 10, g: 120, b: 200 } },
   })
@@ -66,6 +80,8 @@ beforeEach(async () => {
   files.rejectImage.mockResolvedValue(true);
   storage.read.mockResolvedValue(photo);
   storage.write.mockResolvedValue();
+  files.findLiveMessageOf.mockResolvedValue({ messageId: MESSAGE, channelId: CHANNEL });
+  realtime.publishToChannel.mockResolvedValue();
 });
 
 describe('FilePreviewProcessor', () => {
@@ -146,5 +162,48 @@ describe('FilePreviewProcessor', () => {
     storage.write.mockResolvedValueOnce().mockRejectedValueOnce(new Error('S3 timeout'));
     await expect(processor.process(job())).rejects.toThrow('S3 timeout');
     expect(files.markImageReady).not.toHaveBeenCalled();
+  });
+
+  describe('file:ready (UL-268)', () => {
+    it("announces the ready image to its message's channel, after READY", async () => {
+      await processor.process(job());
+
+      expect(realtime.publishToChannel).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'file:ready', {
+        channelId: CHANNEL,
+        messageId: MESSAGE,
+        fileId: FILE,
+        width: 1600,
+        height: 900,
+      });
+      expect(files.markImageReady.mock.invocationCallOrder[0]).toBeLessThan(
+        realtime.publishToChannel.mock.invocationCallOrder[0] ?? 0,
+      );
+    });
+
+    it('announces nothing for an image not attached to a live message yet', async () => {
+      files.findLiveMessageOf.mockResolvedValue(null);
+      await expect(processor.process(job())).resolves.toMatchObject({ outcome: 'ready' });
+      expect(realtime.publishToChannel).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing when a duplicate run settled the file first', async () => {
+      files.markImageReady.mockResolvedValue(false);
+      await processor.process(job());
+      expect(files.findLiveMessageOf).not.toHaveBeenCalled();
+      expect(realtime.publishToChannel).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing for a rejected image', async () => {
+      storage.read.mockResolvedValue(Buffer.from('definitely not a png'));
+      await expect(processor.process(job())).rejects.toBeInstanceOf(UnrecoverableError);
+      expect(realtime.publishToChannel).not.toHaveBeenCalled();
+    });
+
+    it('still succeeds when the event cannot be sent: READY is stored', async () => {
+      realtime.publishToChannel.mockRejectedValue(new Error('Postgres hiccup'));
+      await expect(processor.process(job())).resolves.toMatchObject({ outcome: 'ready' });
+      files.findLiveMessageOf.mockRejectedValue(new Error('Postgres hiccup'));
+      await expect(processor.process(job())).resolves.toMatchObject({ outcome: 'ready' });
+    });
   });
 });

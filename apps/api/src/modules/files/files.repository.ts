@@ -153,6 +153,22 @@ export class FilesRepository {
     return count === 1;
   }
 
+  /**
+   * The live message a file is attached to (UL-268), or null: not attached yet, attached to a
+   * task, or its message deleted. The worker announces a ready image to that message's channel.
+   */
+  async findLiveMessageOf(
+    fileId: string,
+  ): Promise<{ messageId: string; channelId: string } | null> {
+    const attachment = await this.prisma.attachment.findUnique({
+      where: { fileId },
+      select: { message: { select: { id: true, channelId: true, deletedAt: true } } },
+    });
+    const message = attachment?.message;
+    if (message?.deletedAt !== null) return null;
+    return { messageId: message.id, channelId: message.channelId };
+  }
+
   /** An image the worker cannot decode, or one with too many pixels (UL-266). */
   async rejectImage(id: string): Promise<boolean> {
     const { count } = await this.prisma.file.updateMany({

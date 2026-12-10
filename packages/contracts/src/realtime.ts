@@ -107,6 +107,7 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const FILE_READY_EVENT = 'file:ready';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -210,6 +211,24 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `file:ready`: the worker made the previews of an image attached to one of the channel's messages
+ * and set it READY (UL-268). Sent by the worker through `publishToChannel` after that commit, so it
+ * reaches the live sessions of the channel's readers only (ADR-0006). The client sets the
+ * attachment READY with its size in the cached feed and asks for its links (`POST /files/sign`).
+ * At most once, like every event: a client that missed it gets READY with the message on its next
+ * read. An image that is READY before its message is sent gets no event: the message carries it.
+ */
+export const FileReadyEvent = z.object({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+  fileId: z.uuid(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+});
+
+export type FileReadyEvent = z.infer<typeof FileReadyEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -221,6 +240,7 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [FILE_READY_EVENT]: (event: FileReadyEvent) => void;
 }
 
 /**
@@ -238,6 +258,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [DIRECT_MESSAGES_CHANGED_EVENT]: DirectMessagesChangedEvent,
   [CHANNEL_CHANGED_EVENT]: ChannelChangedEvent,
   [CHANNEL_UPDATED_EVENT]: ChannelUpdatedEvent,
+  [FILE_READY_EVENT]: FileReadyEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };
