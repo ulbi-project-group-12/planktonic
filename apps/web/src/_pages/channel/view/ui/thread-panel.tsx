@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Pencil, Trash2, X } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH, type ThreadReplyResponse } from '@app/contracts';
@@ -65,6 +65,12 @@ export function ThreadPanel({
   const draftKey = threadDraftKey(rootId);
   const pendingSends = usePendingChannelSends(draftKey);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  // Opening the thread moves focus into it: on narrow screens the panel covers the feed, and the
+  // action that opened it would otherwise leave focus under the overlay.
+  useEffect(() => {
+    panelRef.current?.focus({ preventScroll: true });
+  }, []);
   const [editing, setEditing] = useState<{ reply: ThreadReplyResponse; text: string } | null>(null);
   const [deleting, setDeleting] = useState<ThreadReplyResponse | null>(null);
   const memberNames = useMemo(
@@ -225,14 +231,26 @@ export function ThreadPanel({
     );
   };
 
+  // Escape closes the panel, unless a field, a menu or a dialog inside it takes the key first.
+  const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    const target = event.target as HTMLElement;
+    if (!event.currentTarget.contains(target)) return;
+    if (target.closest('textarea, input, [role="dialog"], [role="menu"]')) return;
+    closeThread();
+  };
+
   const root = thread.data?.root;
   const notFound = hasApiStatus(thread.error, 404) || hasApiStatus(thread.error, 403);
 
   return (
     <aside
+      ref={panelRef}
+      tabIndex={-1}
       aria-label={t('label')}
+      onKeyDown={closeOnEscape}
       className={cn(
-        'flex min-h-0 flex-col gap-3 bg-surface p-4',
+        'flex min-h-0 flex-col gap-3 bg-surface p-4 outline-none',
         // Narrow screens: the thread replaces the feed; wide: a column beside it.
         'fixed inset-0 z-20 desktop-s:static desktop-s:z-auto desktop-s:w-[400px] desktop-s:shrink-0 desktop-s:border-l desktop-s:border-line',
       )}
