@@ -75,6 +75,9 @@ abstract class MessageDao {
     @Upsert
     abstract suspend fun upsert(messages: List<MessageEntity>)
 
+    @Query("DELETE FROM messages WHERE authorId = :authorId AND clientMsgId = :clientMsgId")
+    abstract suspend fun delete(authorId: String, clientMsgId: String)
+
     @Query("UPDATE messages SET status = :status WHERE authorId = :authorId AND clientMsgId = :clientMsgId")
     abstract suspend fun setStatus(authorId: String, clientMsgId: String, status: MessageStatus)
 

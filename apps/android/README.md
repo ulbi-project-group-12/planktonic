@@ -114,6 +114,11 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
   newer one, and `channel:removed` wipes the channel. A lost connection retries with exponential
   backoff and jitter, and a refused token is refreshed through the REST refresher. The state
   (connecting, catching up, reconnecting, offline) shows above the chat list and the feed.
+- **Edit and delete** (UL-519): a long press on one's own sent message opens a menu (TalkBack gets
+  the same as custom actions). Edit puts the text in the composer; delete asks first. Both apply
+  at once and go back if the server refuses (403, 404, 409, offline); an edit sends the version it
+  was made on, so one made elsewhere meanwhile is a conflict and the newer text is read. A message
+  that never went out is only removed from the device. Edited messages carry an "edited" mark.
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the

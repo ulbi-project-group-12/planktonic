@@ -82,13 +82,32 @@ class FakeMessagesApi(private val pageSize: Int = 3) : MessagesApi {
         return stored
     }
 
-    override suspend fun messagesDelete(channelId: UUID, messageId: UUID): MessagesList200ResponseMessagesInner = unused()
+    /** Runs before an edit or a delete; a returned error is thrown instead. */
+    var changeFailure: (suspend () -> Throwable?)? = null
+    val updates = mutableListOf<MessagesUpdateRequest>()
+
+    private suspend fun change(messageId: UUID, apply: (MessagesList200ResponseMessagesInner) -> MessagesList200ResponseMessagesInner): MessagesList200ResponseMessagesInner {
+        changeFailure?.invoke()?.let { throw it }
+        val index = server.indexOfFirst { it.id == messageId }
+        if (index < 0) throw httpError(404)
+        if (server[index].authorId != ME) throw httpError(403)
+        return apply(server[index]).also { server[index] = it }
+    }
+
+    override suspend fun messagesDelete(channelId: UUID, messageId: UUID): MessagesList200ResponseMessagesInner =
+        change(messageId) { it.copy(body = "", deletedAt = EPOCH.plusDays(1), version = it.version + 1) }
 
     override suspend fun messagesUpdate(
         channelId: UUID,
         messageId: UUID,
         messagesUpdateRequest: MessagesUpdateRequest,
-    ): MessagesList200ResponseMessagesInner = unused()
+    ): MessagesList200ResponseMessagesInner {
+        updates += messagesUpdateRequest
+        return change(messageId) {
+            if (it.version != messagesUpdateRequest.version) throw httpError(409)
+            it.copy(body = messagesUpdateRequest.body, editedAt = EPOCH.plusDays(1), version = it.version + 1)
+        }
+    }
 }
 
 class FakeRealtime(initial: ConnectionState = ConnectionState.CONNECTED) : Realtime {
@@ -133,6 +152,10 @@ class FakeMessageDao : MessageDao() {
         val byKey = this.messages.value.associateBy { it.authorId to it.clientMsgId }.toMutableMap()
         messages.forEach { byKey[it.authorId to it.clientMsgId] = it }
         this.messages.value = byKey.values.toList()
+    }
+
+    override suspend fun delete(authorId: String, clientMsgId: String) {
+        messages.value = messages.value.filterNot { it.authorId == authorId && it.clientMsgId == clientMsgId }
     }
 
     override suspend fun setStatus(authorId: String, clientMsgId: String, status: MessageStatus) {
