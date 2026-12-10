@@ -191,7 +191,8 @@
       "submit": "Post to channel",
       "marker": "Call summary",
       "required": "Write what you agreed on.",
-      "tooLong": "Too long: at most {max} characters."
+      "tooLong": "Too long: at most {max} characters.",
+      "archived": "The channel is archived: the summary can no longer be posted here."
     }
   }
 }

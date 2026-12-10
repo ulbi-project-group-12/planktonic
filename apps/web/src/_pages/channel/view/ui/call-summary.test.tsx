@@ -5,9 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import type { VoiceRoomStore } from '@/features/voice-room';
+import { createQueryClient } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { hasPendingChannelSend, resetComposerDrafts } from '../model/composer-drafts';
+import { messagesQueryKey } from '../model/messages';
 import { CallSummary, callSummaryBody } from './call-summary';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -47,13 +49,12 @@ describe('CallSummary (UL-448)', () => {
     resetComposerDrafts();
   });
 
-  it('is offered only in the call of this channel', () => {
-    const { rerender } = renderWithApi(
-      <CallSummary channelId={CHANNEL} voiceStore={voiceStore('idle', null)} />,
-    );
-    expect(screen.queryByRole('button', { name: 'Write up agreements' })).toBeNull();
+  it.each([
+    ['no call', voiceStore('idle', null)],
+    ["another channel's call", voiceStore('connected', 'other')],
+  ])('is not offered with %s', (_case, store) => {
+    renderWithApi(<CallSummary channelId={CHANNEL} voiceStore={store} />);
 
-    rerender(<CallSummary channelId={CHANNEL} voiceStore={voiceStore('connected', 'other')} />);
     expect(screen.queryByRole('button', { name: 'Write up agreements' })).toBeNull();
   });
 
@@ -66,12 +67,19 @@ describe('CallSummary (UL-448)', () => {
     );
     const onSend = vi.fn();
     const user = userEvent.setup();
+    // The feed's cache, as when ChannelMessages is mounted: the 201 confirms the row into it.
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+      pages: [{ messages: [], hasMore: false }],
+      pageParams: [null],
+    });
     renderWithApi(
       <CallSummary
         channelId={CHANNEL}
         onSend={onSend}
         voiceStore={voiceStore('connected', CHANNEL)}
       />,
+      { queryClient },
     );
 
     await user.click(screen.getByRole('button', { name: 'Write up agreements' }));
@@ -86,7 +94,7 @@ describe('CallSummary (UL-448)', () => {
     await waitFor(() => {
       expect(posts).toHaveLength(1);
     });
-    expect(posts[0]?.body).toBe('**Call summary**\n\nShip UL-448 on Friday, Ada reviews');
+    expect(posts[0]?.body).toBe('**Call summary:** Ship UL-448 on Friday, Ada reviews');
     // Like a composer send: an optimistic row under the same key until the server confirms it.
     expect(hasPendingChannelSend(CHANNEL, posts[0]?.clientMsgId ?? '')).toBe(true);
 
@@ -94,6 +102,12 @@ describe('CallSummary (UL-448)', () => {
     await waitFor(() => {
       expect(hasPendingChannelSend(CHANNEL, posts[0]?.clientMsgId ?? '')).toBe(false);
     });
+    const feed = queryClient.getQueryData<{ pages: { messages: { body: string }[] }[] }>(
+      messagesQueryKey(CHANNEL),
+    );
+    expect(feed?.pages.flatMap((page) => page.messages).map((m) => m.body)).toEqual([
+      '**Call summary:** Ship UL-448 on Friday, Ada reviews',
+    ]);
   });
 
   it('uses a new clientMsgId for every summary', async () => {
@@ -175,5 +189,45 @@ describe('CallSummary (UL-448)', () => {
       expect(screen.queryByRole('button', { name: 'Write up agreements' })).toBeNull();
     });
     expect(screen.getByLabelText('What did you agree on?')).toHaveValue('Almost done');
+  });
+
+  it('keeps the text when the form is dismissed with Escape', async () => {
+    const posts = capturePosts();
+    const user = userEvent.setup();
+    renderWithApi(
+      <CallSummary channelId={CHANNEL} voiceStore={voiceStore('connected', CHANNEL)} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Write up agreements' }));
+    await user.type(screen.getByLabelText('What did you agree on?'), 'Long write-up');
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Write up agreements' }));
+    expect(screen.getByLabelText('What did you agree on?')).toHaveValue('Long write-up');
+    expect(posts).toHaveLength(0);
+  });
+
+  it('explains why it cannot post in an archived channel', async () => {
+    const store = createStore<{ status: string; channelId: string | null }>(() => ({
+      status: 'connected',
+      channelId: CHANNEL,
+    }));
+    const user = userEvent.setup();
+    const { rerender } = renderWithApi(
+      <CallSummary channelId={CHANNEL} voiceStore={store as unknown as VoiceRoomStore} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Write up agreements' }));
+
+    rerender(
+      <CallSummary channelId={CHANNEL} disabled voiceStore={store as unknown as VoiceRoomStore} />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Post to channel' })).toBeDisabled();
+    expect(
+      screen.getByText('The channel is archived: the summary can no longer be posted here.'),
+    ).toBeInTheDocument();
   });
 });

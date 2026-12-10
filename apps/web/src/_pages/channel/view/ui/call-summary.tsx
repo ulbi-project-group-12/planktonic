@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { NotebookPen } from 'lucide-react';
 import { z } from 'zod';
@@ -14,11 +14,13 @@ import { addPendingChannelSend } from '../model/composer-drafts';
 import { useSendMessage } from '../model/messages';
 
 /**
- * The message body of a call summary: a bold marker line, an empty line, the text. The marker is
- * stored in the text (no new fields), so it is written once in the sender's language.
+ * The message body of a call summary: a bold marker, then the text on the same line. The marker
+ * is stored in the text (no new fields), so it is written once in the sender's language. Inline,
+ * not on a line of its own, so "Create task from message", which takes the first line as the
+ * title, gets "Call summary: <what was agreed>" instead of just "Call summary".
  */
 export function callSummaryBody(marker: string, text: string): string {
-  return `**${marker}**\n\n${text.trim()}`;
+  return `**${marker}:** ${text.trim()}`;
 }
 
 interface CallSummaryProps {
@@ -47,24 +49,34 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
   const marker = t('marker');
   // The marker counts toward the message limit.
   const max = MESSAGE_BODY_MAX_LENGTH - callSummaryBody(marker, '').length;
-  const [schema] = useState(() =>
-    z.object({
-      text: z.string().trim().min(1, { message: 'required' }).max(max, { message: 'tooLong' }),
-    }),
+  const schema = useMemo(
+    () =>
+      z.object({
+        text: z.string().trim().min(1, { message: 'required' }).max(max, { message: 'tooLong' }),
+      }),
+    [max],
   );
   const {
     register,
     handleSubmit,
     reset,
+    clearErrors,
     formState: { errors },
   } = useForm<{ text: string }>({ resolver: zodResolver(schema), defaultValues: { text: '' } });
 
-  const close = () => {
+  // Esc, an overlay click or a swipe only hide the form: a long write-up survives a stray click.
+  // Cancel and a successful send start the next one empty.
+  const hide = () => {
+    setOpen(false);
+  };
+  const discard = () => {
     setOpen(false);
     reset({ text: '' });
   };
 
   const onSubmit = handleSubmit(({ text }) => {
+    // A second click during the close animation must not validate the already emptied form.
+    if (!open || disabled) return;
     const clientMsgId = uuidv7();
     const body = callSummaryBody(marker, text);
     // As in the composer: the optimistic row appears in the same commit that closes the form.
@@ -75,7 +87,7 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
       status: 'pending',
     });
     send.mutate({ channelId, data: { clientMsgId, body } });
-    close();
+    discard();
     onSend?.();
   });
 
@@ -96,6 +108,7 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
           size="s"
           disabled={disabled}
           onClick={() => {
+            clearErrors();
             setOpen(true);
           }}
         >
@@ -104,13 +117,13 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
         </Button>
       ) : null}
       {/* Stays open if the call ends while the user writes: the text is still worth posting. */}
-      <Modal isShown={open} onClose={close} title={t('title')} size="m">
+      <Modal isShown={open} onClose={hide} title={t('title')} size="m">
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
-          <Field label={t('label')} hint={t('hint')} error={error}>
+          <Field label={t('label')} hint={disabled ? t('archived') : t('hint')} error={error}>
             <Textarea placeholder={t('placeholder')} rows={6} autoFocus {...register('text')} />
           </Field>
           <div className="flex justify-end gap-3 pt-1">
-            <Button type="button" variant="secondary" onClick={close}>
+            <Button type="button" variant="secondary" onClick={discard}>
               {tCommon('cancel')}
             </Button>
             <Button type="submit" disabled={disabled}>

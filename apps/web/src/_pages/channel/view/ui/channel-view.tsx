@@ -115,7 +115,9 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
                 channelId={channelId}
                 disabled={isArchived}
               />
+              {/* Keyed: an open form never follows the user to another channel. */}
               <CallSummary
+                key={channelId}
                 channelId={channelId}
                 disabled={isArchived}
                 onSend={() => {
