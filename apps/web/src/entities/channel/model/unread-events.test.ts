@@ -11,7 +11,6 @@ import {
   getChannelListDirectMessagesQueryKey,
   getChannelListQueryKey,
 } from '@/shared/api';
-import { registerOpenChannel } from './unread-cache';
 import { subscribeToUnread } from './unread-events';
 
 const ME = '019a8f00-0000-7000-8000-000000000001';
@@ -105,16 +104,6 @@ describe('subscribeToUnread (UL-230)', () => {
     expect(list()?.[1]).toMatchObject({ lastReadSeq: '3', unreadCount: 1 });
     socket.emit(MESSAGE_NEW_EVENT, message(DM, '5'));
     expect(dms()?.[0]).toMatchObject({ lastReadSeq: '1', unreadCount: 4 });
-  });
-
-  it('leaves the open channel alone: its feed marks it read', () => {
-    const { socket, list } = setup();
-    const close = registerOpenChannel(RANDOM);
-    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '4'));
-    expect(list()?.[1]).toMatchObject({ unreadCount: 0 });
-    close();
-    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '5'));
-    expect(list()?.[1]).toMatchObject({ unreadCount: 2 });
   });
 
   it("treats the user's own message as read", () => {

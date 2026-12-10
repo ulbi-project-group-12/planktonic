@@ -1,15 +1,13 @@
-import { waitFor } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ListChannelsResponse } from '@app/contracts';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { server } from '@/shared/api-mocks-node';
-import { getChannelListQueryKey } from '@/shared/api';
-import { createQueryClient } from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
-import { useMarkChannelRead } from './read-state';
-import { isChannelOpen } from '../model/unread-cache';
+import { createQueryClient, getChannelListQueryKey } from '@/shared/api';
+import { useSendChannelRead } from './read-state';
 
-const SLUG = 'read-state-test';
 const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
 const OTHER_ID = '019a8f00-0000-7000-8000-0000000000c2';
 
@@ -25,78 +23,42 @@ function channel(id: string, lastReadSeq: string, unreadCount: number) {
   };
 }
 
-function Reader({ channelId, seq }: { channelId: string; seq: string | undefined }) {
-  useMarkChannelRead(channelId, seq);
-  return null;
-}
-
-function recordMarks() {
-  const marks: { channelId: string; seq: string }[] = [];
-  server.use(
-    http.post('*/api/channels/:channelId/read', async ({ params, request }) => {
-      const { seq } = (await request.json()) as { seq: string };
-      const channelId = String(params.channelId);
-      marks.push({ channelId, seq });
-      return HttpResponse.json({ channelId, lastReadSeq: seq, unreadCount: 0 });
-    }),
-  );
-  return marks;
-}
-
-describe('useMarkChannelRead', () => {
+describe('useSendChannelRead (UL-229)', () => {
   afterEach(() => {
     server.resetHandlers();
   });
 
-  it('marks the open channel read up to its newest seq, once per new seq', async () => {
-    const marks = recordMarks();
-    const { rerender } = renderWithApi(<Reader channelId={CHANNEL_ID} seq={undefined} />);
-    rerender(<Reader channelId={CHANNEL_ID} seq="5" />);
-    await waitFor(() => {
-      expect(marks).toEqual([{ channelId: CHANNEL_ID, seq: '5' }]);
-    });
-
-    // A re-render with the same seq, or an older one, sends nothing.
-    rerender(<Reader channelId={CHANNEL_ID} seq="5" />);
-    rerender(<Reader channelId={CHANNEL_ID} seq="3" />);
-    rerender(<Reader channelId={CHANNEL_ID} seq="6" />);
-    // Another channel starts over: its seq has nothing to do with the first one's.
-    rerender(<Reader channelId={OTHER_ID} seq="2" />);
-    await waitFor(() => {
-      expect(marks).toEqual([
-        { channelId: CHANNEL_ID, seq: '5' },
-        { channelId: CHANNEL_ID, seq: '6' },
-        { channelId: OTHER_ID, seq: '2' },
-      ]);
-    });
-  });
-
-  it('clears the badge of the channel in the cached sidebar lists', async () => {
-    recordMarks();
+  it('posts the mark and writes the stored state into the cached lists', async () => {
+    const marks: { channelId: string; seq: string }[] = [];
+    server.use(
+      http.post('*/api/channels/:channelId/read', async ({ params, request }) => {
+        const { seq } = (await request.json()) as { seq: string };
+        const channelId = String(params.channelId);
+        marks.push({ channelId, seq });
+        return HttpResponse.json({ channelId, lastReadSeq: seq, unreadCount: 0 });
+      }),
+    );
     const queryClient = createQueryClient({ retry: false });
-    const listKey = getChannelListQueryKey(SLUG, 'WEB');
+    const listKey = getChannelListQueryKey('team', 'WEB');
     queryClient.setQueryData<ListChannelsResponse>(listKey, [
       channel(CHANNEL_ID, '1', 4),
       channel(OTHER_ID, '0', 2),
     ]);
-    renderWithApi(<Reader channelId={CHANNEL_ID} seq="5" />, { queryClient });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result, rerender } = renderHook(() => useSendChannelRead(), { wrapper });
+    const first = result.current;
+    rerender();
+    expect(result.current).toBe(first);
 
+    result.current(CHANNEL_ID, '5');
     await waitFor(() => {
       expect(queryClient.getQueryData<ListChannelsResponse>(listKey)).toEqual([
         channel(CHANNEL_ID, '5', 0),
         channel(OTHER_ID, '0', 2),
       ]);
     });
-  });
-});
-
-describe('useMarkChannelRead and the open channel (UL-230)', () => {
-  it('counts the channel as open while mounted', () => {
-    recordMarks();
-    const { unmount } = renderWithApi(<Reader channelId={CHANNEL_ID} seq={undefined} />);
-    expect(isChannelOpen(CHANNEL_ID.toUpperCase())).toBe(true);
-    unmount();
-    expect(isChannelOpen(CHANNEL_ID)).toBe(false);
-    server.resetHandlers();
+    expect(marks).toEqual([{ channelId: CHANNEL_ID, seq: '5' }]);
   });
 });

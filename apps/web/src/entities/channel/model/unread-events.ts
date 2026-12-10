@@ -8,13 +8,14 @@ import {
   ReadUpdatedEvent,
 } from '@app/contracts';
 import { type AppSocket, getAuthMeQueryKey, getSocket, sessionStore } from '@/shared/api';
-import { applyChannelMessage, applyChannelRead, isChannelOpen } from './unread-cache';
+import { applyChannelMessage, applyChannelRead } from './unread-cache';
 
 /**
  * The live sidebar counters (UL-230), one subscription per app:
  * - `read:updated` (another tab or device of this user read a channel) moves the pointer forward;
- * - `message:new` in a channel this tab does not show raises its counter; the user's own message
- *   counts as read, as it does on the server.
+ * - `message:new` from someone else raises the channel's counter, the open channel's too: a message
+ *   is read only once it has been on screen in an active tab (UL-231), and then the mark's reply
+ *   brings the counter down. The user's own message counts as read, as it does on the server.
  * Events are at most once: a reconnect refetches the lists (the channel access catch-up), and the
  * refetched counts win. A malformed payload is ignored.
  */
@@ -33,7 +34,7 @@ export function subscribeToUnread(
     const me = queryClient.getQueryData<{ id: string }>(getAuthMeQueryKey())?.id;
     if (me?.toLowerCase() === authorId.toLowerCase()) {
       applyChannelRead(queryClient, { channelId, lastReadSeq: seq, unreadCount: 0 });
-    } else if (!isChannelOpen(channelId)) {
+    } else {
       applyChannelMessage(queryClient, { channelId, seq });
     }
   };

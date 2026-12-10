@@ -13,9 +13,9 @@ import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
-import { useMarkChannelRead } from '@/entities/channel';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
+import { useMarkRead } from '@/features/mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Spinner, Typography } from '@/shared/ui';
@@ -183,9 +183,14 @@ export function ChannelMessages({
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const readingPositionRef = useRef<ReadingPosition | undefined>(undefined);
+  // The scroller as state too: the read marks watch its rows once Virtuoso has mounted it (UL-231).
+  const [scrollerElement, setScrollerElement] = useState<HTMLElement | null>(null);
   const setScroller = useCallback((element: HTMLElement | Window | null) => {
     scrollerRef.current = element instanceof HTMLElement ? element : null;
+    setScrollerElement(scrollerRef.current);
   }, []);
+  // Messages count as read once on screen in a visible, focused tab (UL-231).
+  useMarkRead(channelId, scrollerElement);
   const deferredOlderChannelRef = useRef<string | undefined>(undefined);
   const { fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } =
     messages;
@@ -204,9 +209,6 @@ export function ChannelMessages({
   const firstLoadFailed = !messages.data && (firstLoadStalled || stalledIn === channelId);
   const viewingHistory = messages.data?.isViewingHistory ?? false;
   const confirmed = messages.data?.messages ?? EMPTY_MESSAGES;
-  // Opening the channel reads it up to the newest message (UL-229). A window pinned in older
-  // history has no newest message to offer, and the server keeps the highest mark anyway.
-  useMarkChannelRead(channelId, viewingHistory ? undefined : confirmed.at(-1)?.seq);
   // Confirmed messages merged with this client's outgoing rows; the newest end of the list.
   const rows = useMemo(
     () => buildFeedRows(confirmed, pendingSends, currentUserId),

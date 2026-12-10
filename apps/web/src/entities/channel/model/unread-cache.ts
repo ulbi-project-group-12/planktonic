@@ -67,23 +67,3 @@ export function applyChannelMessage(
     return unread > entry.unreadCount ? { ...entry, unreadCount: unread } : entry;
   });
 }
-
-/**
- * Channels open on this tab, by how many feeds show them. Their new messages are read on arrival
- * (the feed marks them), so they never bump the counter.
- */
-const openChannels = new Map<string, number>();
-
-export function registerOpenChannel(channelId: string): () => void {
-  const id = channelId.toLowerCase();
-  openChannels.set(id, (openChannels.get(id) ?? 0) + 1);
-  return () => {
-    const left = (openChannels.get(id) ?? 1) - 1;
-    if (left > 0) openChannels.set(id, left);
-    else openChannels.delete(id);
-  };
-}
-
-export function isChannelOpen(channelId: string): boolean {
-  return openChannels.has(channelId.toLowerCase());
-}
