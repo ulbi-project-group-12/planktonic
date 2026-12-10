@@ -281,6 +281,15 @@ import type {
   TaskUpdate404,
   TaskUpdate409,
   TaskUpdateBody,
+  ThreadsCreate201,
+  ThreadsCreate400,
+  ThreadsCreate403,
+  ThreadsCreate404,
+  ThreadsCreate409,
+  ThreadsCreateBody,
+  ThreadsList200,
+  ThreadsList400,
+  ThreadsList404,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -3690,7 +3699,6 @@ export const getMessagesCreateResponseMock = (
   overrideResponse: Partial<Extract<MessagesCreate201, object>> = {},
 ): MessagesCreate201 => ({
   id: faker.string.uuid(),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   channelId: faker.string.uuid(),
   authorId: faker.string.uuid(),
   clientMsgId: faker.string.uuid(),
@@ -3709,6 +3717,18 @@ export const getMessagesCreateResponseMock = (
     })),
     undefined,
   ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -3716,7 +3736,6 @@ export const getMessagesCreateResponseMock201 = (
   overrideResponse: Partial<Extract<MessagesCreate201, object>> = {},
 ): MessagesCreate201 => ({
   id: faker.string.uuid(),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   channelId: faker.string.uuid(),
   authorId: faker.string.uuid(),
   clientMsgId: faker.string.uuid(),
@@ -3733,6 +3752,18 @@ export const getMessagesCreateResponseMock201 = (
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -3834,7 +3865,6 @@ export const getMessagesListResponseMock = (
   messages: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       id: faker.string.uuid(),
-      seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
       channelId: faker.string.uuid(),
       authorId: faker.string.uuid(),
       clientMsgId: faker.string.uuid(),
@@ -3859,6 +3889,18 @@ export const getMessagesListResponseMock = (
         })),
         undefined,
       ]),
+      seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      thread: faker.helpers.arrayElement([
+        {
+          replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+          lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+          recentReplierIds: Array.from(
+            { length: faker.number.int({ min: 1, max: 3 }) },
+            (_, i) => i + 1,
+          ).map(() => faker.string.uuid()),
+        },
+        undefined,
+      ]),
     }),
   ),
   hasMore: faker.datatype.boolean(),
@@ -3871,7 +3913,6 @@ export const getMessagesListResponseMock200 = (
   messages: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       id: faker.string.uuid(),
-      seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
       channelId: faker.string.uuid(),
       authorId: faker.string.uuid(),
       clientMsgId: faker.string.uuid(),
@@ -3894,6 +3935,18 @@ export const getMessagesListResponseMock200 = (
           title: faker.string.alpha({ length: { min: 10, max: 20 } }),
           status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
         })),
+        undefined,
+      ]),
+      seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      thread: faker.helpers.arrayElement([
+        {
+          replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+          lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+          recentReplierIds: Array.from(
+            { length: faker.number.int({ min: 1, max: 3 }) },
+            (_, i) => i + 1,
+          ).map(() => faker.string.uuid()),
+        },
         undefined,
       ]),
     }),
@@ -3954,7 +4007,6 @@ export const getMessagesUpdateResponseMock = (
   overrideResponse: Partial<Extract<MessagesUpdate200, object>> = {},
 ): MessagesUpdate200 => ({
   id: faker.string.uuid(),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   channelId: faker.string.uuid(),
   authorId: faker.string.uuid(),
   clientMsgId: faker.string.uuid(),
@@ -3973,6 +4025,18 @@ export const getMessagesUpdateResponseMock = (
     })),
     undefined,
   ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -3980,7 +4044,6 @@ export const getMessagesUpdateResponseMock200 = (
   overrideResponse: Partial<Extract<MessagesUpdate200, object>> = {},
 ): MessagesUpdate200 => ({
   id: faker.string.uuid(),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   channelId: faker.string.uuid(),
   authorId: faker.string.uuid(),
   clientMsgId: faker.string.uuid(),
@@ -3997,6 +4060,18 @@ export const getMessagesUpdateResponseMock200 = (
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -4096,7 +4171,6 @@ export const getMessagesDeleteResponseMock = (
   overrideResponse: Partial<Extract<MessagesDelete200, object>> = {},
 ): MessagesDelete200 => ({
   id: faker.string.uuid(),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   channelId: faker.string.uuid(),
   authorId: faker.string.uuid(),
   clientMsgId: faker.string.uuid(),
@@ -4115,6 +4189,18 @@ export const getMessagesDeleteResponseMock = (
     })),
     undefined,
   ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -4122,7 +4208,6 @@ export const getMessagesDeleteResponseMock200 = (
   overrideResponse: Partial<Extract<MessagesDelete200, object>> = {},
 ): MessagesDelete200 => ({
   id: faker.string.uuid(),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   channelId: faker.string.uuid(),
   authorId: faker.string.uuid(),
   clientMsgId: faker.string.uuid(),
@@ -4139,6 +4224,18 @@ export const getMessagesDeleteResponseMock200 = (
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -4808,6 +4905,352 @@ export const getTaskGetByKeyResponseMock403 = (
 export const getTaskGetByKeyResponseMock404 = (
   overrideResponse: Partial<Extract<TaskGetByKey404, object>> = {},
 ): TaskGetByKey404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getThreadsCreateResponseMock = (
+  overrideResponse: Partial<Extract<ThreadsCreate201, object>> = {},
+): ThreadsCreate201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  parentId: faker.string.uuid(),
+  threadSeq: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getThreadsCreateResponseMock201 = (
+  overrideResponse: Partial<Extract<ThreadsCreate201, object>> = {},
+): ThreadsCreate201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  parentId: faker.string.uuid(),
+  threadSeq: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getThreadsCreateResponseMock400 = (
+  overrideResponse: Partial<Extract<ThreadsCreate400, object>> = {},
+): ThreadsCreate400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getThreadsCreateResponseMock403 = (
+  overrideResponse: Partial<Extract<ThreadsCreate403, object>> = {},
+): ThreadsCreate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getThreadsCreateResponseMock404 = (
+  overrideResponse: Partial<Extract<ThreadsCreate404, object>> = {},
+): ThreadsCreate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getThreadsCreateResponseMock409 = (
+  overrideResponse: Partial<Extract<ThreadsCreate409, object>> = {},
+): ThreadsCreate409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getThreadsListResponseMock = (
+  overrideResponse: Partial<Extract<ThreadsList200, object>> = {},
+): ThreadsList200 => ({
+  root: {
+    id: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    authorId: faker.string.uuid(),
+    clientMsgId: faker.string.uuid(),
+    body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    version: faker.number.int({ min: 1, max: 9007199254740991 }),
+    editedAt: faker.helpers.arrayElement([
+      faker.date.past().toISOString().slice(0, 19) + 'Z',
+      null,
+    ]),
+    deletedAt: faker.helpers.arrayElement([
+      faker.date.past().toISOString().slice(0, 19) + 'Z',
+      null,
+    ]),
+    deletedByModerator: faker.datatype.boolean(),
+    tasks: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+      })),
+      undefined,
+    ]),
+    seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+    thread: faker.helpers.arrayElement([
+      {
+        replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+        lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+        recentReplierIds: Array.from(
+          { length: faker.number.int({ min: 1, max: 3 }) },
+          (_, i) => i + 1,
+        ).map(() => faker.string.uuid()),
+      },
+      undefined,
+    ]),
+  },
+  replies: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorId: faker.string.uuid(),
+      clientMsgId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      version: faker.number.int({ min: 1, max: 9007199254740991 }),
+      editedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedByModerator: faker.datatype.boolean(),
+      tasks: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+        })),
+        undefined,
+      ]),
+      parentId: faker.string.uuid(),
+      threadSeq: faker.number.int({ min: 1, max: 9007199254740991 }),
+    }),
+  ),
+  hasMore: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getThreadsListResponseMock200 = (
+  overrideResponse: Partial<Extract<ThreadsList200, object>> = {},
+): ThreadsList200 => ({
+  root: {
+    id: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    authorId: faker.string.uuid(),
+    clientMsgId: faker.string.uuid(),
+    body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    version: faker.number.int({ min: 1, max: 9007199254740991 }),
+    editedAt: faker.helpers.arrayElement([
+      faker.date.past().toISOString().slice(0, 19) + 'Z',
+      null,
+    ]),
+    deletedAt: faker.helpers.arrayElement([
+      faker.date.past().toISOString().slice(0, 19) + 'Z',
+      null,
+    ]),
+    deletedByModerator: faker.datatype.boolean(),
+    tasks: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+      })),
+      undefined,
+    ]),
+    seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+    thread: faker.helpers.arrayElement([
+      {
+        replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+        lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+        recentReplierIds: Array.from(
+          { length: faker.number.int({ min: 1, max: 3 }) },
+          (_, i) => i + 1,
+        ).map(() => faker.string.uuid()),
+      },
+      undefined,
+    ]),
+  },
+  replies: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorId: faker.string.uuid(),
+      clientMsgId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      version: faker.number.int({ min: 1, max: 9007199254740991 }),
+      editedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedByModerator: faker.datatype.boolean(),
+      tasks: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+        })),
+        undefined,
+      ]),
+      parentId: faker.string.uuid(),
+      threadSeq: faker.number.int({ min: 1, max: 9007199254740991 }),
+    }),
+  ),
+  hasMore: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getThreadsListResponseMock400 = (
+  overrideResponse: Partial<Extract<ThreadsList400, object>> = {},
+): ThreadsList400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getThreadsListResponseMock404 = (
+  overrideResponse: Partial<Extract<ThreadsList404, object>> = {},
+): ThreadsList404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -12899,6 +13342,282 @@ export const getTaskGetByKeyMockHandler404 = (
   );
 };
 
+export const getThreadsCreateMockHandler = (
+  overrideResponse?:
+    | ThreadsCreate201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+        >[0],
+      ) => Promise<ThreadsCreate201> | ThreadsCreate201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, ThreadsCreateBody>(
+    '*/api/channels/:channelId/messages/:messageId/replies',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsCreateResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getThreadsCreateMockHandler201 = (
+  overrideResponse?:
+    | ThreadsCreate201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+        >[0],
+      ) => Promise<ThreadsCreate201> | ThreadsCreate201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, ThreadsCreateBody>(
+    '*/api/channels/:channelId/messages/:messageId/replies',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsCreateResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getThreadsCreateMockHandler400 = (
+  overrideResponse?:
+    | ThreadsCreate400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+        >[0],
+      ) => Promise<ThreadsCreate400> | ThreadsCreate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, ThreadsCreateBody>(
+    '*/api/channels/:channelId/messages/:messageId/replies',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsCreateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getThreadsCreateMockHandler403 = (
+  overrideResponse?:
+    | ThreadsCreate403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+        >[0],
+      ) => Promise<ThreadsCreate403> | ThreadsCreate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, ThreadsCreateBody>(
+    '*/api/channels/:channelId/messages/:messageId/replies',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsCreateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getThreadsCreateMockHandler404 = (
+  overrideResponse?:
+    | ThreadsCreate404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+        >[0],
+      ) => Promise<ThreadsCreate404> | ThreadsCreate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, ThreadsCreateBody>(
+    '*/api/channels/:channelId/messages/:messageId/replies',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsCreateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getThreadsCreateMockHandler409 = (
+  overrideResponse?:
+    | ThreadsCreate409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+        >[0],
+      ) => Promise<ThreadsCreate409> | ThreadsCreate409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, ThreadsCreateBody>(
+    '*/api/channels/:channelId/messages/:messageId/replies',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, ThreadsCreateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsCreateResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getThreadsListMockHandler = (
+  overrideResponse?:
+    | ThreadsList200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<ThreadsList200> | ThreadsList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/replies',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getThreadsListMockHandler200 = (
+  overrideResponse?:
+    | ThreadsList200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<ThreadsList200> | ThreadsList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/replies',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getThreadsListMockHandler400 = (
+  overrideResponse?:
+    | ThreadsList400
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<ThreadsList400> | ThreadsList400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/replies',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsListResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getThreadsListMockHandler404 = (
+  overrideResponse?:
+    | ThreadsList404
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<ThreadsList404> | ThreadsList404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/replies',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsListResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUsersUpdateMeMockHandler = (
   overrideResponse?:
     | UsersUpdateMe200
@@ -15123,6 +15842,8 @@ export const getApiMock = () => [
   getTaskListMockHandler(),
   getTaskUpdateMockHandler(),
   getTaskGetByKeyMockHandler(),
+  getThreadsCreateMockHandler(),
+  getThreadsListMockHandler(),
   getUsersUpdateMeMockHandler(),
   getWorkspaceListMockHandler(),
   getWorkspaceCreateMockHandler(),
