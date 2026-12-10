@@ -24,6 +24,7 @@ import { useMessageEditing } from '../model/message-editing';
 import {
   appendTaskToMessage,
   buildFeedRows,
+  CHANNEL_MESSAGES_LIMIT,
   type FeedRow,
   keyOf,
   removeOutgoingMessage,
@@ -41,6 +42,8 @@ import {
 import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
+import { UnreadWindowFeed } from './unread-window-feed';
+import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
@@ -153,6 +156,13 @@ export function ChannelMessages({
   const currentUserId = me.data?.id;
   const messages = useChannelMessages(channelId, currentUserId);
   useLiveChannelMessages(channelId, currentUserId);
+  // A channel whose unread messages do not fit on the live page opens on the first of them, in a
+  // window of its own (UL-233); the live feed keeps loading and listening underneath.
+  const unreadTarget = useUnreadWindowTarget(workspaceSlug, channelId, CHANNEL_MESSAGES_LIMIT);
+  const unreadWindow = useUnreadWindow(channelId, unreadTarget.aroundSeq);
+  const inUnreadWindow = unreadTarget.aroundSeq !== null;
+  const windowMessages = unreadWindow.data?.messages;
+  const { leave: leaveUnreadWindow } = unreadTarget;
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
@@ -206,7 +216,16 @@ export function ChannelMessages({
   const confirmed = messages.data?.messages ?? EMPTY_MESSAGES;
   // Opening the channel reads it up to the newest message (UL-229). A window pinned in older
   // history has no newest message to offer, and the server keeps the highest mark anyway.
-  useMarkChannelRead(workspaceSlug, channelId, viewingHistory ? undefined : confirmed.at(-1)?.seq);
+  // In the unread window, reading moves the mark as far as the window has loaded.
+  useMarkChannelRead(
+    workspaceSlug,
+    channelId,
+    inUnreadWindow
+      ? windowMessages?.at(-1)?.seq
+      : viewingHistory
+        ? undefined
+        : confirmed.at(-1)?.seq,
+  );
   // Confirmed messages merged with this client's outgoing rows; the newest end of the list.
   const rows = useMemo(
     () => buildFeedRows(confirmed, pendingSends, currentUserId),
@@ -221,8 +240,8 @@ export function ChannelMessages({
   // so nothing goes stale. The refs always point at the latest render's values.
   const startEditRef = useRef(editing.start);
   startEditRef.current = editing.start;
-  const confirmedRef = useRef(confirmed);
-  confirmedRef.current = confirmed;
+  const confirmedRef = useRef<readonly MessageResponse[]>(confirmed);
+  confirmedRef.current = inUnreadWindow ? (windowMessages ?? EMPTY_MESSAGES) : confirmed;
   const messageActions = useMemo<MessageRowAction[]>(
     () => [
       {
@@ -381,6 +400,14 @@ export function ChannelMessages({
     frame = requestAnimationFrame(restore);
     return stop;
   }, [channelId, messages.isFetchingNextPage, oldestSeq, rows]);
+
+  // An own send lands in the live feed: the unread window gives way to it.
+  const windowSendCountRef = useRef(sendCount);
+  useEffect(() => {
+    if (windowSendCountRef.current === sendCount) return;
+    windowSendCountRef.current = sendCount;
+    if (inUnreadWindow) leaveUnreadWindow();
+  }, [sendCount, inUnreadWindow, leaveUnreadWindow]);
 
   // Whether the reader was at the newest end before the latest change. Updated on scroll, so it
   // describes the position the user chose, not the one a new message pushed the content to.
@@ -704,6 +731,19 @@ export function ChannelMessages({
       {dialogs}
     </>
   );
+
+  if (unreadTarget.aroundSeq !== null && !accessDenied) {
+    return withStatus(
+      <UnreadWindowFeed
+        channelId={channelId}
+        aroundSeq={unreadTarget.aroundSeq}
+        feed={unreadWindow}
+        currentUserId={currentUserId}
+        renderRow={renderFeedRow}
+        onLeave={leaveUnreadWindow}
+      />,
+    );
+  }
 
   // A first load that TanStack Query paused (the browser is offline) is not "loading": it falls
   // through to the error state below and resumes by itself when the network is back.

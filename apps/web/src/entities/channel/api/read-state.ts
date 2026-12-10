@@ -38,6 +38,30 @@ export function applyChannelRead(
 }
 
 /**
+ * The caller's cached unread state of one channel, from whichever sidebar list of the workspace has
+ * it (UL-233). `undefined` while no list with the channel is loaded: the feed then opens at the
+ * newest messages, as it would without unread ones.
+ */
+export function findChannelUnread(
+  queryClient: QueryClient,
+  workspaceSlug: string,
+  channelId: string,
+): ChannelUnread | undefined {
+  const id = channelId.toLowerCase();
+  const lists = queryClient.getQueriesData<ListEntry[]>({
+    predicate: (query) => {
+      const [first] = query.queryKey;
+      return typeof first === 'string' && UNREAD_LIST_KEY.exec(first)?.[1] === workspaceSlug;
+    },
+  });
+  for (const [, entries] of lists) {
+    const entry = entries?.find((item) => (item.id ?? item.channelId)?.toLowerCase() === id);
+    if (entry) return { lastReadSeq: entry.lastReadSeq, unreadCount: entry.unreadCount };
+  }
+  return undefined;
+}
+
+/**
  * Marks the open channel read up to `latestSeq`, the newest message the feed shows (UL-229). The
  * simple rule for now: having the channel open is reading it; UL-231 adds the visibility and focus
  * conditions. A mark goes out only when the seq grows, so re-renders and older pages send nothing.
@@ -51,7 +75,11 @@ export function useMarkChannelRead(
 ): void {
   const queryClient = useQueryClient();
   const { mutate } = useChannelMarkRead({
-    mutation: { onSuccess: (state) => { applyChannelRead(queryClient, workspaceSlug, state); } },
+    mutation: {
+      onSuccess: (state) => {
+        applyChannelRead(queryClient, workspaceSlug, state);
+      },
+    },
   });
   const sentRef = useRef<{ channelId: string; seq: bigint } | undefined>(undefined);
 

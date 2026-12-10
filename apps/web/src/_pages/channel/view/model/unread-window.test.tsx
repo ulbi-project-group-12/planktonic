@@ -1,0 +1,305 @@
+import { act, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { afterEach, describe, expect, it } from 'vitest';
+import { aroundSplit, isStaleCopy, type MessageResponse } from '@app/contracts';
+import { createQueryClient, getChannelListDirectMessagesQueryKey } from '@/shared/api';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
+import {
+  firstUnreadTarget,
+  newerWindowCursor,
+  olderWindowCursor,
+  patchUnreadWindows,
+  UNREAD_WINDOW_LIMIT,
+  unreadWindowKey,
+  type UnreadWindowQuery,
+  useUnreadWindow,
+  useUnreadWindowTarget,
+} from './unread-window';
+
+const CHANNEL = '00000000-0000-7000-8000-0000000000a1';
+const AUTHOR = '00000000-0000-7000-8000-0000000000a2';
+const SLUG = 'unread-window-test';
+
+function msg(seq: number, overrides: Partial<MessageResponse> = {}): MessageResponse {
+  const n = String(seq).padStart(12, '0');
+  return {
+    id: `10000000-0000-7000-8000-${n}`,
+    seq: String(seq),
+    channelId: CHANNEL,
+    authorId: AUTHOR,
+    clientMsgId: `20000000-0000-7000-8000-${n}`,
+    body: `message ${String(seq)}`,
+    createdAt: '2026-12-10T10:00:00.000Z',
+    version: 1,
+    editedAt: null,
+    deletedAt: null,
+    deletedByModerator: false,
+    ...overrides,
+  };
+}
+
+const range = (from: number, to: number) =>
+  Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => msg(from + index));
+
+afterEach(() => {
+  server.resetHandlers();
+});
+
+describe('firstUnreadTarget', () => {
+  it('opens after the read pointer when the unread messages do not fit on one live page', () => {
+    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 51 }, 50)).toBe('41');
+    expect(firstUnreadTarget({ lastReadSeq: '0', unreadCount: 300 }, 50)).toBe('1');
+  });
+
+  it('keeps the live feed when everything unread fits, nothing is unread, or nothing is known', () => {
+    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 50 }, 50)).toBeNull();
+    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 0 }, 50)).toBeNull();
+    expect(firstUnreadTarget(undefined, 50)).toBeNull();
+  });
+});
+
+describe('window cursors', () => {
+  const page = (from: number, to: number, flags: { hasMore: boolean; hasMoreAfter?: boolean }) => ({
+    messages: range(from, to),
+    ...flags,
+  });
+
+  it('pages older from the around page and older pages while hasMore says so', () => {
+    expect(olderWindowCursor(page(20, 29, { hasMore: true }), { aroundSeq: '25' })).toEqual({
+      beforeSeq: '20',
+    });
+    expect(olderWindowCursor(page(1, 9, { hasMore: false }), { beforeSeq: '10' })).toBeUndefined();
+  });
+
+  it('an after page on top means older pages were dropped: older ones exist', () => {
+    expect(olderWindowCursor(page(50, 59, { hasMore: true }), { afterSeq: '49' })).toEqual({
+      beforeSeq: '50',
+    });
+  });
+
+  it('pages newer from the around page by hasMoreAfter, and from after pages by hasMore', () => {
+    expect(
+      newerWindowCursor(page(20, 29, { hasMore: true, hasMoreAfter: true }), { aroundSeq: '25' }),
+    ).toEqual({ afterSeq: '29' });
+    expect(
+      newerWindowCursor(page(20, 29, { hasMore: true, hasMoreAfter: false }), { aroundSeq: '25' }),
+    ).toBeUndefined();
+    expect(newerWindowCursor(page(30, 39, { hasMore: true }), { afterSeq: '29' })).toEqual({
+      afterSeq: '39',
+    });
+    expect(newerWindowCursor(page(30, 33, { hasMore: false }), { afterSeq: '29' })).toBeUndefined();
+  });
+
+  it('a before page at the bottom means newer pages were dropped: newer ones exist', () => {
+    expect(newerWindowCursor(page(10, 19, { hasMore: true }), { beforeSeq: '20' })).toEqual({
+      afterSeq: '19',
+    });
+  });
+
+  it('an empty page has nowhere to go', () => {
+    expect(olderWindowCursor({ messages: [], hasMore: true }, { aroundSeq: '5' })).toBeUndefined();
+    expect(
+      newerWindowCursor({ messages: [], hasMore: false, hasMoreAfter: true }, { aroundSeq: '5' }),
+    ).toBeUndefined();
+  });
+});
+
+/** A channel of `total` messages served the way the API pages it. */
+function serveChannel(total: number) {
+  const requests: Record<string, string>[] = [];
+  server.use(
+    http.get('*/api/channels/:channelId/messages', ({ request }) => {
+      const query = Object.fromEntries(new URL(request.url).searchParams);
+      requests.push(query);
+      const limit = Number(query.limit);
+      if (query.aroundSeq) {
+        const seq = Number(query.aroundSeq);
+        const { before, after } = aroundSplit(limit);
+        return HttpResponse.json({
+          messages: range(Math.max(1, seq - before), Math.min(total, seq + after - 1)),
+          hasMore: seq - before > 1,
+          hasMoreAfter: seq + after - 1 < total,
+        });
+      }
+      if (query.beforeSeq) {
+        const end = Number(query.beforeSeq) - 1;
+        return HttpResponse.json({
+          messages: range(Math.max(1, end - limit + 1), end),
+          hasMore: end - limit + 1 > 1,
+        });
+      }
+      const start = Number(query.afterSeq) + 1;
+      return HttpResponse.json({
+        messages: range(start, Math.min(total, start + limit - 1)),
+        hasMore: start + limit - 1 < total,
+      });
+    }),
+  );
+  return requests;
+}
+
+function WindowProbe({
+  aroundSeq,
+  observe,
+}: {
+  aroundSeq: string | null;
+  observe: (feed: UnreadWindowQuery) => void;
+}) {
+  observe(useUnreadWindow(CHANNEL, aroundSeq));
+  return null;
+}
+
+describe('useUnreadWindow', () => {
+  it('loads nothing while there is no target', () => {
+    const requests = serveChannel(10);
+    let feed: UnreadWindowQuery | undefined;
+    renderWithApi(<WindowProbe aroundSeq={null} observe={(next) => (feed = next)} />);
+
+    expect(feed?.data).toBeUndefined();
+    expect(requests).toEqual([]);
+  });
+
+  it('opens around the seq and pages both ways with the plain cursors', async () => {
+    const requests = serveChannel(500);
+    let feed: UnreadWindowQuery | undefined;
+    renderWithApi(<WindowProbe aroundSeq="200" observe={(next) => (feed = next)} />);
+
+    await waitFor(() => {
+      expect(feed?.data?.messages).toHaveLength(UNREAD_WINDOW_LIMIT);
+    });
+    expect(requests[0]).toEqual({ aroundSeq: '200', limit: String(UNREAD_WINDOW_LIMIT) });
+    expect(feed?.data?.messages[0]?.seq).toBe('175');
+    expect(feed?.hasPreviousPage).toBe(true);
+    expect(feed?.hasNextPage).toBe(true);
+
+    await act(async () => {
+      await feed?.fetchPreviousPage();
+    });
+    await act(async () => {
+      await feed?.fetchNextPage();
+    });
+
+    expect(requests.slice(1)).toEqual([
+      { beforeSeq: '175', limit: String(UNREAD_WINDOW_LIMIT) },
+      { afterSeq: '224', limit: String(UNREAD_WINDOW_LIMIT) },
+    ]);
+    const seqs = feed?.data?.messages.map((message) => Number(message.seq)) ?? [];
+    expect(seqs[0]).toBe(125);
+    expect(seqs.at(-1)).toBe(274);
+    // Contiguous: no hole and no duplicate between the pages.
+    expect(seqs.every((seq, index) => index === 0 || seq === (seqs[index - 1] ?? 0) + 1)).toBe(
+      true,
+    );
+  });
+
+  it('says it reached the newest message once the last page has nothing after it', async () => {
+    serveChannel(210);
+    let feed: UnreadWindowQuery | undefined;
+    renderWithApi(<WindowProbe aroundSeq="200" observe={(next) => (feed = next)} />);
+
+    await waitFor(() => {
+      expect(feed?.data?.messages.at(-1)?.seq).toBe('210');
+    });
+    expect(feed?.hasNextPage).toBe(false);
+  });
+});
+
+describe('patchUnreadWindows', () => {
+  it('replaces an edited message in every window of its channel and keeps its task plaques', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const task = { key: 'WEB-1', projectKey: 'WEB', title: 'Fix', status: 'TODO' as const };
+    queryClient.setQueryData(unreadWindowKey(CHANNEL, '5'), {
+      pages: [
+        { messages: [msg(4), msg(5, { tasks: [task] })], hasMore: false, hasMoreAfter: false },
+      ],
+      pageParams: [{ aroundSeq: '5' }],
+    });
+
+    patchUnreadWindows(
+      queryClient,
+      CHANNEL.toUpperCase(),
+      msg(5, { body: 'edited', version: 2 }),
+      isStaleCopy,
+    );
+
+    const data = queryClient.getQueryData<{ pages: { messages: MessageResponse[] }[] }>(
+      unreadWindowKey(CHANNEL, '5'),
+    );
+    expect(data?.pages[0]?.messages[1]).toMatchObject({
+      body: 'edited',
+      version: 2,
+      tasks: [task],
+    });
+    expect(data?.pages[0]?.messages[0]).toEqual(msg(4));
+  });
+
+  it('keeps a newer cached copy over a stale one', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const tombstone = msg(5, { deletedAt: '2026-12-10T11:00:00.000Z', body: '', version: 3 });
+    queryClient.setQueryData(unreadWindowKey(CHANNEL, '5'), {
+      pages: [{ messages: [tombstone], hasMore: false, hasMoreAfter: false }],
+      pageParams: [{ aroundSeq: '5' }],
+    });
+
+    patchUnreadWindows(
+      queryClient,
+      CHANNEL,
+      msg(5, { body: 'late edit', version: 2 }),
+      isStaleCopy,
+    );
+
+    const data = queryClient.getQueryData<{ pages: { messages: MessageResponse[] }[] }>(
+      unreadWindowKey(CHANNEL, '5'),
+    );
+    expect(data?.pages[0]?.messages[0]).toEqual(tombstone);
+  });
+});
+
+describe('useUnreadWindowTarget', () => {
+  function TargetProbe({
+    channelId,
+    observe,
+  }: {
+    channelId: string;
+    observe: (target: ReturnType<typeof useUnreadWindowTarget>) => void;
+  }) {
+    observe(useUnreadWindowTarget(SLUG, channelId, 50));
+    return null;
+  }
+
+  it('decides once when the channel opens, and leave returns to the live feed', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(getChannelListDirectMessagesQueryKey(SLUG), [
+      {
+        channelId: CHANNEL,
+        peer: { userId: AUTHOR, name: 'Boris', active: true },
+        lastReadSeq: '100',
+        unreadCount: 120,
+      },
+    ]);
+    let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+    const { rerender } = renderWithApi(
+      <TargetProbe channelId={CHANNEL} observe={(next) => (target = next)} />,
+      { queryClient },
+    );
+    expect(target?.aroundSeq).toBe('101');
+
+    // The open channel was marked read: the decision made on opening stays.
+    queryClient.setQueryData(getChannelListDirectMessagesQueryKey(SLUG), [
+      {
+        channelId: CHANNEL,
+        peer: { userId: AUTHOR, name: 'Boris', active: true },
+        lastReadSeq: '220',
+        unreadCount: 0,
+      },
+    ]);
+    rerender(<TargetProbe channelId={CHANNEL} observe={(next) => (target = next)} />);
+    expect(target?.aroundSeq).toBe('101');
+
+    act(() => {
+      target?.leave();
+    });
+    expect(target?.aroundSeq).toBeNull();
+  });
+});

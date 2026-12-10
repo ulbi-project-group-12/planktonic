@@ -3,6 +3,7 @@
     "label": "Channel messages",
     "loading": "Loading messages",
     "loadingOlder": "Loading older messages",
+    "loadingNewer": "Loading newer messages",
     "loadOlder": "Load earlier messages",
     "retryOlder": "Retry loading older messages",
     "loadFailed": "Couldn't load messages.",
