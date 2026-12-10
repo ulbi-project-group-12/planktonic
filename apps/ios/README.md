@@ -92,6 +92,16 @@ and channel. A large iPhone in landscape keeps its tabs: three columns need a re
 the iPad menu bar and when ⌘ is held. ⌘N replaces File › New Window. Bars and
 sheets keep their system backgrounds, so Liquid Glass applies with no extra code.
 
+## Sign-in with GitHub
+
+The api's native PKCE flow (UL-495) runs in `ASWebAuthenticationSession` (UL-502). The steps:
+
+1. `SessionStore.startGitHubSignIn` makes the verifier and its S256 challenge and calls `native/start`.
+2. The sheet opens GitHub and waits for the `redirectUri` the api returned. It can be a custom scheme, or an `https` Universal Link, which needs a `webcredentials:` associated domain.
+3. `completeGitHubSignIn` checks the `state`, then sends the code and the verifier to `native/complete`.
+
+The app never sees the OAuth app's secret. Closing the sheet shows "GitHub sign-in was cancelled." and the api's refusals reuse the web's wording.
+
 ## Channel feed
 
 `MessageFeed` (AppCore) owns one channel's messages.
