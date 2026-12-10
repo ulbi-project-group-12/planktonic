@@ -28,15 +28,23 @@ private struct FeedContent: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The message kept in place while an older page is put above it.
     @State private var anchor: String?
+    /// The first page is laid out at the bottom: only then may the top row ask for older ones
+    /// (a lazy stack lays out its top rows while it settles).
+    @State private var settled = false
     @FocusState private var composing: Bool
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                if feed.hasOlder {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .onAppear { loadOlder() }
+                if feed.hasOlder, settled {
+                    if feed.olderFailed {
+                        Button("Load earlier messages", systemImage: "arrow.clockwise") { loadOlder() }
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .onAppear { loadOlder() }
+                    }
                 }
                 ForEach(feed.timeline) { message in
                     MessageRow(
@@ -72,7 +80,11 @@ private struct FeedContent: View {
                 withAnimation { anchor = sentID }
             }
         }
-        .task { await feed.loadLatest() }
+        .task {
+            await feed.loadLatest()
+            try? await Task.sleep(for: .milliseconds(400))
+            settled = true
+        }
         // Back in the foreground: what was posted meanwhile (live updates are UL-506).
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
@@ -89,8 +101,9 @@ private struct FeedContent: View {
         let first = feed.messages.first?.id
         Task {
             await feed.loadOlder()
-            // Keep the message that was on top where it was, instead of jumping to the new top.
-            if let first { anchor = first }
+            // Keep the message that was on top where it was, instead of jumping to the new top;
+            // not if the reader has scrolled away meanwhile.
+            if let first, anchor == nil || anchor == first { anchor = first }
         }
     }
 }
@@ -133,7 +146,7 @@ private struct MessageRow: View {
                     .font(.callout.italic())
                     .foregroundStyle(.secondary)
             } else {
-                MarkdownBody(markdown: MessageMarkdown(message.body))
+                MarkdownBody(markdown: message.markdown)
                     .opacity(message.delivery == .sent ? 1 : 0.6)
             }
             if message.delivery == .failed {
@@ -212,6 +225,8 @@ private struct BlockView: View {
                 Text(block.text)
             }
             .padding(.leading, CGFloat(depth - 1) * 16)
+        case .listItemContinuation(let depth):
+            Text(block.text).padding(.leading, CGFloat(depth - 1) * 16 + 14)
         case .code:
             ScrollView(.horizontal) {
                 Text(block.text).font(.system(.footnote, design: .monospaced)).padding(8)

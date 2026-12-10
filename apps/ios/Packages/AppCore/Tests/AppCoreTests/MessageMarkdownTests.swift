@@ -52,6 +52,32 @@ struct MessageMarkdownTests {
         #expect(plain(tables[0]) == "a | b\n1 | 2")
     }
 
+    @Test func hardBreakEdgeCases() {
+        // A longer fence is not closed by a shorter one.
+        #expect(MessageMarkdown.hardBreaks("````\n```\na\nb\n````") == "````\n```\na\nb\n````")
+        // Inline code that starts a line is not a fence.
+        #expect(MessageMarkdown.hardBreaks("```x``` y\nz") == "```x``` y  \nz")
+        // A fence in a quote keeps its code lines.
+        #expect(MessageMarkdown.hardBreaks("> ```\n> a\n> b\n> ```") == "> ```\n> a\n> b\n> ```")
+        // A backslash is already a break.
+        #expect(MessageMarkdown.hardBreaks("one\\\ntwo") == "one\\\ntwo")
+        // An indented line continuing a list item still breaks.
+        #expect(MessageMarkdown.hardBreaks("- item\n    more\n    end") == "- item  \n    more  \n    end")
+    }
+
+    @Test func imagesWithoutAltShowTheirAddressAndLinkedImagesKeepTheTarget() {
+        #expect(MessageMarkdown.labelBareImages("![](https://e.com/a.png)") == "![https://e.com/a.png](https://e.com/a.png)")
+        let linked = MessageMarkdown("[![badge](https://e.com/b.svg)](https://site.example)")
+        let links = linked.blocks.flatMap { $0.text.runs.compactMap(\.link) }
+        #expect(links.map(\.absoluteString) == ["https://site.example"])
+    }
+
+    @Test func aSecondParagraphOfAListItemHasNoMarker() {
+        let markdown = MessageMarkdown("- first\n\n  second\n- next")
+        let kinds = markdown.blocks.map(\.kind)
+        #expect(kinds == [.listItem(ordinal: nil, depth: 1), .listItemContinuation(depth: 1), .listItem(ordinal: nil, depth: 1)])
+    }
+
     @Test func plainTextIsOneParagraph() {
         let markdown = MessageMarkdown("just text")
         #expect(markdown.blocks.map(\.kind) == [.paragraph])

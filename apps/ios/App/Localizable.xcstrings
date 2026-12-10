@@ -401,6 +401,16 @@
         }
       }
     },
+    "Load earlier messages": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузить более ранние сообщения"
+          }
+        }
+      }
+    },
     "Lowercase Latin letters, digits and hyphens, up to 40 characters.": {
       "localizations": {
         "ru": {

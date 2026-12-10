@@ -19,6 +19,7 @@ private func page(_ seqs: ClosedRange<Int>, hasMore: Bool) -> String {
 
 private let members = #"{"canInvite":false,"inviteCandidates":[],"members":[{"userId":"\#(grace)","name":"Grace","role":"MEMBER","canRemove":false}]}"#
 
+@MainActor
 private func feed(_ transport: ScriptedTransport) -> MessageFeed {
     MessageFeed(
         client: client(transport, InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))),
@@ -133,6 +134,65 @@ struct MessageFeedTests {
         #expect(!MessageFeed.fits(String(repeating: "\u{1F600}", count: MessageFeed.maxLength / 2 + 1)))
         #expect(MessageFeed.fits(String(repeating: "a", count: MessageFeed.maxLength)))
         #expect(feed.outbox.isEmpty)
+    }
+
+    @Test func aMessageSentPastUnloadedOnesFetchesThem() async throws {
+        // Shown: 101...200. Others wrote 201...250 meanwhile; ours is stored as 251.
+        let opened = Flag()
+        let transport = ScriptedTransport { path, _, body in
+            if path == messagesPath, !body.isEmpty {
+                let key = body.firstMatch(of: /"clientMsgId":"([0-9a-f-]+)"/)!.output.1
+                return (201, message(seq: 251, author: ada, body: "late", key: String(key)))
+            }
+            if path == messagesPath {
+                if await opened.raised == 0 {
+                    await opened.raise()
+                    return (200, page(101...200, hasMore: true))
+                }
+                return (200, page(152...251, hasMore: true))
+            }
+            return (200, members)
+        }
+        let feed = feed(transport)
+        await feed.loadLatest()
+        let key = try #require(feed.enqueue("late"))
+        await feed.deliver(key)
+        // 201...250 were fetched: no hole between what was shown and the message sent.
+        #expect(feed.messages.compactMap(\.seq) == Array(101...251).map { Int64($0) })
+    }
+
+    @Test func aConversationTakesNamesFromTheListAndNeverAsksForMembers() async {
+        let transport = historyServer()
+        let feed = MessageFeed(
+            client: client(transport, InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))),
+            workspaceSlug: "team", channelID: channel, authorID: ada, conversationNames: [grace: "Grace H."])
+        await feed.loadLatest()
+        await feed.loadLatest()
+        #expect(feed.names[grace] == "Grace H.")
+        #expect(await transport.count("/api/workspaces/team/channels/\(channel)/members") == 0)
+    }
+
+    @Test func aFailedOlderPageCanBeAskedAgain() async {
+        let down = Flag()
+        let transport = ScriptedTransport { path, _, _ in
+            if path == messagesPath { return (200, page(101...200, hasMore: true)) }
+            if path.contains("beforeSeq") {
+                if await down.raised == 0 {
+                    await down.raise()
+                    return (503, #"{"statusCode":503,"message":"Unavailable"}"#)
+                }
+                return (200, page(1...100, hasMore: false))
+            }
+            return (200, members)
+        }
+        let feed = feed(transport)
+        await feed.loadLatest()
+        await feed.loadOlder()
+        #expect(feed.olderFailed)
+        #expect(feed.hasOlder)
+        await feed.loadOlder()
+        #expect(!feed.olderFailed)
+        #expect(feed.messages.count == 200)
     }
 
     @Test func aFirstLoadFailureIsReported() async {

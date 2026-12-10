@@ -26,6 +26,8 @@ public struct FeedMessage: Equatable, Identifiable, Sendable {
     public let deletedAt: Date?
     public let deletedByModerator: Bool
     public var delivery: Delivery
+    /// The body parsed once, not on every redraw of the row.
+    public let markdown: MessageMarkdown
 
     public init(
         id: String, clientMsgId: String, seq: Int64?, authorId: String, body: String, createdAt: Date,
@@ -42,6 +44,7 @@ public struct FeedMessage: Equatable, Identifiable, Sendable {
         self.deletedAt = deletedAt
         self.deletedByModerator = deletedByModerator
         self.delivery = delivery
+        markdown = MessageMarkdown(deletedAt == nil ? body : "")
     }
 }
 
@@ -63,6 +66,8 @@ public final class MessageFeed {
     public private(set) var hasOlder = false
     public private(set) var loadedOnce = false
     public private(set) var loadingOlder = false
+    /// The last attempt at an older page failed: the feed offers to try again.
+    public private(set) var olderFailed = false
     public private(set) var loadFailure: WorkspaceFailure?
     /// Names by user id (the channel's members), for the author line.
     public private(set) var names: [String: String] = [:]
@@ -73,12 +78,23 @@ public final class MessageFeed {
     private let workspaceSlug: String
     private let authorID: String
     private let client: Client
+    /// A DM or group: its people's names came with the conversation list, and the members
+    /// endpoint (project channels only) is not asked.
+    private let isConversation: Bool
+    private var namesRequested = false
+    /// Bumped when the shown history is replaced: an older page asked for before is dropped.
+    private var historyGeneration = 0
 
-    public init(client: Client, workspaceSlug: String, channelID: String, authorID: String) {
+    public init(
+        client: Client, workspaceSlug: String, channelID: String, authorID: String,
+        conversationNames: [String: String]? = nil
+    ) {
         self.client = client
         self.workspaceSlug = workspaceSlug
         self.channelID = channelID
         self.authorID = authorID
+        isConversation = conversationNames != nil
+        names = conversationNames ?? [:]
     }
 
     /// Everything to show, oldest first: the stored messages, then the outbox.
@@ -90,20 +106,34 @@ public final class MessageFeed {
         do {
             let page = try await client.messagesList(path: .init(channelId: channelID)).ok.body.json
             let latest = page.messages.compactMap(Self.message)
-            if let oldestNew = latest.first?.seq, let newestKept = messages.last?.seq, oldestNew > newestKept + 1 {
+            if let oldestNew = latest.first?.seq, let newestKept = contiguousEnd, oldestNew > newestKept + 1 {
                 // A gap: what was shown is no longer contiguous with the newest page.
-                messages = latest
+                historyGeneration += 1
+                messages = []
+                merge(latest)
                 hasOlder = page.hasMore
             } else {
+                let wasEmpty = messages.isEmpty
                 merge(latest)
-                if !loadedOnce { hasOlder = page.hasMore }
+                if !loadedOnce || wasEmpty { hasOlder = page.hasMore }
             }
             loadedOnce = true
             loadFailure = nil
         } catch {
             if !Self.isCancellation(error) { loadFailure = WorkspaceFailure(error) }
         }
-        if names.isEmpty { await loadNames() }
+        if !isConversation, !namesRequested { await loadNames() }
+    }
+
+    /// The last `seq` of the unbroken run from the first message shown: a message sent here can
+    /// land past messages not loaded yet.
+    private var contiguousEnd: Int64? {
+        guard var end = messages.first?.seq else { return nil }
+        for message in messages.dropFirst() {
+            guard let seq = message.seq, seq == end + 1 else { break }
+            end = seq
+        }
+        return end
     }
 
     /// The page before the first message shown (scrolling up).
@@ -111,14 +141,17 @@ public final class MessageFeed {
         guard hasOlder, !loadingOlder, let first = messages.first?.seq else { return }
         loadingOlder = true
         defer { loadingOlder = false }
+        let started = historyGeneration
         do {
             let page = try await client.messagesList(
                 path: .init(channelId: channelID), query: .init(beforeSeq: String(first))
             ).ok.body.json
+            guard started == historyGeneration else { return }
             merge(page.messages.compactMap(Self.message))
             hasOlder = page.hasMore
+            olderFailed = false
         } catch {
-            if !Self.isCancellation(error) { loadFailure = WorkspaceFailure(error) }
+            if !Self.isCancellation(error) { olderFailed = true }
         }
     }
 
@@ -179,7 +212,11 @@ public final class MessageFeed {
                 body: .json(.init(body: pending.body, clientMsgId: clientMsgId))
             ).created.body.json
             outbox.removeAll { $0.clientMsgId == clientMsgId }
-            if let message = Self.message(stored) { merge([message]) }
+            guard let message = Self.message(stored), let seq = message.seq else { return }
+            let joins = contiguousEnd.map { seq <= $0 + 1 } ?? true
+            merge([message])
+            // Others wrote in between: fetch the newest page so no hole is left above the message.
+            if !joins { await loadLatest() }
         } catch {
             if let index = outbox.firstIndex(where: { $0.clientMsgId == clientMsgId }) {
                 outbox[index].delivery = .failed
@@ -188,6 +225,7 @@ public final class MessageFeed {
     }
 
     private func loadNames() async {
+        namesRequested = true
         guard
             let members = try? await client.channelListMembers(
                 path: .init(slug: workspaceSlug, channelId: channelID)

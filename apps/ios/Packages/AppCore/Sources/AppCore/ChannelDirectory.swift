@@ -78,6 +78,7 @@ public final class ChannelDirectory {
     private let client: Client
     /// Open feeds by channel id: the outbox and the draft outlive the screen (UL-505). Not
     /// observed: a view asks for its feed while it draws.
+    @ObservationIgnored private var conversationNames: [String: [String: String]] = [:]
     @ObservationIgnored private var feeds: [String: MessageFeed] = [:]
     /// An answer for an older load (another workspace, or a sign-out since) is dropped.
     private var generation = 0
@@ -106,6 +107,7 @@ public final class ChannelDirectory {
             projects = []
             conversations = []
             feeds = [:]
+        conversationNames = [:]
             workspaceSlug = slug
             loadedSlug = nil
             loadFailure = nil
@@ -137,16 +139,26 @@ public final class ChannelDirectory {
             let loadedProjects = listed.enumerated().map { index, project in
                 ProjectChannels(id: project.id, key: project.key, name: project.name, channels: channels[index] ?? [])
             }
+            let (dms, groupList) = try await (directMessages, groups)
             let loadedConversations =
-                try await directMessages.map {
+                dms.map {
                     Conversation(id: $0.channelId, people: [$0.peer.name], isGroup: false, active: $0.peer.active)
                 }
-                + groups.map { group in
+                + groupList.map { group in
                     Conversation(
                         id: group.channelId, people: group.participants.map(\.name), isGroup: true,
                         active: group.participants.contains(where: \.active))
                 }
+            // The members list serves project channels only: a conversation's feed takes its
+            // people's names from here.
+            var names: [String: [String: String]] = [:]
+            for dm in dms { names[dm.channelId] = [dm.peer.userId: dm.peer.name] }
+            for group in groupList {
+                names[group.channelId] = Dictionary(
+                    group.participants.map { ($0.userId, $0.name) }, uniquingKeysWith: { first, _ in first })
+            }
             guard started == generation else { return }
+            conversationNames = names
             projects = loadedProjects
             conversations = loadedConversations
             loadedSlug = slug
@@ -162,7 +174,9 @@ public final class ChannelDirectory {
     public func feed(for channelID: String, authorID: String) -> MessageFeed? {
         guard let workspaceSlug else { return nil }
         if let feed = feeds[channelID] { return feed }
-        let feed = MessageFeed(client: client, workspaceSlug: workspaceSlug, channelID: channelID, authorID: authorID)
+        let feed = MessageFeed(
+            client: client, workspaceSlug: workspaceSlug, channelID: channelID, authorID: authorID,
+            conversationNames: conversationNames[channelID])
         feeds[channelID] = feed
         return feed
     }
@@ -171,6 +185,7 @@ public final class ChannelDirectory {
     public func reset() {
         generation += 1
         feeds = [:]
+        conversationNames = [:]
         projects = []
         conversations = []
         workspaceSlug = nil
