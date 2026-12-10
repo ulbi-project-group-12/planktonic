@@ -108,8 +108,12 @@ const optionalUrl = z.url({ protocol: /^https$/ }).nullable();
 const optionalEmail = z.email().nullable();
 
 /** Code floor of the password length (NIST SP 800-63B and the contract schema): never lower. */
-/** The default when neither PRODUCT_NAME nor the image file names the product (development). */
-export const PRODUCT_NAME_FALLBACK = 'planktonic';
+/**
+ * The default when neither PRODUCT_NAME nor the image file names the product (development). A
+ * neutral placeholder, never the real name (check-product-name): settingsProductName treats it as
+ * "not set" and reads @app/config/product instead.
+ */
+export const PRODUCT_NAME_FALLBACK = 'App';
 
 export const PASSWORD_MIN_LENGTH_FLOOR = PASSWORD_MIN_LENGTH;
 export const PASSWORD_MIN_LENGTH_CEILING = 64;
