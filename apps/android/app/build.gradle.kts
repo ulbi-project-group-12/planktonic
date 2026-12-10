@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
     alias(libs.plugins.hilt)
 }
 
@@ -141,9 +142,11 @@ android {
     }
 }
 
-ksp {
-    // Room writes each schema version here; committed, so a later migration can be tested against it.
-    arg("room.schemaLocation", layout.projectDirectory.dir("schemas").asFile.path)
+room {
+    // Each schema version lands here; committed, so a later migration can be tested against it. The
+    // Room plugin, not the bare KSP argument: with the argument, the debug, staging and release KSP
+    // tasks write the same JSON files at once and one of them reads a half-written file.
+    schemaDirectory("$projectDir/schemas")
 }
 
 // `make run`: install the debug build and open it on the running emulator or device.

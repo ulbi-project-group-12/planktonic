@@ -260,7 +260,7 @@ class AuthRepository @Inject constructor(
             return query.substringBefore('#').split('&')
                 .firstOrNull { it.startsWith("token=") }
                 ?.removePrefix("token=")
-                ?.let { java.net.URLDecoder.decode(it, "UTF-8") } // Charset overload is API 33
+                ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
                 ?: text
         }
     }
