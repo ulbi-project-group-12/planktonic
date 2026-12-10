@@ -91,4 +91,32 @@ describe('NotificationSettingsPage: Telegram', () => {
     expect(await screen.findByText('Couldn’t create a link')).toBeInTheDocument();
     expect(screen.getByText('The Telegram bot is not set up on this server.')).toBeInTheDocument();
   });
+
+  it('unlinks after the click and shows "not linked" again', async () => {
+    let linked = true;
+    server.use(
+      http.get('*/api/users/me/telegram', () =>
+        HttpResponse.json({
+          available: true,
+          linked,
+          linkedAt: linked ? '2026-12-01T10:00:00.000Z' : null,
+        }),
+      ),
+    );
+    const remove = vi.fn(() => {
+      linked = false;
+      return new HttpResponse(null, { status: 204 });
+    });
+    server.use(http.delete('*/api/users/me/telegram', remove));
+    const user = userEvent.setup();
+    renderWithApi(<NotificationSettingsPage />, { locale: 'en' });
+
+    expect(await screen.findByText('Linked Dec 1, 2026')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Unlink' }));
+
+    expect(await screen.findByText(/^Not linked/)).toBeInTheDocument();
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Unlink' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Link Telegram' })).toBeInTheDocument();
+  });
 });

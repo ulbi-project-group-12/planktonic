@@ -81,9 +81,13 @@ async function status(userId = DEFAULT_AUTHOR_ID) {
 let updateId = 1;
 
 /** `/start <token>` from the private chat `chatId`, through the real webhook. */
-async function start(token: string, chatId = 777_000_001): Promise<string | undefined> {
+function start(token: string, chatId = 777_000_001): Promise<string | undefined> {
+  return send(`/start ${token}`, chatId);
+}
+
+/** A command from the private chat `chatId` through the real webhook; resolves with the reply. */
+async function send(text: string, chatId = 777_000_001): Promise<string | undefined> {
   const before = sent.length;
-  const text = `/start ${token}`;
   const response = await fetch(await url('/api/telegram/webhook'), {
     method: 'POST',
     headers: {
@@ -98,7 +102,7 @@ async function start(token: string, chatId = 777_000_001): Promise<string | unde
         chat: { id: chatId, type: 'private', first_name: 'Ann' },
         from: { id: chatId, is_bot: false, first_name: 'Ann', language_code: 'en' },
         text,
-        entities: [{ type: 'bot_command', offset: 0, length: '/start'.length }],
+        entities: [{ type: 'bot_command', offset: 0, length: text.split(' ')[0]?.length ?? 0 }],
       },
     }),
   });
@@ -202,5 +206,78 @@ describe('Telegram linking', () => {
   it('answers 401 without a session', async () => {
     const response = await fetch(await url('/api/users/me/telegram/link'), { method: 'POST' });
     expect(response.status).toBe(401);
+  });
+});
+
+describe('Telegram unlinking (UL-355)', () => {
+  async function unlink(userId = DEFAULT_AUTHOR_ID): Promise<Response> {
+    return fetch(await url('/api/users/me/telegram'), {
+      method: 'DELETE',
+      headers: { authorization: await authorization(stand.apps[0]!, userId) },
+    });
+  }
+
+  it('/stop unlinks the chat and confirms', async () => {
+    expect(await start((await startLink()).token, 777_000_101)).toMatch(/^Done/);
+    expect(await send('/stop', 777_000_101)).toMatch(/^Telegram is unlinked/);
+    expect(await status()).toEqual({ available: true, linked: false, linkedAt: null });
+  });
+
+  it('/stop from a chat that was never linked confirms without an error', async () => {
+    expect(await send('/stop', 777_000_102)).toMatch(/^Telegram is unlinked/);
+  });
+
+  it('the settings button unlinks with 204, and the bot confirms in the chat', async () => {
+    expect(await start((await startLink()).token, 777_000_103)).toMatch(/^Done/);
+    const before = sent.length;
+    expect((await unlink()).status).toBe(204);
+    expect((await status()).linked).toBe(false);
+    await vi.waitFor(() => {
+      expect(sent.slice(before)).toContainEqual({
+        chatId: '777000103',
+        text: expect.stringMatching(/^Telegram is unlinked/) as string,
+      });
+    });
+  });
+
+  it('the settings button answers 204 when nothing is linked', async () => {
+    expect((await unlink()).status).toBe(204);
+  });
+
+  it('unlinks only the current user', async () => {
+    const other = await createUser('Keeper');
+    expect(await start((await startLink(other.id)).token, 777_000_104)).toMatch(/^Done/);
+    expect((await unlink()).status).toBe(204);
+    expect((await status(other.id)).linked).toBe(true);
+  });
+
+  it('unlinks the chat when the user blocks the bot', async () => {
+    expect(await start((await startLink()).token, 777_000_105)).toMatch(/^Done/);
+    const response = await fetch(await url('/api/telegram/webhook'), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-telegram-bot-api-secret-token': WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: updateId++,
+        my_chat_member: {
+          chat: { id: 777_000_105, type: 'private', first_name: 'Ann' },
+          from: { id: 777_000_105, is_bot: false, first_name: 'Ann' },
+          date: Math.floor(Date.now() / 1000),
+          old_chat_member: {
+            status: 'member',
+            user: { id: 515151, is_bot: true, first_name: 'T' },
+          },
+          new_chat_member: {
+            status: 'kicked',
+            until_date: 0,
+            user: { id: 515151, is_bot: true, first_name: 'T' },
+          },
+        },
+      }),
+    });
+    expect(response.status).toBe(200);
+    expect((await status()).linked).toBe(false);
   });
 });

@@ -67,4 +67,36 @@ export class TelegramLinkRepository {
       throw error;
     }
   }
+
+  /**
+   * Unlinks whichever user this chat belongs to (`/stop`, or the user blocked the bot). Nothing to
+   * unlink is not an error. Returns whether a link was removed.
+   */
+  async unlinkChat(chatId: bigint): Promise<boolean> {
+    const { count } = await this.prisma.user.updateMany({
+      where: { telegramChatId: chatId },
+      data: { telegramChatId: null, telegramLinkedAt: null },
+    });
+    return count > 0;
+  }
+
+  /**
+   * Unlinks the user's chat (the settings' Unlink button) and returns the chat that was linked,
+   * with the user's language, so the bot can confirm there; null when nothing was linked. The
+   * update matches the chat it read, so a concurrent relink is never undone by mistake.
+   */
+  async unlinkUser(userId: string): Promise<{ chatId: bigint; locale: string | null } | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { telegramChatId: true, locale: true },
+      });
+      if (!user?.telegramChatId) return null;
+      const { count } = await tx.user.updateMany({
+        where: { id: userId, telegramChatId: user.telegramChatId },
+        data: { telegramChatId: null, telegramLinkedAt: null },
+      });
+      return count > 0 ? { chatId: user.telegramChatId, locale: user.locale } : null;
+    });
+  }
 }

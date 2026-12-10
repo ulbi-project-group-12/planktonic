@@ -569,6 +569,7 @@ export * from './telegramLinkStatus';
 export * from './telegramStartLink401';
 export * from './telegramStartLink503';
 export * from './telegramStatus401';
+export * from './telegramUnlink401';
 export * from './usersUpdateMe200';
 export * from './usersUpdateMe200Locale';
 export * from './usersUpdateMe400';

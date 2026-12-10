@@ -9,4 +9,7 @@ export const botRepliesEn = (product: string): BotRepliesCopy => ({
   linkInvalid:
     'This link has expired or was already used. Open your notification settings ' +
     `in ${product} and get a new one.`,
+  unlinked:
+    `Telegram is unlinked from ${product}: no more notifications will arrive here. ` +
+    'You can link it again in your notification settings.',
 });

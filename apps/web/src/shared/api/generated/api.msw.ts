@@ -286,6 +286,7 @@ import type {
   TelegramStartLink401,
   TelegramStartLink503,
   TelegramStatus401,
+  TelegramUnlink401,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -4852,6 +4853,15 @@ export const getTelegramStatusResponseMock200 = (
 export const getTelegramStatusResponseMock401 = (
   overrideResponse: Partial<Extract<TelegramStatus401, object>> = {},
 ): TelegramStatus401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTelegramUnlinkResponseMock401 = (
+  overrideResponse: Partial<Extract<TelegramUnlink401, object>> = {},
+): TelegramUnlink401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
@@ -13049,6 +13059,64 @@ export const getTelegramStatusMockHandler401 = (
   );
 };
 
+export const getTelegramUnlinkMockHandler = (
+  overrideResponse?: void | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTelegramUnlinkMockHandler204 = (
+  overrideResponse?: void | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTelegramUnlinkMockHandler401 = (
+  overrideResponse?:
+    | TelegramUnlink401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramUnlink401> | TelegramUnlink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramUnlinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
 export const getTelegramStartLinkMockHandler = (
   overrideResponse?:
     | TelegramLinkStartResponse
@@ -15370,6 +15438,7 @@ export const getApiMock = () => [
   getTaskUpdateMockHandler(),
   getTaskGetByKeyMockHandler(),
   getTelegramStatusMockHandler(),
+  getTelegramUnlinkMockHandler(),
   getTelegramStartLinkMockHandler(),
   getUsersUpdateMeMockHandler(),
   getWorkspaceListMockHandler(),

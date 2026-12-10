@@ -5,7 +5,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Link, Skeleton, Typography } from '@/shared/ui';
-import { useStartTelegramLink, useTelegramLinkStatus } from '../api/telegram';
+import { useStartTelegramLink, useTelegramLinkStatus, useUnlinkTelegram } from '../api/telegram';
 
 interface OpenLink {
   url: string;
@@ -24,9 +24,11 @@ export function TelegramSection() {
   const apiErrorText = useApiErrorText();
   const format = useFormatter();
   const [openLink, setOpenLink] = useState<OpenLink | null>(null);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<{ title: string; text: string }>();
   const status = useTelegramLinkStatus(openLink?.linkedAtBefore);
   const startLink = useStartTelegramLink();
+  const unlink = useUnlinkTelegram();
+  const busy = startLink.isPending || unlink.isPending;
   const linkedAt = status.data?.linkedAt ?? null;
   // A new link time means the open link was used: it is not shown any more.
   const shownLink = openLink?.linkedAtBefore === linkedAt ? openLink : null;
@@ -45,13 +47,26 @@ export function TelegramSection() {
     };
   }, [openLink]);
 
+  const failureText = (caught: unknown) =>
+    isApiError(caught) ? apiErrorText(caught) : tCommon('errors.network');
+
   const onLink = async () => {
     setError(undefined);
     try {
       const { url, expiresAt } = await startLink.mutateAsync();
       setOpenLink({ url, expiresAt, linkedAtBefore: linkedAt });
     } catch (caught) {
-      setError(isApiError(caught) ? apiErrorText(caught) : tCommon('errors.network'));
+      setError({ title: t('linkFailed'), text: failureText(caught) });
+    }
+  };
+
+  const onUnlink = async () => {
+    setError(undefined);
+    setOpenLink(null);
+    try {
+      await unlink.mutateAsync();
+    } catch (caught) {
+      setError({ title: t('unlinkFailed'), text: failureText(caught) });
     }
   };
 
@@ -87,7 +102,7 @@ export function TelegramSection() {
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby="telegram-section-title">
-      {error ? <Alert palette="danger" title={t('linkFailed')} description={error} /> : null}
+      {error ? <Alert palette="danger" title={error.title} description={error.text} /> : null}
       <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface p-4">
         <span className="flex min-w-0 flex-col">
           <Typography as="h2" size="body" weight="700" id="telegram-section-title">
@@ -97,19 +112,35 @@ export function TelegramSection() {
             {description}
           </Typography>
         </span>
-        {available && !shownLink ? (
-          <Button
-            variant="secondary"
-            size="s"
-            loading={startLink.isPending}
-            disabled={startLink.isPending}
-            onClick={() => {
-              void onLink();
-            }}
-          >
-            {linkedAt ? t('relink') : t('link')}
-          </Button>
-        ) : null}
+        <span className="flex shrink-0 items-center gap-2">
+          {linkedAt ? (
+            <Button
+              variant="subtle"
+              palette="danger"
+              size="s"
+              loading={unlink.isPending}
+              disabled={busy}
+              onClick={() => {
+                void onUnlink();
+              }}
+            >
+              {t('unlink')}
+            </Button>
+          ) : null}
+          {available && !shownLink ? (
+            <Button
+              variant="secondary"
+              size="s"
+              loading={startLink.isPending}
+              disabled={busy}
+              onClick={() => {
+                void onLink();
+              }}
+            >
+              {linkedAt ? t('relink') : t('link')}
+            </Button>
+          ) : null}
+        </span>
       </div>
       {shownLink ? (
         <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">

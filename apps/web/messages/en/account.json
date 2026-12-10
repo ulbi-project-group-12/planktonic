@@ -18,7 +18,9 @@
       "openTitle": "Open the bot and press Start",
       "openHint": "The link works once, until {time}. This page updates as soon as Telegram is linked.",
       "open": "Open Telegram",
-      "linkedNow": "Telegram is linked"
+      "linkedNow": "Telegram is linked",
+      "unlink": "Unlink",
+      "unlinkFailed": "Couldn’t unlink Telegram"
     }
   },
   "profile": {

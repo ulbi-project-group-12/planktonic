@@ -297,6 +297,7 @@ import type {
   TelegramStartLink401,
   TelegramStartLink503,
   TelegramStatus401,
+  TelegramUnlink401,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -6456,6 +6457,63 @@ export function useTelegramStatus<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getTelegramUnlinkUrl = () => {
+  return `/api/users/me/telegram`;
+};
+
+/**
+ * @summary Unlink Telegram
+ */
+export const telegramUnlink = async (options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+  return apiFetch<void>(getTelegramUnlinkUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getTelegramUnlinkMutationKey = () => ['telegramUnlink'] as const;
+
+export const getTelegramUnlinkMutationOptions = <
+  TError = ErrorType<TelegramUnlink401>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext> => {
+  const mutationKey = getTelegramUnlinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof telegramUnlink>>, void> = () => {
+    return telegramUnlink(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TelegramUnlinkMutationResult = NonNullable<Awaited<ReturnType<typeof telegramUnlink>>>;
+
+export type TelegramUnlinkMutationError = ErrorType<TelegramUnlink401>;
+
+/** @summary Unlink Telegram */
+export const useTelegramUnlink = <TError = ErrorType<TelegramUnlink401>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof telegramUnlink>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext> => {
+  return useMutation(getTelegramUnlinkMutationOptions(options), queryClient);
+};
 
 export const getTelegramStartLinkUrl = () => {
   return `/api/users/me/telegram/link`;

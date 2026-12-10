@@ -9,4 +9,7 @@ export const botRepliesRu = (product: string): BotRepliesCopy => ({
   linkInvalid:
     'Ссылка устарела или уже использована. Откройте настройки уведомлений ' +
     `в ${product} и получите новую.`,
+  unlinked:
+    `Telegram отвязан от ${product}: уведомления сюда больше не придут. ` +
+    'Привязать снова можно в настройках уведомлений.',
 });
