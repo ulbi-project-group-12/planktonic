@@ -13,7 +13,7 @@ export type TrustProxyFn = (addr: string, index: number) => boolean;
 type Family = 'ipv4' | 'ipv6';
 
 /** The names proxy-addr (and so Express) understands, with the same ranges. */
-const NAMED_RANGES: Record<string, readonly string[]> = {
+const NAMED_RANGES: Readonly<Record<string, readonly string[]>> = {
   loopback: ['127.0.0.1/8', '::1/128'],
   linklocal: ['169.254.0.0/16', 'fe80::/10'],
   uniquelocal: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
@@ -35,21 +35,24 @@ function unmapped(address: string): string {
   return match?.[1] !== undefined && isIPv4(match[1]) ? match[1] : address;
 }
 
-/** Adds one entry (`10.0.0.1`, `10.0.0.0/8`, `2400:cb00::/32`); false if it is not one. */
+/**
+ * Adds one entry (`10.0.0.1`, `10.0.0.0/8`, `2400:cb00::/32`); false if it is not one. An entry
+ * keeps its own family, so `::ffff:172.16.0.0/108` stays an IPv6 range; BlockList matches IPv4
+ * and IPv4-mapped IPv6 addresses against each other's rules.
+ */
 function addEntry(list: BlockList, entry: string): boolean {
   const [address = '', prefix, extra] = entry.split('/');
   if (extra !== undefined) return false;
-  const plain = unmapped(address);
-  const family = familyOf(plain);
+  const family = familyOf(address);
   if (family === undefined) return false;
   if (prefix === undefined) {
-    list.addAddress(plain, family);
+    list.addAddress(address, family);
     return true;
   }
   if (!/^\d{1,3}$/.test(prefix)) return false;
   const bits = Number(prefix);
   if (bits > (family === 'ipv4' ? 32 : 128)) return false;
-  list.addSubnet(plain, bits, family);
+  list.addSubnet(address, bits, family);
   return true;
 }
 
@@ -66,7 +69,9 @@ export function parseTrustedProxies(value: string): ((address: string) => boolea
   if (entries.length === 0) return null;
   const list = new BlockList();
   for (const entry of entries) {
-    const named = NAMED_RANGES[entry.toLowerCase()];
+    const name = entry.toLowerCase();
+    // Own keys only: `constructor` or `__proto__` must be an invalid entry, not Object's members.
+    const named = Object.hasOwn(NAMED_RANGES, name) ? NAMED_RANGES[name] : undefined;
     const ok = named ? named.every((range) => addEntry(list, range)) : addEntry(list, entry);
     if (!ok) return null;
   }
@@ -89,12 +94,16 @@ export interface TrustedProxyConfig {
  * one Docker-network proxy (the local compose stacks).
  */
 export function trustProxyFor(config: TrustedProxyConfig): TrustProxyFn | undefined {
+  // Blank counts as unset here too: ConfigService.get can hand back the raw '' from process.env
+  // instead of the validated undefined.
+  const list = config.API_TRUSTED_PROXIES?.trim() ? config.API_TRUSTED_PROXIES : undefined;
   const value =
-    config.API_TRUSTED_PROXIES ??
-    (config.API_BEHIND_TRAEFIK === 'true' ? DEFAULT_TRUSTED_PROXIES : undefined);
+    list ?? (config.API_BEHIND_TRAEFIK === 'true' ? DEFAULT_TRUSTED_PROXIES : undefined);
   if (value === undefined) return undefined;
   const trusted = parseTrustedProxies(value);
   if (trusted === null) throw new Error('API_TRUSTED_PROXIES is invalid');
-  const hops = config.API_TRUSTED_PROXY_HOPS ?? 1;
+  const rawHops: unknown = config.API_TRUSTED_PROXY_HOPS;
+  const hops = rawHops === undefined || rawHops === '' ? 1 : Number(rawHops);
+  if (!Number.isInteger(hops) || hops < 1) throw new Error('API_TRUSTED_PROXY_HOPS is invalid');
   return (address, index) => index < hops && trusted(address);
 }

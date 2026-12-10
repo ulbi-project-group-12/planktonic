@@ -38,6 +38,22 @@ describe('parseTrustedProxies', () => {
     expect(trusted?.('::FFFF:8.8.8.8')).toBe(false);
   });
 
+  it('keeps the family of an IPv4-mapped IPv6 range, in either spelling', () => {
+    for (const range of ['::ffff:172.16.0.0/108', '::ffff:ac10:0/108']) {
+      const trusted = parseTrustedProxies(range);
+      expect(trusted?.('172.18.0.3'), range).toBe(true);
+      expect(trusted?.('::ffff:172.18.0.3'), range).toBe(true);
+      expect(trusted?.('172.32.0.1'), range).toBe(false);
+    }
+  });
+
+  it.each([['constructor'], ['__proto__'], ['toString'], ['hasOwnProperty']])(
+    'rejects the inherited name %s instead of throwing',
+    (value) => {
+      expect(parseTrustedProxies(value)).toBeNull();
+    },
+  );
+
   it.each([[''], [' , '], ['true'], ['10.0.0.0/33'], ['::/129'], ['10.0.0.0/x'], ['a.example']])(
     'rejects %j',
     (value) => {
@@ -71,6 +87,26 @@ describe('trustProxyFor', () => {
     // A Cloudflare address one hop further (a Worker's request) is the client, not a proxy.
     expect(trust?.('162.158.1.1', 3)).toBe(false);
     expect(trust?.('203.0.113.7', 2)).toBe(false);
+  });
+
+  it('treats blank values as unset, as the raw environment may pass them', () => {
+    expect(trustProxyFor({ API_TRUSTED_PROXIES: '' })).toBeUndefined();
+    const trust = trustProxyFor({
+      API_BEHIND_TRAEFIK: 'true',
+      API_TRUSTED_PROXIES: ' ',
+      API_TRUSTED_PROXY_HOPS: '' as unknown as number,
+    });
+    expect(trust?.('172.18.0.3', 0)).toBe(true);
+    expect(trust?.('172.18.0.3', 1)).toBe(false);
+  });
+
+  it('takes a hop count passed as the raw string', () => {
+    const trust = trustProxyFor({
+      API_TRUSTED_PROXIES: 'uniquelocal',
+      API_TRUSTED_PROXY_HOPS: '2' as unknown as number,
+    });
+    expect(trust?.('172.18.0.3', 1)).toBe(true);
+    expect(trust?.('172.18.0.3', 2)).toBe(false);
   });
 
   it('throws on an invalid list, without echoing it', () => {

@@ -102,8 +102,18 @@ X-Forwarded-For at the api: <anything the visitor sent>, <visitor>, <Cloudflare 
 its ranges rarely (<https://www.cloudflare.com/ips/>), and the firewall picks them up weekly by
 itself (step 6), but the `.env` files do not: after a change, update all three and recreate the
 edge and the stacks. Until then a visitor behind a new Cloudflare range is counted per
-Cloudflare node, never per spoofed address. To check on a stack: wrong passwords from one
-network until the 429, then a sign-in from another network (a phone off Wi-Fi) still passes.
+Cloudflare node, never per spoofed address.
+
+To check on a stack, keep the per-account limit (5 failures) out of it: from one network send
+wrong passwords for many different made-up emails, at most four per email, until the per-IP
+limit (20 in 15 minutes) answers 429. Then sign in to an untouched account: from the same network
+it gets 429, from another network (a phone off Wi-Fi) it signs in.
+
+**Every record stays proxied.** The api trusts whatever address sits right after a Cloudflare
+node. Through the proxy that is the visitor. A DNS-only (grey cloud) record would let anything on
+a Cloudflare address, a Worker for example, reach the edge directly and put an address of its
+choice there. `cloudflare-only.sh` does not help, because the request does come from Cloudflare.
+So do not add a grey-cloud record for a host the edge routes.
 
 ## Steps
 
