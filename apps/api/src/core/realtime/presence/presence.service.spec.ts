@@ -6,7 +6,11 @@ import type { PresenceConnection } from './presence.connection.js';
 import type { PresenceRepository } from './presence.repository.js';
 import { PresenceService, type PresenceSocket } from './presence.service.js';
 import type { PresenceStore } from './presence.store.js';
-import { PRESENCE_HEARTBEAT_MS } from './presence.timings.js';
+import {
+  PRESENCE_HEARTBEAT_MS,
+  PRESENCE_SWEEP_BATCH,
+  PRESENCE_SWEEP_MS,
+} from './presence.timings.js';
 
 vi.mock('@sentry/nestjs', () => ({
   withScope: (callback: (scope: { setTag: () => void }) => void) => {
@@ -29,6 +33,8 @@ function setup() {
     release: vi.fn<PresenceStore['release']>().mockResolvedValue(null),
     settle: vi.fn<PresenceStore['settle']>().mockResolvedValue(false),
     online: vi.fn<PresenceStore['online']>().mockResolvedValue([]),
+    due: vi.fn<PresenceStore['due']>().mockResolvedValue([]),
+    sweep: vi.fn<PresenceStore['sweep']>().mockResolvedValue(false),
   };
   const connection = {
     run: vi.fn((operation: (store: PresenceStore) => Promise<unknown>) =>
@@ -147,6 +153,59 @@ describe('PresenceService', () => {
     ]);
   });
 
+  it('sweeps on its own schedule once started', async () => {
+    const { service, store } = setup();
+    service.startHeartbeat(() => [].values());
+
+    await vi.advanceTimersByTimeAsync(PRESENCE_SWEEP_MS);
+
+    expect(store.due).toHaveBeenCalledExactlyOnceWith(PRESENCE_SWEEP_BATCH);
+  });
+
+  it('announces offline only for the due users the store takes offline', async () => {
+    const { service, store, publishToUsers } = setup();
+    store.due.mockResolvedValue([ADA, BOB]);
+    store.sweep.mockImplementation((userId) => Promise.resolve(userId === ADA));
+
+    await expect(service.sweep()).resolves.toBe(1);
+
+    expect(store.sweep.mock.calls).toEqual([[ADA], [BOB]]);
+    expect(publishToUsers).toHaveBeenCalledExactlyOnceWith([BOB, ADA], PRESENCE_CHANGED_EVENT, {
+      userId: ADA,
+      status: 'offline',
+    });
+  });
+
+  it('runs one sweep at a time on a replica', async () => {
+    const { service, store } = setup();
+    let release!: (users: string[]) => void;
+    store.due.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+
+    const first = service.sweep();
+    await expect(service.sweep()).resolves.toBe(0);
+    release([]);
+    await first;
+
+    expect(store.due).toHaveBeenCalledOnce();
+  });
+
+  it('keeps sweeping the other users when one of them fails', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service, store } = setup();
+    store.due.mockResolvedValue([ADA, BOB]);
+    store.sweep.mockRejectedValueOnce(new Error('redis blip')).mockResolvedValueOnce(true);
+
+    await expect(service.sweep()).resolves.toBe(1);
+  });
+
+  it('logs a failed sweep instead of rejecting', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service, store } = setup();
+    store.due.mockRejectedValue(new Error('redis down'));
+
+    await expect(service.sweep()).resolves.toBe(0);
+  });
+
   it('clears its timers on shutdown, so a stopped replica announces nothing', async () => {
     const { service, store } = setup();
     store.release.mockResolvedValue(1);
@@ -158,6 +217,7 @@ describe('PresenceService', () => {
 
     expect(store.settle).not.toHaveBeenCalled();
     expect(store.touch).not.toHaveBeenCalled();
+    expect(store.due).not.toHaveBeenCalled();
   });
 
   it('logs a Redis failure instead of throwing into the socket lifecycle', async () => {
