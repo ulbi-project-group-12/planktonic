@@ -50,8 +50,35 @@ struct GitHubRedirectTests {
             GitHubAuthorization(authorizeURL: url, redirectURI: redirectURI, state: state, verifier: "v").callback
         }
         #expect(callback(redirect) == .customScheme("app.example"))
-        #expect(callback("https://app.example.com/oauth/github") == .https(host: "app.example.com", path: "/oauth/github"))
+        // No webcredentials domain yet: an https redirect cannot be waited for.
+        #expect(callback("https://app.example.com/oauth/github") == nil)
+        let https = GitHubAuthorization(
+            authorizeURL: url, redirectURI: "https://App.Example.com/oauth/github", state: state, verifier: "v")
+        #expect(
+            https.callback(webCredentialHosts: ["app.example.com"])
+                == .https(host: "app.example.com", path: "/oauth/github"))
+        #expect(callback("http://app.example.com/oauth/github") == nil)
         #expect(callback("no scheme") == nil)
+    }
+
+    @Test func aRootPathRedirectMatches() {
+        #expect(
+            GitHubRedirect(URL(string: "https://app.example.com/?code=c&state=s")!, redirectURI: "https://app.example.com")
+                == .code("c", state: "s"))
+    }
+
+    @Test func onlyGitHubsAuthorizationPageIsOpened() async {
+        for address in ["https://evil.example/login/oauth/authorize", "javascript:alert(1)", "http://github.com/login/oauth/authorize"] {
+            let body = #"{"authorizeUrl":"\#(address)","state":"\#(state)","redirectUri":"\#(redirect)"}"#
+            let transport = ScriptedTransport { _, _, _ in (200, body) }
+            let tokens = InMemoryTokenStore()
+            let store = await SessionStore(client: client(transport, tokens), tokens: tokens)
+            guard case .failure(let failure) = await store.startGitHubSignIn() else {
+                Issue.record("\(address) should be refused")
+                continue
+            }
+            #expect(failure == .githubUnavailable)
+        }
     }
 }
 

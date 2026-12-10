@@ -46,15 +46,25 @@ public struct GitHubAuthorization: Equatable, Sendable {
         case https(host: String, path: String)
     }
 
-    /// Nil for a redirect the app cannot wait for (no scheme, or https without a host).
+    /// Nil for a redirect the app cannot wait for. An `https` redirect needs a `webcredentials:`
+    /// associated domain for its host, which the app does not have yet: until it does, only the
+    /// app's own scheme works (the screen then says GitHub sign-in is unavailable).
     public var callback: Callback? {
+        callback(webCredentialHosts: [])
+    }
+
+    func callback(webCredentialHosts: Set<String>) -> Callback? {
         guard let components = URLComponents(string: redirectURI), let scheme = components.scheme?.lowercased()
         else { return nil }
-        if scheme == "https" {
-            guard let host = components.host, !host.isEmpty else { return nil }
+        switch scheme {
+        case "https":
+            guard let host = components.host?.lowercased(), webCredentialHosts.contains(host) else { return nil }
             return .https(host: host, path: components.path.isEmpty ? "/" : components.path)
+        case "http", "javascript", "data", "file":
+            return nil
+        default:
+            return .customScheme(scheme)
         }
-        return .customScheme(scheme)
     }
 }
 
@@ -71,7 +81,7 @@ public enum GitHubRedirect: Equatable, Sendable {
             let expected = URLComponents(string: redirectURI),
             incoming.scheme?.lowercased() == expected.scheme?.lowercased(),
             (incoming.host ?? "").lowercased() == (expected.host ?? "").lowercased(),
-            incoming.path == expected.path
+            Self.path(incoming) == Self.path(expected)
         else { return nil }
         let items = incoming.queryItems ?? []
         func value(_ name: String) -> String? {
@@ -84,5 +94,10 @@ public enum GitHubRedirect: Equatable, Sendable {
         }
         guard let code = value("code"), let state else { return nil }
         self = .code(code, state: state)
+    }
+
+    /// An `https` address without a path comes back with `/`.
+    private static func path(_ components: URLComponents) -> String {
+        components.path.isEmpty && components.host != nil ? "/" : components.path
     }
 }

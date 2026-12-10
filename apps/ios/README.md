@@ -97,7 +97,7 @@ sheets keep their system backgrounds, so Liquid Glass applies with no extra code
 The api's native PKCE flow (UL-495) runs in `ASWebAuthenticationSession` (UL-502). The steps:
 
 1. `SessionStore.startGitHubSignIn` makes the verifier and its S256 challenge and calls `native/start`.
-2. The sheet opens GitHub and waits for the `redirectUri` the api returned. It can be a custom scheme, or an `https` Universal Link, which needs a `webcredentials:` associated domain.
+2. The sheet opens GitHub and waits for the `redirectUri` the api returned. That must be the app's own scheme (`GITHUB_OAUTH_NATIVE_REDIRECT_URI=<scheme>:/oauth/github`, with the second OAuth app). An `https` redirect would need a `webcredentials:` associated domain, which the app and the AASA do not have yet, so the screen reports GitHub sign-in as unavailable.
 3. `completeGitHubSignIn` checks the `state`, then sends the code and the verifier to `native/complete`.
 
 The app never sees the OAuth app's secret. Closing the sheet shows "GitHub sign-in was cancelled." and the api's refusals reuse the web's wording.

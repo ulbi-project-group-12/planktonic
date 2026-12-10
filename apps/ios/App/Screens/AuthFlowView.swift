@@ -209,7 +209,8 @@ private struct SignInForm: View {
                 failure = .githubDeclined
                 return
             } catch {
-                failure = .githubUpstream
+                // The sheet could not start or wait for this redirect: a setup problem, not GitHub's.
+                failure = .githubUnavailable
                 return
             }
             failure = await session.completeGitHubSignIn(authorization, callback: redirect)

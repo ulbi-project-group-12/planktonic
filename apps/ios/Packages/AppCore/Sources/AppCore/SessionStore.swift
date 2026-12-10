@@ -149,7 +149,11 @@ public final class SessionStore {
             let answer = try await client.authStartGithubNative(
                 body: .json(.init(codeChallenge: PKCE.challenge(for: verifier), codeChallengeMethod: .s256))
             ).ok.body.json
-            guard let url = URL(string: answer.authorizeUrl) else { return .failure(.githubUpstream) }
+            // Only GitHub's own authorization page is opened in the sign-in sheet (and a non-web
+            // address would make the sheet throw an Objective-C exception).
+            guard let url = URL(string: answer.authorizeUrl), url.scheme == "https", url.host() == "github.com",
+                url.path() == "/login/oauth/authorize"
+            else { return .failure(.githubUnavailable) }
             return .success(
                 GitHubAuthorization(
                     authorizeURL: url, redirectURI: answer.redirectUri, state: answer.state, verifier: verifier))
