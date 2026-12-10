@@ -182,6 +182,11 @@ services:
       MOBILE_MIN_VERSION_ANDROID: ${MOBILE_MIN_VERSION_ANDROID:-}
       MOBILE_STORE_URL_IOS: ${MOBILE_STORE_URL_IOS:-}
       MOBILE_STORE_URL_ANDROID: ${MOBILE_STORE_URL_ANDROID:-}
+      # Voice rooms (UL-441): the LiveKit server the clients connect to and the key pair that signs
+      # join tokens. All three or none; empty turns voice off (POST …/voice/token answers 503).
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       # S3_* (endpoint http://seaweedfs:8333) join here with the files feature in Phase 7.
     depends_on:
       postgres:
