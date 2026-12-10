@@ -218,27 +218,33 @@ export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
  * channel reader outside the project sees no plaque, as in the history (UL-284), and a project
  * member outside the channel learns nothing about the message. The client adds the plaque to the
  * cached feed of `channelId`. At most once: the next read of the feed carries the plaque anyway.
+ * `version` is the task's version at the commit: events of one task may arrive out of order (two
+ * requests on two replicas), and the client keeps the plaque of the highest version it has seen.
  */
 export const TaskCreatedEvent = z.object({
   workspaceSlug: WorkspaceSlug,
   channelId: z.uuid(),
   messageId: z.uuid(),
   task: MessageTaskSchema,
+  version: z.number().int().positive(),
 });
 
 export type TaskCreatedEvent = z.infer<typeof TaskCreatedEvent>;
 
 /**
  * `task:updated`: what a plaque shows of a task — its title or status — changed and committed
- * (UL-285). Sent after the commit to the live sessions of the users who may read the tasks of the
- * project at that moment (ADR-0006), never to a former member. It names no channel or message:
- * the client updates every plaque of `task.key` in the cached feeds of channels of
- * `workspaceSlug` (task keys are unique per workspace only). At most once: a feed read again
- * after a lost event shows the current status.
+ * (UL-285); an edit of the description alone sends nothing. Sent after the commit to the live
+ * sessions of the users who may read the tasks of the project at that moment (ADR-0006), never to
+ * a former member. It names no channel or message: the client updates the plaques of `task.key`
+ * in the feed it has loaded for the channel it shows, in `workspaceSlug` (task keys are unique per
+ * workspace only); other feeds read the current plaque when they are opened. `version` orders the
+ * events of one task: the client drops one older than what it has already applied. At most once:
+ * a feed read again after a lost event shows the current status.
  */
 export const TaskUpdatedEvent = z.object({
   workspaceSlug: WorkspaceSlug,
   task: MessageTaskSchema,
+  version: z.number().int().positive(),
 });
 
 export type TaskUpdatedEvent = z.infer<typeof TaskUpdatedEvent>;

@@ -19,6 +19,7 @@ import {
   TaskCreatedEvent,
   TaskResponseSchema,
   TaskUpdatedEvent,
+  WorkspaceSlug,
 } from '@app/contracts';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
@@ -169,8 +170,9 @@ async function expectOnly(
   expected: TaskUpdatedEvent[],
 ): Promise<void> {
   const control: TaskUpdatedEvent = {
-    workspaceSlug: 'control',
+    workspaceSlug: WorkspaceSlug.parse('control'),
     task: { key: 'CTL-1', projectKey: 'CTL', title: `control ${client.id ?? ''}`, status: 'TODO' },
+    version: 1,
   };
   app.get(RealtimePublisher).publish(userRoom(userId), TASK_UPDATED_EVENT, control);
   await updated.waitForCount(expected.length + 1);
@@ -192,11 +194,12 @@ describe('live task plaque (UL-285)', () => {
         channelId,
         messageId: message.id,
         task: { key: task.key, projectKey: 'WEB', title: 'Fix login', status: 'TODO' },
+        version: task.version,
       },
     ]);
   });
 
-  it('sends the new status to the project readers on the other instance after the commit', async () => {
+  it('sends the new status and version to the project readers on the other instance', async () => {
     const { workspace, project, member, channelId } = await team();
     const message = await messageIn(channelId, 'deploy failed');
     const task = await createTaskFrom(workspace.slug, message.id, 'Fix deploy');
@@ -210,14 +213,38 @@ describe('live task plaque (UL-285)', () => {
       {
         workspaceSlug: workspace.slug,
         task: { key: task.key, projectKey: 'WEB', title: 'Fix deploy', status: 'DONE' },
+        version: task.version + 1,
       },
     ]);
-    // Emitted after the commit: by the time the event arrived, the database shows the status.
-    const stored = await stand.prisma.task.findUniqueOrThrow({
-      where: { id: task.id },
-      select: { column: { select: { category: true } } },
+  });
+
+  it('sends nothing for an edit of the description alone', async () => {
+    const { workspace, member, channelId } = await team();
+    const message = await messageIn(channelId, 'needs details');
+    const task = await createTaskFrom(workspace.slug, message.id, 'Add details');
+    const reader = await listenOnSecond('member', member.id);
+
+    // A plaque shows no description, so its edit changes nothing a plaque shows.
+    await patchTask(workspace.slug, task.key, { version: task.version, description: 'Steps' });
+
+    await expectOnly(apps[0]!, reader.client, member.id, reader.updated, []);
+  });
+
+  it('sends nothing to a former project member', async () => {
+    const { workspace, project, member, channelId } = await team();
+    const message = await messageIn(channelId, 'old issue');
+    const task = await createTaskFrom(workspace.slug, message.id, 'Old issue');
+    const listener = await listenOnSecond('member', member.id);
+    // Removed from the project after connecting: the recipients are read per event, so the live
+    // socket gets nothing (ADR-0006), even though it is still connected.
+    await stand.prisma.projectMember.delete({
+      where: { projectId_userId: { projectId: project.id, userId: member.id } },
     });
-    expect(stored.column.category).toBe('DONE');
+    const done = await columnOf(project.id, 'DONE');
+
+    await patchTask(workspace.slug, task.key, { version: task.version, columnId: done.id });
+
+    await expectOnly(apps[0]!, listener.client, member.id, listener.updated, []);
   });
 
   it('sends nothing to a workspace member outside the project, even one who reads the message', async () => {

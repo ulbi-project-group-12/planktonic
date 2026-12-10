@@ -122,16 +122,12 @@ export class RealtimeService extends RealtimePublisher implements SessionSockets
     let sessions: string[];
     try {
       // After the caller's commit, like publishToChannel: a membership change committed before
-      // these reads counts on every replica. Both reads use the same live-session filter, so the
-      // intersection is the sessions that may read the task and the message alike.
-      const [taskReaders, channelReaders] = await Promise.all([
-        this.access.listProjectTaskReaderSessionIds(scope.projectId),
-        scope.channelId === undefined
-          ? Promise.resolve(undefined)
-          : this.access.listReaderSessionIds(scope.channelId),
-      ]);
-      const inChannel = channelReaders && new Set(channelReaders);
-      sessions = inChannel ? taskReaders.filter((id) => inChannel.has(id)) : taskReaders;
+      // this read counts on every replica. One query reads the task readers and, with a channel,
+      // keeps only those who may read it too, so both rules see the same snapshot.
+      sessions = await this.access.listProjectTaskReaderSessionIds(
+        scope.projectId,
+        scope.channelId,
+      );
     } catch (error) {
       this.logger.error(
         `Dropped ${event} for project ${scope.projectId}: could not read its task readers`,

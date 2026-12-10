@@ -1,3 +1,4 @@
+import { WorkspaceSlug } from '@app/contracts';
 import { Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -520,12 +521,15 @@ describe('RealtimeService.publishToTaskReaders (UL-285)', () => {
   const PROJECT = '00000000-0000-7000-8000-0000000000a1';
   const BOTH = '00000000-0000-7000-8000-0000000000b1';
   const TASK_ONLY = '00000000-0000-7000-8000-0000000000b2';
-  const CHANNEL_ONLY = '00000000-0000-7000-8000-0000000000b3';
+  const workspaceSlug = WorkspaceSlug.parse('acme');
   const task = { key: 'WEB-1', projectKey: 'WEB', title: 'Fix login', status: 'DONE' as const };
 
   async function publisher() {
-    const listProjectTaskReaderSessionIds = vi.fn(() => Promise.resolve([BOTH, TASK_ONLY]));
-    const listReaderSessionIds = vi.fn(() => Promise.resolve([BOTH, CHANNEL_ONLY]));
+    // The access query does the channel filter itself (one SQL snapshot); the stub mirrors it.
+    const listProjectTaskReaderSessionIds = vi.fn((_projectId: string, channelId?: string) =>
+      Promise.resolve(channelId === undefined ? [BOTH, TASK_ONLY] : [BOTH]),
+    );
+    const listReaderSessionIds = vi.fn(() => Promise.resolve([] as string[]));
     const moduleRef = await Test.createTestingModule({
       providers: [
         RealtimeService,
@@ -545,33 +549,42 @@ describe('RealtimeService.publishToTaskReaders (UL-285)', () => {
   }
 
   it('sends task:updated to the live sessions of the project task readers', async () => {
-    const { moduleRef, realtime, to, emit, listReaderSessionIds } = await publisher();
+    const { moduleRef, realtime, to, emit, listProjectTaskReaderSessionIds } = await publisher();
     try {
       await realtime.publishToTaskReaders({ projectId: PROJECT }, 'task:updated', {
-        workspaceSlug: 'acme',
+        workspaceSlug,
         task,
+        version: 2,
       });
-      expect(listReaderSessionIds).not.toHaveBeenCalled();
+      expect(listProjectTaskReaderSessionIds).toHaveBeenCalledExactlyOnceWith(PROJECT, undefined);
       expect(to).toHaveBeenCalledExactlyOnceWith([`session:${BOTH}`, `session:${TASK_ONLY}`]);
-      expect(emit).toHaveBeenCalledExactlyOnceWith('task:updated', { workspaceSlug: 'acme', task });
+      expect(emit).toHaveBeenCalledExactlyOnceWith('task:updated', {
+        workspaceSlug,
+        task,
+        version: 2,
+      });
     } finally {
       await moduleRef.close();
     }
   });
 
   it('sends task:created only to sessions that read both the channel and the tasks', async () => {
-    const { moduleRef, realtime, to } = await publisher();
+    const { moduleRef, realtime, to, listProjectTaskReaderSessionIds, listReaderSessionIds } =
+      await publisher();
     try {
       await realtime.publishToTaskReaders(
         { projectId: PROJECT, channelId: CHANNEL_A },
         'task:created',
         {
-          workspaceSlug: 'acme',
+          workspaceSlug,
           channelId: CHANNEL_A,
           messageId: '00000000-0000-7000-8000-0000000000c1',
           task,
+          version: 1,
         },
       );
+      expect(listProjectTaskReaderSessionIds).toHaveBeenCalledExactlyOnceWith(PROJECT, CHANNEL_A);
+      expect(listReaderSessionIds).not.toHaveBeenCalled();
       expect(to).toHaveBeenCalledExactlyOnceWith([`session:${BOTH}`]);
     } finally {
       await moduleRef.close();
@@ -585,8 +598,9 @@ describe('RealtimeService.publishToTaskReaders (UL-285)', () => {
       listProjectTaskReaderSessionIds.mockRejectedValueOnce(new Error('db down'));
       await expect(
         realtime.publishToTaskReaders({ projectId: PROJECT }, 'task:updated', {
-          workspaceSlug: 'acme',
+          workspaceSlug,
           task,
+          version: 2,
         }),
       ).resolves.toBeUndefined();
       expect(to).not.toHaveBeenCalled();

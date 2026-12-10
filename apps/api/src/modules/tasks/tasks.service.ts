@@ -11,6 +11,7 @@ import {
   type TaskResponse,
   TaskResponseSchema,
   type TaskSourceMessage,
+  type WorkspaceSlug,
   TaskVersionConflictResponseSchema,
   type UpdateTaskRequest,
 } from '@app/contracts';
@@ -189,7 +190,7 @@ export class TasksService {
    * the response at detail quality so it can replace the client's canonical card state.
    */
   async updateTask(
-    slug: string,
+    slug: WorkspaceSlug,
     key: string,
     taskKey: string,
     input: UpdateTaskRequest,
@@ -233,20 +234,25 @@ export class TasksService {
         }),
       );
     }
-    if (result.status === 'updated') {
+    if (
+      result.status === 'updated' &&
+      (input.title !== undefined || input.columnId !== undefined)
+    ) {
       // After the commit (the repository transaction has returned): the plaques of this task in
       // open feeds show the new title or status without a reload (UL-285). An unchanged PATCH
-      // committed nothing, so it sends nothing.
+      // committed nothing, so it sends nothing, and neither does a description edit: a plaque
+      // does not show the description.
       await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
         workspaceSlug: slug,
         task: toPlaque(result.task),
+        version: result.task.version,
       });
     }
     return TaskResponseSchema.parse(await this.toDetailedResponse(result.task, user));
   }
 
   async createTask(
-    slug: string,
+    slug: WorkspaceSlug,
     key: string,
     input: CreateTaskRequest,
     userId: string,
@@ -315,6 +321,7 @@ export class TasksService {
         channelId: sourceMessage.channelId,
         messageId: sourceMessage.messageId,
         task: toPlaque(task),
+        version: task.version,
       },
     );
     return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage });
