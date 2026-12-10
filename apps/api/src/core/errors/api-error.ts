@@ -9,6 +9,7 @@ import {
   PayloadTooLargeException,
   ServiceUnavailableException,
   UnauthorizedException,
+  UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import {
   type ErrorCode,
@@ -75,6 +76,7 @@ const EXCEPTIONS: Record<number, new (body: object) => HttpException> = {
   409: ConflictException,
   410: GoneException,
   413: PayloadTooLargeException,
+  415: UnsupportedMediaTypeException,
   503: ServiceUnavailableException,
 };
 
