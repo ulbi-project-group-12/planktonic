@@ -308,10 +308,20 @@ import type {
   ThreadsCreate404,
   ThreadsCreate409,
   ThreadsCreateBody,
+  ThreadsDelete200,
+  ThreadsDelete400,
+  ThreadsDelete403,
+  ThreadsDelete404,
   ThreadsList200,
   ThreadsList400,
   ThreadsList404,
   ThreadsListParams,
+  ThreadsUpdate200,
+  ThreadsUpdate400,
+  ThreadsUpdate403,
+  ThreadsUpdate404,
+  ThreadsUpdate409,
+  ThreadsUpdateBody,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -6887,6 +6897,205 @@ export function useThreadsList<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getThreadsUpdateUrl = (channelId: string, messageId: string, replyId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/replies/${encodeURIComponent(String(replyId))}`;
+};
+
+export const threadsUpdate = async (
+  channelId: string,
+  messageId: string,
+  replyId: string,
+  threadsUpdateBody: ThreadsUpdateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ThreadsUpdate200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ThreadsUpdate200>(getThreadsUpdateUrl(channelId, messageId, replyId), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(threadsUpdateBody),
+  });
+};
+
+export const getThreadsUpdateMutationKey = () => ['threadsUpdate'] as const;
+
+export const getThreadsUpdateMutationOptions = <
+  TError = ErrorType<ThreadsUpdate400 | ThreadsUpdate403 | ThreadsUpdate404 | ThreadsUpdate409>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof threadsUpdate>>,
+    TError,
+    ThreadsUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof threadsUpdate>>,
+  TError,
+  ThreadsUpdateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getThreadsUpdateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof threadsUpdate>>,
+    ThreadsUpdateMutationVariables
+  > = (props) => {
+    const { channelId, messageId, replyId, data } = props ?? {};
+
+    return threadsUpdate(channelId, messageId, replyId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ThreadsUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof threadsUpdate>>>;
+export type ThreadsUpdateMutationBody = ThreadsUpdateBody;
+export type ThreadsUpdateMutationError = ErrorType<
+  ThreadsUpdate400 | ThreadsUpdate403 | ThreadsUpdate404 | ThreadsUpdate409
+>;
+export type ThreadsUpdateMutationVariables = {
+  channelId: string;
+  messageId: string;
+  replyId: string;
+  data: ThreadsUpdateBody;
+};
+
+export const useThreadsUpdate = <
+  TError = ErrorType<ThreadsUpdate400 | ThreadsUpdate403 | ThreadsUpdate404 | ThreadsUpdate409>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof threadsUpdate>>,
+      TError,
+      ThreadsUpdateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof threadsUpdate>>,
+  TError,
+  ThreadsUpdateMutationVariables,
+  TContext
+> => {
+  return useMutation(getThreadsUpdateMutationOptions(options), queryClient);
+};
+
+export const getThreadsDeleteUrl = (channelId: string, messageId: string, replyId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/replies/${encodeURIComponent(String(replyId))}`;
+};
+
+export const threadsDelete = async (
+  channelId: string,
+  messageId: string,
+  replyId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ThreadsDelete200> => {
+  return apiFetch<ThreadsDelete200>(getThreadsDeleteUrl(channelId, messageId, replyId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getThreadsDeleteMutationKey = () => ['threadsDelete'] as const;
+
+export const getThreadsDeleteMutationOptions = <
+  TError = ErrorType<ThreadsDelete400 | ThreadsDelete403 | ThreadsDelete404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof threadsDelete>>,
+    TError,
+    ThreadsDeleteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof threadsDelete>>,
+  TError,
+  ThreadsDeleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getThreadsDeleteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof threadsDelete>>,
+    ThreadsDeleteMutationVariables
+  > = (props) => {
+    const { channelId, messageId, replyId } = props ?? {};
+
+    return threadsDelete(channelId, messageId, replyId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ThreadsDeleteMutationResult = NonNullable<Awaited<ReturnType<typeof threadsDelete>>>;
+
+export type ThreadsDeleteMutationError = ErrorType<
+  ThreadsDelete400 | ThreadsDelete403 | ThreadsDelete404
+>;
+export type ThreadsDeleteMutationVariables = {
+  channelId: string;
+  messageId: string;
+  replyId: string;
+};
+
+export const useThreadsDelete = <
+  TError = ErrorType<ThreadsDelete400 | ThreadsDelete403 | ThreadsDelete404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof threadsDelete>>,
+      TError,
+      ThreadsDeleteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof threadsDelete>>,
+  TError,
+  ThreadsDeleteMutationVariables,
+  TContext
+> => {
+  return useMutation(getThreadsDeleteMutationOptions(options), queryClient);
+};
 
 export const getUsersUpdateMeUrl = () => {
   return `/api/users/me`;

@@ -198,6 +198,7 @@ export {
   type GetThreadQueryInput,
   GetThreadResponse,
   THREAD_PAGE_LIMIT,
+  ThreadReplyParams,
   ThreadReplyResponse,
   ThreadSeq,
 } from './thread.js';

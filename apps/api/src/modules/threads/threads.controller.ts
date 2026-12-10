@@ -1,11 +1,13 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import {
   ChannelMessageParams,
   CreateMessageBody,
   GetThreadQuery,
   GetThreadResponse,
   HttpErrorResponse,
+  ThreadReplyParams,
   ThreadReplyResponse,
+  UpdateMessageBody,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
@@ -58,5 +60,39 @@ export class ThreadsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<GetThreadResponse> {
     return this.threadsService.list(channelId, messageId, user.id, query);
+  }
+
+  /** `PATCH` edits one of the caller's own replies, atomically on its current `version`. */
+  @Patch(':replyId')
+  @ApiZodResponse(200, 'The updated reply with its new version and edit time', ThreadReplyResponse)
+  @ApiZodResponse(400, 'The ids or the body failed their contract', ValidationErrorResponse)
+  @ApiZodResponse(403, 'Editing this reply is forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'No such channel, root or reply', HttpErrorResponse)
+  @ApiZodResponse(409, 'The reply has been edited by someone else', HttpErrorResponse)
+  update(
+    @Param({ schema: ThreadReplyParams }) { channelId, messageId, replyId }: ThreadReplyParams,
+    @Body({ schema: UpdateMessageBody }) body: UpdateMessageBody,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ThreadReplyResponse> {
+    return this.threadsService.update(
+      channelId,
+      messageId,
+      replyId,
+      user.id,
+      body.body,
+      body.version,
+    );
+  }
+
+  @Delete(':replyId')
+  @ApiZodResponse(200, 'The soft-deleted reply tombstone', ThreadReplyResponse)
+  @ApiZodResponse(400, 'The ids failed their contract', ValidationErrorResponse)
+  @ApiZodResponse(403, 'Deleting this reply is forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'No such channel, root or reply', HttpErrorResponse)
+  delete(
+    @Param({ schema: ThreadReplyParams }) { channelId, messageId, replyId }: ThreadReplyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ThreadReplyResponse> {
+    return this.threadsService.delete(channelId, messageId, replyId, user.id);
   }
 }

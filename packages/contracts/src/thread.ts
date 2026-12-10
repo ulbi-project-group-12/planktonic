@@ -11,12 +11,24 @@ import { MessageFieldsSchema, MessageResponse } from './message.js';
  * - `POST /channels/:channelId/messages/:messageId/replies` with `CreateMessageBody`: idempotent on
  *   `(author, clientMsgId)` like a channel send; `201` with `ThreadReplyResponse`.
  * - `GET /channels/:channelId/messages/:messageId/replies?afterThreadSeq=&limit=`: `GetThreadResponse`.
+ * - `PATCH` / `DELETE /channels/:channelId/messages/:messageId/replies/:replyId`: edit (`UpdateMessageBody`)
+ *   or soft-delete a reply with the same rules as a channel message; `ThreadReplyResponse`. A deleted
+ *   reply keeps its `threadSeq` and still counts in the root's `replyCount`.
  */
 
 /** Per-thread sequence number of a reply, gapless from 1 (`messages.thread_seq`, an `int`). */
 export const ThreadSeq = z.number().int().min(1);
 
 export type ThreadSeq = z.infer<typeof ThreadSeq>;
+
+/** Path params of a single reply route. Letter case is kept as sent, as for the other routes. */
+export const ThreadReplyParams = z.object({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+  replyId: z.uuid(),
+});
+
+export type ThreadReplyParams = z.infer<typeof ThreadReplyParams>;
 
 /** A thread reply as the API returns it (also the reply `POST` response). */
 export const ThreadReplyResponse = MessageFieldsSchema.extend({

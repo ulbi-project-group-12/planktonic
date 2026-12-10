@@ -60,6 +60,8 @@ const createReply = vi.fn();
 const findRoot = vi.fn();
 const findReplies = vi.fn();
 const findRecentRepliers = vi.fn();
+const update = vi.fn();
+const remove = vi.fn();
 
 async function setup(): Promise<ThreadsService> {
   const moduleRef = await Test.createTestingModule({
@@ -67,10 +69,20 @@ async function setup(): Promise<ThreadsService> {
       ThreadsService,
       MessagesService,
       { provide: ThreadsRepository, useValue: { createReply, findRoot, findReplies } },
-      { provide: MessagesRepository, useValue: { findByKey, findRecentRepliers } },
+      {
+        provide: MessagesRepository,
+        useValue: { findByKey, findRecentRepliers, update, delete: remove },
+      },
       {
         provide: AccessService,
-        useValue: { assertCanRead, can, canSendMessageFacts: vi.fn().mockReturnValue(true) },
+        useValue: {
+          assertCanRead,
+          can,
+          canSendMessageFacts: vi.fn().mockReturnValue(true),
+          canReadChannelFacts: vi.fn().mockReturnValue(true),
+          canDeleteMessageFacts: vi.fn().mockReturnValue(true),
+          canModerateMessageFacts: vi.fn().mockReturnValue(false),
+        },
       },
     ],
   })
@@ -88,6 +100,8 @@ beforeEach(() => {
   findRoot.mockReset().mockResolvedValue(root);
   findReplies.mockReset().mockResolvedValue([]);
   findRecentRepliers.mockReset().mockResolvedValue([{ parent_id: ROOT, author_id: AUTHOR }]);
+  update.mockReset();
+  remove.mockReset();
 });
 
 describe('ThreadsService.reply', () => {
@@ -206,5 +220,69 @@ describe('ThreadsService.list', () => {
       service.list(CHANNEL, ROOT, AUTHOR, { afterThreadSeq: 0, limit: 100 }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(findRoot).not.toHaveBeenCalled();
+  });
+});
+
+describe('ThreadsService.update and delete', () => {
+  it('edits a reply scoped to its root and answers with the reply shape', async () => {
+    update.mockResolvedValue({ ...reply, body: 'edited', version: 2 });
+    const service = await setup();
+
+    const result = await service.update(CHANNEL, ROOT, reply.id, AUTHOR, 'edited', 1);
+
+    expect(update).toHaveBeenCalledWith(
+      CHANNEL,
+      reply.id,
+      AUTHOR,
+      'edited',
+      1,
+      expect.anything(),
+      ROOT,
+    );
+    expect(result).toMatchObject({ id: reply.id, parentId: ROOT, threadSeq: 1, version: 2 });
+  });
+
+  it.each([
+    ['not_found', NotFoundException],
+    ['forbidden', ForbiddenException],
+    ['conflict', ConflictException],
+  ] as const)('maps %s from the edit', async (outcome, Exception) => {
+    update.mockResolvedValue(outcome);
+    const service = await setup();
+
+    await expect(
+      service.update(CHANNEL, ROOT, reply.id, AUTHOR, 'edited', 1),
+    ).rejects.toBeInstanceOf(Exception);
+  });
+
+  it('refuses an edit without the send permission with 403', async () => {
+    can.mockImplementation((_user, permission) => Promise.resolve(permission === 'channel.read'));
+    const service = await setup();
+
+    await expect(
+      service.update(CHANNEL, ROOT, reply.id, AUTHOR, 'edited', 1),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('deletes a reply scoped to its root and returns the tombstone', async () => {
+    remove.mockResolvedValue({ ...reply, body: '', deletedAt: new Date(), deletedById: AUTHOR });
+    const service = await setup();
+
+    const result = await service.delete(CHANNEL, ROOT, reply.id, AUTHOR);
+
+    expect(remove).toHaveBeenCalledWith(CHANNEL, reply.id, AUTHOR, expect.anything(), ROOT);
+    expect(result).toMatchObject({ id: reply.id, threadSeq: 1, body: '' });
+    expect(result.deletedAt).not.toBeNull();
+  });
+
+  it('refuses to delete in an archived channel with 403', async () => {
+    assertCanRead.mockResolvedValue({ ...channel, archivedAt: new Date() });
+    const service = await setup();
+
+    await expect(service.delete(CHANNEL, ROOT, reply.id, AUTHOR)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(remove).not.toHaveBeenCalled();
   });
 });
