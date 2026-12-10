@@ -34,6 +34,7 @@ describe('validateEnv', () => {
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 
@@ -62,6 +63,7 @@ describe('validateEnv', () => {
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 

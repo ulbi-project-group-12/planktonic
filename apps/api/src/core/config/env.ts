@@ -183,6 +183,13 @@ export const envSchema = z.object({
       .default('false')
       .transform((value) => value === 'true'),
   ),
+  // How long the worker waits for its jobs in flight after SIGTERM before it exits anyway (UL-255).
+  // Below the container's stop_grace_period (30 s in compose), so the process ends on its own terms
+  // before Docker sends SIGKILL. A job cut off by it is retried after the restart as a stalled job.
+  WORKER_SHUTDOWN_TIMEOUT_MS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1000).max(600_000).default(25_000),
+  ),
 });
 
 export type Env = z.output<typeof envSchema>;
