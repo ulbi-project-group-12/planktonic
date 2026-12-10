@@ -21,6 +21,11 @@ model User {
   totpEnabledAt      DateTime? @map("totp_enabled_at") @db.Timestamptz(3)
   /// Newest accepted TOTP time step: one authenticator code cannot be reused in its step.
   totpLastStep       BigInt?   @map("totp_last_step")
+  /// The private chat with the Telegram bot (UL-354): in a private chat its id is the Telegram
+  /// user's id. One chat belongs to at most one user; linking it elsewhere moves it.
+  telegramChatId     BigInt?   @unique @map("telegram_chat_id")
+  /// When the current chat was linked; null exactly when telegramChatId is (users_telegram_link_check).
+  telegramLinkedAt   DateTime? @map("telegram_linked_at") @db.Timestamptz(3)
 
   messages               Message[]         @relation("MessageAuthor")
   deletedMessages        Message[]         @relation("MessageDeletedBy")
@@ -40,6 +45,7 @@ model User {
   createdChannelInvites  ChannelInvite[]   @relation("ChannelInviteCreator")
   twoFactorBackupCodes     TwoFactorBackupCode[]
   twoFactorLoginChallenges TwoFactorLoginChallenge[]
+  telegramLinkTokens       TelegramLinkToken[]
 
   @@map("users")
 }

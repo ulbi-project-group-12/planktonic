@@ -4,7 +4,8 @@ import { Bot, BotError, GrammyError, HttpError } from 'grammy';
 import type { Update } from 'grammy/types';
 import type { Env } from '../../core/config/env.js';
 import { productName } from '../../core/mail/product-name.js';
-import { startGreeting } from './telegram-greeting.js';
+import { botReplies } from './telegram-greeting.js';
+import { TelegramLinkService } from './telegram-link.service.js';
 
 /**
  * A log-safe description of a failed update: the Bot API method and Telegram's error code and
@@ -45,14 +46,23 @@ export class TelegramBotService {
   // forgotten and retried with the next update.
   private initialization: Promise<void> | undefined;
 
-  constructor(config: ConfigService<Env, true>) {
+  constructor(config: ConfigService<Env, true>, links: TelegramLinkService) {
     const token = config.get('TELEGRAM_BOT_TOKEN', { infer: true });
     if (!token) return;
     const productFromEnv = config.get('PRODUCT_NAME', { infer: true });
     const bot = new Bot(token);
-    // Private chats only: in a group `/start` belongs to whichever bot it was meant for.
+    // Private chats only: in a group `/start` belongs to whichever bot it was meant for, and a
+    // group's chat id is not a person. `ctx.match` is the start parameter of a
+    // `t.me/<bot>?start=<token>` link (UL-354); it is never echoed or logged.
     bot.chatType('private').command('start', async (ctx) => {
-      await ctx.reply(startGreeting(await productName(productFromEnv), ctx.from.language_code));
+      const replies = botReplies(await productName(productFromEnv), ctx.from.language_code);
+      const linkToken = ctx.match.trim();
+      if (!linkToken) {
+        await ctx.reply(replies.greeting);
+        return;
+      }
+      const linked = await links.redeem(linkToken, ctx.chat.id);
+      await ctx.reply(linked ? replies.linked : replies.linkInvalid);
     });
     this.bot = bot;
   }
@@ -78,6 +88,17 @@ export class TelegramBotService {
         'Telegram update failed',
       );
     }
+  }
+
+  /**
+   * The bot's @username for `t.me` links, from the profile fetched once per replica. Throws when
+   * the bot is off or Telegram cannot be reached; callers answer 503.
+   */
+  async username(): Promise<string> {
+    const bot = this.bot;
+    if (!bot) throw new Error('Telegram bot is not configured');
+    await this.ensureInitialized(bot);
+    return bot.botInfo.username;
   }
 
   private ensureInitialized(bot: Bot): Promise<void> {

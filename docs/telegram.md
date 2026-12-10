@@ -2,8 +2,8 @@
 
 The api runs a Telegram bot (grammY 1.46.0) in **webhook mode** (UL-353). Telegram posts every
 update to `POST /api/telegram/webhook`; the bot answers `/start` in a private chat with a short
-greeting (Russian for a Russian Telegram, English otherwise). Linking a Telegram account to a user
-(`/start <token>`) arrives with UL-354, notification delivery with UL-356.
+greeting (Russian for a Russian Telegram, English otherwise), and `/start <token>` links the chat
+to a user (UL-354, below). Notification delivery arrives with UL-356.
 
 ## How a webhook call is handled
 
@@ -20,6 +20,29 @@ greeting (Russian for a Russian Telegram, English otherwise). Linking a Telegram
    so a failed reply is logged and dropped rather than retried in a loop.
 4. On its first update each replica fetches the bot's profile (`getMe`) once. It does not do this
    at startup, so the api boots even when Telegram is unreachable.
+
+## Linking a chat to a user (UL-354)
+
+1. **Settings → Notifications → Link Telegram** calls `POST /api/users/me/telegram/link`, which
+   answers `{ url: "https://t.me/<bot>?start=<token>", expiresAt }`. The token is 32 random bytes
+   in base64url (43 characters, within Telegram's 64-character `start` limit). The table
+   `telegram_link_tokens` keeps only its sha256. A new link deletes the user's earlier ones, and
+   a link works for 10 minutes. The bot's `@username` comes from `getMe`; without a bot, or with
+   Telegram unreachable, the answer is 503 `telegram.unavailable`.
+2. The person opens the link. Telegram shows Start, even in a chat already started, and the bot
+   receives `/start <token>`.
+3. The bot redeems the token in one transaction. `DELETE … RETURNING` reads and removes the row,
+   so of two `/start` with one token only the first links. The second waits on the row lock,
+   finds nothing and gets "expired or already used". An expired token is deleted and refused, and
+   so is a deactivated user's. Unknown, used and expired tokens all get the same reply, so
+   nobody can probe which tokens exist.
+4. `users.telegram_chat_id` (unique) and `telegram_linked_at` are set. A chat already linked to
+   another user moves to this one: only the chat's owner can press Start in it, so the same person
+   started both links.
+5. `GET /api/users/me/telegram` answers `{ available, linked, linkedAt }`. The settings page polls
+   it while a link is open, so "linked" appears a few seconds after Start.
+
+Unlinking (`/stop` and a button) is UL-355.
 
 ## Variables
 
@@ -76,6 +99,8 @@ Do not set `DEBUG=grammy*` on a server.
      `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<domain>/api/telegram/webhook -H 'Content-Type: application/json' -d '{"update_id":1}'`
      prints `401` (`404` means the api does not see the variables).
    - Send `/start` to the bot from your own Telegram: it answers with the greeting.
+   - In the app, **Settings → Notifications → Link Telegram**, open the link and press Start: the
+     bot confirms and the page shows "Linked".
    - The api log has a request line for `POST /api/telegram/webhook` with status 200 and contains
      neither the token nor the secret.
 

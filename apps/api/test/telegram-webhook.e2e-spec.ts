@@ -153,9 +153,11 @@ describe('POST /api/telegram/webhook', () => {
     expect(getMeCalls).toBe(1);
   });
 
-  it('greets the same way for /start with a payload and never echoes it', async () => {
+  it('answers a malformed link token with the "expired or used" text and never echoes it', async () => {
+    // Not 43 base64url characters, so it is refused before the database (none runs here).
     await post(startUpdate('/start link-token-abc'), WEBHOOK_SECRET);
     const sent = calls.find((call) => call.method === 'sendMessage');
+    expect(String(sent?.payload.text)).toMatch(/^Ссылка устарела или уже использована/);
     expect(String(sent?.payload.text)).not.toContain('link-token-abc');
   });
 

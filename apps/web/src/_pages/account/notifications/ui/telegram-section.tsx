@@ -1,0 +1,137 @@
+'use client';
+
+import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import { useFormatter, useTranslations } from 'next-intl';
+import { useEffect, useState } from 'react';
+import { isApiError, useApiErrorText } from '@/shared/api';
+import { Alert, Button, Link, Skeleton, Typography } from '@/shared/ui';
+import { useStartTelegramLink, useTelegramLinkStatus } from '../api/telegram';
+
+interface OpenLink {
+  url: string;
+  expiresAt: string;
+  /** linkedAt when the link was created: a change means this link was used. */
+  linkedAtBefore: string | null;
+}
+
+/**
+ * Linking Telegram (UL-354). "Link Telegram" asks the api for a one-time t.me address; the person
+ * opens it, presses Start in the bot, and the status, polled meanwhile, turns to "linked".
+ */
+export function TelegramSection() {
+  const t = useTranslations('account.notifications.telegram');
+  const tCommon = useTranslations('common');
+  const apiErrorText = useApiErrorText();
+  const format = useFormatter();
+  const [openLink, setOpenLink] = useState<OpenLink | null>(null);
+  const [error, setError] = useState<string>();
+  const status = useTelegramLinkStatus(openLink?.linkedAtBefore);
+  const startLink = useStartTelegramLink();
+  const linkedAt = status.data?.linkedAt ?? null;
+  // A new link time means the open link was used: it is not shown any more.
+  const shownLink = openLink?.linkedAtBefore === linkedAt ? openLink : null;
+
+  // Past its expiry the link is useless; the timer drops it (a state update in a callback).
+  useEffect(() => {
+    if (!openLink) return;
+    const timer = window.setTimeout(
+      () => {
+        setOpenLink(null);
+      },
+      Math.max(new Date(openLink.expiresAt).getTime() - Date.now(), 0),
+    );
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [openLink]);
+
+  const onLink = async () => {
+    setError(undefined);
+    try {
+      const { url, expiresAt } = await startLink.mutateAsync();
+      setOpenLink({ url, expiresAt, linkedAtBefore: linkedAt });
+    } catch (caught) {
+      setError(isApiError(caught) ? apiErrorText(caught) : tCommon('errors.network'));
+    }
+  };
+
+  if (status.isPending) {
+    return (
+      <div className="flex flex-col gap-3" role="status" aria-label={t('loading')}>
+        <Skeleton className="h-16 w-full" />
+      </div>
+    );
+  }
+  if (status.error) {
+    return (
+      <Alert
+        palette="danger"
+        title={t('loadFailed')}
+        description={tCommon('errors.connection')}
+        action={{
+          label: tCommon('actions.retry'),
+          onClick: () => {
+            void status.refetch();
+          },
+        }}
+      />
+    );
+  }
+
+  const available = status.data.available;
+  const description = !available
+    ? t('unavailable')
+    : linkedAt
+      ? t('linkedAt', { date: format.dateTime(new Date(linkedAt), { dateStyle: 'medium' }) })
+      : t('notLinked', { product: PRODUCT_DISPLAY_NAME });
+
+  return (
+    <section className="flex flex-col gap-4" aria-labelledby="telegram-section-title">
+      {error ? <Alert palette="danger" title={t('linkFailed')} description={error} /> : null}
+      <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface p-4">
+        <span className="flex min-w-0 flex-col">
+          <Typography as="h2" size="body" weight="700" id="telegram-section-title">
+            {t('name')}
+          </Typography>
+          <Typography as="span" size="body-s" color="text-secondary">
+            {description}
+          </Typography>
+        </span>
+        {available && !shownLink ? (
+          <Button
+            variant="secondary"
+            size="s"
+            loading={startLink.isPending}
+            disabled={startLink.isPending}
+            onClick={() => {
+              void onLink();
+            }}
+          >
+            {linkedAt ? t('relink') : t('link')}
+          </Button>
+        ) : null}
+      </div>
+      {shownLink ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
+          <Typography as="p" size="body" weight="700">
+            {t('openTitle')}
+          </Typography>
+          <Typography as="p" size="body-s" color="text-secondary">
+            {t('openHint', {
+              time: format.dateTime(new Date(shownLink.expiresAt), { timeStyle: 'short' }),
+            })}
+          </Typography>
+          <Link
+            variant="external"
+            href={shownLink.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="self-start"
+          >
+            {t('open')}
+          </Link>
+        </div>
+      ) : null}
+    </section>
+  );
+}

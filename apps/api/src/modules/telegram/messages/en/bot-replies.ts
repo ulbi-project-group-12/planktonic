@@ -1,0 +1,12 @@
+import type { BotRepliesCopy } from '../bot-replies.copy.js';
+
+/** The bot's replies in English; `product` is the display name. */
+export const botRepliesEn = (product: string): BotRepliesCopy => ({
+  greeting:
+    `Hi! This is the ${product} bot. Mentions, assigned tasks, review requests and standup ` +
+    'reminders will arrive here. Link Telegram in your notification settings.',
+  linked: `Done: Telegram is linked to your ${product} account. Notifications will arrive here.`,
+  linkInvalid:
+    'This link has expired or was already used. Open your notification settings ' +
+    `in ${product} and get a new one.`,
+});

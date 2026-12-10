@@ -92,6 +92,8 @@ export const ERROR_MESSAGES = {
   'auth.too_many_two_factor_attempts': 'Too many authentication code attempts',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
+  // Telegram (UL-354): linking needs the bot, which a server may not run.
+  'telegram.unavailable': 'Telegram is unavailable on this server',
 
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',

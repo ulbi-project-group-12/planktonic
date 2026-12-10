@@ -1,0 +1,206 @@
+// Telegram linking (UL-354) on the whole app with PostgreSQL and Telegram faked: the settings
+// endpoints issue a one-time t.me link, `/start <token>` through the webhook links the chat, and
+// an expired, reused, replaced or another user's token links nothing.
+import { createHash } from 'node:crypto';
+import { TelegramLinkStartResponseSchema, TelegramLinkStatusSchema } from '@app/contracts';
+import type { Transformer } from 'grammy';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TelegramBotService } from '../../src/modules/telegram/telegram-bot.service.js';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { authorization } from './support/http.js';
+import { useStand } from './support/stand.js';
+
+// Test-only values in BotFather's and `openssl rand -hex 32`'s shape; no real bot.
+const { WEBHOOK_SECRET } = vi.hoisted(() => {
+  const values = { WEBHOOK_SECRET: 'int-fake-telegram-webhook-secret-0123456789abcdef' };
+  process.env.TELEGRAM_BOT_TOKEN = `515151:${'int-fake-telegram-token'.padEnd(35, 'q')}`;
+  process.env.TELEGRAM_WEBHOOK_SECRET = values.WEBHOOK_SECRET;
+  return values;
+});
+
+const BOT_USERNAME = 'test_link_bot';
+const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const sent: { chatId: unknown; text: string }[] = [];
+
+const fakeTelegram: Transformer = (_previous, method, payload) => {
+  if (method === 'getMe') {
+    return Promise.resolve({
+      ok: true,
+      result: {
+        id: 515151,
+        is_bot: true,
+        first_name: 'Test',
+        username: BOT_USERNAME,
+        can_join_groups: true,
+        can_read_all_group_messages: false,
+        supports_inline_queries: false,
+        can_connect_to_business: false,
+        has_main_web_app: false,
+      },
+    } as never);
+  }
+  if (method === 'sendMessage') {
+    const message = payload as { chat_id: unknown; text: string };
+    sent.push({ chatId: message.chat_id, text: message.text });
+  }
+  return Promise.resolve({ ok: true, result: true } as never);
+};
+
+beforeAll(() => {
+  stand.apps[0]!.get(TelegramBotService).bot?.api.config.use(fakeTelegram);
+});
+
+beforeEach(() => {
+  sent.length = 0;
+});
+
+async function url(path: string): Promise<string> {
+  return `${await stand.apps[0]!.getUrl()}${path}`;
+}
+
+async function startLink(userId = DEFAULT_AUTHOR_ID) {
+  const response = await fetch(await url('/api/users/me/telegram/link'), {
+    method: 'POST',
+    headers: { authorization: await authorization(stand.apps[0]!, userId) },
+  });
+  expect(response.status).toBe(200);
+  const body = TelegramLinkStartResponseSchema.parse(await response.json());
+  const link = new URL(body.url);
+  expect(`${link.origin}${link.pathname}`).toBe(`https://t.me/${BOT_USERNAME}`);
+  return { ...body, token: link.searchParams.get('start') ?? '' };
+}
+
+async function status(userId = DEFAULT_AUTHOR_ID) {
+  const response = await fetch(await url('/api/users/me/telegram'), {
+    headers: { authorization: await authorization(stand.apps[0]!, userId) },
+  });
+  expect(response.status).toBe(200);
+  return TelegramLinkStatusSchema.parse(await response.json());
+}
+
+let updateId = 1;
+
+/** `/start <token>` from the private chat `chatId`, through the real webhook. */
+async function start(token: string, chatId = 777_000_001): Promise<string | undefined> {
+  const before = sent.length;
+  const text = `/start ${token}`;
+  const response = await fetch(await url('/api/telegram/webhook'), {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-telegram-bot-api-secret-token': WEBHOOK_SECRET,
+    },
+    body: JSON.stringify({
+      update_id: updateId++,
+      message: {
+        message_id: updateId,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: chatId, type: 'private', first_name: 'Ann' },
+        from: { id: chatId, is_bot: false, first_name: 'Ann', language_code: 'en' },
+        text,
+        entities: [{ type: 'bot_command', offset: 0, length: '/start'.length }],
+      },
+    }),
+  });
+  expect(response.status).toBe(200);
+  return sent.slice(before).find((message) => message.chatId === chatId)?.text;
+}
+
+function createUser(name: string) {
+  return stand.prisma.user.create({
+    data: {
+      emailVerifiedAt: new Date(),
+      name,
+      email: `${name.toLowerCase()}@users.invalid`,
+      passwordHash: '!',
+    },
+  });
+}
+
+describe('Telegram linking', () => {
+  it('links the chat with a fresh link, and the settings show it', async () => {
+    expect(await status()).toEqual({ available: true, linked: false, linkedAt: null });
+    const { token, expiresAt } = await startLink();
+    const minutes = (new Date(expiresAt).getTime() - Date.now()) / 60_000;
+    expect(minutes).toBeGreaterThan(9);
+    expect(minutes).toBeLessThanOrEqual(10);
+
+    expect(await start(token)).toMatch(/^Done: Telegram is linked/);
+    const linked = await status();
+    expect(linked.linked).toBe(true);
+    expect(linked.linkedAt).not.toBeNull();
+    const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: DEFAULT_AUTHOR_ID } });
+    expect(user.telegramChatId).toBe(777_000_001n);
+  });
+
+  it('stores the hash of the token, never the token', async () => {
+    const { token } = await startLink();
+    const rows = await stand.prisma.telegramLinkToken.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.tokenHash).toBe(createHash('sha256').update(token).digest('hex'));
+    expect(JSON.stringify(rows)).not.toContain(token);
+  });
+
+  it('works once: a second /start with the same token links nothing', async () => {
+    const { token } = await startLink();
+    expect(await start(token, 777_000_002)).toMatch(/^Done/);
+    expect(await start(token, 777_000_003)).toMatch(/^This link has expired or was already used/);
+    const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: DEFAULT_AUTHOR_ID } });
+    expect(user.telegramChatId).toBe(777_000_002n);
+  });
+
+  it('lets exactly one of two simultaneous /start with one token through', async () => {
+    const { token } = await startLink();
+    const replies = await Promise.all([start(token, 777_000_004), start(token, 777_000_005)]);
+    expect(replies.filter((reply) => reply?.startsWith('Done'))).toHaveLength(1);
+    expect(await stand.prisma.telegramLinkToken.count()).toBe(0);
+  });
+
+  it('refuses an expired token and deletes it', async () => {
+    const { token } = await startLink();
+    await stand.prisma.telegramLinkToken.updateMany({
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    expect(await start(token)).toMatch(/^This link has expired/);
+    expect(await stand.prisma.telegramLinkToken.count()).toBe(0);
+    expect((await status()).linked).toBe(false);
+  });
+
+  it('refuses a token replaced by a newer link', async () => {
+    const first = await startLink();
+    const second = await startLink();
+    expect(await start(first.token)).toMatch(/^This link has expired/);
+    expect(await start(second.token)).toMatch(/^Done/);
+  });
+
+  it("links another user's token to that user only, never to the current one", async () => {
+    const other = await createUser('Other');
+    const { token } = await startLink(other.id);
+    expect(await start(token, 777_000_006)).toMatch(/^Done/);
+    expect((await status(other.id)).linked).toBe(true);
+    expect((await status()).linked).toBe(false);
+  });
+
+  it('moves a chat linked to one user to the user whose link it opened', async () => {
+    const other = await createUser('Mover');
+    expect(await start((await startLink()).token, 777_000_007)).toMatch(/^Done/);
+    expect(await start((await startLink(other.id)).token, 777_000_007)).toMatch(/^Done/);
+    expect((await status()).linked).toBe(false);
+    expect((await status(other.id)).linked).toBe(true);
+  });
+
+  it("refuses a deactivated user's token", async () => {
+    const other = await createUser('Gone');
+    const { token } = await startLink(other.id);
+    await stand.prisma.user.update({
+      where: { id: other.id },
+      data: { deactivatedAt: new Date() },
+    });
+    expect(await start(token, 777_000_008)).toMatch(/^This link has expired/);
+  });
+
+  it('answers 401 without a session', async () => {
+    const response = await fetch(await url('/api/users/me/telegram/link'), { method: 'POST' });
+    expect(response.status).toBe(401);
+  });
+});

@@ -80,6 +80,7 @@ export const ErrorCode = {
   authtwo_factor_setup_not_started: 'auth.two_factor_setup_not_started',
   authtoo_many_two_factor_attempts: 'auth.too_many_two_factor_attempts',
   usertime_zone_invalid: 'user.time_zone_invalid',
+  telegramunavailable: 'telegram.unavailable',
   workspacenot_found: 'workspace.not_found',
   workspaceslug_invalid: 'workspace.slug_invalid',
   workspaceslug_reserved: 'workspace.slug_reserved',
