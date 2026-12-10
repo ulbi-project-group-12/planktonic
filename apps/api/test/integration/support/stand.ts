@@ -24,6 +24,11 @@ import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import { AppModule } from '../../../src/app.module.js';
 import { configureApp } from '../../../src/app.setup.js';
 import { INSTANCE_ID } from '../../../src/core/instance/instance-id.provider.js';
+import {
+  RATE_LIMIT_POLICIES,
+  RATE_LIMIT_POLICIES_TOKEN,
+  type RateLimitPolicies,
+} from '../../../src/core/rate-limit/rate-limit.policies.js';
 import { configureRealtime } from '../../../src/core/realtime/realtime.setup.js';
 import { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { cancelWaits, describeAs, EVENT_TIMEOUT_MS } from './events.js';
@@ -45,7 +50,19 @@ export interface StandOptions {
    * false gives the plain Socket.IO adapter, so apps do not see each other's broadcasts.
    */
   realtime?: boolean;
+  /**
+   * The per-user limits (UL-417) of every app. Default: the production ones. A spec that sends
+   * faster than a user may on purpose (bulk history, parallel races) passes {@link NO_RATE_LIMITS}.
+   */
+  rateLimits?: RateLimitPolicies;
 }
+
+/** Limits no test reaches: for specs whose point is not the limit. */
+const UNREACHABLE = [{ limit: 1_000_000, windowMs: 60_000 }] as const;
+export const NO_RATE_LIMITS: RateLimitPolicies = {
+  'message.send': UNREACHABLE,
+  typing: UNREACHABLE,
+};
 
 export interface StartOptions {
   realtime?: boolean;
@@ -276,6 +293,8 @@ export function useStand(options: StandOptions): Stand {
       const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
         .overrideProvider(INSTANCE_ID)
         .useValue(instanceId)
+        .overrideProvider(RATE_LIMIT_POLICIES_TOKEN)
+        .useValue(options.rateLimits ?? RATE_LIMIT_POLICIES)
         .compile();
       const app = configureApp(moduleRef.createNestApplication({ logger: false }));
       current.apps.push(app);

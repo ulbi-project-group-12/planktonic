@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { t } from '../support/messages.js';
 import { seedWorkspace } from '../support/seed-users.js';
 import { expect, test } from '../support/test.js';
+import { resetMessageSendQuota } from '../support/rate-limits.js';
 
 /**
  * UL-193: the send pipeline must own its offline behavior in a real browser. React Query pauses
@@ -231,6 +232,8 @@ test('deleting a failed send clears it promptly with a full feed and a throttled
   expect(refresh.ok()).toBe(true);
   const { accessToken } = (await refresh.json()) as { accessToken: string };
   for (let index = 0; index < 50; index += 1) {
+    // Fifty sends in a row are far over the per-user send limit (UL-417).
+    await resetMessageSendQuota();
     const response = await page.request.post(MESSAGES_URL, {
       headers: { Authorization: `Bearer ${accessToken}` },
       data: {

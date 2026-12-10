@@ -7,11 +7,13 @@ import {
   GetMessagesResponse,
   HttpErrorResponse,
   MessageResponse,
+  RateLimitedResponse,
   UpdateMessageBody,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
+import { RateLimit } from '../../core/rate-limit/rate-limit.guard.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { MessagesService } from './messages.service.js';
@@ -24,12 +26,18 @@ export class MessagesController {
 
   /** `201` with the stored message both for a new message and for a retry (UL-126). */
   @Post()
+  @RateLimit('message.send')
   @HttpCode(201)
   @ApiZodResponse(201, 'The stored message, new or retried', MessageResponse)
   @ApiZodResponse(400, 'The channel id or the body failed its contract', ValidationErrorResponse)
   @ApiZodResponse(403, 'Sending to this channel is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
   @ApiZodResponse(409, 'clientMsgId was already used in another channel', HttpErrorResponse)
+  @ApiZodResponse(
+    429,
+    'Over the per-user send limit; `Retry-After` and `retryAfterMs` say when to retry',
+    RateLimitedResponse,
+  )
   async create(
     @Param({ schema: ChannelMessagesParams }) { channelId }: ChannelMessagesParams,
     @Body({ schema: CreateMessageBody }) body: CreateMessageBody,

@@ -5,6 +5,7 @@ import type { Server, Socket } from 'socket.io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
@@ -78,6 +79,7 @@ async function realtimeWith(
   }: Handshake = {},
 ) {
   const verifier = { verify: vi.fn(verify) };
+  const limits = { consume: vi.fn().mockResolvedValue({ allowed: true }) };
   const moduleRef = await Test.createTestingModule({
     controllers: [RealtimeDebugController],
     providers: [
@@ -88,6 +90,7 @@ async function realtimeWith(
       { provide: INSTANCE_ID, useValue: 'test-api-1' },
       { provide: ConfigService, useValue: { get: (key: keyof typeof env) => env[key] } },
       MetricsService,
+      { provide: UserRateLimits, useValue: limits },
     ],
   }).compile();
   const gateway = moduleRef.get(RealtimeGateway);
@@ -109,6 +112,7 @@ async function realtimeWith(
     for (const listener of disconnectListeners.splice(0)) listener();
   };
   /** Runs the `connection` handler, as Socket.IO does once the socket is registered. */
+  const socketUse = vi.fn();
   const connected = async () => {
     const onConnection = on.mock.calls.find(([event]) => event === 'connection')?.[1] as
       ((socket: unknown) => void) | undefined;
@@ -116,7 +120,7 @@ async function realtimeWith(
     const once = (event: string, listener: () => void) => {
       if (event === 'disconnect') disconnectListeners.push(listener);
     };
-    onConnection?.({ ...socket, disconnect, once });
+    onConnection?.({ ...socket, disconnect, once, use: socketUse });
     await vi.waitFor(() => {
       expect(verifier.verify.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
@@ -136,6 +140,8 @@ async function realtimeWith(
     connected,
     disconnected,
     metrics,
+    limits,
+    socketUse,
   };
 }
 
@@ -277,6 +283,28 @@ describe('Rooms on connect', () => {
       const disconnect = await connected();
       expect(verifier.verify.mock.calls).toEqual([[TOKEN], [TOKEN]]);
       expect(disconnect).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it("limits the admitted socket's client events by its user (UL-417)", async () => {
+    const { moduleRef, connected, socketUse, limits } = await realtimeWith({
+      NODE_ENV: 'production',
+    });
+    try {
+      await connected();
+      expect(socketUse).toHaveBeenCalledOnce();
+      const middleware = socketUse.mock.calls[0]![0] as (
+        packet: unknown[],
+        next: (error?: Error) => void,
+      ) => void;
+      await new Promise<void>((resolve) => {
+        middleware(['typing', { channelId: CHANNEL_A }], () => {
+          resolve();
+        });
+      });
+      expect(limits.consume).toHaveBeenCalledWith('typing', USER_ID);
     } finally {
       await moduleRef.close();
     }

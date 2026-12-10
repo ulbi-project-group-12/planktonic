@@ -14,6 +14,7 @@ export const ErrorCode = {
   requestinvalid: 'request.invalid',
   requestconflict: 'request.conflict',
   requesttoo_many: 'request.too_many',
+  requestrate_limited: 'request.rate_limited',
   requesttoo_large: 'request.too_large',
   requestfailed: 'request.failed',
   resourcenot_found: 'resource.not_found',

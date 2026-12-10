@@ -38,9 +38,9 @@ import {
 } from './support/events.js';
 import { createChannel, getMessages, postMessage } from './support/http.js';
 import type { NetworkLink } from './support/network.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
 const one = (): INestApplication => apps[0]!;
 const two = (): INestApplication => apps[1]!;
