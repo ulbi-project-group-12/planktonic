@@ -12,8 +12,13 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -22,9 +27,33 @@ import java.util.concurrent.TimeUnit
 /**
  * The bearer interceptor and the authenticator in a real OkHttp client. A network interceptor
  * answers instead of the server (it runs inside the retry loop, so the authenticator sees its 401s):
- * 401 unless the request carries the currently valid token.
+ * 401 unless the request carries the currently valid token. OkHttp opens a connection before any
+ * network interceptor runs, so a loopback socket accepts it; nothing is ever read from or written to it.
  */
 class RefreshAuthenticatorTest {
+    private val listener = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+    private val accepted: MutableList<Socket> = Collections.synchronizedList(mutableListOf())
+
+    init {
+        Thread {
+            while (!listener.isClosed) {
+                try {
+                    accepted += listener.accept()
+                } catch (_: IOException) {
+                    // Closed after the test.
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    @After
+    fun closeListener() {
+        listener.close()
+        accepted.toList().forEach(Socket::close)
+    }
+
+    private val url get() = "http://127.0.0.1:${listener.localPort}/api/auth/me"
+
     private val sentTokens: MutableList<String?> = Collections.synchronizedList(mutableListOf())
 
     @Volatile
@@ -50,7 +79,7 @@ class RefreshAuthenticatorTest {
             .addNetworkInterceptor(server)
             .build()
 
-    private fun get(client: OkHttpClient, request: Request = Request.Builder().url("http://10.0.2.2:3001/api/auth/me").build()) =
+    private fun get(client: OkHttpClient, request: Request = Request.Builder().url(url).build()) =
         client.newCall(request).execute().use { it.code }
 
     @Test
