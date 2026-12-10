@@ -71,5 +71,9 @@
     "signIn": "Sign in to open the workspace",
     "loadFailed": "Couldn’t load the workspace.",
     "retry": "Try again"
+  },
+  "installHint": {
+    "title": "Install {product} on your home screen",
+    "description": "Tap Share, then “Add to Home Screen”. On iPhone and iPad, notifications work only in the installed app."
   }
 }
