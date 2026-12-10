@@ -51,7 +51,12 @@ export const SearchCursor = z
     const mode: SearchMode = trigram === undefined ? 'fts' : 'trigram';
     return { mode, rank: Number(rank), id };
   })
-  .refine(({ rank }) => Number.isFinite(rank), 'cursor is out of range');
+  // The rank is compared as a Postgres `real`: a value a float4 cannot hold (overflow, or a
+  // non-zero value that underflows to 0) would make the query fail, so it is no cursor.
+  .refine(
+    ({ rank }) => Number.isFinite(Math.fround(rank)) && (rank === 0 || Math.fround(rank) !== 0),
+    'cursor is out of range',
+  );
 
 /** Builds the `nextCursor` of a page from its last hit. The inverse of `SearchCursor`. */
 export function encodeSearchCursor(mode: SearchMode, rank: number, id: string): string {
@@ -64,7 +69,7 @@ export function encodeSearchCursor(mode: SearchMode, rank: number, id: string): 
  * - `q`: what to look for, 1..`SEARCH_QUERY_MAX_LENGTH` characters after trimming. Any text is
  *   accepted: the server hands it to Postgres `websearch_to_tsquery`, which understands quotes
  *   (`"exact phrase"`), `or` and `-word` and never fails on syntax. A query of stop words only
- *   ("и", "the") is valid and finds nothing.
+ *   ("the", "and") is valid and finds nothing.
  * - `cursor`: the `nextCursor` of the previous page; absent for the first page.
  * - `limit`: page size, `1..SEARCH_PAGE_LIMIT`, default `SEARCH_PAGE_DEFAULT_LIMIT`.
  *
