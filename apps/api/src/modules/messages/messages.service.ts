@@ -15,14 +15,15 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 
-function toResponse(row: MessageRow): MessageResponse {
+export function toMessageResponse(row: MessageRow): MessageResponse {
   return {
     id: row.id,
     seq: row.seq.toString(),
     channelId: row.channelId,
     authorId: row.authorId,
     clientMsgId: row.clientMsgId,
-    body: row.body,
+    // The delete empties the stored body too; this keeps a tombstone textless whatever the row says.
+    body: row.deletedAt === null ? row.body : '',
     createdAt: row.createdAt.toISOString(),
     version: row.version,
     // A tombstone has no edited text to mark: the edit history went with the body.
@@ -102,7 +103,7 @@ export class MessagesService {
       // A concurrent copy of the same send won the insert.
       return this.retried(result.row, channelId);
     }
-    const message = toResponse(result.row);
+    const message = toMessageResponse(result.row);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
     // Only here: a retry or a refusal returns or throws above without observing, so they do not
     // pull the quantiles of real sends down (or up).
@@ -119,7 +120,7 @@ export class MessagesService {
     if (row.channelId !== channelId.toLowerCase()) {
       throw apiError(409, 'message.client_msg_id_reused');
     }
-    return { message: toResponse(row), created: false };
+    return { message: toMessageResponse(row), created: false };
   }
 
   /**
@@ -163,7 +164,7 @@ export class MessagesService {
    * the worst case and typically one.
    */
   private async withTasks(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
-    const messages = rows.map(toResponse);
+    const messages = rows.map(toMessageResponse);
     const tasks = await this.tasks.findBySourceMessages(rows.map((row) => row.id));
     if (tasks.length === 0) return messages;
     const readableProjects = new Map<string, boolean>();
@@ -227,7 +228,7 @@ export class MessagesService {
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');
     if (result === 'conflict') throw apiError(409, 'message.version_conflict');
-    const message = toResponse(result);
+    const message = toMessageResponse(result);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_UPDATED_EVENT, { message });
     return message;
   }
@@ -254,7 +255,7 @@ export class MessagesService {
     });
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.delete_forbidden');
-    const message = toResponse(result);
+    const message = toMessageResponse(result);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_DELETED_EVENT, { message });
     return message;
   }

@@ -381,3 +381,14 @@ export {
   USER_NAME_MIN_LENGTH,
   UserName,
 } from './user.js';
+export {
+  ChannelSavedMessageIdsResponse,
+  ListSavedMessagesQuery,
+  type ListSavedMessagesQueryInput,
+  ListSavedMessagesResponse,
+  parseSavedCursor,
+  SAVED_MESSAGES_PAGE_LIMIT,
+  savedCursor,
+  SavedMessageChannel,
+  SavedMessageItem,
+} from './saved.js';

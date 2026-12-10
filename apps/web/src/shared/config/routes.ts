@@ -91,6 +91,8 @@ export const routes = {
   workspace: (slug: string) => ws(slug),
   workspaceMembers: (slug: string) => `${ws(slug)}/members`,
   workspaceSettings: (slug: string) => `${ws(slug)}/settings`,
+  /** The user's own saved messages in the workspace (UL-250). */
+  savedMessages: (slug: string) => `${ws(slug)}/saved-messages`,
 
   // Projects
   projectCreate: (slug: string) => `${ws(slug)}/projects/create`,
