@@ -38,6 +38,7 @@
       "loading": "Loading the user menu",
       "label": "User menu {name}",
       "profile": "Profile settings",
+      "notifications": "Notifications",
       "devices": "Devices",
       "linkedAccounts": "Linked accounts",
       "signOut": "Sign out",

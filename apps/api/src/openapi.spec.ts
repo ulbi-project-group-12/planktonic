@@ -59,6 +59,7 @@ describe('pnpm openapi:export', () => {
       'get /api/health/ready Health_ready',
       'get /api/invites/{token} Invite_get',
       'get /api/users/me/dnd Dnd_get',
+      'get /api/users/me/work-hours WorkHours_get',
       'get /api/workspaces Workspace_list',
       'get /api/workspaces/{slug} Workspace_getBySlug',
       'get /api/workspaces/{slug}/channels/{channelId} Channel_getById',
@@ -110,6 +111,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
       'put /api/users/me/dnd Dnd_set',
+      'put /api/users/me/work-hours WorkHours_set',
     ]);
   });
 

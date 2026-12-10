@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { Link2, LogOut, Menu, MonitorSmartphone, Settings, ShieldCheck } from 'lucide-react';
+import { Bell, Link2, LogOut, Menu, MonitorSmartphone, Settings, ShieldCheck } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
@@ -123,6 +123,14 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
             >
               <Settings className="size-4" />
               {t('userMenu.profile')}
+            </DropdownItem>
+            <DropdownItem
+              onClick={() => {
+                router.push(routes.notificationSettings());
+              }}
+            >
+              <Bell className="size-4" />
+              {t('userMenu.notifications')}
             </DropdownItem>
             <DropdownItem
               onClick={() => {

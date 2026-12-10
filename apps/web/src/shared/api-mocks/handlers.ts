@@ -24,6 +24,8 @@ import {
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
   SetDndRequestSchema,
+  WorkHoursRequestSchema,
+  type WorkHours,
   DND_MORNING_HOUR,
   UpdateProjectRequestSchema,
   UpdateTaskRequestSchema,
@@ -2123,6 +2125,7 @@ function createEmailLinkHandlers() {
 function createUserHandlers(user: typeof currentUser) {
   // "Do not disturb" (UL-351): off until a story or test switches it on.
   let dndUntil: Date | null = null;
+  let workHours: WorkHours | null = null;
   const dndStatus = () =>
     HttpResponse.json({
       until: dndUntil && dndUntil.getTime() > Date.now() ? dndUntil.toISOString() : null,
@@ -2143,6 +2146,16 @@ function createUserHandlers(user: typeof currentUser) {
         dndUntil = new Date(morning.getTime());
       }
       return dndStatus();
+    }),
+    // Working hours (UL-352): not set until a story or test saves them.
+    http.get('*/api/users/me/work-hours', () => HttpResponse.json({ workHours })),
+    http.put('*/api/users/me/work-hours', async ({ request }) => {
+      const parsed = WorkHoursRequestSchema.safeParse(await request.json(), { reportInput: true });
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      workHours = parsed.data.workHours
+        ? { ...parsed.data.workHours, days: [...parsed.data.workHours.days].sort((a, b) => a - b) }
+        : null;
+      return HttpResponse.json({ workHours });
     }),
     http.delete('*/api/users/me/dnd', () => {
       dndUntil = null;

@@ -391,3 +391,14 @@ export {
   type SetDndRequest,
   SetDndRequestSchema,
 } from './dnd.js';
+export {
+  IsoWeekday,
+  WallTime,
+  wallTimeMinutes,
+  type WorkHours,
+  type WorkHoursRequest,
+  WorkHoursRequestSchema,
+  type WorkHoursResponse,
+  WorkHoursResponseSchema,
+  WorkHoursSchema,
+} from './work-hours.js';
