@@ -3988,6 +3988,24 @@ export const getMessagesCreateResponseMock = (
     })),
     undefined,
   ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -4011,6 +4029,24 @@ export const getMessagesCreateResponseMock201 = (
       projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
     })),
     undefined,
   ]),
@@ -4138,6 +4174,24 @@ export const getMessagesListResponseMock = (
         })),
         undefined,
       ]),
+      attachments: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          fileId: faker.string.uuid(),
+          name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          size: faker.number.int({ min: 0, max: 9007199254740991 }),
+          status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+          width: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
+          height: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
+        })),
+        undefined,
+      ]),
     }),
   ),
   hasMore: faker.datatype.boolean(),
@@ -4172,6 +4226,24 @@ export const getMessagesListResponseMock200 = (
           projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
           title: faker.string.alpha({ length: { min: 10, max: 20 } }),
           status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+        })),
+        undefined,
+      ]),
+      attachments: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          fileId: faker.string.uuid(),
+          name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          size: faker.number.int({ min: 0, max: 9007199254740991 }),
+          status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+          width: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
+          height: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
         })),
         undefined,
       ]),
@@ -4252,6 +4324,24 @@ export const getMessagesUpdateResponseMock = (
     })),
     undefined,
   ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -4275,6 +4365,24 @@ export const getMessagesUpdateResponseMock200 = (
       projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
     })),
     undefined,
   ]),
@@ -4394,6 +4502,24 @@ export const getMessagesDeleteResponseMock = (
     })),
     undefined,
   ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -4417,6 +4543,24 @@ export const getMessagesDeleteResponseMock200 = (
       projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
     })),
     undefined,
   ]),

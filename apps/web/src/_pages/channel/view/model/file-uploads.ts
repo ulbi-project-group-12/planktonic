@@ -152,5 +152,10 @@ export function useFileUploads(channelId: string, transport: UploadTransport = d
     [change, channelId],
   );
 
-  return { uploads, add, remove };
+  /** Empties the list after the files went out with a message (UL-263). */
+  const clear = useCallback(() => {
+    change(channelId, () => []);
+  }, [change, channelId]);
+
+  return { uploads, add, remove, clear };
 }

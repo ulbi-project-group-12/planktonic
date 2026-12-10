@@ -1,8 +1,29 @@
 import { z } from 'zod';
+import { FileStatus } from './file.js';
 import { TaskStatusSchema } from './task.js';
 
 /** Upper bound for a message body, in characters. */
 export const MESSAGE_BODY_MAX_LENGTH = 4000;
+
+/** Upper bound of files sent with one message. */
+export const MESSAGE_ATTACHMENTS_MAX = 10;
+
+/**
+ * A file sent with a message (UL-263): enough for the feed to draw the attachment block, and,
+ * for an image, its pixel size so the feed reserves the space before the preview loads (UL-267;
+ * null until the preview worker has read it, UL-266).
+ */
+export const MessageAttachment = z.object({
+  fileId: z.uuid(),
+  name: z.string(),
+  mime: z.string(),
+  size: z.number().int().nonnegative(),
+  status: FileStatus,
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+});
+
+export type MessageAttachment = z.infer<typeof MessageAttachment>;
 
 /**
  * Idempotency key of a message: a UUIDv7 the client makes once per message (not per retry) and
@@ -30,10 +51,23 @@ export type ChannelMessagesParams = z.infer<typeof ChannelMessagesParams>;
  * stored message (same `id`, same `seq`, `201` again) and creates nothing. The stored message is the
  * canonical answer, so a retry with a different `body` still gets the original back.
  */
-export const CreateMessageBody = z.object({
-  clientMsgId: ClientMsgId,
-  body: z.string().min(1).max(MESSAGE_BODY_MAX_LENGTH),
-});
+export const CreateMessageBody = z
+  .object({
+    clientMsgId: ClientMsgId,
+    /** May be empty when the message carries files (UL-263). */
+    body: z.string().max(MESSAGE_BODY_MAX_LENGTH).default(''),
+    /**
+     * Files to send with the message (UL-263): each uploaded by the author into this channel,
+     * READY, and not attached anywhere yet; otherwise 400 `message.attachment_invalid`. Ignored
+     * on a retry: the stored message keeps the files it was sent with.
+     */
+    attachmentIds: z.array(z.uuid()).max(MESSAGE_ATTACHMENTS_MAX).default([]),
+  })
+  .refine((value) => value.body !== '' || value.attachmentIds.length > 0, {
+    path: ['body'],
+    params: { code: 'validation.required' },
+    message: 'A message needs text or a file',
+  });
 
 export type CreateMessageBody = z.infer<typeof CreateMessageBody>;
 
@@ -93,6 +127,11 @@ export const MessageResponse = z.object({
    * its key and title are as hidden as the project itself.
    */
   tasks: z.array(MessageTaskSchema).optional(),
+  /**
+   * Files sent with the message (UL-263), in history, `POST` answers and `message:new`. Absent
+   * means none; a deleted message lists none.
+   */
+  attachments: z.array(MessageAttachment).optional(),
 });
 
 export type MessageResponse = z.infer<typeof MessageResponse>;

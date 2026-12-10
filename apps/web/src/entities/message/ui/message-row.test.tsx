@@ -242,4 +242,31 @@ describe('MessageRow task plaques (UL-284)', () => {
     rerender(row({ message: { ...message, tasks } }));
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
+
+  it('shows each attachment with its name and size, and none on a deleted message', () => {
+    const attachments = [
+      {
+        fileId: '019a8f00-0000-7000-8000-000000000401',
+        name: 'report.pdf',
+        mime: 'application/pdf',
+        size: 1572864,
+        status: 'READY' as const,
+        width: null,
+        height: null,
+      },
+    ];
+    const first = renderWithIntl(row({ message: { ...message, attachments } }));
+
+    const list = screen.getByRole('list', { name: 'Files' });
+    expect(list).toHaveTextContent('report.pdf');
+    expect(list).toHaveTextContent('1.5 MB');
+
+    first.unmount();
+    renderWithIntl(
+      row({
+        message: { ...message, attachments, deletedAt: '2026-11-30T10:03:00.000Z' },
+      }),
+    );
+    expect(screen.queryByRole('list', { name: 'Files' })).not.toBeInTheDocument();
+  });
 });

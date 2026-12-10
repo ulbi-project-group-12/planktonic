@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { MessagesUpdate200AttachmentsItem } from './messagesUpdate200AttachmentsItem';
 import type { MessagesUpdate200TasksItem } from './messagesUpdate200TasksItem';
 
 export type MessagesUpdate200 = {
@@ -37,4 +38,5 @@ export type MessagesUpdate200 = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: MessagesUpdate200TasksItem[];
+  attachments?: MessagesUpdate200AttachmentsItem[];
 };

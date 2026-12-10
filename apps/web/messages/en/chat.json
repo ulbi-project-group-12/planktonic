@@ -52,7 +52,8 @@
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
-    }
+    },
+    "attachments": "Files"
   },
   "composer": {
     "form": "Send a message",

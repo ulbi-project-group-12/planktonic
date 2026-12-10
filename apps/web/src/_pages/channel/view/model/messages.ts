@@ -983,7 +983,10 @@ export function useSendMessage() {
       onMutate: (variables) => {
         addPendingChannelSend(variables.channelId, {
           clientMsgId: variables.data.clientMsgId,
-          body: variables.data.body,
+          body: variables.data.body ?? '',
+          ...(variables.data.attachmentIds === undefined
+            ? {}
+            : { attachmentIds: variables.data.attachmentIds }),
           createdAt: Date.now(),
           status: 'pending',
         });

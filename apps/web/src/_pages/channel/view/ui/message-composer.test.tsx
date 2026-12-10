@@ -726,4 +726,87 @@ describe('MessageComposer', () => {
     renderWithApi(view(CHANNEL_A, true));
     expect(screen.getByRole('button', { name: 'Attach a file' })).toBeDisabled();
   });
+
+  it('sends a ready file with no text and clears the list (UL-263)', async () => {
+    const user = userEvent.setup();
+    const fileId = '00000000-0000-7000-8000-00000000000e';
+    const sent = vi.fn();
+    const file = {
+      id: fileId,
+      channelId: CHANNEL_A,
+      uploaderId: '00000000-0000-7000-8000-000000000002',
+      name: 'notes.txt',
+      size: 5,
+      mime: 'text/plain',
+      status: 'READY',
+      createdAt: '2026-12-10T10:00:00.000Z',
+    };
+    server.use(
+      http.post('*/api/files/upload-url', () =>
+        HttpResponse.json(
+          {
+            file: { ...file, status: 'PENDING' },
+            uploadUrl: 'https://files.example.test/bucket/key2',
+            uploadHeaders: { 'Content-Type': 'text/plain' },
+            expiresAt: '2026-12-10T10:05:00.000Z',
+          },
+          { status: 201 },
+        ),
+      ),
+      http.put(
+        'https://files.example.test/bucket/key2',
+        () => new HttpResponse(null, { status: 200 }),
+      ),
+      http.post(`*/api/files/${fileId}/complete`, () => HttpResponse.json(file)),
+      http.post(`*/api/channels/${CHANNEL_A}/messages`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        sent(body);
+        return HttpResponse.json(
+          {
+            id: '00000000-0000-7000-8000-000000000099',
+            seq: '1',
+            channelId: CHANNEL_A,
+            authorId: '00000000-0000-7000-8000-000000000002',
+            clientMsgId: body.clientMsgId,
+            body: '',
+            createdAt: '2026-12-10T10:00:01.000Z',
+            version: 1,
+            editedAt: null,
+            deletedAt: null,
+            deletedByModerator: false,
+            attachments: [
+              {
+                fileId,
+                name: 'notes.txt',
+                mime: 'text/plain',
+                size: 5,
+                status: 'READY',
+                width: null,
+                height: null,
+              },
+            ],
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    renderWithApi(view(CHANNEL_A));
+
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send).toBeDisabled();
+    await user.upload(
+      screen.getByTestId('composer-file-input'),
+      new File(['hello'], 'notes.txt', { type: 'text/plain' }),
+    );
+    await screen.findByText('Uploaded');
+    expect(send).toBeEnabled();
+
+    await user.click(send);
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledWith(
+        expect.objectContaining({ body: '', attachmentIds: [fileId] }),
+      );
+    });
+    expect(screen.queryByRole('list', { name: 'Attached files' })).not.toBeInTheDocument();
+  });
 });

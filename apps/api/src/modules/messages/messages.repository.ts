@@ -32,7 +32,28 @@ export interface CreateMessageRowResult {
   created: boolean;
 }
 
-export type CreateMessageRepositoryResult = CreateMessageRowResult | 'forbidden' | null;
+export type CreateMessageRepositoryResult =
+  CreateMessageRowResult | 'forbidden' | 'attachment_invalid' | null;
+
+/** A file attached to a message, as the feed shows it (UL-263). */
+export interface MessageAttachmentRow {
+  messageId: string;
+  fileId: string;
+  name: string;
+  mime: string;
+  size: number;
+  status: 'PENDING' | 'READY' | 'REJECTED';
+  width: number | null;
+  height: number | null;
+}
+
+interface LockedFileRow {
+  id: string;
+  channel_id: string;
+  uploader_id: string;
+  status: 'PENDING' | 'READY' | 'REJECTED';
+  attached: boolean;
+}
 
 export type UpdateMessageRepositoryResult = MessageRow | 'not_found' | 'forbidden' | 'conflict';
 export type DeleteMessageRepositoryResult = MessageRow | 'not_found' | 'forbidden';
@@ -88,7 +109,10 @@ interface ChannelRoleRow {
 }
 
 type CreateTxResult =
-  { status: 'missing' } | { status: 'forbidden' } | { status: 'created'; row: MessageRow };
+  | { status: 'missing' }
+  | { status: 'forbidden' }
+  | { status: 'attachment_invalid' }
+  | { status: 'created'; row: MessageRow };
 
 /** The only place that talks to the database for messages (STACK §3.1). */
 @Injectable()
@@ -158,6 +182,7 @@ export class MessagesRepository {
     clientMsgId: string,
     body: string,
     canSend: (facts: MessageSendFacts) => boolean,
+    attachmentIds: readonly string[] = [],
   ): Promise<CreateMessageRepositoryResult> {
     const earlier = await this.findByKey(authorId, clientMsgId);
     if (earlier !== null) {
@@ -171,6 +196,9 @@ export class MessagesRepository {
         }
         if (!canSend(facts)) {
           return { status: 'forbidden' };
+        }
+        if (!(await this.attachable(tx, attachmentIds, channelId, authorId))) {
+          return { status: 'attachment_invalid' };
         }
         // The channel row is locked `FOR UPDATE` in `readSendFacts` and `canSend` has seen it
         // active, so it still exists and is not archived: the archive rule lives in `canSend`
@@ -187,10 +215,16 @@ export class MessagesRepository {
           // Until Markdown rendering exists, the stored plain text is the message body itself.
           data: { channelId, authorId, clientMsgId, body, bodyText: body, seq },
         });
+        if (attachmentIds.length > 0) {
+          await tx.attachment.createMany({
+            data: attachmentIds.map((fileId) => ({ fileId, messageId: row.id })),
+          });
+        }
         return { status: 'created', row };
       });
       if (outcome.status === 'missing') return null;
       if (outcome.status === 'forbidden') return 'forbidden';
+      if (outcome.status === 'attachment_invalid') return 'attachment_invalid';
       return { row: outcome.row, created: true };
     } catch (error) {
       if (!isUniqueViolation(error)) {
@@ -203,6 +237,60 @@ export class MessagesRepository {
       }
       return { row: existing, created: false };
     }
+  }
+
+  /**
+   * Whether every file may go with a new message (UL-263): it exists, the author uploaded it into
+   * this channel, it is READY and it has no owner yet. The file rows are locked `FOR UPDATE`, so
+   * two sends racing for one file serialize here and the second sees the first one's attachment;
+   * the `attachments` primary key is the last guard.
+   */
+  private async attachable(
+    tx: Prisma.TransactionClient,
+    fileIds: readonly string[],
+    channelId: string,
+    authorId: string,
+  ): Promise<boolean> {
+    if (fileIds.length === 0) return true;
+    const unique = [...new Set(fileIds.map((id) => id.toLowerCase()))];
+    if (unique.length !== fileIds.length) return false;
+    const rows = await tx.$queryRaw<LockedFileRow[]>`
+      SELECT f.id::text AS id, f.channel_id::text AS channel_id, f.uploader_id::text AS uploader_id,
+             f.status,
+             EXISTS (SELECT 1 FROM attachments a WHERE a.file_id = f.id) AS attached
+      FROM files f
+      WHERE f.id = ANY(${unique}::uuid[])
+      ORDER BY f.id
+      FOR UPDATE OF f`;
+    return (
+      rows.length === unique.length &&
+      rows.every(
+        (file) =>
+          file.channel_id === channelId.toLowerCase() &&
+          file.uploader_id === authorId.toLowerCase() &&
+          file.status === 'READY' &&
+          !file.attached,
+      )
+    );
+  }
+
+  /** The attachments of the given messages, in the order they were attached (UL-263). */
+  async findAttachments(messageIds: readonly string[]): Promise<MessageAttachmentRow[]> {
+    if (messageIds.length === 0) return [];
+    const rows = await this.prisma.attachment.findMany({
+      where: { messageId: { in: [...messageIds] } },
+      orderBy: [{ createdAt: 'asc' }, { fileId: 'asc' }],
+      select: {
+        messageId: true,
+        fileId: true,
+        file: {
+          select: { name: true, mime: true, size: true, status: true, width: true, height: true },
+        },
+      },
+    });
+    return rows.flatMap(({ messageId, fileId, file }) =>
+      messageId === null ? [] : [{ messageId, fileId, ...file }],
+    );
   }
 
   /**

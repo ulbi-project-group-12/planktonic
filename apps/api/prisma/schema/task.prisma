@@ -44,6 +44,8 @@ model Task {
   column        BoardColumn @relation(fields: [columnId], references: [id], onDelete: Restrict)
   sourceMessage Message?    @relation("TaskSourceMessage", fields: [sourceMessageId], references: [id], onDelete: Restrict)
   events        TaskEvent[]
+  /// Files attached to the task (UL-263 creates the table; task attachments come later).
+  attachments   Attachment[]
 
   @@unique([projectId, number])
   @@index([columnId])

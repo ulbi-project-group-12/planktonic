@@ -58,7 +58,11 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
       MessagesService,
       {
         provide: MessagesRepository,
-        useValue: { findByKey: vi.fn().mockResolvedValue(null), ...repository },
+        useValue: {
+          findByKey: vi.fn().mockResolvedValue(null),
+          findAttachments: vi.fn().mockResolvedValue([]),
+          ...repository,
+        },
       },
       { provide: RealtimePublisher, useValue: { publishToChannel: publish } },
       // The plaques are a history-read concern (UL-284): the unit tests of create/update/delete
@@ -116,7 +120,7 @@ describe('MessagesService', () => {
       },
       created: true,
     });
-    expect(create).toHaveBeenCalledWith(CHANNEL, AUTHOR, KEY, 'hello', expect.any(Function));
+    expect(create).toHaveBeenCalledWith(CHANNEL, AUTHOR, KEY, 'hello', expect.any(Function), []);
   });
 
   it('throws 403 and publishes nothing when posting to an archived channel', async () => {

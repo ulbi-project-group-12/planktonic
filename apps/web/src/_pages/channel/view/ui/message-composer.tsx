@@ -55,13 +55,24 @@ export function MessageComposer({
   const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
   const textareaId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { uploads, add: addFiles, remove: removeUpload } = useFileUploads(channelId);
+  const {
+    uploads,
+    add: addFiles,
+    remove: removeUpload,
+    clear: clearUploads,
+  } = useFileUploads(channelId);
+  // Files go with the message once uploaded (UL-263); a send waits while any is still uploading.
+  const readyFileIds = uploads.flatMap((upload) =>
+    upload.status === 'ready' ? [upload.file.id] : [],
+  );
+  const uploading = uploads.some((upload) => upload.status === 'uploading');
 
   const length = draft.length;
   const overLimit = length > MESSAGE_BODY_MAX_LENGTH;
   const showCounter = length >= COUNTER_THRESHOLD;
   const trimmed = draft.trim();
-  const sendDisabled = isArchived || trimmed === '' || overLimit;
+  const sendDisabled =
+    isArchived || (trimmed === '' && readyFileIds.length === 0) || overLimit || uploading;
   const inputDisabled = isArchived;
 
   const lengthErrorId = `${textareaId}-length`;
@@ -100,17 +111,24 @@ export function MessageComposer({
     if (sendDisabled) return;
     // One key per logical message; Retry on the failed row reuses it.
     const clientMsgId = uuidv7();
-    const body = draft;
+    // A message of files alone has no text; text with only spaces is still sent as typed.
+    const body = trimmed === '' ? '' : draft;
+    const attachmentIds = readyFileIds;
     // Not redundant with the mutation's `onMutate`: that one runs a microtask later, and the
     // optimistic row must appear in the same commit that clears the draft.
     addPendingChannelSend(channelId, {
       clientMsgId,
       body,
+      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
       createdAt: Date.now(),
       status: 'pending',
     });
-    send.mutate({ channelId, data: { clientMsgId, body } });
+    send.mutate({
+      channelId,
+      data: { clientMsgId, body, ...(attachmentIds.length > 0 ? { attachmentIds } : {}) },
+    });
     setChannelDraft(channelId, '');
+    clearUploads();
     onSend?.();
   };
 
