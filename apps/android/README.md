@@ -155,6 +155,9 @@ or `make -C apps/android build`. The debug APK lands in `app/build/outputs/apk/d
 Without make (Windows), from this directory: `gradlew.bat :app:assembleDebug`. Android Studio can
 open this directory as a project directly.
 
+Releases to Google Play (UL-521): a tag `android-vX.Y.Z` on `main` builds the App Bundle signed with
+the upload key and puts it on the internal testing track; see `docs/android-release.md`.
+
 ## Product name
 
 The app never spells the product name. The launcher label and the application id (`app.<slug>`,

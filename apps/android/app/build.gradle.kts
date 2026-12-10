@@ -83,6 +83,19 @@ fun firebaseAppId(buildType: String): String {
     return id
 }
 
+/*
+ * Play releases (UL-521, docs/android-release.md). CI passes the tag's version and the run number;
+ * a local build keeps 0.1.0 (1). The upload key is a keystore file from CI's secrets; without it the
+ * release build is unsigned, as before. Play App Signing holds the app signing key.
+ */
+val appVersionName = setting("versionName", "ANDROID_VERSION_NAME").ifEmpty { "0.1.0" }
+require(Regex("""^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$""").matches(appVersionName)) {
+    "versionName must be x.y.z (X-App-Version, UL-493), got '$appVersionName'"
+}
+val appVersionCode = setting("versionCode", "ANDROID_VERSION_CODE").ifEmpty { "1" }.toIntOrNull()
+require(appVersionCode != null && appVersionCode in 1..2_100_000_000) { "versionCode must be a number from 1 to 2100000000" }
+val uploadKeystore = setting("uploadKeystoreFile", "ANDROID_UPLOAD_KEYSTORE_FILE")
+
 /** A Kotlin string literal for a BuildConfig field; the values above hold no quote or backslash. */
 fun quoted(value: String) = "\"$value\""
 
@@ -95,15 +108,26 @@ android {
         applicationId = "app.$productIdSegment"
         minSdk { version = release(26) }
         targetSdk { version = release(36) }
-        versionCode = 1
-        // Sent as X-App-Version and compared with the server's minimum (UL-493): keep it x.y.z.
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        // Sent as X-App-Version and compared with the server's minimum (UL-493): kept x.y.z above.
+        versionName = appVersionName
         resValue("string", "app_name", androidStringResource(productDisplayName))
         buildConfigField("String", "APP_DOMAIN", quoted(appDomain))
         buildConfigField("String", "DEV_API_URL", quoted(devApiUrl))
         buildConfigField("String", "FIREBASE_API_KEY", quoted(firebaseApiKey))
         buildConfigField("String", "FIREBASE_PROJECT_ID", quoted(firebaseProjectId))
         buildConfigField("String", "FIREBASE_SENDER_ID", quoted(firebaseSenderId))
+    }
+
+    signingConfigs {
+        if (uploadKeystore.isNotEmpty()) {
+            create("upload") {
+                storeFile = file(uploadKeystore)
+                storePassword = System.getenv("ANDROID_UPLOAD_STORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_UPLOAD_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_UPLOAD_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -122,6 +146,7 @@ android {
             buildConfigField("String", "FIREBASE_APP_ID", quoted(firebaseAppId("Staging")))
         }
         release {
+            signingConfig = signingConfigs.findByName("upload")
             buildConfigField("String", "APP_ENVIRONMENT", quoted("prod"))
             buildConfigField("String", "FIREBASE_APP_ID", quoted(firebaseAppId("")))
         }
