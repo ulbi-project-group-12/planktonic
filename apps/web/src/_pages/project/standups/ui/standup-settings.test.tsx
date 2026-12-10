@@ -14,23 +14,11 @@ const url = `/api/workspaces/${slug}/projects/${key}/standup`;
 const daily = '019a8f00-0000-7000-8000-000000000101';
 const random = '019a8f00-0000-7000-8000-000000000102';
 
+// The api offers the project's active public channels (UL-370): private and archived ones
+// never reach the form, apart from an archived configured channel.
 const channels = [
-  { id: daily, name: 'daily', description: '', type: 'PUBLIC', archivedAt: null },
-  { id: random, name: 'random', description: '', type: 'PUBLIC', archivedAt: null },
-  {
-    id: '019a8f00-0000-7000-8000-000000000103',
-    name: 'secret',
-    description: '',
-    type: 'PRIVATE',
-    archivedAt: null,
-  },
-  {
-    id: '019a8f00-0000-7000-8000-000000000104',
-    name: 'old',
-    description: '',
-    type: 'PUBLIC',
-    archivedAt: '2026-12-01T10:00:00.000Z',
-  },
+  { id: daily, name: 'daily', archivedAt: null },
+  { id: random, name: 'random', archivedAt: null },
 ];
 
 const savedConfig = {
@@ -46,24 +34,18 @@ const savedConfig = {
   updatedAt: '2026-12-10T10:00:00.000Z',
 };
 
-function useChannelList() {
-  server.use(
-    http.get(`/api/workspaces/${slug}/projects/${key}/channels`, () => HttpResponse.json(channels)),
-  );
-}
-
 const questionInputs = () =>
   within(screen.getByRole('group', { name: 'Вопросы' })).getAllByRole('textbox');
 
 it('fills a new standup with the default questions and saves it', async () => {
-  useChannelList();
   let sent: unknown;
   server.use(
-    http.get(url, () => HttpResponse.json({ config: null, canManage: true })),
+    http.get(url, () => HttpResponse.json({ config: null, channels, canManage: true })),
     http.put(url, async ({ request }) => {
       sent = await request.json();
       return HttpResponse.json({
         config: { ...savedConfig, ...(sent as object), updatedAt: '2026-12-10T11:00:00.000Z' },
+        channels,
         canManage: true,
       });
     }),
@@ -78,11 +60,8 @@ it('fills a new standup with the default questions and saves it', async () => {
     'Что мешает?',
   ]);
 
-  // Only active public channels can hold the day's thread.
   await user.click(screen.getByRole('button', { name: 'Канал' }));
-  expect(screen.getByRole('option', { name: '# daily' })).toBeInTheDocument();
-  expect(screen.queryByRole('option', { name: '# secret' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('option', { name: '# old' })).not.toBeInTheDocument();
+  expect(screen.getByRole('option', { name: '# random' })).toBeInTheDocument();
   await user.click(screen.getByRole('option', { name: '# daily' }));
 
   await user.click(screen.getByRole('checkbox', { name: 'Сб' }));
@@ -99,13 +78,12 @@ it('fills a new standup with the default questions and saves it', async () => {
 });
 
 it('adds, removes and reorders questions, keeping the saved ids', async () => {
-  useChannelList();
   let sent: { questions?: unknown; enabled?: unknown } = {};
   server.use(
-    http.get(url, () => HttpResponse.json({ config: savedConfig, canManage: true })),
+    http.get(url, () => HttpResponse.json({ config: savedConfig, channels, canManage: true })),
     http.put(url, async ({ request }) => {
       sent = (await request.json()) as typeof sent;
-      return HttpResponse.json({ config: savedConfig, canManage: true });
+      return HttpResponse.json({ config: savedConfig, channels, canManage: true });
     }),
   );
   const user = userEvent.setup();
@@ -131,13 +109,12 @@ it('adds, removes and reorders questions, keeping the saved ids', async () => {
 });
 
 it('shows localised validation and sends nothing for an empty question or no days', async () => {
-  useChannelList();
   const put = vi.fn();
   server.use(
-    http.get(url, () => HttpResponse.json({ config: savedConfig, canManage: true })),
+    http.get(url, () => HttpResponse.json({ config: savedConfig, channels, canManage: true })),
     http.put(url, () => {
       put();
-      return HttpResponse.json({ config: savedConfig, canManage: true });
+      return HttpResponse.json({ config: savedConfig, channels, canManage: true });
     }),
   );
   const user = userEvent.setup();
@@ -156,10 +133,13 @@ it('shows localised validation and sends nothing for an empty question or no day
 });
 
 it('warns about the hours daylight saving shifts', async () => {
-  useChannelList();
   server.use(
     http.get(url, () =>
-      HttpResponse.json({ config: { ...savedConfig, localTime: '02:30' }, canManage: true }),
+      HttpResponse.json({
+        config: { ...savedConfig, localTime: '02:30' },
+        channels,
+        canManage: true,
+      }),
     ),
   );
   renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
@@ -168,8 +148,9 @@ it('warns about the hours daylight saving shifts', async () => {
 });
 
 it('shows the settings read-only to a member without the admin role', async () => {
-  useChannelList();
-  server.use(http.get(url, () => HttpResponse.json({ config: savedConfig, canManage: false })));
+  server.use(
+    http.get(url, () => HttpResponse.json({ config: savedConfig, channels, canManage: false })),
+  );
   renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
 
   expect(
@@ -183,10 +164,9 @@ it('shows the settings read-only to a member without the admin role', async () =
 });
 
 it('puts the server’s channel refusal next to the channel and a 403 over the form', async () => {
-  useChannelList();
   let status = 400;
   server.use(
-    http.get(url, () => HttpResponse.json({ config: savedConfig, canManage: true })),
+    http.get(url, () => HttpResponse.json({ config: savedConfig, channels, canManage: true })),
     http.put(url, () =>
       status === 400
         ? HttpResponse.json(
@@ -234,12 +214,63 @@ it('puts the server’s channel refusal next to the channel and a 403 over the f
 });
 
 it('speaks English in English', async () => {
-  useChannelList();
-  server.use(http.get(url, () => HttpResponse.json({ config: null, canManage: true })));
+  server.use(http.get(url, () => HttpResponse.json({ config: null, channels, canManage: true })));
   renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />);
 
   expect(await screen.findByRole('heading', { name: 'Standup' })).toBeInTheDocument();
   expect(screen.getByDisplayValue('What did you do?')).toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: 'Sun' })).not.toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'Mon' })).toBeChecked();
+});
+
+it('names an archived standup channel and asks for another', async () => {
+  server.use(
+    http.get(url, () =>
+      HttpResponse.json({
+        config: savedConfig,
+        channels: [
+          { id: daily, name: 'daily', archivedAt: '2026-12-10T09:00:00.000Z' },
+          { id: random, name: 'random', archivedAt: null },
+        ],
+        canManage: true,
+      }),
+    ),
+  );
+  renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
+
+  expect(await screen.findByRole('button', { name: 'Канал' })).toHaveTextContent(
+    '# daily (в архиве)',
+  );
+  expect(screen.getByText(/Канал стендапа в архиве/)).toBeInTheDocument();
+});
+
+it('shows a server refusal of the time zone next to the field', async () => {
+  server.use(
+    http.get(url, () => HttpResponse.json({ config: savedConfig, channels, canManage: true })),
+    http.put(url, () =>
+      HttpResponse.json(
+        {
+          statusCode: 400,
+          code: 'validation.failed',
+          message: 'Validation failed',
+          issues: [
+            {
+              path: 'tz',
+              code: 'user.time_zone_invalid',
+              message: 'Expected an IANA time zone like Europe/Berlin',
+            },
+          ],
+        },
+        { status: 400 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
+
+  await screen.findByRole('heading', { name: 'Стендап' });
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+  expect(await screen.findByText('Выберите часовой пояс из списка.')).toBeInTheDocument();
+  expect(screen.queryByText('Не удалось сохранить настройки стендапа')).not.toBeInTheDocument();
 });

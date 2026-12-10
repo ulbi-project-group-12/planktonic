@@ -4955,6 +4955,16 @@ export const getStandupGetSettingsResponseMock = (
     },
     null,
   ]),
+  channels: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      archivedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+    }),
+  ),
   canManage: faker.datatype.boolean(),
   ...overrideResponse,
 });
@@ -4981,6 +4991,16 @@ export const getStandupGetSettingsResponseMock200 = (
     },
     null,
   ]),
+  channels: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      archivedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+    }),
+  ),
   canManage: faker.datatype.boolean(),
   ...overrideResponse,
 });
@@ -5064,6 +5084,16 @@ export const getStandupUpdateSettingsResponseMock = (
     },
     null,
   ]),
+  channels: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      archivedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+    }),
+  ),
   canManage: faker.datatype.boolean(),
   ...overrideResponse,
 });
@@ -5090,6 +5120,16 @@ export const getStandupUpdateSettingsResponseMock200 = (
     },
     null,
   ]),
+  channels: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      archivedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+    }),
+  ),
   canManage: faker.datatype.boolean(),
   ...overrideResponse,
 });

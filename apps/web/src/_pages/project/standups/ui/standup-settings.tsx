@@ -5,14 +5,19 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
-import { Controller, useFieldArray, useForm, type FieldError } from 'react-hook-form';
+import {
+  Controller,
+  type FieldError,
+  type FieldPath,
+  useFieldArray,
+  useForm,
+} from 'react-hook-form';
 import {
   isDaylightSavingRiskTime,
   STANDUP_QUESTION_MAX_LENGTH,
   STANDUP_QUESTIONS_MAX,
   STANDUP_WEEKDAYS,
 } from '@app/contracts';
-import { useChannels } from '@/entities/channel';
 import { useStandupSettings, useUpdateStandupSettings } from '@/entities/standup';
 import {
   getApiIssues,
@@ -40,6 +45,11 @@ import {
   toFormValues,
   toRequest,
 } from '../model/form-schema';
+
+/** A field path of the form, as the api names it in `issues[].path` (`questions.0.text`). */
+function isFormPath(path: string): path is FieldPath<StandupFormValues> {
+  return /^(?:channelId|localTime|days|tz|enabled|questions(?:\.\d+\.text)?)$/.test(path);
+}
 
 interface StandupSettingsProps {
   workspaceSlug: string;
@@ -115,18 +125,24 @@ function StandupForm({
   const t = useTranslations('project.standups');
   const tCommon = useTranslations('common');
   const errorText = useApiErrorText();
-  const channels = useChannels(workspaceSlug, projectKey);
   const update = useUpdateStandupSettings(workspaceSlug, projectKey);
   const readOnly = !settings.canManage;
 
-  // Only an active public channel is readable by the whole project, so only it can hold the
-  // day's thread; the api refuses any other one too.
+  // The api lists the project's active public channels (the only ones every member can read)
+  // and the configured one even once archived, so the field can still name it.
   const channelOptions = useMemo(
     () =>
-      (channels.data ?? [])
-        .filter((channel) => channel.type === 'PUBLIC' && channel.archivedAt === null)
-        .map((channel) => ({ value: channel.id, label: `# ${channel.name}` })),
-    [channels.data],
+      settings.channels.map((channel) => ({
+        value: channel.id,
+        label:
+          channel.archivedAt === null
+            ? `# ${channel.name}`
+            : t('channelArchived', { name: channel.name }),
+      })),
+    [settings.channels, t],
+  );
+  const configuredChannelArchived = settings.channels.some(
+    (channel) => channel.id === settings.config?.channelId && channel.archivedAt !== null,
   );
 
   // Read once per mount: the form is remounted on every saved state.
@@ -158,6 +174,8 @@ function StandupForm({
 
   const fieldError = (error: FieldError | undefined) => {
     if (!error?.message) return undefined;
+    // The api's own refusal, already translated from its code.
+    if (error.type === 'server') return error.message;
     const key = error.message as StandupValidationKey;
     if (key === 'questionTooLong') {
       return t('validation.questionTooLong', { max: STANDUP_QUESTION_MAX_LENGTH });
@@ -177,8 +195,9 @@ function StandupForm({
     return <Alert palette="danger" title={errorText({ code: 'standup.manage_forbidden' })} />;
   }
 
-  const channelIssue = getApiIssues(update.error).find((issue) => issue.path === 'channelId');
-  const saveFailed = update.isError && !channelIssue;
+  // A refusal the form shows next to its fields needs no banner on top.
+  const saveFailed =
+    update.isError && !getApiIssues(update.error).some((issue) => isFormPath(issue.path));
 
   return (
     <form
@@ -194,8 +213,11 @@ function StandupForm({
               onSaved(response.config?.updatedAt ?? null);
             },
             onError: (error) => {
-              const issue = getApiIssues(error).find((item) => item.path === 'channelId');
-              if (issue) setError('channelId', { type: 'server', message: errorText(issue) });
+              for (const issue of getApiIssues(error)) {
+                if (isFormPath(issue.path)) {
+                  setError(issue.path, { type: 'server', message: errorText(issue) });
+                }
+              }
             },
           },
         );
@@ -226,15 +248,13 @@ function StandupForm({
           <Field
             label={t('channel')}
             hint={
-              channelOptions.length === 0 && !channels.isPending
-                ? t('noChannels')
-                : t('channelHint')
+              configuredChannelArchived
+                ? t('channelArchivedHint')
+                : channelOptions.length === 0
+                  ? t('noChannels')
+                  : t('channelHint')
             }
-            error={
-              errors.channelId?.type === 'server'
-                ? errors.channelId.message
-                : fieldError(errors.channelId)
-            }
+            error={fieldError(errors.channelId)}
           >
             <Select
               options={channelOptions}

@@ -74,12 +74,26 @@ export const StandupConfigSchema = z
 
 export type StandupConfig = z.infer<typeof StandupConfigSchema>;
 
+/** A channel the standup can be posted in, as the standup page lists it. */
+export const StandupChannelSchema = z
+  .object({ id: ChannelId, name: z.string(), archivedAt: z.iso.datetime().nullable() })
+  .meta({ id: 'StandupChannel' });
+
+export type StandupChannel = z.infer<typeof StandupChannelSchema>;
+
 /**
  * The standup page of a project. `config` is `null` until someone saves it the first time; the
  * client then fills the form with its own defaults (the default questions are translated).
  */
 export const StandupSettingsResponseSchema = z.object({
   config: StandupConfigSchema.nullable(),
+  /**
+   * The channels the form offers: the project's active PUBLIC channels, plus the configured one
+   * even when it is archived since (so the page can name it and ask for another). Listed here, not
+   * through the channel list, because a workspace admin outside the project manages the standup
+   * without reading its channels (ADR-0002 §3).
+   */
+  channels: z.array(StandupChannelSchema),
   /** Whether the caller may change the settings (`project.standup.manage`, ADR-0002 §3). */
   canManage: z.boolean(),
 });
