@@ -13,7 +13,11 @@ import { apiError } from '../../core/errors/api-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
-import { type MessageRow, MessagesRepository } from './messages.repository.js';
+import {
+  type ForwardSnapshot,
+  type MessageRow,
+  MessagesRepository,
+} from './messages.repository.js';
 
 function toResponse(row: MessageRow): MessageResponse {
   return {
@@ -31,6 +35,20 @@ function toResponse(row: MessageRow): MessageResponse {
     // Tombstones from before UL-478 have no deleter: their authors deleted them.
     deletedByModerator:
       row.deletedAt !== null && row.deletedById !== null && row.deletedById !== row.authorId,
+    // Only a live forwarded copy carries the field (UL-200); an ordinary message and a tombstone
+    // leave it out, so their payloads are exactly what they were before forwarding existed.
+    ...(row.deletedAt === null &&
+      row.forwardedFromId !== null &&
+      row.forwardedChannelId !== null &&
+      row.forwardedBody !== null &&
+      row.forwardedCreatedAt !== null && {
+        forwarded: {
+          messageId: row.forwardedFromId,
+          channelId: row.forwardedChannelId,
+          body: row.forwardedBody,
+          createdAt: row.forwardedCreatedAt.toISOString(),
+        },
+      }),
   };
 }
 
@@ -76,6 +94,7 @@ export class MessagesService {
     authorId: string,
     clientMsgId: string,
     body: string,
+    forward?: ForwardSnapshot,
   ): Promise<CreateMessageResult> {
     const endTimer = this.metrics.messageSendLatency.startTimer();
     const channel = await this.access.assertCanRead({ id: authorId }, channelId);
@@ -89,8 +108,13 @@ export class MessagesService {
     if (!(await this.access.can({ id: authorId }, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }
-    const result = await this.repository.create(channelId, authorId, clientMsgId, body, (facts) =>
-      this.access.canSendMessageFacts(facts),
+    const result = await this.repository.create(
+      channelId,
+      authorId,
+      clientMsgId,
+      body,
+      (facts) => this.access.canSendMessageFacts(facts),
+      ...(forward ? [forward] : []),
     );
     if (result === null) {
       throw apiError(404, 'channel.not_found');
@@ -108,6 +132,64 @@ export class MessagesService {
     // pull the quantiles of real sends down (or up).
     endTimer();
     return { message, created: true };
+  }
+
+  /**
+   * Forwards a message (UL-200): a new message in `targetChannelId` whose body is the note, with an
+   * immutable snapshot of the original. The source must be readable and not deleted (404 either
+   * way, so nothing about an unreadable channel leaks); the target must be readable (404) and
+   * accept the sender's messages (403, as an ordinary send). A message whose original lives in a
+   * non-public channel cannot go to a public channel (403 `message.forward_forbidden`): forwarding
+   * must not widen who can read it, and neither can a message leave its workspace. Forwarding a forwarded copy forwards its original, so the link
+   * always points one step back. A retry of the same `clientMsgId` returns the stored copy.
+   */
+  async forward(
+    sourceChannelId: string,
+    messageId: string,
+    userId: string,
+    request: { targetChannelId: string; clientMsgId: string; note: string },
+  ): Promise<CreateMessageResult> {
+    const user = { id: userId };
+    const sourceChannel = await this.access.assertCanRead(user, sourceChannelId);
+    const source = await this.repository.findInChannel(sourceChannel.id, messageId.toLowerCase());
+    if (source?.deletedAt !== null) {
+      throw apiError(404, 'message.not_found');
+    }
+    const target = await this.access.assertCanRead(user, request.targetChannelId);
+    // The link resolves inside the workspace it was made in: no forwarding across workspaces.
+    if (target.workspaceId !== sourceChannel.workspaceId) {
+      throw apiError(403, 'message.forward_forbidden');
+    }
+
+    const snapshot: ForwardSnapshot =
+      source.forwardedFromId !== null &&
+      source.forwardedChannelId !== null &&
+      source.forwardedBody !== null &&
+      source.forwardedCreatedAt !== null
+        ? {
+            fromId: source.forwardedFromId,
+            channelId: source.forwardedChannelId,
+            body: source.forwardedBody,
+            createdAt: source.forwardedCreatedAt,
+          }
+        : {
+            fromId: source.id,
+            channelId: sourceChannel.id,
+            body: source.body,
+            createdAt: source.createdAt,
+          };
+
+    if (target.type === 'PUBLIC') {
+      const originType =
+        snapshot.channelId === sourceChannel.id
+          ? sourceChannel.type
+          : await this.repository.findChannelType(snapshot.channelId);
+      // A vanished origin is treated as closed: nothing proves the text was public.
+      if (sourceChannel.type !== 'PUBLIC' || originType !== 'PUBLIC') {
+        throw apiError(403, 'message.forward_forbidden');
+      }
+    }
+    return this.create(target.id, userId, request.clientMsgId, request.note, snapshot);
   }
 
   /**

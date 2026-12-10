@@ -9,12 +9,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, CornerUpRight, ListTodo, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
-import type { MessageResponse } from '@app/contracts';
+import type { ChannelType, MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
+import { ForwardMessageDialog } from '@/features/forward-message';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Spinner, Typography } from '@/shared/ui';
@@ -44,6 +45,8 @@ import { MessageEditor } from './message-editor';
 interface ChannelMessagesProps {
   workspaceSlug: string;
   channelId: string;
+  /** The channel's type: a closed channel never forwards to a public one (UL-200). */
+  channelType?: ChannelType;
   /**
    * The key of the project the channel belongs to, `null` for a DM or a group: the
    * create-task dialog prefills its project selector with it (UL-283).
@@ -137,6 +140,7 @@ export function ChannelMessages({
   workspaceSlug,
   channelId,
   channelProjectKey = null,
+  channelType = 'PUBLIC',
   sendCount = 0,
   onFocusComposer,
   isArchived = false,
@@ -170,6 +174,8 @@ export function ChannelMessages({
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
+  // The message the forward dialog is open for (UL-200); null while it is closed.
+  const [forwardSource, setForwardSource] = useState<MessageResponse | null>(null);
   // The feed is not remounted on a channel switch: a delete or a task draft chosen in the previous
   // channel must not stay open here (the DELETE or the POST would go with the other channel's
   // message id).
@@ -178,6 +184,7 @@ export function ChannelMessages({
     setDeletingIn(channelId);
     setDeletingMessage(null);
     setTaskSource(null);
+    setForwardSource(null);
   }
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
@@ -232,6 +239,16 @@ export function ChannelMessages({
         onSelect: ({ message }) => {
           const full = confirmedRef.current.find((item) => item.id === message.id);
           if (full) startEditRef.current(full);
+        },
+      },
+      {
+        id: 'forward',
+        label: t('forwardAction'),
+        icon: <CornerUpRight className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) => message.deletedAt == null,
+        onSelect: ({ message }) => {
+          const full = confirmedRef.current.find((item) => item.id === message.id);
+          if (full) setForwardSource(full);
         },
       },
       {
@@ -686,6 +703,18 @@ export function ChannelMessages({
           }}
           onCreated={(task) => {
             void appendTaskToMessage(queryClient, channelId, taskSource.id, task);
+          }}
+        />
+      ) : null}
+      {forwardSource ? (
+        <ForwardMessageDialog
+          key={forwardSource.id}
+          workspaceSlug={workspaceSlug}
+          source={{ channelId, type: channelType }}
+          message={forwardSource}
+          isShown
+          onClose={() => {
+            setForwardSource(null);
           }}
         />
       ) : null}

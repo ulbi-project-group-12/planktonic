@@ -21,6 +21,18 @@ export interface MessageRow {
   deletedAt: Date | null;
   deletedById: string | null;
   version: number;
+  forwardedFromId: string | null;
+  forwardedChannelId: string | null;
+  forwardedBody: string | null;
+  forwardedCreatedAt: Date | null;
+}
+
+/** The snapshot a forwarded copy stores (UL-200). */
+export interface ForwardSnapshot {
+  fromId: string;
+  channelId: string;
+  body: string;
+  createdAt: Date;
 }
 
 /**
@@ -158,6 +170,7 @@ export class MessagesRepository {
     clientMsgId: string,
     body: string,
     canSend: (facts: MessageSendFacts) => boolean,
+    forward?: ForwardSnapshot,
   ): Promise<CreateMessageRepositoryResult> {
     const earlier = await this.findByKey(authorId, clientMsgId);
     if (earlier !== null) {
@@ -185,7 +198,20 @@ export class MessagesRepository {
         }
         const row = await tx.message.create({
           // Until Markdown rendering exists, the stored plain text is the message body itself.
-          data: { channelId, authorId, clientMsgId, body, bodyText: body, seq },
+          data: {
+            channelId,
+            authorId,
+            clientMsgId,
+            body,
+            bodyText: body,
+            seq,
+            ...(forward && {
+              forwardedFromId: forward.fromId,
+              forwardedChannelId: forward.channelId,
+              forwardedBody: forward.body,
+              forwardedCreatedAt: forward.createdAt,
+            }),
+          },
         });
         return { status: 'created', row };
       });
@@ -412,6 +438,8 @@ export class MessagesRepository {
           deletedById: caller,
           body: '',
           bodyText: '',
+          // A forwarded copy's snapshot is text too: the tombstone keeps none of it (UL-200).
+          forwardedBody: null,
           // A tombstone is a newer state than the live row: clients keep the higher version, so a
           // stale read of the live row cannot replace it (`isStaleCopy` in @app/contracts).
           version: { increment: 1 },
@@ -455,5 +483,19 @@ export class MessagesRepository {
     return this.prisma.message.findUnique({
       where: { authorId_clientMsgId: { authorId, clientMsgId } },
     });
+  }
+
+  /** One message of the channel, tombstones included (UL-200: the forward source). */
+  findInChannel(channelId: string, messageId: string): Promise<MessageRow | null> {
+    return this.prisma.message.findFirst({ where: { id: messageId, channelId } });
+  }
+
+  /** The type of a channel, or null when it no longer exists. */
+  async findChannelType(channelId: string): Promise<ChannelType | null> {
+    const channel = await this.prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { type: true },
+    });
+    return channel?.type ?? null;
   }
 }

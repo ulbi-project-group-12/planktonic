@@ -21,6 +21,10 @@ const row: MessageRow = {
   version: 1,
   deletedAt: null,
   deletedById: null,
+  forwardedFromId: null,
+  forwardedChannelId: null,
+  forwardedBody: null,
+  forwardedCreatedAt: null,
 };
 
 const uniqueViolation = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
