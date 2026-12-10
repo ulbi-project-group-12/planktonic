@@ -19,7 +19,19 @@ struct MobileApp: App {
                     guard case .ready(let configuration, _, let session) = model,
                         let host = configuration.apiBaseURL.host()
                     else { return }
-                    session.open(url, host: host)
+                    if session.open(url, host: host) { return }
+                    // The association file (UL-494) also sends confirmation and invite links here.
+                    // Confirm the address in place; anything else the app has no screen for yet
+                    // (or a sign-in link while signed in) opens in the browser.
+                    if url.path() == "/verify-email", url.fragment()?.isEmpty == false {
+                        Task {
+                            if await session.confirmEmail(url.absoluteString) != nil {
+                                _ = await UIApplication.shared.open(url)
+                            }
+                        }
+                    } else {
+                        UIApplication.shared.open(url)
+                    }
                 }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in

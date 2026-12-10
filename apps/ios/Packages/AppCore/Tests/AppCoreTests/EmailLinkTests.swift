@@ -51,10 +51,12 @@ struct AppDestinationTests {
         #expect(AppDestination(next: "/channel-invite/team/c1/i1") == .channelInvite(workspaceSlug: "team", channelId: "c1", inviteId: "i1"))
         #expect(AppDestination(next: "/workspaces/team") == .workspace(slug: "team"))
         #expect(AppDestination(next: "/workspaces/team/channels/c1?x=1") == .workspace(slug: "team"))
+        #expect(AppDestination(next: "/invite/abc/") == .invite(token: "abc"))
+        #expect(AppDestination(next: "/workspaces/create") == .home)
     }
 
     @Test func anythingNotASameSitePathGoesHome() {
-        for next in ["//evil.com/invite/abc", "/\\evil.com", "https://evil.com/invite/abc", "invite/abc", "/invite/a b", "/invite/../x", "/invite//abc", "/invite/%ZZ", "/invite/abc/extra"] {
+        for next in ["//evil.com/invite/abc", "/\\evil.com", "https://evil.com/invite/abc", "invite/abc", "/invite/a b", "/invite/../x", "/invite//abc", "/invite/abc//", "/invite/%ZZ", "/invite/abc/extra"] {
             #expect(AppDestination(next: next) == .home, "\(next)")
         }
     }

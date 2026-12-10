@@ -55,8 +55,11 @@ public enum AppDestination: Equatable, Sendable {
             return
         }
         let pathPart = next.prefix { $0 != "?" && $0 != "#" }
+        var raws = pathPart.split(separator: "/", omittingEmptySubsequences: false).dropFirst()
+        // One trailing slash is the same page (`/invite/abc/`).
+        if raws.count > 1, raws.last?.isEmpty == true { raws = raws.dropLast() }
         var segments: [String] = []
-        for raw in pathPart.split(separator: "/", omittingEmptySubsequences: false).dropFirst() {
+        for raw in raws {
             guard let segment = String(raw).removingPercentEncoding,
                 !segment.isEmpty, segment != ".", segment != ".."
             else {
@@ -69,7 +72,8 @@ public enum AppDestination: Equatable, Sendable {
         case ("invite"?, 2): self = .invite(token: segments[1])
         case ("channel-invite"?, 4):
             self = .channelInvite(workspaceSlug: segments[1], channelId: segments[2], inviteId: segments[3])
-        case ("workspaces"?, 2...): self = .workspace(slug: segments[1])
+        // `/workspaces/create` is the web's new-workspace page, not a workspace.
+        case ("workspaces"?, 2...) where segments[1] != "create": self = .workspace(slug: segments[1])
         default: self = .home
         }
     }

@@ -14,6 +14,8 @@ struct AuthFlowView: View {
     /// Kept per scene: the user leaves for the mail app and iOS may end the process meanwhile.
     @SceneStorage("auth.screen") private var screen: AuthScreen = .signIn
     @SceneStorage("auth.email") private var email = ""
+    /// The address of the last sign-in letter; empty before one is sent.
+    @SceneStorage("auth.emailLinkSentTo") private var emailLinkSentTo = ""
     @State private var showsSettings = false
     @State private var twoFactorTicket: String?
     /// Shown on the sign-in form: a spent 2FA ticket, or a link that did not sign in.
@@ -25,9 +27,7 @@ struct AuthFlowView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     BrandHeader(markSize: 64)
-                    if openingLink {
-                        ProgressView("Signing in…")
-                    } else if let twoFactorTicket {
+                    if let twoFactorTicket {
                         TwoFactorForm(session: session, ticket: twoFactorTicket) { expired in
                             signInFailure = expired ? .twoFactorExpired : nil
                             screen = .signIn
@@ -39,7 +39,7 @@ struct AuthFlowView: View {
                             RegisterForm(session: session) { screen = .signIn }
                         case .emailLink:
                             EmailLinkForm(
-                                session: session, email: $email,
+                                session: session, email: $email, sentTo: $emailLinkSentTo,
                                 onTwoFactor: { twoFactorTicket = $0 },
                                 onBack: { screen = .signIn })
                         case .signIn:
@@ -60,6 +60,16 @@ struct AuthFlowView: View {
                         EnvironmentBadge(environment: configuration.environment)
                     }
                 }
+                // Over the forms, not instead of them: what was typed and a lockout survive a link
+                // that does not sign in.
+                .disabled(openingLink)
+                .overlay {
+                    if openingLink {
+                        ProgressView("Signing in…")
+                            .padding()
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                }
                 .padding()
                 .frame(maxWidth: 420)
                 .frame(maxWidth: .infinity)
@@ -77,11 +87,18 @@ struct AuthFlowView: View {
                     case .twoFactorRequired(let ticket)?:
                         twoFactorTicket = ticket
                     case let failure?:
-                        twoFactorTicket = nil
+                        // A spent link tapped again during the code step must not drop a ticket
+                        // that still works.
+                        guard twoFactorTicket == nil else { return }
                         screen = .signIn
                         signInFailure = failure
                     }
                 }
+            }
+            // Signed in: the next sign-out starts from the sign-in form, not a stale letter.
+            .onDisappear {
+                screen = .signIn
+                emailLinkSentTo = ""
             }
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
@@ -160,7 +177,7 @@ private struct EmailLinkForm: View {
     let onTwoFactor: (String) -> Void
     let onBack: () -> Void
     /// The address of the last letter; empty before one is sent. Kept across process death.
-    @SceneStorage("auth.emailLinkSentTo") private var sentTo = ""
+    @Binding var sentTo: String
     @State private var code = ""
     @State private var busy = false
     @State private var failure: AuthFailure?
@@ -439,8 +456,11 @@ struct FailureText: View {
         case .emailLinkInvalid:
             return "This link or code is invalid or has expired. Request a new letter."
         case .rateLimited(let seconds):
-            if let seconds { return "Too many attempts. Try again in \(seconds) s." }
-            return "Too many attempts. Try again later."
+            // Letter requests can be limited for up to a day: long waits read in minutes or hours.
+            guard let seconds else { return "Too many attempts. Try again later." }
+            if seconds < 120 { return "Too many attempts. Try again in \(seconds) s." }
+            if seconds < 2 * 3600 { return "Too many attempts. Try again in \((seconds + 59) / 60) min." }
+            return "Too many attempts. Try again in \((seconds + 3599) / 3600) h."
         case .emailTaken:
             return "This email is already registered."
         case .invalid(let code):

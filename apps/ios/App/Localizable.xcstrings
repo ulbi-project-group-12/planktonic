@@ -561,6 +561,26 @@
         }
       }
     },
+    "Too many attempts. Try again in %lld h.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слишком много попыток. Повторите через %lld ч."
+          }
+        }
+      }
+    },
+    "Too many attempts. Try again in %lld min.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слишком много попыток. Повторите через %lld мин."
+          }
+        }
+      }
+    },
     "Too many attempts. Try again in %lld s.": {
       "localizations": {
         "ru": {
