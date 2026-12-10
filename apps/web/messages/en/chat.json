@@ -78,7 +78,8 @@
     "attach": "Attach a file",
     "attachTooltip": "Attach a file · up to 25 MB",
     "attachments": "Attached files",
-    "uploading": "Uploading…",
+    "uploadingPercent": "Uploading {percent}%",
+    "uploadProgress": "Upload of {name}",
     "uploaded": "Uploaded",
     "removeFile": "Remove {name}"
   },

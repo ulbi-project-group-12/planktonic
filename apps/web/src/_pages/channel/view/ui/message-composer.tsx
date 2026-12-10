@@ -5,6 +5,7 @@ import { type RefObject, useId, useLayoutEffect, useRef, useState, type SubmitEv
 import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { cn, uuidv7 } from '@/shared/lib';
+import { ComposerAttachments, useFileUploads } from '@/features/upload-files';
 import { Button, Tooltip } from '@/shared/ui';
 import {
   addPendingChannelSend,
@@ -13,9 +14,7 @@ import {
   usePendingChannelSends,
 } from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
-import { useFileUploads } from '../model/file-uploads';
 import { useSendMessage } from '../model/messages';
-import { ComposerAttachments } from './composer-attachments';
 import { ComposerToolbar } from './composer-toolbar';
 
 // The counter appears at 80% of the limit (3200 of 4000).

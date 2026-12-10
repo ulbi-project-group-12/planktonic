@@ -78,7 +78,8 @@
     "attach": "Прикрепить файл",
     "attachTooltip": "Прикрепить файл · до 25 МБ",
     "attachments": "Прикреплённые файлы",
-    "uploading": "Загрузка…",
+    "uploadingPercent": "Загрузка {percent}%",
+    "uploadProgress": "Загрузка {name}",
     "uploaded": "Загружен",
     "removeFile": "Убрать {name}"
   },
