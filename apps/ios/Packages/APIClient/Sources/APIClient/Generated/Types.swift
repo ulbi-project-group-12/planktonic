@@ -168,6 +168,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/delete(Messages_delete)`.
     func messagesDelete(_ input: Operations.MessagesDelete.Input) async throws -> Operations.MessagesDelete.Output
+    /// Save a message for yourself
+    ///
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/put(SavedMessage_save)`.
+    func savedMessageSave(_ input: Operations.SavedMessageSave.Input) async throws -> Operations.SavedMessageSave.Output
+    /// Remove a message from your saved
+    ///
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/delete(SavedMessage_remove)`.
+    func savedMessageRemove(_ input: Operations.SavedMessageRemove.Input) async throws -> Operations.SavedMessageRemove.Output
+    /// Which messages of the channel you saved
+    ///
+    /// - Remark: HTTP `GET /api/channels/{channelId}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/saved-messages/get(SavedMessage_listInChannel)`.
+    func savedMessageListInChannel(_ input: Operations.SavedMessageListInChannel.Input) async throws -> Operations.SavedMessageListInChannel.Output
     /// Minimum version and store page of each native app
     ///
     /// - Remark: HTTP `GET /api/config/mobile`.
@@ -361,6 +376,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/patch(Task_update)`.
     func taskUpdate(_ input: Operations.TaskUpdate.Input) async throws -> Operations.TaskUpdate.Output
+    /// Your saved messages in the workspace, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/saved-messages/get(SavedMessage_list)`.
+    func savedMessageList(_ input: Operations.SavedMessageList.Input) async throws -> Operations.SavedMessageList.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -692,6 +712,45 @@ extension APIProtocol {
         headers: Operations.MessagesDelete.Input.Headers = .init()
     ) async throws -> Operations.MessagesDelete.Output {
         try await messagesDelete(Operations.MessagesDelete.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Save a message for yourself
+    ///
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/put(SavedMessage_save)`.
+    public func savedMessageSave(
+        path: Operations.SavedMessageSave.Input.Path,
+        headers: Operations.SavedMessageSave.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageSave.Output {
+        try await savedMessageSave(Operations.SavedMessageSave.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Remove a message from your saved
+    ///
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/delete(SavedMessage_remove)`.
+    public func savedMessageRemove(
+        path: Operations.SavedMessageRemove.Input.Path,
+        headers: Operations.SavedMessageRemove.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageRemove.Output {
+        try await savedMessageRemove(Operations.SavedMessageRemove.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Which messages of the channel you saved
+    ///
+    /// - Remark: HTTP `GET /api/channels/{channelId}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/saved-messages/get(SavedMessage_listInChannel)`.
+    public func savedMessageListInChannel(
+        path: Operations.SavedMessageListInChannel.Input.Path,
+        headers: Operations.SavedMessageListInChannel.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageListInChannel.Output {
+        try await savedMessageListInChannel(Operations.SavedMessageListInChannel.Input(
             path: path,
             headers: headers
         ))
@@ -1199,6 +1258,21 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Your saved messages in the workspace, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/saved-messages/get(SavedMessage_list)`.
+    public func savedMessageList(
+        path: Operations.SavedMessageList.Input.Path,
+        query: Operations.SavedMessageList.Input.Query = .init(),
+        headers: Operations.SavedMessageList.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageList.Output {
+        try await savedMessageList(Operations.SavedMessageList.Input(
+            path: path,
+            query: query,
+            headers: headers
         ))
     }
 }

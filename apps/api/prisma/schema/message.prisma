@@ -23,6 +23,8 @@ model Message {
 
   /// Tasks created from this message (UL-283).
   sourceTasks   Task[]      @relation("TaskSourceMessage")
+  /// Users who saved this message for themselves (UL-250).
+  savedBy       SavedMessage[]
 
   // Also the index for reading a channel in `seq` order.
   @@unique([channelId, seq])

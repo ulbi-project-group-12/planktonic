@@ -9,12 +9,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, Bookmark, BookmarkX, ListTodo, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
+import { useSavedMessageIds, useToggleSavedMessage } from '@/features/save-message';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Spinner, Typography } from '@/shared/ui';
@@ -219,6 +220,11 @@ export function ChannelMessages({
   startEditRef.current = editing.start;
   const confirmedRef = useRef(confirmed);
   confirmedRef.current = confirmed;
+  // Personal saves (UL-250): the menu offers save or remove, the row shows a mark.
+  const savedIds = useSavedMessageIds(channelId);
+  const toggleSaved = useToggleSavedMessage();
+  const toggleSavedRef = useRef(toggleSaved.mutate);
+  toggleSavedRef.current = toggleSaved.mutate;
   const messageActions = useMemo<MessageRowAction[]>(
     () => [
       {
@@ -232,6 +238,24 @@ export function ChannelMessages({
         onSelect: ({ message }) => {
           const full = confirmedRef.current.find((item) => item.id === message.id);
           if (full) startEditRef.current(full);
+        },
+      },
+      {
+        id: 'save',
+        label: t('saveAction'),
+        icon: <Bookmark className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) => message.deletedAt == null && !savedIds.has(message.id),
+        onSelect: ({ message }) => {
+          toggleSavedRef.current({ channelId, messageId: message.id, saved: true });
+        },
+      },
+      {
+        id: 'unsave',
+        label: t('unsaveAction'),
+        icon: <BookmarkX className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) => message.deletedAt == null && savedIds.has(message.id),
+        onSelect: ({ message }) => {
+          toggleSavedRef.current({ channelId, messageId: message.id, saved: false });
         },
       },
       {
@@ -257,16 +281,23 @@ export function ChannelMessages({
         },
       },
     ],
-    [t, tTask, editingId, isArchived, canModerate],
+    [t, tTask, editingId, isArchived, canModerate, savedIds, channelId],
   );
-  const editedBadge = useMemo(
-    () => (
-      <Typography as="span" size="caption" color="text-muted">
+  // Stable accessories per combination, so the memoized rows keep skipping re-renders.
+  const accessories = useMemo(() => {
+    const edited = (
+      <Typography key="edited" as="span" size="caption" color="text-muted">
         {t('edited')}
       </Typography>
-    ),
-    [t],
-  );
+    );
+    const saved = (
+      <span key="saved" className="inline-flex items-center gap-1 text-caption text-brand-text">
+        <Bookmark className="size-3 fill-current" aria-hidden />
+        {t('saved')}
+      </span>
+    );
+    return { edited, saved, both: [edited, saved] };
+  }, [t]);
 
   // Screen-reader announcements derived from outgoing changes, so a late failure after delivery
   // is never announced and a confirmed failed row is announced as sent. The tracked history is
@@ -518,6 +549,12 @@ export function ChannelMessages({
     viewingHistory,
   ]);
 
+  const rowAccessories = (edited: boolean, saved: boolean) => {
+    if (edited && saved) return accessories.both;
+    if (edited) return accessories.edited;
+    return saved ? accessories.saved : null;
+  };
+
   const renderFeedRow = (row: FeedRow) => {
     if (row.status === 'confirmed') {
       const message = row.message;
@@ -534,9 +571,10 @@ export function ChannelMessages({
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
-          timeAccessories={
-            message.deletedAt === null && message.editedAt !== null ? editedBadge : null
-          }
+          timeAccessories={rowAccessories(
+            message.deletedAt === null && message.editedAt !== null,
+            message.deletedAt === null && savedIds.has(message.id),
+          )}
         />
       );
     }

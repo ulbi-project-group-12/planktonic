@@ -52,7 +52,10 @@
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
-    }
+    },
+    "saveAction": "Save",
+    "unsaveAction": "Remove from saved",
+    "saved": "Saved"
   },
   "composer": {
     "form": "Send a message",
@@ -157,5 +160,17 @@
     "failed": "Couldn't load API status.",
     "status": "Status",
     "instance": "Instance"
+  },
+  "saved": {
+    "title": "Saved",
+    "subtitle": "Messages you saved for yourself. Only you see this list.",
+    "loading": "Loading saved messages",
+    "empty": "Nothing saved yet. Use “Save” in a message’s menu to keep it here.",
+    "loadFailed": "Couldn’t load saved messages.",
+    "loadMore": "Show older",
+    "open": "Open in channel",
+    "remove": "Remove from saved",
+    "directMessage": "Direct message",
+    "groupConversation": "Group conversation"
   }
 }

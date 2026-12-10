@@ -4385,11 +4385,16 @@ describe('ChannelView', () => {
           }),
         ),
       );
+      const user = userEvent.setup();
       renderWithApi(view(channel.id));
 
       const item = (await screen.findByText('frozen')).closest('article')!;
       expect(await screen.findByText('Archived')).toBeInTheDocument();
-      expect(queryFeedButton('Message actions', item)).not.toBeInTheDocument();
+      // Saving for yourself (UL-250) needs only read access, so the menu stays with Save alone.
+      await user.click(feedButton('Message actions', item));
+      expect(await screen.findByRole('menuitem', { name: 'Save' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
     });
 
     it('closes the open editor when its message was deleted elsewhere and shows the tombstone', async () => {
