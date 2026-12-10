@@ -373,9 +373,11 @@ renders `thumb_320.webp` and `preview_1280.webp` with sharp next to it
 
 - `.rotate()` applies the EXIF orientation; the output keeps no EXIF, XMP or ICC (GPS stays out).
 - `limitInputPixels` (40 MP) refuses a "pixel bomb" from its header, before decoding.
-- An image sharp cannot decode, or one over the limit, is set REJECTED and the job fails without
-  retries. S3 or Postgres errors throw and are retried; after the last attempt the file stays
-  PENDING and the job stays in the failed set.
+- An image sharp cannot decode, one over the limit, or one of another format than `complete`
+  detected (the object may have been replaced since) is set REJECTED and the job fails without
+  retries. Any other error (S3, Postgres, a worker out of memory) throws and is retried; after the
+  last attempt the file stays PENDING with `completed_at` set and the job stays in the failed set,
+  where it can be retried by hand. There is no automatic recovery yet.
 - Every step is safe to repeat: the preview keys depend only on the file, and READY/REJECTED are
   set only from a completed PENDING row, so a second run finds the file settled and does nothing.
   A repeated `complete` returns the PENDING file and writes no second event.

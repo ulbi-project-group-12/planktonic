@@ -122,6 +122,18 @@ describe('FilePreviewProcessor', () => {
     expect(files.markImageReady).not.toHaveBeenCalled();
   });
 
+  it('rejects an object of another format than complete detected', async () => {
+    files.findById.mockResolvedValue(fileRow({ mime: 'image/jpeg' }));
+    await expect(processor.process(job())).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(files.rejectImage).toHaveBeenCalledWith(FILE);
+    expect(storage.write).not.toHaveBeenCalled();
+  });
+
+  it('reports a skip when a duplicate run settled the file first', async () => {
+    files.markImageReady.mockResolvedValue(false);
+    await expect(processor.process(job())).resolves.toMatchObject({ outcome: 'skipped' });
+  });
+
   it('rethrows a store failure so BullMQ retries, and leaves the file PENDING', async () => {
     const outage = new Error('S3 unavailable');
     storage.read.mockRejectedValue(outage);

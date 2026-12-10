@@ -4,6 +4,7 @@ import { crc32 } from 'node:zlib';
 import sharp, { type Sharp } from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
+  classifyImageError,
   ImageRejectedError,
   isImage,
   MAX_INPUT_PIXELS,
@@ -60,7 +61,7 @@ describe('previewKeyOf', () => {
 
 describe('renderPreviews', () => {
   it('fits each variant into its box as WebP, never enlarging', async () => {
-    const result = await renderPreviews(await solid(2000, 1000).png().toBuffer());
+    const result = await renderPreviews(await solid(2000, 1000).png().toBuffer(), 'image/png');
 
     expect(result).toMatchObject({ width: 2000, height: 1000 });
     const thumb = await sharp(result.files.thumb_320).metadata();
@@ -68,7 +69,7 @@ describe('renderPreviews', () => {
     expect(thumb).toMatchObject({ format: 'webp', width: 320, height: 160 });
     expect(preview).toMatchObject({ format: 'webp', width: 1280, height: 640 });
 
-    const small = await renderPreviews(await solid(100, 50).jpeg().toBuffer());
+    const small = await renderPreviews(await solid(100, 50).jpeg().toBuffer(), 'image/jpeg');
     expect(await sharp(small.files.preview_1280).metadata()).toMatchObject({
       width: 100,
       height: 50,
@@ -80,7 +81,7 @@ describe('renderPreviews', () => {
     const photo = await solid(400, 200).jpeg().withMetadata({ orientation: 6 }).toBuffer();
     expect((await sharp(photo).metadata()).orientation).toBe(6);
 
-    const result = await renderPreviews(photo);
+    const result = await renderPreviews(photo, 'image/jpeg');
     expect(result).toMatchObject({ width: 200, height: 400 });
     expect(await sharp(result.files.thumb_320).metadata()).toMatchObject({
       width: 160,
@@ -96,7 +97,7 @@ describe('renderPreviews', () => {
       .toBuffer();
     expect((await sharp(photo).metadata()).exif).toBeDefined();
 
-    const result = await renderPreviews(photo);
+    const result = await renderPreviews(photo, 'image/jpeg');
     for (const file of Object.values(result.files)) {
       const meta = await sharp(file).metadata();
       expect(meta.exif).toBeUndefined();
@@ -111,7 +112,7 @@ describe('renderPreviews', () => {
     expect(bomb.length).toBeLessThan(100);
     expect(100_000 * 100_000).toBeGreaterThan(MAX_INPUT_PIXELS);
 
-    const failure = await renderPreviews(bomb).catch((error: unknown) => error);
+    const failure = await renderPreviews(bomb, 'image/png').catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(ImageRejectedError);
     expect((failure as Error).message).toContain('too many pixels');
   });
@@ -124,14 +125,49 @@ describe('renderPreviews', () => {
     ['a truncated JPEG', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46])],
     ['no image at all', Buffer.from('not an image')],
   ])('refuses %s as undecodable', async (_label, input) => {
-    await expect(renderPreviews(input)).rejects.toBeInstanceOf(ImageRejectedError);
+    await expect(renderPreviews(input, 'image/png')).rejects.toBeInstanceOf(ImageRejectedError);
+  });
+
+  it.each([
+    ['JPEG', 'image/jpeg', () => solid(800, 800).jpeg().toBuffer()],
+    ['PNG', 'image/png', () => solid(800, 800).png({ compressionLevel: 0 }).toBuffer()],
+  ] as const)('refuses a %s cut off in the middle of its data', async (_label, mime, make) => {
+    const whole = await make();
+    const cut = whole.subarray(0, Math.floor(whole.length * 0.6));
+    await expect(renderPreviews(cut, mime)).rejects.toBeInstanceOf(ImageRejectedError);
+  });
+
+  it('refuses an image of another format than complete detected', async () => {
+    const png = await solid(64, 64).png().toBuffer();
+    const failure = await renderPreviews(png, 'image/jpeg').catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ImageRejectedError);
+    expect((failure as Error).message).toContain('png instead of image/jpeg');
   });
 
   it('gives the same previews for the same input, so a repeated job rewrites the same files', async () => {
     const input = await solid(640, 480).png().toBuffer();
-    const first = await renderPreviews(input);
-    const second = await renderPreviews(input);
+    const first = await renderPreviews(input, 'image/png');
+    const second = await renderPreviews(input, 'image/png');
     expect(second.files.thumb_320.equals(first.files.thumb_320)).toBe(true);
     expect(second.files.preview_1280.equals(first.files.preview_1280)).toBe(true);
   });
+});
+
+describe('classifyImageError', () => {
+  it.each([
+    'Input buffer has corrupt header: pngload_buffer: libpng read error',
+    'Input buffer contains unsupported image format',
+    'VipsJpeg: Premature end of input file',
+    'Input image exceeds pixel limit',
+  ])('turns an input fault into ImageRejectedError: %s', (message) => {
+    expect(classifyImageError(new Error(message))).toBeInstanceOf(ImageRejectedError);
+  });
+
+  it.each(['vips_malloc: out of memory', 'ENOMEM', 'webpsave: unable to encode'])(
+    'rethrows anything else unchanged, so the job is retried: %s',
+    (message) => {
+      const error = new Error(message);
+      expect(classifyImageError(error)).toBe(error);
+    },
+  );
 });

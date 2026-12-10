@@ -8,7 +8,10 @@
 // - `limitInputPixels` refuses an image whose header claims more pixels than that before any
 //   decoding, so a small file that would expand to gigabytes (a "pixel bomb") cannot exhaust the
 //   worker. Decoding also checks the image for real: one that `file-type` accepted by its magic
-//   bytes but that is broken fails here.
+//   bytes but that is broken fails here, and so does one of another format than `complete`
+//   detected (the object could have been replaced since).
+// - Only faults of the input reject the image (ImageRejectedError); other errors are rethrown, so
+//   a worker short of memory retries the job instead of rejecting a valid photo.
 import { posix } from 'node:path';
 import { IMAGE_FILE_TYPES } from '@app/contracts';
 import sharp, { type Metadata, type Sharp } from 'sharp';
@@ -67,27 +70,56 @@ function displayedSize(meta: Metadata): { width: number; height: number } {
 }
 
 function open(input: Buffer): Sharp {
-  // failOn 'error': a truncated or corrupt image is refused rather than half-decoded.
-  // animated: false: a GIF or WebP animation gives its first frame.
-  return sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error', animated: false });
+  // failOn is left at sharp's default, 'warning' (its advice for untrusted input): a truncated or
+  // corrupt image is refused rather than half-decoded. animated: false: a GIF or WebP animation
+  // gives its first frame, and the pixel limit applies to that frame.
+  return sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, animated: false });
 }
 
-function rejected(error: unknown): ImageRejectedError {
+/** The format sharp reports for each image type `complete` accepts. */
+const SHARP_FORMAT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpeg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+};
+
+/**
+ * Errors that come from the input itself: a bad header, an unknown format, the pixel limit, or a
+ * libvips loader failing on the data. Anything else (out of memory, an encoder or a libvips
+ * problem) is not the image's fault, so it is rethrown and the job retried instead of the file
+ * being rejected for good.
+ */
+const INPUT_FAULT =
+  /corrupt|truncat|premature|unsupported image format|pixel limit|bad (?:huffman|marker)|invalid|not a (?:png|jpeg|gif|webp)|libpng|libspng|vipsjpeg|(?:png|jpeg|jpg|gif|webp)load|read error|out of data|decode/i;
+
+export function classifyImageError(error: unknown): unknown {
   const message = error instanceof Error ? error.message : String(error);
-  return new ImageRejectedError(
-    /pixel limit/i.test(message) ? 'too many pixels' : 'cannot be decoded',
-    { cause: error },
-  );
+  if (/pixel limit/i.test(message))
+    return new ImageRejectedError('too many pixels', { cause: error });
+  if (INPUT_FAULT.test(message))
+    return new ImageRejectedError('cannot be decoded', { cause: error });
+  return error;
 }
 
-/** Decodes `input` and renders every preview variant. Throws ImageRejectedError for a bad image. */
-export async function renderPreviews(input: Buffer): Promise<RenderedPreviews> {
-  let size: { width: number; height: number };
+/**
+ * Decodes `input` and renders every preview variant. Throws ImageRejectedError for a bad image
+ * (undecodable, over the pixel limit, or of another format than `mime`, the type `complete`
+ * detected), and rethrows any other failure unchanged.
+ */
+export async function renderPreviews(input: Buffer, mime: string): Promise<RenderedPreviews> {
+  let meta: Metadata;
   try {
-    size = displayedSize(await open(input).metadata());
+    meta = await open(input).metadata();
   } catch (error) {
-    throw error instanceof ImageRejectedError ? error : rejected(error);
+    throw classifyImageError(error);
   }
+  // The object can be replaced between `complete` and this job (the upload link is still valid):
+  // decode only the format `complete` checked, never one it did not (SVG, TIFF...).
+  if (meta.format !== SHARP_FORMAT[mime]) {
+    throw new ImageRejectedError(`${meta.format} instead of ${mime}`);
+  }
+  const size = displayedSize(meta);
   if (size.width * size.height > MAX_INPUT_PIXELS) throw new ImageRejectedError('too many pixels');
 
   const files = {} as Record<PreviewVariant, Buffer>;
@@ -99,7 +131,7 @@ export async function renderPreviews(input: Buffer): Promise<RenderedPreviews> {
         .webp({ quality: 80 })
         .toBuffer();
     } catch (error) {
-      throw rejected(error);
+      throw classifyImageError(error);
     }
   }
   return { ...size, files };

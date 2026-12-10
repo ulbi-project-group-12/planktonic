@@ -29,7 +29,8 @@ export type FilePreviewResult =
  * the file and are overwritten with the same result, and the status changes only from a completed
  * PENDING row, so a second run finds the file READY and does nothing.
  *
- * - An image sharp cannot decode, or one over the pixel limit, is set REJECTED and the job fails
+ * - An image sharp cannot decode, one over the pixel limit, or one of another format than
+ *   `complete` detected is set REJECTED and the job fails
  *   without retries (UnrecoverableError).
  * - Anything else (S3 or Postgres unavailable) throws: BullMQ retries (3 attempts, backoff). After
  *   the last one the file stays PENDING and the job stays in the failed set for 14 days, where it
@@ -55,7 +56,7 @@ export class FilePreviewProcessor extends QueueProcessor {
     const original = await this.storage.read(file.storageKey);
     let rendered;
     try {
-      rendered = await renderPreviews(original);
+      rendered = await renderPreviews(original, file.mime);
     } catch (error) {
       if (!(error instanceof ImageRejectedError)) throw error;
       await this.files.rejectImage(file.id);
@@ -66,7 +67,10 @@ export class FilePreviewProcessor extends QueueProcessor {
     for (const [variant, body] of Object.entries(rendered.files) as [PreviewVariant, Buffer][]) {
       await this.storage.write(previewKeyOf(file.storageKey, variant), body, PREVIEW_CONTENT_TYPE);
     }
-    await this.files.markImageReady(file.id, rendered.width, rendered.height);
+    // false: a duplicate run of this job settled the file first; the previews are the same.
+    if (!(await this.files.markImageReady(file.id, rendered.width, rendered.height))) {
+      return { outcome: 'skipped', reason: 'settled by another run' };
+    }
     return { outcome: 'ready', width: rendered.width, height: rendered.height };
   }
 }
