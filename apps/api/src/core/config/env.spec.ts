@@ -560,3 +560,67 @@ describe('native app settings (UL-493)', () => {
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
   });
 });
+
+describe('Telegram bot (UL-353)', () => {
+  // Test-only values in BotFather's and `openssl rand -hex 32`'s shape; no real bot.
+  const TELEGRAM_BOT_TOKEN = `100200:${'env-spec-fake-token'.padEnd(35, 'z')}`;
+  const TELEGRAM_WEBHOOK_SECRET = 'env-spec-fake-webhook-secret-0123456789abcdef';
+
+  it('leaves the bot off when both are unset or empty', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      TELEGRAM_BOT_TOKEN: '',
+      TELEGRAM_WEBHOOK_SECRET: '',
+    });
+    expect(env.TELEGRAM_BOT_TOKEN).toBeUndefined();
+    expect(env.TELEGRAM_WEBHOOK_SECRET).toBeUndefined();
+  });
+
+  it('accepts a token with its secret', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET }),
+    ).toMatchObject({ TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET });
+  });
+
+  it('refuses a token without a secret, which would accept forged updates', () => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, TELEGRAM_BOT_TOKEN });
+    expect(message).toContain('TELEGRAM_WEBHOOK_SECRET: is required together with');
+    expect(message).not.toContain(TELEGRAM_BOT_TOKEN);
+  });
+
+  it('refuses a secret without a token', () => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, TELEGRAM_WEBHOOK_SECRET })).toContain(
+      'TELEGRAM_WEBHOOK_SECRET',
+    );
+  });
+
+  it.each(['not-a-token-at-all-but-long-enough-xx', '100200:short', 'abc:' + 'x'.repeat(35)])(
+    'refuses TELEGRAM_BOT_TOKEN %s, naming the variable but not the value',
+    (value) => {
+      const message = errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        TELEGRAM_BOT_TOKEN: value,
+        TELEGRAM_WEBHOOK_SECRET,
+      });
+      expect(message).toContain('TELEGRAM_BOT_TOKEN');
+      expect(message).not.toContain(value);
+    },
+  );
+
+  it.each([
+    ['too short for a strong secret', 'shortsecret-0123456789abcdef'],
+    ['outside Telegram’s alphabet', 'has spaces and dots. 0123456789abcdef0123'],
+    ['longer than Telegram allows', 'a'.repeat(257)],
+  ])('refuses a TELEGRAM_WEBHOOK_SECRET %s, without the value', (_name, value) => {
+    const message = errorOf({
+      DATABASE_URL,
+      REDIS_URL,
+      TELEGRAM_BOT_TOKEN,
+      TELEGRAM_WEBHOOK_SECRET: value,
+    });
+    expect(message).toContain('TELEGRAM_WEBHOOK_SECRET');
+    expect(message).not.toContain(value);
+  });
+});

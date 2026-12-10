@@ -1,0 +1,91 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Bot, BotError, GrammyError, HttpError } from 'grammy';
+import type { Update } from 'grammy/types';
+import type { Env } from '../../core/config/env.js';
+import { productName } from '../../core/mail/product-name.js';
+import { startGreeting } from './telegram-greeting.js';
+
+/**
+ * A log-safe description of a failed update: the Bot API method and Telegram's error code and
+ * text, never the error message itself. A network error's cause can carry the request URL, and
+ * the Bot API puts the token in every URL (`/bot<token>/sendMessage`).
+ */
+export function describeTelegramError(error: unknown): Record<string, unknown> {
+  const cause = error instanceof BotError ? error.error : error;
+  if (cause instanceof GrammyError) {
+    return {
+      kind: 'api',
+      method: cause.method,
+      errorCode: cause.error_code,
+      description: cause.description,
+    };
+  }
+  if (cause instanceof HttpError) return { kind: 'network' };
+  return { kind: 'handler', name: cause instanceof Error ? cause.name : typeof cause };
+}
+
+/**
+ * The Telegram bot (UL-353, docs/telegram.md): grammY in webhook mode. Telegram posts each update
+ * to `POST /api/telegram/webhook` on whichever api replica Traefik picks, so nothing about an
+ * update is kept in memory between requests, and long polling (`getUpdates`) is never used: two
+ * replicas polling one bot would fight over the updates.
+ *
+ * Without TELEGRAM_BOT_TOKEN there is no bot: `enabled` is false and the webhook answers 404.
+ */
+@Injectable()
+export class TelegramBotService {
+  private readonly log = new Logger(TelegramBotService.name);
+
+  /** The grammY bot; tests install an API transformer on `bot.api.config` to fake Telegram. */
+  readonly bot: Bot | undefined;
+
+  // Each replica fetches the bot's own profile (`getMe`) once, at its first update rather than at
+  // startup, so an unreachable Telegram never stops the api from booting. A failed fetch is
+  // forgotten and retried with the next update.
+  private initialization: Promise<void> | undefined;
+
+  constructor(config: ConfigService<Env, true>) {
+    const token = config.get('TELEGRAM_BOT_TOKEN', { infer: true });
+    if (!token) return;
+    const productFromEnv = config.get('PRODUCT_NAME', { infer: true });
+    const bot = new Bot(token);
+    // Private chats only: in a group `/start` belongs to whichever bot it was meant for.
+    bot.chatType('private').command('start', async (ctx) => {
+      await ctx.reply(startGreeting(await productName(productFromEnv), ctx.from.language_code));
+    });
+    this.bot = bot;
+  }
+
+  get enabled(): boolean {
+    return this.bot !== undefined;
+  }
+
+  /**
+   * Handles one webhook update and never throws: Telegram re-sends an update for as long as the
+   * webhook answers anything but 2xx, so a failed reply is logged (without the token or the
+   * message text) and dropped instead of being retried into a loop. Only the update id is logged.
+   */
+  async handleUpdate(update: Update): Promise<void> {
+    const bot = this.bot;
+    if (!bot) return;
+    try {
+      await this.ensureInitialized(bot);
+      await bot.handleUpdate(update);
+    } catch (error) {
+      this.log.warn(
+        { updateId: update.update_id, ...describeTelegramError(error) },
+        'Telegram update failed',
+      );
+    }
+  }
+
+  private ensureInitialized(bot: Bot): Promise<void> {
+    if (bot.isInited()) return Promise.resolve();
+    this.initialization ??= bot.init().catch((error: unknown) => {
+      this.initialization = undefined;
+      throw error;
+    });
+    return this.initialization;
+  }
+}
