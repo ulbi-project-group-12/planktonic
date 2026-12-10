@@ -18,7 +18,7 @@ vi.mock('@simplewebauthn/browser', async (importOriginal) => ({
   browserSupportsWebAuthn: browser.browserSupportsWebAuthn,
 }));
 
-const OPTIONS = { challenge: 'Y2hhbGxlbmdl', rpId: 'planktonic.app', userVerification: 'required' };
+const OPTIONS = { challenge: 'Y2hhbGxlbmdl', rpId: 'example.com', userVerification: 'required' };
 const CREDENTIAL = {
   id: 'cred',
   rawId: 'cred',

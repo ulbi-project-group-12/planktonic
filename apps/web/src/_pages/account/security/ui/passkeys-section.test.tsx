@@ -31,7 +31,7 @@ const CREDENTIAL = {
   clientExtensionResults: {},
 };
 const OPTIONS = {
-  rp: { id: 'planktonic.app', name: 'planktonic' },
+  rp: { id: 'example.com', name: 'Example' },
   user: { id: 'dXNlcg', name: 'ada@example.com', displayName: 'Ada' },
   challenge: 'Y2hhbGxlbmdl',
   pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
