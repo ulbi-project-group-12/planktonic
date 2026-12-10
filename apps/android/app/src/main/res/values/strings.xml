@@ -139,4 +139,10 @@
     <string name="error_invite_consumed">This invitation has already been used.</string>
     <string name="error_invite_revoked">This invitation was revoked.</string>
     <string name="error_invite_expired">This invitation has expired. Ask for a new one.</string>
+    <string name="notification_channel_messages">Messages</string>
+    <string name="notification_channel_messages_description">New messages in your conversations</string>
+    <string name="notifications_prompt_title">Get notified about new messages</string>
+    <string name="notifications_prompt_body">Turn on notifications to hear about direct messages while the app is closed.</string>
+    <string name="notifications_prompt_enable">Turn on</string>
+    <string name="notifications_prompt_later">Not now</string>
 </resources>

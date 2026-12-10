@@ -137,4 +137,10 @@
     <string name="error_invite_consumed">Это приглашение уже использовано.</string>
     <string name="error_invite_revoked">Это приглашение отозвано.</string>
     <string name="error_invite_expired">Срок приглашения истёк. Попросите новое.</string>
+    <string name="notification_channel_messages">Сообщения</string>
+    <string name="notification_channel_messages_description">Новые сообщения в ваших переписках</string>
+    <string name="notifications_prompt_title">Уведомления о новых сообщениях</string>
+    <string name="notifications_prompt_body">Включите уведомления, чтобы узнавать о личных сообщениях, когда приложение закрыто.</string>
+    <string name="notifications_prompt_enable">Включить</string>
+    <string name="notifications_prompt_later">Не сейчас</string>
 </resources>

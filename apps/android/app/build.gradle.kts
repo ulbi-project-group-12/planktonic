@@ -61,6 +61,28 @@ val devApiUrl: String = providers.gradleProperty("devApiUrl")
     .orElse(providers.environmentVariable("DEV_API_URL")).getOrElse("http://10.0.2.2:3001").trim()
 require(Regex("""^https?://[^\s"\\]+$""").matches(devApiUrl)) { "devApiUrl must be an http(s) URL, got '$devApiUrl'" }
 
+/*
+ * Push (UL-520): the Firebase project's values, from Gradle properties or the environment, never
+ * committed (no google-services.json). All empty: a build without push. The app id is per build type,
+ * since each package (.dev, .staging, release) is its own Android app in the Firebase project.
+ */
+fun setting(property: String, variable: String): String =
+    providers.gradleProperty(property).orElse(providers.environmentVariable(variable)).getOrElse("").trim()
+
+val firebaseApiKey = setting("firebaseApiKey", "FIREBASE_API_KEY")
+val firebaseProjectId = setting("firebaseProjectId", "FIREBASE_PROJECT_ID")
+val firebaseSenderId = setting("firebaseSenderId", "FIREBASE_SENDER_ID")
+require(firebaseApiKey.isEmpty() || Regex("""^[A-Za-z0-9_-]{20,100}$""").matches(firebaseApiKey)) { "firebaseApiKey is not a Firebase API key" }
+require(firebaseProjectId.isEmpty() || Regex("""^[a-z][a-z0-9-]{4,40}$""").matches(firebaseProjectId)) { "firebaseProjectId is not a project id" }
+require(firebaseSenderId.isEmpty() || Regex("""^[0-9]{1,20}$""").matches(firebaseSenderId)) { "firebaseSenderId must be the project number" }
+
+/** `firebaseAppId` (release), `firebaseAppIdStaging`, `firebaseAppIdDev`; FIREBASE_APP_ID[_STAGING|_DEV]. */
+fun firebaseAppId(buildType: String): String {
+    val id = setting("firebaseAppId$buildType", "FIREBASE_APP_ID" + if (buildType.isEmpty()) "" else "_${buildType.uppercase()}")
+    require(id.isEmpty() || Regex("""^1:[0-9]+:android:[0-9a-f]+$""").matches(id)) { "firebaseAppId$buildType is not a Firebase Android app id" }
+    return id
+}
+
 /** A Kotlin string literal for a BuildConfig field; the values above hold no quote or backslash. */
 fun quoted(value: String) = "\"$value\""
 
@@ -79,12 +101,16 @@ android {
         resValue("string", "app_name", androidStringResource(productDisplayName))
         buildConfigField("String", "APP_DOMAIN", quoted(appDomain))
         buildConfigField("String", "DEV_API_URL", quoted(devApiUrl))
+        buildConfigField("String", "FIREBASE_API_KEY", quoted(firebaseApiKey))
+        buildConfigField("String", "FIREBASE_PROJECT_ID", quoted(firebaseProjectId))
+        buildConfigField("String", "FIREBASE_SENDER_ID", quoted(firebaseSenderId))
     }
 
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
             buildConfigField("String", "APP_ENVIRONMENT", quoted("dev"))
+            buildConfigField("String", "FIREBASE_APP_ID", quoted(firebaseAppId("Dev")))
         }
         create("staging") {
             initWith(getByName("release"))
@@ -93,9 +119,11 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
             buildConfigField("String", "APP_ENVIRONMENT", quoted("staging"))
+            buildConfigField("String", "FIREBASE_APP_ID", quoted(firebaseAppId("Staging")))
         }
         release {
             buildConfigField("String", "APP_ENVIRONMENT", quoted("prod"))
+            buildConfigField("String", "FIREBASE_APP_ID", quoted(firebaseAppId("")))
         }
     }
 
@@ -177,6 +205,7 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.firebase.messaging)
     implementation(libs.androidx.hilt.work)
     ksp(libs.androidx.hilt.compiler)
     implementation(libs.markdown)
