@@ -3,8 +3,10 @@ import { SentryModule } from '@sentry/nestjs/setup';
 import { appConfigModule } from './core/config/config.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
+import { PrismaModule } from './core/prisma/prisma.module.js';
 import { QUEUES } from './core/queue/queue-names.js';
 import { QueueModule } from './core/queue/queue.module.js';
+import { PushWorkerModule } from './modules/push/push.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 
 /**
@@ -25,6 +27,9 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
     LoggingModule,
     QueueModule.forRoot('worker'),
     QueueModule.forFeature(QUEUES.debugPing),
+    // Push notifications (UL-497): its processor reads messages and devices, hence Prisma.
+    PrismaModule,
+    PushWorkerModule,
   ],
   providers: [QueueDebugProcessor],
 })

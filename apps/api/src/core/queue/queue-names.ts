@@ -6,6 +6,8 @@
 export const QUEUES = {
   /** Diagnostic job behind QUEUE_DEBUG (UL-254): proves api → Redis → worker end to end. */
   debugPing: 'debug.ping',
+  /** Push notification for a new message (UL-497): api enqueues, the worker sends to APNs/FCM. */
+  pushMessage: 'push.message',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

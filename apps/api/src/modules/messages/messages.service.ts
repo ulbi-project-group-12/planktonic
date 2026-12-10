@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import {
   type GetMessagesQuery,
   type GetMessagesResponse,
@@ -12,6 +12,7 @@ import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { PushProducer } from '../push/push.producer.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 
@@ -55,6 +56,8 @@ export class MessagesService {
     private readonly access: AccessService,
     private readonly metrics: MetricsService,
     private readonly tasks: TasksRepository,
+    // Absent only in unit tests that build the service by hand.
+    @Optional() private readonly push?: PushProducer,
   ) {}
 
   /**
@@ -104,6 +107,8 @@ export class MessagesService {
     }
     const message = toResponse(result.row);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
+    // Push to phones (UL-497): queued for the worker, never failing the send.
+    await this.push?.messageCreated(message.id);
     // Only here: a retry or a refusal returns or throws above without observing, so they do not
     // pull the quantiles of real sends down (or up).
     endTimer();
