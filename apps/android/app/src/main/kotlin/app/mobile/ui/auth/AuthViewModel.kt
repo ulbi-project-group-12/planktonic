@@ -1,5 +1,6 @@
 package app.mobile.ui.auth
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mobile.auth.AppDestination
@@ -29,6 +30,7 @@ enum class Notice { EMAIL_CONFIRMED, CONFIRMATION_SENT, ALREADY_SIGNED_IN }
 class AuthViewModel @Inject constructor(
     private val repository: AuthRepository,
     private val appLinks: AppLinks,
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
     /** null until the stored session has been read: a blank frame, never a flash of the sign-in form. */
     val session: StateFlow<Session?> =
@@ -46,7 +48,9 @@ class AuthViewModel @Inject constructor(
     private val noticeState = MutableStateFlow<Notice?>(null)
     val notice: StateFlow<Notice?> = noticeState.asStateFlow()
 
-    private val emailLinkAddress = MutableStateFlow<String?>(null)
+    // Saved: the user reads the letter in the mail app, and the process may die meanwhile; asking
+    // again would replace the letter they are reading.
+    private val emailLinkAddress = savedState.getMutableStateFlow<String?>(EMAIL_LINK_ADDRESS, null)
 
     /** The address a sign-in letter was just sent to: the screen then asks for its code (UL-513). */
     val emailLinkSentTo: StateFlow<String?> = emailLinkAddress.asStateFlow()
@@ -65,9 +69,15 @@ class AuthViewModel @Inject constructor(
         // A sign-in link that opened the app (UL-513): spent once, after any form in flight.
         viewModelScope.launch {
             appLinks.emailLinkToken.filterNotNull().collect { _ ->
-                formState.first { !it.busy }
+                // Wait for any form in flight, then take the token and start its sign-in with no
+                // suspension in between, so a form sent meanwhile can never make `submit` drop it.
+                var signedIn: Boolean
+                do {
+                    formState.first { !it.busy }
+                    signedIn = repository.session.first() is Session.SignedIn
+                } while (formState.value.busy)
                 val token = appLinks.takeEmailLinkToken() ?: return@collect
-                if (repository.session.first() is Session.SignedIn) {
+                if (signedIn) {
                     // Never switch accounts behind the user's back; the link stays unspent.
                     noticeState.value = Notice.ALREADY_SIGNED_IN
                 } else {
@@ -123,7 +133,7 @@ class AuthViewModel @Inject constructor(
     fun completeTwoFactor(code: String) {
         val ticket = twoFactorTicket.value ?: return
         submit {
-            val result = repository.completeTwoFactor(ticket, code)
+            val result = repository.completeTwoFactor(ticket, code, ::arrive)
             if (result == AuthResult.Success || result == AuthResult.TwoFactorExpired) twoFactorTicket.value = null
             if (result == AuthResult.Success) emailLinkAddress.value = null
             result
@@ -168,5 +178,9 @@ class AuthViewModel @Inject constructor(
             formState.value = FormState(result = result.takeUnless { it == AuthResult.Success })
             if (result == AuthResult.Success) noticeState.value = onSuccess
         }
+    }
+
+    private companion object {
+        const val EMAIL_LINK_ADDRESS = "emailLinkAddress"
     }
 }

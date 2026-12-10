@@ -76,8 +76,9 @@ sealed interface AppDestination {
                 ?: return Home
             val segments = path.substringBefore('#').substringBefore('?').split('/').drop(1).map { segment ->
                 try {
-                    // URLDecoder turns `+` into a space; a path keeps it as `+`.
-                    URLDecoder.decode(segment.replace("+", "%2B"), Charsets.UTF_8)
+                    // URLDecoder turns `+` into a space; a path keeps it as `+`. The String charset
+                    // overload: the Charset one is API 33, above minSdk 26.
+                    URLDecoder.decode(segment.replace("+", "%2B"), "UTF-8")
                 } catch (_: IllegalArgumentException) {
                     return Home
                 }

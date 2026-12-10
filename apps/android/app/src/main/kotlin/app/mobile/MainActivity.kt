@@ -46,6 +46,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun offerLink(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) appLinks.offer(intent.dataString)
+        if (intent?.action != Intent.ACTION_VIEW) return
+        // Reopened from Recents, the system hands back the original link, whose token is spent.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        appLinks.offer(intent.dataString)
     }
 }

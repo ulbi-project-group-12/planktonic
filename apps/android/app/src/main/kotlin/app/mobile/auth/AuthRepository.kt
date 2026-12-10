@@ -106,9 +106,12 @@ class AuthRepository @Inject constructor(
      * Second step of a sign-in with two-factor authentication (UL-512): the ticket from
      * [AuthResult.TwoFactorRequired] and a 6-digit authenticator code or a `XXXX-XXXX` recovery code.
      */
-    suspend fun completeTwoFactor(ticket: String, code: String): AuthResult = call {
+    suspend fun completeTwoFactor(ticket: String, code: String, onNext: (AppDestination) -> Unit = {}): AuthResult = call {
         val answer = twoFactorApi.authTwoFactorLogin(AuthTwoFactorLoginRequest(code = code.trim(), ticket = ticket))
-        startSession(answer.accessToken, answer.refreshToken)
+        val result = startSession(answer.accessToken, answer.refreshToken)
+        // A sign-in by the letter keeps its `next` through the second step (two-factor.service.ts).
+        if (result == AuthResult.Success) onNext(AppDestination.parse(answer.next))
+        result
     }
 
     /**
@@ -257,7 +260,7 @@ class AuthRepository @Inject constructor(
             return query.substringBefore('#').split('&')
                 .firstOrNull { it.startsWith("token=") }
                 ?.removePrefix("token=")
-                ?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) }
+                ?.let { java.net.URLDecoder.decode(it, "UTF-8") } // Charset overload is API 33
                 ?: text
         }
     }
