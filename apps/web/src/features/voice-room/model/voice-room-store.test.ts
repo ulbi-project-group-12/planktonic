@@ -24,6 +24,14 @@ class FakeRoom {
   });
   localParticipant = {
     publishTrack: vi.fn<(track: unknown) => Promise<unknown>>(() => Promise.resolve({})),
+    isScreenShareEnabled: false,
+    // Like the SDK: the flag follows the publication once the picker resolves.
+    setScreenShareEnabled: vi.fn<(enabled: boolean, options?: unknown) => Promise<void>>(
+      (enabled) => {
+        this.localParticipant.isScreenShareEnabled = enabled;
+        return Promise.resolve();
+      },
+    ),
   };
 
   on(event: string, listener: Listener) {
@@ -459,5 +467,117 @@ describe('voice room store', () => {
 
     expect(rooms[0]!.startAudio).toHaveBeenCalled();
     expect(store.getState().audioBlocked).toBe(true);
+  });
+
+  describe('screen sharing (UL-446)', () => {
+    it('starts and stops the share with screen audio', async () => {
+      const { store, rooms } = setup();
+      await store.getState().join('acme', 'c1');
+
+      await store.getState().toggleScreenShare();
+      expect(rooms[0]!.localParticipant.setScreenShareEnabled).toHaveBeenLastCalledWith(true, {
+        audio: true,
+      });
+      expect(store.getState()).toMatchObject({ screenSharing: true, screenPending: false });
+
+      await store.getState().toggleScreenShare();
+      expect(rooms[0]!.localParticipant.setScreenShareEnabled).toHaveBeenLastCalledWith(false, {
+        audio: true,
+      });
+      expect(store.getState().screenSharing).toBe(false);
+    });
+
+    it('leaves no sharing state when the picker is cancelled', async () => {
+      const { store, rooms } = setup({}, (room) => {
+        room.localParticipant.setScreenShareEnabled.mockRejectedValueOnce(
+          new DOMException('Permission denied', 'NotAllowedError'),
+        );
+      });
+      await store.getState().join('acme', 'c1');
+
+      await store.getState().toggleScreenShare();
+
+      expect(rooms[0]!.localParticipant.isScreenShareEnabled).toBe(false);
+      expect(store.getState()).toMatchObject({
+        screenSharing: false,
+        screenPending: false,
+        error: null,
+      });
+    });
+
+    it('reports a share that failed for another reason, and clears it on success', async () => {
+      const { store, rooms } = setup({}, (room) => {
+        room.localParticipant.setScreenShareEnabled.mockRejectedValueOnce(
+          new Error('getDisplayMedia not supported'),
+        );
+      });
+      await store.getState().join('acme', 'c1');
+
+      await store.getState().toggleScreenShare();
+      expect(store.getState()).toMatchObject({
+        screenSharing: false,
+        error: 'screenFailed',
+        errorChannelId: 'c1',
+      });
+
+      await store.getState().toggleScreenShare();
+      expect(rooms[0]!.localParticipant.isScreenShareEnabled).toBe(true);
+      expect(store.getState()).toMatchObject({ screenSharing: true, error: null });
+    });
+
+    it('ignores a second click while the picker is open', async () => {
+      let finish: () => void = () => {};
+      const { store, rooms } = setup({}, (room) => {
+        room.localParticipant.setScreenShareEnabled.mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              finish = () => {
+                room.localParticipant.isScreenShareEnabled = true;
+                resolve();
+              };
+            }),
+        );
+      });
+      await store.getState().join('acme', 'c1');
+
+      const first = store.getState().toggleScreenShare();
+      expect(store.getState().screenPending).toBe(true);
+      await store.getState().toggleScreenShare();
+      finish();
+      await first;
+
+      expect(rooms[0]!.localParticipant.setScreenShareEnabled).toHaveBeenCalledTimes(1);
+      expect(store.getState()).toMatchObject({ screenSharing: true, screenPending: false });
+    });
+
+    it("resets the button when the browser's Stop sharing ends the share", async () => {
+      const { store, rooms } = setup();
+      await store.getState().join('acme', 'c1');
+      await store.getState().toggleScreenShare();
+
+      // The SDK unpublishes the ended track itself and emits LocalTrackUnpublished.
+      rooms[0]!.localParticipant.isScreenShareEnabled = false;
+      rooms[0]!.emit(RoomEvent.LocalTrackUnpublished, { source: Track.Source.ScreenShare });
+
+      expect(store.getState().screenSharing).toBe(false);
+    });
+
+    it('does nothing outside a call', async () => {
+      const { store } = setup();
+
+      await store.getState().toggleScreenShare();
+
+      expect(store.getState()).toMatchObject({ screenSharing: false, screenPending: false });
+    });
+
+    it('drops the sharing state on leave', async () => {
+      const { store } = setup();
+      await store.getState().join('acme', 'c1');
+      await store.getState().toggleScreenShare();
+
+      await store.getState().leave();
+
+      expect(store.getState().screenSharing).toBe(false);
+    });
   });
 });
