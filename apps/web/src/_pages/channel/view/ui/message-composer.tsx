@@ -1,11 +1,13 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import { type RefObject, useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
 import { LoaderCircle, Lock, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { cn, uuidv7 } from '@/shared/lib';
+import { useApiErrorText } from '@/shared/api';
 import { Button } from '@/shared/ui';
+import { toast } from '@/shared/ui/toast';
 import {
   addPendingChannelSend,
   setChannelDraft,
@@ -14,7 +16,9 @@ import {
 } from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
 import { useSendMessage } from '../model/messages';
+import { useScheduleMessage } from '../model/scheduled-messages';
 import { ComposerToolbar } from './composer-toolbar';
+import { ScheduleSendMenu } from './schedule-send-menu';
 
 // The counter appears at 80% of the limit (3200 of 4000).
 const COUNTER_THRESHOLD = Math.floor(MESSAGE_BODY_MAX_LENGTH * 0.8);
@@ -45,6 +49,10 @@ export function MessageComposer({
   const t = useTranslations('chat.composer');
   const draft = useComposerDraft(channelId);
   const send = useSendMessage();
+  const schedule = useScheduleMessage(channelId);
+  const tSchedule = useTranslations('chat.schedule');
+  const format = useFormatter();
+  const errorText = useApiErrorText();
   const pendingSends = usePendingChannelSends(channelId);
   const isSending = pendingSends.some((row) => row.status === 'pending');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -108,6 +116,30 @@ export function MessageComposer({
     send.mutate({ channelId, data: { clientMsgId, body } });
     setChannelDraft(channelId, '');
     onSend?.();
+  };
+
+  /**
+   * Schedules the draft (UL-201). The draft is cleared only once the server has it, so a refusal
+   * (archived channel, a time that passed meanwhile) loses no text.
+   */
+  const handleSchedule = async (sendAt: Date): Promise<boolean> => {
+    if (sendDisabled || schedule.isPending) return false;
+    const body = draft;
+    try {
+      await schedule.mutateAsync({
+        channelId,
+        data: { clientMsgId: uuidv7(), body, sendAt: sendAt.toISOString() },
+      });
+    } catch (error) {
+      toast({ palette: 'danger', title: tSchedule('failed'), description: errorText(error) });
+      return false;
+    }
+    setChannelDraft(channelId, '');
+    toast({
+      palette: 'success',
+      title: tSchedule('scheduled', { time: format.dateTime(sendAt, 'dateTime') }),
+    });
+    return true;
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -233,6 +265,11 @@ export function MessageComposer({
                 {isSending ? t('sending') : t('send')}
               </span>
             </Button>
+            <ScheduleSendMenu
+              disabled={sendDisabled}
+              pending={schedule.isPending}
+              onSchedule={handleSchedule}
+            />
           </div>
         </div>
       </div>

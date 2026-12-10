@@ -1,0 +1,229 @@
+'use client';
+
+import { useFormatter, useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { AlertCircle, CalendarClock } from 'lucide-react';
+import { MESSAGE_BODY_MAX_LENGTH, type ScheduledMessageResponse } from '@app/contracts';
+import { useApiErrorText } from '@/shared/api';
+import { Button, Modal, Textarea, Typography } from '@/shared/ui';
+import { toast } from '@/shared/ui/toast';
+import {
+  useChannelScheduledMessages,
+  useDeleteScheduledMessage,
+  useSendScheduledMessageNow,
+  useUpdateScheduledMessage,
+} from '../model/scheduled-messages';
+import { ScheduleTimeDialog } from './schedule-time-dialog';
+
+/**
+ * "Scheduled" of one channel (UL-201): the author's messages waiting for their time, each with
+ * edit, move, send now and delete. Hidden while there are none. A failed one says why, in the
+ * author's language, and stays until it is moved or deleted.
+ */
+export function ScheduledMessagesPanel({ channelId }: { channelId: string }) {
+  const t = useTranslations('chat.schedule');
+  const list = useChannelScheduledMessages(channelId);
+  const [open, setOpen] = useState(false);
+  const items = list.data?.scheduledMessages ?? [];
+  if (items.length === 0) return null;
+  const failed = items.filter((item) => item.status === 'failed').length;
+
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          size="s"
+          variant="subtle"
+          onClick={() => {
+            setOpen(true);
+          }}
+        >
+          {failed > 0 ? <AlertCircle className="text-danger" /> : <CalendarClock />}
+          {t('listButton', { count: items.length })}
+        </Button>
+        {failed > 0 ? (
+          <Typography size="caption" className="text-danger">
+            {t('failedCount', { count: failed })}
+          </Typography>
+        ) : null}
+      </div>
+      <Modal
+        isShown={open}
+        size="m"
+        title={t('listTitle')}
+        onClose={() => {
+          setOpen(false);
+        }}
+      >
+        <ul className="flex flex-col divide-y divide-line">
+          {items.map((item) => (
+            <ScheduledMessageItem key={item.id} channelId={channelId} item={item} />
+          ))}
+        </ul>
+      </Modal>
+    </>
+  );
+}
+
+function ScheduledMessageItem({
+  channelId,
+  item,
+}: {
+  channelId: string;
+  item: ScheduledMessageResponse;
+}) {
+  const t = useTranslations('chat.schedule');
+  const format = useFormatter();
+  const errorText = useApiErrorText();
+  const update = useUpdateScheduledMessage(channelId);
+  const sendNow = useSendScheduledMessageNow(channelId);
+  const remove = useDeleteScheduledMessage(channelId);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
+  const busy =
+    item.status === 'sending' || update.isPending || sendNow.isPending || remove.isPending;
+
+  const report = (error: unknown) => {
+    toast({ palette: 'danger', title: t('actionFailed'), description: errorText(error) });
+  };
+  const id = { scheduledMessageId: item.id };
+
+  return (
+    <li className="flex flex-col gap-2 py-3" aria-busy={busy || undefined}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Typography size="caption" color="text-secondary">
+          {t('sendAt', { time: format.dateTime(new Date(item.sendAt), 'dateTime') })}
+        </Typography>
+        {item.status === 'sending' ? (
+          <Typography size="caption" color="text-secondary">
+            {t('sending')}
+          </Typography>
+        ) : null}
+      </div>
+      {item.status === 'failed' ? (
+        <p role="alert" className="flex items-start gap-1.5 text-caption text-danger">
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {errorText({ code: item.failureCode ?? 'server.internal' })}
+        </p>
+      ) : null}
+      {editing === null ? (
+        <Typography as="p" className="wrap-anywhere whitespace-pre-wrap">
+          {item.body}
+        </Typography>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <Textarea
+            aria-label={t('editLabel')}
+            value={editing}
+            maxLength={MESSAGE_BODY_MAX_LENGTH}
+            onChange={(event) => {
+              setEditing(event.target.value);
+            }}
+          />
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="s"
+              disabled={busy || editing.trim() === ''}
+              onClick={() => {
+                update.mutate(
+                  { ...id, data: { body: editing } },
+                  {
+                    onSuccess: () => {
+                      setEditing(null);
+                    },
+                    onError: report,
+                  },
+                );
+              }}
+            >
+              {t('save')}
+            </Button>
+            <Button
+              type="button"
+              size="s"
+              variant="subtle"
+              onClick={() => {
+                setEditing(null);
+              }}
+            >
+              {t('cancel')}
+            </Button>
+          </div>
+        </div>
+      )}
+      {editing === null ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="s"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              sendNow.mutate(id, { onError: report });
+            }}
+          >
+            {t('sendNow')}
+          </Button>
+          <Button
+            type="button"
+            size="s"
+            variant="subtle"
+            disabled={busy}
+            onClick={() => {
+              setMoving(true);
+            }}
+          >
+            {t('move')}
+          </Button>
+          <Button
+            type="button"
+            size="s"
+            variant="subtle"
+            disabled={busy}
+            onClick={() => {
+              setEditing(item.body);
+            }}
+          >
+            {t('edit')}
+          </Button>
+          <Button
+            type="button"
+            size="s"
+            variant="subtle"
+            palette="danger"
+            disabled={busy}
+            onClick={() => {
+              remove.mutate(id, { onError: report });
+            }}
+          >
+            {t('delete')}
+          </Button>
+        </div>
+      ) : null}
+      <ScheduleTimeDialog
+        isShown={moving}
+        title={t('moveTitle')}
+        confirmLabel={t('move')}
+        initial={new Date(item.sendAt)}
+        pending={update.isPending}
+        error={update.isError ? errorText(update.error) : undefined}
+        onConfirm={(sendAt) => {
+          update.mutate(
+            { ...id, data: { sendAt: sendAt.toISOString() } },
+            {
+              onSuccess: () => {
+                setMoving(false);
+              },
+            },
+          );
+        }}
+        onClose={() => {
+          update.reset();
+          setMoving(false);
+        }}
+      />
+    </li>
+  );
+}

@@ -14,6 +14,7 @@ import { ChannelMembers } from './channel-members';
 import { ChannelMessages } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { MessageComposer } from './message-composer';
+import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 
 interface ChannelViewProps {
   workspaceSlug: string;
@@ -186,15 +187,18 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           {t('directMessageUnavailable')}
         </Typography>
       ) : (
-        <MessageComposer
-          channelId={channelId}
-          channelName={channelDisplayName}
-          isArchived={isArchived}
-          inputRef={composerInputRef}
-          onSend={() => {
-            setSendCount((count) => count + 1);
-          }}
-        />
+        <>
+          <ScheduledMessagesPanel channelId={channelId} />
+          <MessageComposer
+            channelId={channelId}
+            channelName={channelDisplayName}
+            isArchived={isArchived}
+            inputRef={composerInputRef}
+            onSend={() => {
+              setSendCount((count) => count + 1);
+            }}
+          />
+        </>
       )}
     </main>
   );

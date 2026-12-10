@@ -9,6 +9,9 @@ import {
   CreateGroupConversationRequestSchema,
   CreateInviteRequestSchema,
   CreateMessageBody,
+  CreateScheduledMessageBody,
+  type ScheduledMessageResponse,
+  UpdateScheduledMessageBody,
   GetMessagesQuery,
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
@@ -2007,6 +2010,96 @@ function createAuthSessionHandlers() {
 }
 
 /**
+ * Scheduled messages (UL-201), kept in memory: schedule, list (soonest first), edit or move, send
+ * now (the mock answers with the message but leaves the feed alone) and delete.
+ */
+function createScheduledMessageHandlers() {
+  const scheduled = new Map<string, ScheduledMessageResponse>();
+  const notFound = () =>
+    HttpResponse.json(
+      {
+        statusCode: 404,
+        code: 'scheduled_message.not_found',
+        message: 'Scheduled message not found',
+        error: 'Not Found',
+      },
+      { status: 404 },
+    );
+  return [
+    http.get('*/api/scheduled-messages', ({ request }) => {
+      const channelId = new URL(request.url).searchParams.get('channelId');
+      const scheduledMessages = [...scheduled.values()]
+        .filter((item) => channelId === null || item.channelId === channelId)
+        .sort((a, b) => a.sendAt.localeCompare(b.sendAt));
+      return HttpResponse.json({ scheduledMessages });
+    }),
+    http.post<{ channelId: string }>(
+      '*/api/channels/:channelId/scheduled-messages',
+      async ({ params, request }) => {
+        const parsed = CreateScheduledMessageBody.safeParse(await request.json());
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        const item: ScheduledMessageResponse = {
+          id: uuidv7(),
+          channelId: params.channelId,
+          clientMsgId: parsed.data.clientMsgId,
+          body: parsed.data.body,
+          sendAt: new Date(parsed.data.sendAt).toISOString(),
+          status: 'pending',
+          failureCode: null,
+          createdAt: new Date().toISOString(),
+        };
+        scheduled.set(item.id, item);
+        return HttpResponse.json(item, { status: 201 });
+      },
+    ),
+    http.patch<{ id: string }>('*/api/scheduled-messages/:id', async ({ params, request }) => {
+      const item = scheduled.get(params.id);
+      if (!item) return notFound();
+      const parsed = UpdateScheduledMessageBody.safeParse(await request.json());
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      const next: ScheduledMessageResponse = {
+        ...item,
+        ...(parsed.data.body === undefined ? {} : { body: parsed.data.body }),
+        ...(parsed.data.sendAt === undefined
+          ? {}
+          : {
+              sendAt: new Date(parsed.data.sendAt).toISOString(),
+              status: 'pending',
+              failureCode: null,
+            }),
+      };
+      scheduled.set(item.id, next);
+      return HttpResponse.json(next);
+    }),
+    http.post<{ id: string }>('*/api/scheduled-messages/:id/send', ({ params }) => {
+      const item = scheduled.get(params.id);
+      if (!item) return notFound();
+      scheduled.delete(item.id);
+      return HttpResponse.json(
+        {
+          id: uuidv7(),
+          seq: '1',
+          channelId: item.channelId,
+          authorId: currentUser.id,
+          clientMsgId: item.clientMsgId,
+          body: item.body,
+          createdAt: new Date().toISOString(),
+          version: 1,
+          editedAt: null,
+          deletedAt: null,
+          deletedByModerator: false,
+        },
+        { status: 201 },
+      );
+    }),
+    http.delete<{ id: string }>('*/api/scheduled-messages/:id', ({ params }) => {
+      if (!scheduled.delete(params.id)) return notFound();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  ];
+}
+
+/**
  * The default mock of every REST operation: Vitest, Storybook and the dev app (with
  * NEXT_PUBLIC_API_MOCKING=true) all start from this set. Responses that screens show by default
  * are fixed here; the rest come from the generated faker factories.
@@ -2051,6 +2144,7 @@ export function createApiHandlers() {
     ...createChannelHandlers(workspaces, projects, channels, channelRosters),
     ...createChannelMemberHandlers(workspaces, channels, channelRosters),
     ...createMessageHandlers(channels, channelRosters),
+    ...createScheduledMessageHandlers(),
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
