@@ -35,6 +35,9 @@ services:
       - --entrypoints.websecure.address=:443
       - --entrypoints.websecure.transport.respondingtimeouts.idletimeout=180s
       - --entrypoints.websecure.transport.lifecycle.gracetimeout=30s
+      # A request body may take 5 minutes to arrive (default 60 s): a 25 MiB upload to a stack's
+      # S3 host over a slow line (UL-274).
+      - --entrypoints.websecure.transport.respondingtimeouts.readtimeout=300s
       # X-Forwarded-For is kept only from Cloudflare's ranges and overwritten for anyone else.
       - --entrypoints.web.forwardedheaders.trustedips=${CLOUDFLARE_IPS:?set CLOUDFLARE_IPS}
       - --entrypoints.websecure.forwardedheaders.trustedips=${CLOUDFLARE_IPS:?set CLOUDFLARE_IPS}
