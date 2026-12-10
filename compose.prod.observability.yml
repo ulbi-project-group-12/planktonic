@@ -313,9 +313,9 @@ services:
       GF_PLUGINS_PREINSTALL_AUTO_UPDATE: 'false'
       GF_LOG_MODE: console
       # Alerts (UL-429): the Telegram chat of the contact point `team`
-      # (infra/grafana/provisioning/alerting/contact-points.yml). Required, like the token below:
-      # an empty one makes the contact point invalid and Grafana refuses to start. A laptop that
-      # sends nothing can use any placeholder (runbook, "Alerts").
+      # (infra/grafana/provisioning/alerting/contact-points.yml). Required, like the token below,
+      # or the contact point is invalid. A laptop that sends nothing can use any placeholder
+      # (runbook, "Alerts").
       ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:?set ALERT_TELEGRAM_CHAT_ID to the Telegram chat id of the alerts (runbook, "Alerts")}
     secrets:
       - grafana_admin_password

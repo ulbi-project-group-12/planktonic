@@ -531,8 +531,8 @@ required by `compose.prod.observability.yml`:
 | `ALERT_TELEGRAM_CHAT_ID`   | The chat the bot posts to, e.g. `-1001234567890` for a group. Not secret. |
 
 The token reaches Grafana as the file `/run/secrets/alert_telegram_bot_token`, which the contact
-point reads with `$__file{...}`, so it is not in the container's environment. Grafana refuses to
-start with an empty token or chat id. On a laptop that sends nothing, any placeholder works
+point reads with `$__file{...}`, so it is not in the container's environment. Set both, or the
+contact point is invalid. On a laptop that sends nothing, any placeholder works
 (`ALERT_TELEGRAM_BOT_TOKEN=0:none`, `ALERT_TELEGRAM_CHAT_ID=0`): rules are evaluated, the
 sends fail in Grafana's log.
 
@@ -560,7 +560,12 @@ docker exec app-prod-grafana-1 sh -c 'P=$(cat /run/secrets/grafana_admin_passwor
   curl -s -u "admin:$P" http://127.0.0.1:3000/api/prometheus/grafana/api/v1/rules | grep -o "\"state\":\"[a-z]*\""'
 ```
 
-Expect the uid, the name and `"state":"inactive"` (Normal). The delivery alone: Alerting >
+Expect the uid, the name and `"state":"inactive"` (Normal). Before a change reaches the server,
+`pnpm check:alerts` checks the rule files' conventions and runs the promtool unit tests in
+`infra/grafana/alerting-tests/` (one file per rule uid), and `scripts/check-alerts-grafana.sh`
+starts the pinned Grafana with the provisioning files and placeholder variables and checks that
+every rule, the contact point and the policy load. Both need Docker; CI runs them in the job
+`alerts`. The delivery alone: Alerting >
 Contact points > `team` > Test sends a test message to the chat.
 
 The whole chain, with an artificial fault (on the server in a quiet window, or on a laptop
@@ -595,7 +600,8 @@ good, set `isPaused: true` in its file and restart Grafana.
 UL-430 and later: append the rule to the group `app` of `rules-app.yml`, following the
 conventions in that file's header (refIds A and C, `for` of at least 5 minutes, an explicit
 `noDataState`, a `summary`, a `description`, the same `runbook_url`), add a row to the table
-above, restart Grafana (`docker compose restart grafana`) and check it with the commands above.
+above, add its promtool unit test `infra/grafana/alerting-tests/<uid>.test.yml` (the query is
+the recording rule `grafana_rule:<uid>` with `-` as `_`), run `pnpm check:alerts`, restart Grafana (`docker compose restart grafana`) and check it with the commands above.
 The contact point and the policy need no change.
 
 ## Limits and health

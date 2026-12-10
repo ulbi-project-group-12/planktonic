@@ -382,8 +382,9 @@ jobs:
   # UL-429: the Grafana alert rules in infra/grafana/provisioning/alerting/ follow the conventions
   # of scripts/check-alerts.mjs, and their PromQL passes the promtool unit tests in
   # infra/grafana/alerting-tests/ (promtool from the pinned Prometheus image, run in Docker
-  # without a network). Plain Node, no pnpm install: the check has zero dependencies. NOT a
-  # required check and not in the ruleset.
+  # without a network), and the pinned Grafana starts with them: rules, contact point and policy
+  # provisioned (scripts/check-alerts-grafana.sh). Plain Node, no pnpm install: the checks have
+  # zero dependencies. NOT a required check and not in the ruleset.
   alerts:
     name: alerts
     runs-on: ubuntu-24.04
@@ -397,6 +398,7 @@ jobs:
           node-version-file: .nvmrc
       - run: node --test --test-reporter=tap scripts/check-alerts.test.mjs
       - run: node scripts/check-alerts.mjs
+      - run: scripts/check-alerts-grafana.sh
 
   # UL-228: scripts that spawn pnpm from Node break only on Windows, where pnpm is a `.cmd` shim,
   # and every other job runs on Linux. NOT a required check and not in the ruleset.
