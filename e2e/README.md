@@ -126,6 +126,23 @@ It runs `playwright.multi.config.ts`: no dev servers, `baseURL` is the stand's T
    after signing in each context still has the same cookie and both the page's own `fetch` and the
    context's request client reach the same replica.
 
+`tests/demo-1.multi.spec.ts` is demo 1, the phase 5 exit scenario (UL-198), on the same stand:
+the owner creates a workspace and its invitation link, the member joins through it, the owner
+creates a project; then the owner creates a private channel, invites the member, both exchange
+messages live across the two replicas, and after the owner removes the member, the member's open
+page loses the channel (and a reload does not bring it back). Each part is a `test.step`, so a
+failure names the step. Known gap: nothing can add a second person to a new project yet (no
+project members UI or API), so the channel part runs in the seed project `DEV` of workspace `dev`.
+Before calling it stable, run it ten times in a row:
+
+```bash
+pnpm e2e:multi -- --repeat-each=10 demo-1
+```
+
+In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
+uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs
+when it fails. Like `e2e`, it is not a required check.
+
 Tests that build on it (UL-198 and later) call `openOnDistinctInstances(browser, 2, { baseURL,
 locale })`, sign each page in, act in one browser and expect the result in the other: an event
 that reaches a browser bound to the other replica has crossed instances through the Redis
@@ -179,7 +196,8 @@ lead has seen it run stably for about a week.
 
 To keep CI cheap the `e2e` job runs on a pull request only when the `e2e-changes` job finds a
 change it covers (`scripts/e2e-changed.mjs`, tested in `pnpm test:root`): `apps/`, `packages/`,
-`e2e/`, `scripts/e2e.mjs` and its helper `scripts/e2e-run.mjs`, the CI workflow and setup action, or what installs the workspace
+`e2e/`, `scripts/e2e.mjs` and its helper `scripts/e2e-run.mjs`, the multi-instance stand
+(`scripts/e2e-multi.mjs`, `compose.yaml`, `.dockerignore`), the CI workflow and setup action, or what installs the workspace
 (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `turbo.json`, `.nvmrc`). Markdown never
 counts, and a file renamed out of a covered path counts by its old path. A docs-only pull request
 shows `e2e` as skipped. Every push to `main` runs it. The Chromium download is cached per Playwright version; a cache hit still installs the system libraries it needs.
