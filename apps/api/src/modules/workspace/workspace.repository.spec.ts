@@ -1,4 +1,5 @@
 import { CreateWorkspaceRequestSchema } from '@app/contracts';
+import { HttpException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma, WsRole } from '../../generated/prisma/client.js';
@@ -16,8 +17,16 @@ function setup() {
   const create = vi.fn<() => Promise<typeof workspace>>();
   const findUnique = vi.fn<() => Promise<{ id: string } | null>>();
   const findMany = vi.fn<() => Promise<(typeof workspace)[]>>();
-  const prisma = { workspace: { create, findMany, findUnique } } as unknown as PrismaService;
-  return { repository: new WorkspaceRepository(prisma), create, findMany, findUnique };
+  // The user row the transaction locks first: an ordinary account unless a test says otherwise.
+  const lockUser = vi
+    .fn<() => Promise<{ platform_role: string | null }[]>>()
+    .mockResolvedValue([{ platform_role: null }]);
+  const tx = { $queryRaw: lockUser, workspace: { create } };
+  const prisma = {
+    workspace: { create, findMany, findUnique },
+    $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+  } as unknown as PrismaService;
+  return { repository: new WorkspaceRepository(prisma), create, findMany, findUnique, lockUser };
 }
 
 describe('WorkspaceRepository.findAllForUser', () => {
@@ -43,15 +52,32 @@ describe('WorkspaceRepository.findAllForUser', () => {
 
 describe('WorkspaceRepository.createWithOwner', () => {
   it('creates the workspace and its owner in one nested Prisma write', async () => {
-    const { repository, create, findUnique } = setup();
+    const { repository, create, findUnique, lockUser } = setup();
     create.mockResolvedValue(workspace);
 
     await expect(repository.createWithOwner(input, userId)).resolves.toEqual(workspace);
+    expect(lockUser).toHaveBeenCalledOnce();
+    expect(lockUser.mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0]!);
     expect(create).toHaveBeenCalledExactlyOnceWith({
       data: { ...input, members: { create: { userId, role: WsRole.OWNER } } },
       select: { id: true, name: true, slug: true },
     });
     expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  it('refuses a platform admin account before writing anything (ADR-0007 §1.3)', async () => {
+    const { repository, create, lockUser } = setup();
+    lockUser.mockResolvedValue([{ platform_role: 'PLATFORM_ADMIN' }]);
+
+    const refusal = await repository
+      .createWithOwner(input, userId)
+      .catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(HttpException);
+    expect((refusal as HttpException).getStatus()).toBe(403);
+    expect((refusal as HttpException).getResponse()).toMatchObject({
+      code: 'platform.admin_has_no_workspace_roles',
+    });
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('returns null after a uniqueness violation when the slug exists', async () => {
