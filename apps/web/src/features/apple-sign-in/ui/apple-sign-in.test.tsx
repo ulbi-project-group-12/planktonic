@@ -1,3 +1,4 @@
+import { type ReactNode, useState } from 'react';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
@@ -5,10 +6,42 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
-import { TwoFactorStepScope } from '@/features/two-factor-sign-in';
+import { type TwoFactorStep, TwoFactorStepProvider } from '@/shared/lib';
 import type { AppleSignInConfig, AppleSignInSuccess } from '../model/apple-js';
 import { resetAppleNonceCache } from '../model/apple-nonce';
 import { AppleSignIn, forgetAppleSharedName } from './apple-sign-in';
+
+/** Stands in for the page's code form: a feature does not import another feature (FSD). */
+function TwoFactorStub({ ticket, onBack, backLabel }: TwoFactorStep) {
+  return (
+    <form data-ticket={ticket}>
+      <label>
+        Authentication code
+        <input />
+      </label>
+      <button type="button" onClick={onBack}>
+        {backLabel}
+      </button>
+    </form>
+  );
+}
+const renderTwoFactor = (step: TwoFactorStep) => <TwoFactorStub {...step} />;
+
+/** The two-factor-sign-in feature's scope, reduced to what the sign-in buttons rely on. */
+function ScopeStub({ children }: { children: ReactNode }) {
+  const [ticket, setTicket] = useState<string>();
+  if (ticket) {
+    return renderTwoFactor({
+      ticket,
+      onSignedIn: () => undefined,
+      onBack: () => {
+        setTicket(undefined);
+      },
+      backLabel: 'Back to sign-in options',
+    });
+  }
+  return <TwoFactorStepProvider onTicket={setTicket}>{children}</TwoFactorStepProvider>;
+}
 
 const push = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -160,10 +193,10 @@ describe('AppleSignIn', () => {
       ),
     );
     renderWithApi(
-      <TwoFactorStepScope>
+      <ScopeStub>
         <button type="button">Password sign-in</button>
         <AppleSignIn mode="signin" />
-      </TwoFactorStepScope>,
+      </ScopeStub>,
       { locale: 'en' },
     );
 

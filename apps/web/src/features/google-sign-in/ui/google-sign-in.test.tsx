@@ -1,3 +1,4 @@
+import { type ReactNode, useState } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
@@ -7,8 +8,40 @@ import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import type { GoogleAccountsId, GsiCredentialResponse } from '../model/google-identity';
 import { resetGoogleNonceCache } from '../model/google-nonce';
-import { TwoFactorStepScope } from '@/features/two-factor-sign-in';
+import { type TwoFactorStep, TwoFactorStepProvider } from '@/shared/lib';
 import { GoogleSignIn } from './google-sign-in';
+
+/** Stands in for the page's code form: a feature does not import another feature (FSD). */
+function TwoFactorStub({ ticket, onBack, backLabel }: TwoFactorStep) {
+  return (
+    <form data-ticket={ticket}>
+      <label>
+        Authentication code
+        <input />
+      </label>
+      <button type="button" onClick={onBack}>
+        {backLabel}
+      </button>
+    </form>
+  );
+}
+const renderTwoFactor = (step: TwoFactorStep) => <TwoFactorStub {...step} />;
+
+/** The two-factor-sign-in feature's scope, reduced to what the sign-in buttons rely on. */
+function ScopeStub({ children }: { children: ReactNode }) {
+  const [ticket, setTicket] = useState<string>();
+  if (ticket) {
+    return renderTwoFactor({
+      ticket,
+      onSignedIn: () => undefined,
+      onBack: () => {
+        setTicket(undefined);
+      },
+      backLabel: 'Back to sign-in options',
+    });
+  }
+  return <TwoFactorStepProvider onTicket={setTicket}>{children}</TwoFactorStepProvider>;
+}
 
 const push = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -136,7 +169,9 @@ describe('GoogleSignIn', () => {
 
   it('asks for the second factor in place of the block when used on its own', async () => {
     answerTwoFactorRequired();
-    renderWithApi(<GoogleSignIn mode="signin" />, { locale: 'en' });
+    renderWithApi(<GoogleSignIn mode="signin" renderTwoFactor={renderTwoFactor} />, {
+      locale: 'en',
+    });
 
     await signInWith('id.token.jwt');
 
@@ -149,10 +184,10 @@ describe('GoogleSignIn', () => {
     const user = userEvent.setup();
     answerTwoFactorRequired();
     renderWithApi(
-      <TwoFactorStepScope>
+      <ScopeStub>
         <button type="button">Password sign-in</button>
         <GoogleSignIn mode="signin" />
-      </TwoFactorStepScope>,
+      </ScopeStub>,
       { locale: 'en' },
     );
 

@@ -3,12 +3,8 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithGoogle, useApiErrorText } from '@/shared/api';
+import { type RenderTwoFactorStep, useFinishSignIn, useTwoFactorStep } from '@/shared/lib';
 import { Alert, Button, Typography } from '@/shared/ui';
-import {
-  TwoFactorSignInForm,
-  useFinishSignIn,
-  useTwoFactorStep,
-} from '@/features/two-factor-sign-in';
 import { loadGoogleIdentity } from '../model/google-identity';
 import { GOOGLE_NONCE_MAX_AGE_MS, getGoogleNonce, spendGoogleNonce } from '../model/google-nonce';
 
@@ -27,7 +23,16 @@ const DEFAULT_BUTTON_WIDTH = 336;
  * server (503, no web client id) or with the script blocked, the block renders nothing: the other
  * ways to sign in stay. Any other failure to get a nonce shows an error with a retry.
  */
-export function GoogleSignIn({ next, mode }: { next?: string; mode: 'signin' | 'signup' }) {
+export function GoogleSignIn({
+  next,
+  mode,
+  renderTwoFactor,
+}: {
+  next?: string;
+  mode: 'signin' | 'signup';
+  /** The code form outside a `TwoFactorStepScope`; inside one the scope shows its own. */
+  renderTwoFactor?: RenderTwoFactorStep;
+}) {
   const t = useTranslations('auth');
   const tCommon = useTranslations('common');
   const locale = useLocale();
@@ -154,15 +159,16 @@ export function GoogleSignIn({ next, mode }: { next?: string; mode: 'signin' | '
   }, [attempt, errorText, locale, mode, localTicket]);
 
   if (localTicket) {
+    // Without a scope or `renderTwoFactor` there is no code form to show: a page bug.
     return (
-      <TwoFactorSignInForm
-        ticket={localTicket}
-        onSignedIn={finishSignIn}
-        onBack={() => {
+      renderTwoFactor?.({
+        ticket: localTicket,
+        onSignedIn: finishSignIn,
+        onBack: () => {
           setLocalTicket(undefined);
-        }}
-        backLabel={t('login.twoFactor.backToOptions')}
-      />
+        },
+        backLabel: t('login.twoFactor.backToOptions'),
+      }) ?? null
     );
   }
   if (!available) return null;

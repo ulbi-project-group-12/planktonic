@@ -1,16 +1,9 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { createContext, type ReactNode, use, useState } from 'react';
+import { type ReactNode, useState } from 'react';
+import { TwoFactorStepProvider, useFinishSignIn } from '@/shared/lib';
 import { TwoFactorSignInForm } from './two-factor-sign-in-form';
-import { useFinishSignIn } from '../model/use-finish-sign-in';
-
-const TwoFactorStepContext = createContext<((ticket: string) => void) | null>(null);
-
-/** The scope's handler for a second-factor ticket, or null outside a scope. */
-export function useTwoFactorStep(): ((ticket: string) => void) | null {
-  return use(TwoFactorStepContext);
-}
 
 /**
  * Wraps the sign-in methods of an auth card. When an external sign-in (Google, Apple) needs the
@@ -35,5 +28,5 @@ export function TwoFactorStepScope({ next, children }: { next?: string; children
       />
     );
   }
-  return <TwoFactorStepContext value={setTicket}>{children}</TwoFactorStepContext>;
+  return <TwoFactorStepProvider onTicket={setTicket}>{children}</TwoFactorStepProvider>;
 }
