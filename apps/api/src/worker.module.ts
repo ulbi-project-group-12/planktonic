@@ -4,6 +4,7 @@ import { appConfigModule } from './core/config/config.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
 import { QUEUES } from './core/queue/queue-names.js';
+import { WorkerRealtimeModule } from './core/realtime/worker-realtime.module.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 
@@ -23,6 +24,7 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
     appConfigModule(),
     InstanceModule,
     LoggingModule,
+    WorkerRealtimeModule,
     QueueModule.forRoot('worker'),
     QueueModule.forFeature(QUEUES.debugPing),
   ],
