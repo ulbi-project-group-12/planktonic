@@ -19,10 +19,19 @@ class GitHubRedirectActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Any other `<scheme>:` link must not bring the app forward and end a sign-in in progress.
+        if (intent?.data?.path != REDIRECT_PATH) {
+            finish()
+            return
+        }
         intent?.dataString?.let(redirects::deliver)
         startActivity(
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         )
         finish()
+    }
+
+    private companion object {
+        const val REDIRECT_PATH = "/oauth/github"
     }
 }
