@@ -175,6 +175,13 @@ describe('SearchService.searchMessages', () => {
       expect(second).toMatchObject({ nextCursor: null, approximate: true });
     });
 
+    it('answers an empty page to a forged fallback cursor with a query without trigrams', async () => {
+      const cursor = `t:0.5~${hitRow(2, 0.5).id}`;
+      const page = await service.searchMessages('dev', USER, query({ q: '!!!', cursor }));
+      expect(searchMessagesBySimilarity).not.toHaveBeenCalled();
+      expect(page).toEqual({ items: [], nextCursor: null, approximate: true });
+    });
+
     it('does not switch to the fallback on a later full-text page', async () => {
       const cursor = `0.25~${hitRow(2, 0.25).id}`;
       const page = await service.searchMessages('dev', USER, query({ q: 'deploy', cursor }));
