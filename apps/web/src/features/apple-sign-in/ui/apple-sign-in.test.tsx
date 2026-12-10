@@ -48,7 +48,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
 }));
 
-const SERVICES_ID = 'app.planktonic.web';
+const SERVICES_ID = 'com.example.web';
 // On the page's own origin: Apple answers the popup from there.
 const REDIRECT = `${window.location.origin}/login`;
 const SUCCESS: AppleSignInSuccess = {
