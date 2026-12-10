@@ -19,7 +19,12 @@
     },
     "test": {
       "description": "app-links.test.ts checks the native app ids, so their sources are inputs too.",
-      "inputs": ["$TURBO_DEFAULT$", "../ios/project.yml", "../android/app/build.gradle.kts"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../ios/project.yml",
+        "../ios/Config/*.xcconfig",
+        "../android/app/build.gradle.kts"
+      ]
     }
   }
 }

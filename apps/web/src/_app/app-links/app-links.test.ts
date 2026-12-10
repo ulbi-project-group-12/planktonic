@@ -27,8 +27,17 @@ describe('app identifiers', () => {
   it('match the ids the native projects derive from the slug', () => {
     expect(IOS_BUNDLE_ID).toBe(`app.${PRODUCT_SLUG}`);
     expect(ANDROID_PACKAGE_NAME).toBe(`app.${PRODUCT_SLUG.replaceAll('-', '_')}`);
-    const ios = readFileSync(join(here, '../../../../ios/project.yml'), 'utf8');
-    expect(ios).toContain('PRODUCT_BUNDLE_IDENTIFIER: app.$(APP_SLUG)');
+    // The store build's id: in project.yml, or in Config/Prod.xcconfig once the iOS app has one
+    // configuration per environment (UL-498).
+    const iosRoot = join(here, '../../../../ios');
+    const prodConfig = join(iosRoot, 'Config/Prod.xcconfig');
+    if (existsSync(prodConfig)) {
+      expect(readFileSync(prodConfig, 'utf8')).toMatch(/^APP_BUNDLE_ID = app\.\$\(APP_SLUG\)$/m);
+    } else {
+      expect(readFileSync(join(iosRoot, 'project.yml'), 'utf8')).toContain(
+        'PRODUCT_BUNDLE_IDENTIFIER: app.$(APP_SLUG)',
+      );
+    }
     const android = readFileSync(join(here, '../../../../android/app/build.gradle.kts'), 'utf8');
     expect(android).toContain('applicationId = "app.$productIdSegment"');
     expect(android).toContain(`replace('-', '_')`);
