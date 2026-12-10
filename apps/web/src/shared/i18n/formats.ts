@@ -30,9 +30,9 @@ export const formats = {
     compact: { notation: 'compact', maximumFractionDigits: 1 },
     /** 42% / 42 % */
     percent: { style: 'percent', maximumFractionDigits: 0 },
-    /** 1.5 MB / 1,5 МБ: a file size, see `fileSizeParts` */
+    /** 1.5 MB (1,5 in the ru locale): a file size, see `fileSizeParts` */
     megabytes: { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 },
-    /** 340 KB / 340 КБ */
+    /** 340 KB */
     kilobytes: { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 1 },
   },
 } satisfies Formats;
