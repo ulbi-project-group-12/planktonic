@@ -162,12 +162,24 @@ export {
   GetMessagesResponse,
   MESSAGE_BODY_MAX_LENGTH,
   MESSAGES_PAGE_LIMIT,
+  MessageFieldsSchema,
   MessageResponse,
   MessageSeq,
   MessageTaskSchema,
   type MessageTask,
+  THREAD_RECENT_REPLIERS_LIMIT,
+  type ThreadSummary,
+  ThreadSummarySchema,
   UpdateMessageBody,
 } from './message.js';
+export {
+  GetThreadQuery,
+  type GetThreadQueryInput,
+  GetThreadResponse,
+  THREAD_PAGE_LIMIT,
+  ThreadReplyResponse,
+  ThreadSeq,
+} from './thread.js';
 export {
   applyCatchUp,
   catchUp,

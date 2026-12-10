@@ -136,6 +136,8 @@ export const ERROR_MESSAGES = {
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
 
+  'thread.nested_reply': 'A thread reply cannot have replies of its own',
+
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',
   'invite.consumed': 'Invite has already been used',

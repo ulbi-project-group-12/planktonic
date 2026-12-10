@@ -146,6 +146,9 @@
       "delete_forbidden": "You cannot delete this message.",
       "version_conflict": "The message was edited elsewhere. Review it and try again."
     },
+    "thread": {
+      "nested_reply": "Replies go to the thread of the original message, not to a reply."
+    },
     "invite": {
       "not_found": "Invitation not found",
       "expired": "The link has expired",
