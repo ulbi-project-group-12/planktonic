@@ -1,5 +1,4 @@
 import { PRODUCT_SLUG } from '@app/config/product';
-import { keyOf, type OutgoingMessage } from './outgoing-messages';
 
 /**
  * IndexedDB copy of the sends the server has not confirmed yet (UL-194), so a failed or in-flight
@@ -10,6 +9,8 @@ import { keyOf, type OutgoingMessage } from './outgoing-messages';
  * change, and one record can be written or deleted on its own. The API used here (open, getAll, put,
  * delete, clear) is small enough that a wrapper library would add more than it saves.
  *
+ * It lives in `shared/api` because sign-out (`signOut`) empties it from whatever page it runs on.
+ *
  * Every operation is best effort: private mode, a full disk or a blocked database only mean the
  * copy is missing, never that sending fails.
  */
@@ -17,12 +18,54 @@ import { keyOf, type OutgoingMessage } from './outgoing-messages';
 const DB_NAME = `${PRODUCT_SLUG}_outbox`;
 const DB_VERSION = 1;
 const STORE = 'sends';
+const TAB_LOCK_PREFIX = `${PRODUCT_SLUG}_outbox_tab_`;
 
-/** One stored send. `clientMsgId` is the lower-cased match key (see `keyOf`). */
+/**
+ * One stored send. `clientMsgId` is the match key (the caller lower-cases it), `userId` the account
+ * that sent it, `tabId` the page that last wrote it, `row` the caller's own (unchecked) data.
+ */
 export interface StoredSend {
   readonly clientMsgId: string;
   readonly channelId: string;
-  readonly row: OutgoingMessage;
+  readonly userId: string;
+  readonly tabId: string;
+  readonly row: unknown;
+}
+
+/** Identifies this page among the open tabs of the browser. */
+export const OUTBOX_TAB_ID: string =
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${String(Date.now())}-${String(Math.random())}`;
+
+let tabLockHeld = false;
+
+/**
+ * Holds a Web Lock named after this page for as long as the page lives. Another page then knows
+ * that the sends this page wrote are still in its hands (an in-flight send is not "interrupted").
+ */
+function holdTabLock(): void {
+  if (tabLockHeld || typeof navigator === 'undefined' || !('locks' in navigator)) return;
+  tabLockHeld = true;
+  void navigator.locks
+    .request(`${TAB_LOCK_PREFIX}${OUTBOX_TAB_ID}`, () => new Promise<never>(() => undefined))
+    .catch(() => undefined);
+}
+
+/** Ids of the other pages of this browser that are still open (they hold their tab lock). */
+export async function liveOutboxTabs(): Promise<ReadonlySet<string>> {
+  if (typeof navigator === 'undefined' || !('locks' in navigator)) return new Set();
+  try {
+    const { held = [] } = await navigator.locks.query();
+    return new Set(
+      held
+        .map((lock) => lock.name ?? '')
+        .filter((name) => name.startsWith(TAB_LOCK_PREFIX))
+        .map((name) => name.slice(TAB_LOCK_PREFIX.length)),
+    );
+  } catch {
+    return new Set();
+  }
 }
 
 let opening: Promise<IDBDatabase | undefined> | undefined;
@@ -45,9 +88,13 @@ function openDatabase(): Promise<IDBDatabase | undefined> {
     };
     request.onsuccess = () => {
       const db = request.result;
-      // A newer version opened in another tab: step aside, the next operation reopens.
+      // A newer version opened in another tab, or the browser closed the connection (storage
+      // eviction): step aside, the next operation reopens.
       db.onversionchange = () => {
         db.close();
+        opening = undefined;
+      };
+      db.onclose = () => {
         opening = undefined;
       };
       resolve(db);
@@ -89,15 +136,16 @@ function write(operation: (store: IDBObjectStore) => void): Promise<void> {
   );
 }
 
-/** Saves (or replaces) the stored copy of one send. */
-export function saveStoredSend(channelId: string, row: OutgoingMessage): Promise<void> {
-  const record: StoredSend = { clientMsgId: keyOf(row.clientMsgId), channelId, row };
+/** Saves (or replaces) the stored copy of one send, as written by this page. */
+export function saveStoredSend(send: Omit<StoredSend, 'tabId'>): Promise<void> {
+  holdTabLock();
+  const record: StoredSend = { ...send, tabId: OUTBOX_TAB_ID };
   return write((store) => store.put(record));
 }
 
 /** Drops the stored copy of one send: it was confirmed or the user removed it. */
 export function deleteStoredSend(clientMsgId: string): Promise<void> {
-  return write((store) => store.delete(keyOf(clientMsgId)));
+  return write((store) => store.delete(clientMsgId));
 }
 
 /** Empties the store: the session ended, so nothing of it may be left on this device. */
@@ -105,27 +153,21 @@ export function clearStoredSends(): Promise<void> {
   return write((store) => store.clear());
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-/** Shape check for a record written by this or an older build; anything else is skipped. */
 function isStoredSend(value: unknown): value is StoredSend {
-  if (!isRecord(value) || typeof value.clientMsgId !== 'string') return false;
-  if (typeof value.channelId !== 'string' || !isRecord(value.row)) return false;
-  const { row } = value;
-  if (typeof row.clientMsgId !== 'string' || typeof row.body !== 'string') return false;
-  if (typeof row.createdAt !== 'number') return false;
-  if (row.status === 'pending') return true;
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
   return (
-    row.status === 'failed' &&
-    isRecord(row.failure) &&
-    typeof row.failure.retryable === 'boolean' &&
-    typeof row.failure.reason === 'string'
+    typeof record.clientMsgId === 'string' &&
+    typeof record.channelId === 'string' &&
+    typeof record.userId === 'string' &&
+    typeof record.tabId === 'string'
   );
 }
 
-/** Every stored send, oldest first. Resolves to an empty list when storage is unavailable. */
+/**
+ * Every stored send whose envelope is intact; `row` is left for the caller to check. Resolves to
+ * an empty list when storage is unavailable.
+ */
 export function readStoredSends(): Promise<StoredSend[]> {
   return openDatabase().then(
     (db) =>
@@ -137,8 +179,7 @@ export function readStoredSends(): Promise<StoredSend[]> {
         try {
           const request = db.transaction(STORE, 'readonly').objectStore(STORE).getAll();
           request.onsuccess = () => {
-            const records = (request.result as unknown[]).filter(isStoredSend);
-            resolve(records.sort((a, b) => a.row.createdAt - b.row.createdAt));
+            resolve((request.result as unknown[]).filter(isStoredSend));
           };
           request.onerror = () => { resolve([]); };
         } catch {

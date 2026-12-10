@@ -15,8 +15,11 @@ import {
 import { subscribeToChannelAccess } from '@/entities/channel';
 import {
   type AppSocket,
+  closeOutboxStorage,
   createQueryClient,
   ensureSessionHandlers,
+  readStoredSends,
+  saveStoredSend,
   sessionStore,
 } from '@/shared/api';
 import {
@@ -26,8 +29,7 @@ import {
   FEED_RECOVERY_INTERVAL_MS,
   messagesQueryKey,
 } from '../model/messages';
-import { resetComposerDrafts, restorePendingSends } from '../model/composer-drafts';
-import { closeOutboxStorage, readStoredSends, saveStoredSend } from '../model/outbox-storage';
+import { resetComposerDrafts } from '../model/composer-drafts';
 import { getNewMessagesStore } from '../model/new-messages';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -1050,14 +1052,14 @@ describe('ChannelView', () => {
       try {
         const channel = await postChannel({ name: 'reloaded' });
         await postMessage(channel.id, 'Already there');
-        // The previous page went away while this send was in flight.
-        await saveStoredSend(channel.id, {
-          clientMsgId: uuidv7(),
-          body: 'Left behind',
-          createdAt: Date.now(),
-          status: 'pending',
+        // A closed page left this send in flight; the feed restores it for the signed-in user.
+        const clientMsgId = uuidv7();
+        await saveStoredSend({
+          clientMsgId,
+          channelId: channel.id,
+          userId: CURRENT_USER_ID,
+          row: { clientMsgId, body: 'Left behind', createdAt: Date.now(), status: 'pending' },
         });
-        await restorePendingSends();
         renderWithApi(view(channel.id));
 
         // The feed remounts once its first page loads: query it fresh every time.
@@ -1070,18 +1072,27 @@ describe('ChannelView', () => {
           },
           { timeout: 10_000 },
         );
-        // It may have reached the server, so it can only be hidden, not dismissed as unsent.
-        expect(within(feed()).getByRole('button', { name: 'Hide' })).toBeInTheDocument();
-        fireEvent.click(within(feed()).getByRole('button', { name: 'Retry' }));
+        // It may have reached the server, so it can only be hidden, not dismissed as unsent. The
+        // list stays hidden until it has measured its rows: wait until the buttons are accessible.
+        expect(
+          await within(feed()).findByRole('button', { name: 'Hide' }, { timeout: 10_000 }),
+        ).toBeInTheDocument();
+        fireEvent.click(await within(feed()).findByRole('button', { name: 'Retry' }));
 
-        await waitFor(() => {
-          const sent = within(feed()).getByText('Left behind').closest('article');
-          expect(sent).not.toHaveTextContent(/Not sent/);
-          expect(sent).toHaveAttribute('data-message-seq');
-        });
-        await waitFor(async () => {
-          expect(await readStoredSends()).toEqual([]);
-        });
+        await waitFor(
+          () => {
+            const sent = within(feed()).getByText('Left behind').closest('article');
+            expect(sent).not.toHaveTextContent(/Not sent/);
+            expect(sent).toHaveAttribute('data-message-seq');
+          },
+          { timeout: 10_000 },
+        );
+        await waitFor(
+          async () => {
+            expect(await readStoredSends()).toEqual([]);
+          },
+          { timeout: 10_000 },
+        );
       } finally {
         await closeOutboxStorage();
         vi.unstubAllGlobals();

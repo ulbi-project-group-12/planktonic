@@ -1,48 +1,70 @@
 import { IDBFactory } from 'fake-indexeddb';
+import type { MessageResponse } from '@app/contracts';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OutgoingMessage } from './outgoing-messages';
 
 const CHANNEL = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
 const OTHER_CHANNEL = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e60';
+const USER = '019a8f00-0000-7000-8000-000000000004';
+const OTHER_USER = '019a8f00-0000-7000-8000-000000000005';
 const ID_A = '0190F5A2-7C1E-7B3A-9F4D-00000000000A';
 const ID_B = '0190f5a2-7c1e-7b3a-9f4d-00000000000b';
 const ID_C = '0190f5a2-7c1e-7b3a-9f4d-00000000000c';
 
 type Drafts = typeof import('./composer-drafts');
-type Storage = typeof import('./outbox-storage');
 type Api = typeof import('@/shared/api');
 
 interface Page {
   drafts: Drafts;
-  storage: Storage;
   api: Api;
 }
 
 let pages: Page[] = [];
 
-/**
- * Opens a "page": fresh module instances over the same IndexedDB, as after a reload. Waits for the
- * page's own restore to finish.
- */
-async function openPage(): Promise<Page> {
+/** Loads a "page": fresh module instances (a new tab id) over the same IndexedDB, as after a reload. */
+async function loadPage(): Promise<Page> {
   vi.resetModules();
   const drafts = await import('./composer-drafts');
-  const storage = await import('./outbox-storage');
   const api = await import('@/shared/api');
-  await drafts.restorePendingSends();
-  const page = { drafts, storage, api };
+  const page = { drafts, api };
   pages.push(page);
+  return page;
+}
+
+/** Loads a page and restores the stored sends for the signed-in user, as the channel feed does. */
+async function openPage(userId = USER): Promise<Page> {
+  const page = await loadPage();
+  await page.drafts.restorePendingSends(userId);
   return page;
 }
 
 /** Closes a page: its pending writes land first, then its connection closes. */
 async function closePage(page: Page): Promise<void> {
-  await page.storage.readStoredSends();
-  await page.storage.closeOutboxStorage();
+  await page.api.readStoredSends();
+  await page.api.closeOutboxStorage();
 }
 
 function pending(clientMsgId: string, body: string, createdAt: number): OutgoingMessage {
   return { clientMsgId, body, createdAt, status: 'pending' };
+}
+
+function bodies(sends: readonly { readonly row: unknown }[]): unknown[] {
+  return sends.map((send) => (send.row as OutgoingMessage).body).sort();
+}
+
+/** Makes `navigator.locks.query()` report these tab locks as held by open pages. */
+function stubLiveTabs(tabIds: readonly string[]): void {
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: () => new Promise(() => undefined),
+      query: () =>
+        Promise.resolve({
+          held: tabIds.map((id) => ({ name: `planktonic_outbox_tab_${id}`, mode: 'exclusive' })),
+          pending: [],
+        }),
+    },
+  });
 }
 
 // The first import transforms the whole `@/shared/api` graph; later fresh imports reuse it.
@@ -56,8 +78,10 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  for (const page of pages) await page.storage.closeOutboxStorage();
+  for (const page of pages) await page.api.closeOutboxStorage();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(navigator, 'locks');
 });
 
 describe('unsent messages across a reload (UL-194)', () => {
@@ -110,8 +134,7 @@ describe('unsent messages across a reload (UL-194)', () => {
     first.drafts.confirmPendingChannelSend(CHANNEL, ID_A.toLowerCase());
     first.drafts.removePendingChannelSend(CHANNEL, ID_B);
 
-    const stored = await first.storage.readStoredSends();
-    expect(stored.map((s) => s.row.body)).toEqual(['kept']);
+    expect(bodies(await first.api.readStoredSends())).toEqual(['kept']);
     await closePage(first);
 
     const second = await openPage();
@@ -120,21 +143,55 @@ describe('unsent messages across a reload (UL-194)', () => {
     expect(second.drafts.getPendingChannelSend(CHANNEL, ID_C)?.body).toBe('kept');
   });
 
-  it('empties storage when the session ends, including sends this page never loaded', async () => {
+  it('empties storage on sign-out from a page that never opened a channel', async () => {
     const first = await openPage();
-    first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'earlier tab', 100));
+    first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'before sign-out', 100));
     await closePage(first);
 
-    // A page that has not restored anything yet (another tab, or a restore still running).
     vi.resetModules();
     const api = await import('@/shared/api');
-    const storage = await import('./outbox-storage');
-    await import('./composer-drafts');
-    pages.push({ api, storage, drafts: await import('./composer-drafts') });
+    pages.push({ api, drafts: first.drafts });
     api.sessionStore.setState({ accessToken: 'token' });
-    api.sessionStore.setState({ accessToken: undefined });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}));
+    await api.signOut();
 
-    expect(await storage.readStoredSends()).toEqual([]);
+    expect(await api.readStoredSends()).toEqual([]);
+  });
+
+  it('never gives one account the sends of another, and deletes them', async () => {
+    const first = await openPage(OTHER_USER);
+    first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'not yours', 100));
+    await closePage(first);
+
+    const second = await openPage(USER);
+    expect(second.drafts.getPendingChannelSend(CHANNEL, ID_A)).toBeUndefined();
+    expect(await second.api.readStoredSends()).toEqual([]);
+  });
+
+  it('leaves the sends of a page that is still open to that page', async () => {
+    const first = await openPage();
+    first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'still sending', 100));
+    await first.api.readStoredSends();
+    stubLiveTabs([first.api.OUTBOX_TAB_ID]);
+
+    const second = await openPage();
+    expect(second.drafts.getPendingChannelSend(CHANNEL, ID_A)).toBeUndefined();
+    // Nor is the open page's record rewritten as interrupted.
+    const [stored] = await second.api.readStoredSends();
+    expect(stored?.row).toMatchObject({ status: 'pending' });
+    expect(stored?.tabId).toBe(first.api.OUTBOX_TAB_ID);
+  });
+
+  it('does not write restored sends back, so a delete made elsewhere meanwhile stays', async () => {
+    const first = await openPage();
+    first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'confirmed elsewhere', 100));
+    await closePage(first);
+
+    const second = await openPage();
+    expect(second.drafts.getPendingChannelSend(CHANNEL, ID_A)).toBeDefined();
+    // Another tab confirms the send after this page read it.
+    await second.api.deleteStoredSend(ID_A.toLowerCase());
+    expect(await second.api.readStoredSends()).toEqual([]);
   });
 
   it('does not bring sends back when the session was reset while they were being read', async () => {
@@ -142,63 +199,74 @@ describe('unsent messages across a reload (UL-194)', () => {
     first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'old session', 100));
     await closePage(first);
 
-    vi.resetModules();
-    const drafts = await import('./composer-drafts');
-    const storage = await import('./outbox-storage');
-    const api = await import('@/shared/api');
-    pages.push({ drafts, storage, api });
-    const restoring = drafts.restorePendingSends();
+    const { drafts, api } = await loadPage();
+    const restoring = drafts.restorePendingSends(USER);
     api.sessionStore.setState({ accessToken: 'token' });
     api.sessionStore.setState({ accessToken: undefined });
     await restoring;
 
     expect(drafts.getPendingChannelSend(CHANNEL, ID_A)).toBeUndefined();
-    expect(await storage.readStoredSends()).toEqual([]);
   });
 
-  it('puts restored sends ahead of new ones, oldest first, and keeps a newer copy of a key', async () => {
+  it('puts restored sends first, oldest first, keeps a newer copy, and saves earlier sends', async () => {
     const first = await openPage();
     first.drafts.addPendingChannelSend(CHANNEL, pending(ID_B, 'second', 200));
     first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'first', 100));
     first.drafts.addPendingChannelSend(CHANNEL, pending(ID_C, 'old copy', 300));
     await closePage(first);
 
-    vi.resetModules();
-    const drafts = await import('./composer-drafts');
-    const storage = await import('./outbox-storage');
-    const api = await import('@/shared/api');
-    pages.push({ drafts, storage, api });
-    // The page's own module-load restore is still reading; a send starts meanwhile.
+    const { drafts, api } = await loadPage();
+    // A send starts before the signed-in user is known: it is saved once the restore runs.
     drafts.addPendingChannelSend(CHANNEL, pending(ID_C, 'new copy', 400));
-    await drafts.restorePendingSends();
+    await drafts.restorePendingSends(USER);
 
-    const rows = drafts.getPendingChannelSend(CHANNEL, ID_C);
-    expect(rows).toMatchObject({ body: 'new copy', status: 'pending' });
     const { renderHook } = await import('@testing-library/react');
     const { result } = renderHook(() => drafts.usePendingChannelSends(CHANNEL));
     expect(result.current.map((row) => row.body)).toEqual(['first', 'second', 'new copy']);
+    expect(bodies(await api.readStoredSends())).toEqual(['first', 'new copy', 'second']);
   });
 
-  it('skips records it does not recognize', async () => {
+  it('confirms a restored send whose canonical copy is already in the loaded feed', async () => {
     const first = await openPage();
-    first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'good', 100));
+    first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'stored after all', 100));
     await closePage(first);
-    // A record from a broken or future build.
-    await new Promise<void>((resolve, reject) => {
-      const open = indexedDB.open('planktonic_outbox');
-      open.onsuccess = () => {
-        const tx = open.result.transaction('sends', 'readwrite');
-        tx.objectStore('sends').put({ clientMsgId: 'x', channelId: CHANNEL, row: { body: 1 } });
-        tx.oncomplete = () => {
-          open.result.close();
-          resolve();
-        };
-        tx.onerror = () => { reject(new Error('seed failed')); };
-      };
+
+    const { drafts, api } = await loadPage();
+    const canonical = {
+      id: '0190f5a2-7c1e-7b3a-9f4d-0000000000aa',
+      seq: '1',
+      channelId: CHANNEL,
+      authorId: USER,
+      clientMsgId: ID_A.toLowerCase(),
+      body: 'stored after all',
+      createdAt: new Date(0).toISOString(),
+      version: 1,
+      editedAt: null,
+    } as unknown as MessageResponse;
+    const { renderHook, waitFor } = await import('@testing-library/react');
+    renderHook(() => {
+      drafts.useOutbox(CHANNEL, USER, [canonical]);
     });
 
+    await waitFor(async () => {
+      expect(await api.readStoredSends()).toEqual([]);
+    });
+    expect(drafts.getPendingChannelSend(CHANNEL, ID_A)).toBeUndefined();
+  });
+
+  it('drops records it does not recognize', async () => {
+    const first = await openPage();
+    first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'good', 100));
+    await first.api.saveStoredSend({
+      clientMsgId: 'x',
+      channelId: CHANNEL,
+      userId: USER,
+      row: { body: 1 },
+    });
+    await closePage(first);
+
     const second = await openPage();
-    expect((await second.storage.readStoredSends()).map((s) => s.row.body)).toEqual(['good']);
+    expect(bodies(await second.api.readStoredSends())).toEqual(['good']);
     expect(second.drafts.getPendingChannelSend(CHANNEL, 'x')).toBeUndefined();
   });
 
@@ -207,6 +275,6 @@ describe('unsent messages across a reload (UL-194)', () => {
     const page = await openPage();
     page.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'memory only', 100));
     expect(page.drafts.getPendingChannelSend(CHANNEL, ID_A)?.body).toBe('memory only');
-    expect(await page.storage.readStoredSends()).toEqual([]);
+    expect(await page.api.readStoredSends()).toEqual([]);
   });
 });
