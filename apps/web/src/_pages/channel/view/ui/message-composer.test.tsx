@@ -905,10 +905,7 @@ describe('MessageComposer upload errors (UL-272)', () => {
         attempts += 1;
         return attempts === 1 ? HttpResponse.error() : issued();
       }),
-      http.put(
-        'https://files.example.test/bucket/key',
-        () => new HttpResponse(null, { status: 200 }),
-      ),
+      http.put('https://files.example.test/bucket/key', () => s3Response(200)),
       http.post(`*/api/files/${FILE_ID}/complete`, () => HttpResponse.json(stored)),
     );
     const user = await pick(notes());
@@ -932,11 +929,12 @@ describe('MessageComposer upload errors (UL-272)', () => {
       http.put('https://files.example.test/bucket/key', () => {
         puts += 1;
         return puts === 1
-          ? new HttpResponse(
+          ? s3Response(
+              403,
               '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>',
-              { status: 403, headers: { 'Content-Type': 'application/xml' } },
+              { 'Content-Type': 'application/xml' },
             )
-          : new HttpResponse(null, { status: 200 });
+          : s3Response(200);
       }),
       http.post(`*/api/files/${FILE_ID}/complete`, () => HttpResponse.json(stored)),
     );
