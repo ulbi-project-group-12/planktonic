@@ -10,6 +10,7 @@ import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
 import { RealtimeGateway, type SocketData } from './realtime.gateway.js';
 import { DEBUG_EVENT, DEBUG_ROOM, RealtimeService } from './realtime.service.js';
+import { TypingHandlers } from './typing.gateway-handlers.js';
 
 // Socket.IO middleware runs outside Nest's filters, so the gateway reports its own failures
 // (UL-176). The SDK is replaced: the tests check what reaches it, nothing is sent.
@@ -83,6 +84,7 @@ async function realtimeWith(
     providers: [
       RealtimeGateway,
       RealtimeService,
+      TypingHandlers,
       accessProvider,
       { provide: AccessTokenVerifier, useValue: verifier },
       { provide: INSTANCE_ID, useValue: 'test-api-1' },
@@ -105,6 +107,8 @@ async function realtimeWith(
   });
   /** The socket's own `disconnect` listeners, which Socket.IO runs once it is gone. */
   const disconnectListeners: (() => void)[] = [];
+  /** `socket.on` of the registered socket: the client event handlers the gateway binds. */
+  const socketOn = vi.fn();
   const disconnected = () => {
     for (const listener of disconnectListeners.splice(0)) listener();
   };
@@ -116,7 +120,7 @@ async function realtimeWith(
     const once = (event: string, listener: () => void) => {
       if (event === 'disconnect') disconnectListeners.push(listener);
     };
-    onConnection?.({ ...socket, disconnect, once });
+    onConnection?.({ ...socket, disconnect, once, on: socketOn });
     await vi.waitFor(() => {
       expect(verifier.verify.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
@@ -136,6 +140,7 @@ async function realtimeWith(
     connected,
     disconnected,
     metrics,
+    socketOn,
   };
 }
 
@@ -277,6 +282,16 @@ describe('Rooms on connect', () => {
       const disconnect = await connected();
       expect(verifier.verify.mock.calls).toEqual([[TOKEN], [TOKEN]]);
       expect(disconnect).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('binds the typing handler on the registered socket (UL-240)', async () => {
+    const { moduleRef, connected, socketOn } = await realtimeWith({ NODE_ENV: 'production' });
+    try {
+      await connected();
+      expect(socketOn).toHaveBeenCalledExactlyOnceWith('typing', expect.any(Function));
     } finally {
       await moduleRef.close();
     }

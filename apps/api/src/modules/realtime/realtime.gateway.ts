@@ -15,6 +15,7 @@ import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { DEBUG_ROOM, RealtimeService } from './realtime.service.js';
+import { TypingHandlers } from './typing.gateway-handlers.js';
 
 /** What the handshake leaves on an accepted socket (`socket.data`). */
 export interface SocketData {
@@ -53,6 +54,7 @@ export class RealtimeGateway implements OnGatewayInit {
     private readonly realtime: RealtimeService,
     private readonly verifier: AccessTokenVerifier,
     private readonly metrics: MetricsService,
+    private readonly typing: TypingHandlers,
   ) {}
 
   afterInit(server: Server): void {
@@ -86,6 +88,9 @@ export class RealtimeGateway implements OnGatewayInit {
     // committed before this check is caught by it, one that commits later finds the socket.
     server.on('connection', (socket: AppSocket) => {
       this.countConnection(socket);
+      // Client events are bound synchronously here, before the client can have seen `connect`,
+      // so none of its events arrives unhandled. Each handler checks access on its own.
+      this.typing.bind(socket);
       void this.confirm(socket);
     });
   }

@@ -321,7 +321,7 @@ describe('socket handshake: rooms by identity, channel events by readers', () =>
     const world = await arrange();
     const client = await stand.connect(two(), 'carol', { as: world.carol });
     // What a hostile client could try: socket.io has no client-side join, and the gateway
-    // registers no event that would do it (`ClientToServerEvents` is empty).
+    // registers no event that would do it (its only client event, `typing`, names a channel, not a room).
     client.emit('join', userRoom(world.ada));
     client.emit('subscribe', { room: `channel:${world.secret}` });
     // The barrier comes back through the same connection, after the two packets above.

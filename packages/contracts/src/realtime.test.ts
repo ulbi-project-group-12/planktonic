@@ -18,6 +18,11 @@ import {
   SOCKET_PATH,
   SocketConnectErrorData,
   SocketHandshakeAuth,
+  TYPING_EVENT,
+  TYPING_EXPIRES_AFTER_MS,
+  TYPING_SEND_INTERVAL_MS,
+  TypingEvent,
+  TypingRequest,
 } from './realtime.js';
 
 const message = {
@@ -196,5 +201,31 @@ describe('ChannelUpdatedEvent', () => {
     expect(
       ChannelUpdatedEvent.safeParse({ workspaceSlug: 'team', channelId: 'nope' }).success,
     ).toBe(false);
+  });
+});
+
+describe('typing (UL-240)', () => {
+  const channelId = '0193b3a0-7c1e-7000-8000-000000000001';
+  const userId = '0193b3a0-7c1e-7000-8000-000000000002';
+
+  it('is one event name in both directions', () => {
+    expect(TYPING_EVENT).toBe('typing');
+  });
+
+  it('a request names only a channel', () => {
+    expect(TypingRequest.parse({ channelId })).toEqual({ channelId });
+    expect(TypingRequest.safeParse({ channelId: 'nope' }).success).toBe(false);
+    expect(TypingRequest.safeParse({}).success).toBe(false);
+    expect(TypingRequest.safeParse(null).success).toBe(false);
+  });
+
+  it('the relayed event names the channel and the typing user', () => {
+    expect(TypingEvent.parse({ channelId, userId })).toEqual({ channelId, userId });
+    expect(TypingEvent.safeParse({ channelId }).success).toBe(false);
+    expect(TypingEvent.safeParse({ channelId, userId: 'nope' }).success).toBe(false);
+  });
+
+  it('a steady typist stays visible: the indicator outlives the send interval', () => {
+    expect(TYPING_EXPIRES_AFTER_MS).toBeGreaterThan(TYPING_SEND_INTERVAL_MS);
   });
 });

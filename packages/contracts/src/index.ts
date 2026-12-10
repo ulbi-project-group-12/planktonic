@@ -206,6 +206,11 @@ export {
   type SocketConnectErrorCode,
   SocketConnectErrorData,
   SocketHandshakeAuth,
+  TYPING_EVENT,
+  TYPING_EXPIRES_AFTER_MS,
+  TYPING_SEND_INTERVAL_MS,
+  TypingEvent,
+  TypingRequest,
 } from './realtime.js';
 export {
   ERROR_CODES,

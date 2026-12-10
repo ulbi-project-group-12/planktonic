@@ -8,6 +8,7 @@ import { AuthModule } from '../auth/auth.module.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
 import { RealtimeGateway } from './realtime.gateway.js';
 import { RealtimeService } from './realtime.service.js';
+import { TypingHandlers } from './typing.gateway-handlers.js';
 
 /**
  * Global so that AuthModule, which this module imports for the token verifier, can inject
@@ -20,6 +21,7 @@ import { RealtimeService } from './realtime.service.js';
   providers: [
     RealtimeGateway,
     RealtimeService,
+    TypingHandlers,
     { provide: RealtimePublisher, useExisting: RealtimeService },
     { provide: SessionSockets, useExisting: RealtimeService },
     RedisConnectionLifecycle,
