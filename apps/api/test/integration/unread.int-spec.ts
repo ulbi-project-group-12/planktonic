@@ -1,0 +1,344 @@
+// Unread counts (UL-229): the monotonic read mark, the counts in the sidebar lists, and a sender's
+// own message never being unread to them.
+import { randomUUIDv7 } from 'node:crypto';
+import {
+  ListChannelsResponseSchema,
+  ListDirectMessagesResponseSchema,
+  ListGroupConversationsResponseSchema,
+  MarkChannelReadResponseSchema,
+  ValidationErrorResponse,
+} from '@app/contracts';
+import { describe, expect, it } from 'vitest';
+import {
+  ChannelRole,
+  ChannelType,
+  ProjectRole,
+  WsRole,
+} from '../../src/generated/prisma/client.js';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { authorization } from './support/http.js';
+import { useStand } from './support/stand.js';
+
+const stand = useStand({ instances: ['test-api-1'], realtime: false });
+
+async function createUser(name: string) {
+  return stand.prisma.user.create({
+    data: { emailVerifiedAt: new Date(), name, email: `${name}@users.invalid`, passwordHash: '!' },
+    select: { id: true },
+  });
+}
+
+/**
+ * Workspace "team" (owner: the seeded author) with project WEB, whose members are the author and
+ * `member`. `wsMember` is in the workspace only, `outsider` in nothing.
+ */
+async function setup() {
+  const member = await createUser('member');
+  const wsMember = await createUser('ws-member');
+  const outsider = await createUser('outsider');
+  const workspace = await stand.prisma.workspace.create({
+    data: {
+      name: 'Team',
+      slug: 'team',
+      members: {
+        create: [
+          { userId: DEFAULT_AUTHOR_ID, role: WsRole.OWNER },
+          { userId: member.id, role: WsRole.MEMBER },
+          { userId: wsMember.id, role: WsRole.MEMBER },
+        ],
+      },
+    },
+    select: { id: true },
+  });
+  const project = await stand.prisma.project.create({
+    data: {
+      workspaceId: workspace.id,
+      key: 'WEB',
+      name: 'Website',
+      members: {
+        create: [
+          { userId: DEFAULT_AUTHOR_ID, role: ProjectRole.MEMBER },
+          { userId: member.id, role: ProjectRole.MEMBER },
+        ],
+      },
+    },
+    select: { id: true },
+  });
+  return { workspace, project, member, wsMember, outsider };
+}
+
+/** A PUBLIC channel of the project whose last handed-out `seq` is `lastSeq`. */
+async function createChannel(
+  scope: { workspace: { id: string }; project: { id: string } },
+  name: string,
+  lastSeq = 0n,
+) {
+  return stand.prisma.channel.create({
+    data: {
+      workspaceId: scope.workspace.id,
+      projectId: scope.project.id,
+      type: ChannelType.PUBLIC,
+      name,
+      lastSeq,
+      createdById: DEFAULT_AUTHOR_ID,
+    },
+    select: { id: true },
+  });
+}
+
+async function api(
+  userId: string,
+  path: string,
+  init: { method?: 'GET' | 'POST'; body?: unknown } = {},
+): Promise<Response> {
+  const app = stand.apps[0]!;
+  const method = init.method ?? ('body' in init ? 'POST' : 'GET');
+  return fetch(`${await app.getUrl()}/api${path}`, {
+    method,
+    headers: {
+      authorization: await authorization(app, userId),
+      ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+  });
+}
+
+async function markRead(userId: string, channelId: string, seq: string) {
+  const response = await api(userId, `/channels/${channelId}/read`, { body: { seq } });
+  expect(response.status).toBe(200);
+  return MarkChannelReadResponseSchema.parse(await response.json());
+}
+
+async function send(userId: string, channelId: string, body = 'hello') {
+  const response = await api(userId, `/channels/${channelId}/messages`, {
+    body: { clientMsgId: randomUUIDv7(), body },
+  });
+  expect(response.status).toBe(201);
+}
+
+async function listChannels(userId: string) {
+  const response = await api(userId, '/workspaces/team/projects/WEB/channels');
+  expect(response.status).toBe(200);
+  return ListChannelsResponseSchema.parse(await response.json());
+}
+
+async function storedPointer(userId: string, channelId: string) {
+  const row = await stand.prisma.channelReadState.findUnique({
+    where: { userId_channelId: { userId, channelId } },
+    select: { lastReadSeq: true },
+  });
+  return row?.lastReadSeq;
+}
+
+describe('POST /channels/:channelId/read (UL-229)', () => {
+  it('is monotonic: 50 then 40 leaves 50', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general', 60n);
+
+    expect(await markRead(scope.member.id, channel.id, '50')).toEqual({
+      channelId: channel.id,
+      lastReadSeq: '50',
+      unreadCount: 10,
+    });
+    expect(await markRead(scope.member.id, channel.id, '40')).toEqual({
+      channelId: channel.id,
+      lastReadSeq: '50',
+      unreadCount: 10,
+    });
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(50n);
+  });
+
+  it('is monotonic: 40 then 50 leaves 50', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general', 60n);
+
+    await markRead(scope.member.id, channel.id, '40');
+    expect((await markRead(scope.member.id, channel.id, '50')).lastReadSeq).toBe('50');
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(50n);
+  });
+
+  it('leaves the highest seq when 50 and 40 race', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general', 60n);
+
+    await Promise.all([
+      markRead(scope.member.id, channel.id, '50'),
+      markRead(scope.member.id, channel.id, '40'),
+    ]);
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(50n);
+  });
+
+  it('moves lastReadAt only when the pointer moves', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general', 60n);
+    await markRead(scope.member.id, channel.id, '50');
+    const key = { userId_channelId: { userId: scope.member.id, channelId: channel.id } };
+    const first = await stand.prisma.channelReadState.findUniqueOrThrow({ where: key });
+
+    await markRead(scope.member.id, channel.id, '40');
+    const unchanged = await stand.prisma.channelReadState.findUniqueOrThrow({ where: key });
+    expect(unchanged.lastReadAt).toEqual(first.lastReadAt);
+
+    await markRead(scope.member.id, channel.id, '55');
+    const moved = await stand.prisma.channelReadState.findUniqueOrThrow({ where: key });
+    expect(moved.lastReadAt.getTime()).toBeGreaterThanOrEqual(first.lastReadAt.getTime());
+    expect(moved.lastReadSeq).toBe(55n);
+  });
+
+  it('clamps a seq past the last message to the last message', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general', 7n);
+
+    expect(await markRead(scope.member.id, channel.id, '9007199254740993')).toEqual({
+      channelId: channel.id,
+      lastReadSeq: '7',
+      unreadCount: 0,
+    });
+    // A message sent after the over-eager mark is still unread.
+    await send(DEFAULT_AUTHOR_ID, channel.id);
+    const [listed] = await listChannels(scope.member.id);
+    expect(listed).toMatchObject({ lastReadSeq: '7', unreadCount: 1 });
+  });
+
+  it('answers 404 to anyone who cannot read the channel, and stores nothing', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general', 5n);
+
+    for (const user of [scope.wsMember, scope.outsider]) {
+      const response = await api(user.id, `/channels/${channel.id}/read`, { body: { seq: '1' } });
+      expect(response.status).toBe(404);
+      expect(await storedPointer(user.id, channel.id)).toBeUndefined();
+    }
+    const missing = await api(scope.member.id, `/channels/${randomUUIDv7()}/read`, {
+      body: { seq: '1' },
+    });
+    expect(missing.status).toBe(404);
+  });
+
+  it.each([{ seq: '0' }, { seq: 5 }, { seq: '-1' }, {}])('rejects the body %j', async (body) => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general', 5n);
+    const response = await api(scope.member.id, `/channels/${channel.id}/read`, { body });
+    expect(response.status).toBe(400);
+    expect(ValidationErrorResponse.safeParse(await response.json()).success).toBe(true);
+  });
+
+  it('marks an archived channel read: reading it is allowed', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'old', 3n);
+    await stand.prisma.channel.update({
+      where: { id: channel.id },
+      data: { archivedAt: new Date() },
+    });
+    expect((await markRead(scope.member.id, channel.id, '3')).unreadCount).toBe(0);
+  });
+});
+
+describe('unread counts in the lists (UL-229)', () => {
+  it('sends each project channel with last_seq − last_read_seq, all unread without a mark', async () => {
+    const scope = await setup();
+    const read = await createChannel(scope, 'a-read', 10n);
+    const never = await createChannel(scope, 'b-never', 4n);
+    const empty = await createChannel(scope, 'c-empty');
+    await markRead(scope.member.id, read.id, '6');
+
+    expect(
+      (await listChannels(scope.member.id)).map(({ id, lastReadSeq, unreadCount }) => ({
+        id,
+        lastReadSeq,
+        unreadCount,
+      })),
+    ).toEqual([
+      { id: read.id, lastReadSeq: '6', unreadCount: 4 },
+      { id: never.id, lastReadSeq: '0', unreadCount: 4 },
+      { id: empty.id, lastReadSeq: '0', unreadCount: 0 },
+    ]);
+    // Another reader's pointer is theirs alone.
+    expect((await listChannels(DEFAULT_AUTHOR_ID))[0]).toMatchObject({ unreadCount: 10 });
+  });
+
+  it("does not count the sender's own message, and counts it for everyone else", async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+
+    await send(scope.member.id, channel.id, 'one');
+    await send(DEFAULT_AUTHOR_ID, channel.id, 'two');
+
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({
+      lastReadSeq: '1',
+      unreadCount: 1,
+    });
+    expect((await listChannels(DEFAULT_AUTHOR_ID))[0]).toMatchObject({
+      lastReadSeq: '2',
+      unreadCount: 0,
+    });
+
+    // Opening the channel reads it: the next list load shows nothing unread.
+    await markRead(scope.member.id, channel.id, '2');
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({ unreadCount: 0 });
+  });
+
+  it('a retried send does not touch the pointer again', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+    const clientMsgId = randomUUIDv7();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await api(scope.member.id, `/channels/${channel.id}/messages`, {
+        body: { clientMsgId, body: 'once' },
+      });
+      expect(response.status).toBe(201);
+    }
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(1n);
+  });
+
+  it('sends DMs and groups with their unread counts', async () => {
+    const scope = await setup();
+    const dm = await stand.prisma.channel.create({
+      data: {
+        workspaceId: scope.workspace.id,
+        type: ChannelType.DM,
+        dmKey: `${scope.workspace.id}:dm`,
+        createdById: DEFAULT_AUTHOR_ID,
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: ChannelRole.MEMBER },
+            { userId: scope.member.id, role: ChannelRole.MEMBER },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    const group = await stand.prisma.channel.create({
+      data: {
+        workspaceId: scope.workspace.id,
+        type: ChannelType.GROUP,
+        createdById: DEFAULT_AUTHOR_ID,
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: ChannelRole.MEMBER },
+            { userId: scope.member.id, role: ChannelRole.MEMBER },
+            { userId: scope.wsMember.id, role: ChannelRole.MEMBER },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    await send(DEFAULT_AUTHOR_ID, dm.id);
+    await send(DEFAULT_AUTHOR_ID, dm.id);
+    await send(DEFAULT_AUTHOR_ID, group.id);
+    await markRead(scope.member.id, dm.id, '1');
+
+    const dms = await api(scope.member.id, '/workspaces/team/direct-messages');
+    expect(ListDirectMessagesResponseSchema.parse(await dms.json())).toEqual([
+      expect.objectContaining({ channelId: dm.id, lastReadSeq: '1', unreadCount: 1 }),
+    ]);
+    const groups = await api(scope.member.id, '/workspaces/team/group-conversations');
+    expect(ListGroupConversationsResponseSchema.parse(await groups.json())).toEqual([
+      expect.objectContaining({ channelId: group.id, lastReadSeq: '0', unreadCount: 1 }),
+    ]);
+    const authorDms = await api(DEFAULT_AUTHOR_ID, '/workspaces/team/direct-messages');
+    expect(ListDirectMessagesResponseSchema.parse(await authorDms.json())).toEqual([
+      expect.objectContaining({ channelId: dm.id, lastReadSeq: '2', unreadCount: 0 }),
+    ]);
+  });
+});

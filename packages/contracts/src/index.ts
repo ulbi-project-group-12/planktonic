@@ -35,6 +35,8 @@ export {
   ChannelPendingInviteSchema,
   type ListChannelInvitesResponse,
   ListChannelInvitesResponseSchema,
+  type ChannelListItem,
+  ChannelListItemSchema,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
   type DirectMessagePeer,
@@ -52,6 +54,16 @@ export {
   type UpdateChannelRequest,
   UpdateChannelRequestSchema,
 } from './channel.js';
+export {
+  type ChannelUnread,
+  ChannelUnreadSchema,
+  MarkChannelReadParams,
+  type MarkChannelReadRequest,
+  MarkChannelReadRequestSchema,
+  type MarkChannelReadResponse,
+  MarkChannelReadResponseSchema,
+  ReadSeq,
+} from './read-state.js';
 export {
   type CreateProjectRequest,
   CreateProjectRequestSchema,
