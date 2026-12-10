@@ -200,6 +200,17 @@ describe('POST /channels/:channelId/read (UL-229)', () => {
     expect(listed).toMatchObject({ lastReadSeq: '7', unreadCount: 1 });
   });
 
+  it('clamps a seq past the bigint range instead of failing', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general', 7n);
+
+    expect(await markRead(scope.member.id, channel.id, '99999999999999999999')).toEqual({
+      channelId: channel.id,
+      lastReadSeq: '7',
+      unreadCount: 0,
+    });
+  });
+
   it('answers 404 to anyone who cannot read the channel, and stores nothing', async () => {
     const scope = await setup();
     const channel = await createChannel(scope, 'general', 5n);

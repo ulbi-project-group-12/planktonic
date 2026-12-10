@@ -12,7 +12,7 @@ export function UnreadBadge({ count }: { count: number }) {
     <>
       <span aria-hidden>
         <Badge count={count} />
-      </span>
+      </span>{' '}
       <span className="sr-only">{t('unreadCount', { count })}</span>
     </>
   );

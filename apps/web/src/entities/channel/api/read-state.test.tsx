@@ -62,13 +62,17 @@ describe('useMarkChannelRead', () => {
     rerender(<Reader channelId={CHANNEL_ID} seq="6" />);
     // Another channel starts over: its seq has nothing to do with the first one's.
     rerender(<Reader channelId={OTHER_ID} seq="2" />);
+    // The requests run side by side, so they may reach the server in any order.
     await waitFor(() => {
-      expect(marks).toEqual([
+      expect(marks).toHaveLength(3);
+    });
+    expect(marks).toEqual(
+      expect.arrayContaining([
         { channelId: CHANNEL_ID, seq: '5' },
         { channelId: CHANNEL_ID, seq: '6' },
         { channelId: OTHER_ID, seq: '2' },
-      ]);
-    });
+      ]),
+    );
   });
 
   it('clears the badge of the channel in the cached sidebar lists', async () => {
