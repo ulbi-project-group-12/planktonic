@@ -68,6 +68,11 @@ export class ImpersonationService {
     if (!this.enabled) throw apiError(404, 'impersonation.not_found');
     if (body.userId === caller.userId) throw apiError(403, 'impersonation.target_forbidden');
 
+    // A sign-in of this admin that no longer holds but is not swept yet must not answer 409.
+    for (const stale of await this.repository.listStale(caller.userId)) {
+      await this.end(stale.id, stale.reason);
+    }
+
     const impersonationId = randomUUID();
     const sessionId = randomUUID();
     const handoff = randomBytes(32).toString('base64url');
@@ -117,9 +122,9 @@ export class ImpersonationService {
     this.logger.log(
       `Impersonation started id=${impersonationId} admin=${caller.userId} user=${started.target.id}`,
     );
-    await this.announce(started.target, {
+    await this.announceSafely(started.target, {
       impersonationId,
-      state: 'started',
+      state: 'started' as const,
       reason: body.reason,
       ticketRef: body.ticketRef,
       expiresAt: started.expiresAt,
@@ -213,7 +218,10 @@ export class ImpersonationService {
     return true;
   }
 
-  /** Called after commit of an end done elsewhere (the settings hook): sockets and the notice. */
+  /**
+   * After the commit of an end (here or in the settings hook): the session's sockets drop at once,
+   * and the user is told in-app and by letter (§7.8, ticket criterion 13). Never throws.
+   */
   afterEnd(
     sessionId: string | null,
     targetUserId: string,
@@ -221,14 +229,38 @@ export class ImpersonationService {
     reason: ImpersonationEndReason,
   ): void {
     if (sessionId) this.sockets.disconnectSession(sessionId);
-    this.publisher.publish(userRoom(targetUserId), ACCOUNT_IMPERSONATION_EVENT, {
+    this.logger.log(`Impersonation ended id=${impersonationId} reason=${reason}`);
+    void this.announceEnd(impersonationId).catch((error: unknown) => {
+      this.logger.warn(
+        `Impersonation end notice failed id=${impersonationId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+  }
+
+  private async announceEnd(impersonationId: string): Promise<void> {
+    const notice = await this.repository.findNotice(impersonationId);
+    // Not ended after all (the settings transaction that ended it rolled back): no notice.
+    if (!notice?.endedAt) return;
+    await this.announce(notice.target, {
       impersonationId,
       state: 'ended',
-      reason,
-      ticketRef: '',
-      expiresAt: new Date().toISOString(),
+      reason: notice.reason,
+      ticketRef: notice.ticketRef,
+      expiresAt: notice.endedAt,
     });
-    this.logger.log(`Impersonation ended id=${impersonationId} reason=${reason}`);
+  }
+
+  /** The start is committed: a failed notice must not turn it into a 500 and lose the ticket. */
+  private async announceSafely(
+    ...args: Parameters<ImpersonationService['announce']>
+  ): Promise<void> {
+    try {
+      await this.announce(...args);
+    } catch (error) {
+      this.logger.warn(
+        `Impersonation start notice failed id=${args[1].impersonationId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /** §7.8: the user learns by letter (durable) and in-app (their live sessions). */
@@ -236,9 +268,10 @@ export class ImpersonationService {
     target: { id: string; email: string; locale: string | null },
     notice: {
       impersonationId: string;
-      state: 'started';
+      state: 'started' | 'ended';
       reason: string;
       ticketRef: string;
+      /** The latest end of a started sign-in; the end of an ended one. */
       expiresAt: Date;
     },
   ): Promise<void> {
@@ -251,6 +284,7 @@ export class ImpersonationService {
       undefined,
     );
     const letter = impersonationNoticeLetter(locale, {
+      state: notice.state,
       productName: await settingsProductName(this.settings),
       reason: notice.reason,
       ticketRef: notice.ticketRef,
@@ -260,7 +294,7 @@ export class ImpersonationService {
     await this.mail.send('impersonation-notice', {
       to: target.email,
       ...letter,
-      idempotencyKey: `impersonation-notice/${notice.impersonationId}`,
+      idempotencyKey: `impersonation-notice/${notice.impersonationId}/${notice.state}`,
     });
   }
 }

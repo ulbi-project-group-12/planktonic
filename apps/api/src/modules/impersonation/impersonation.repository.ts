@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { type ImpersonationEndReason, type Prisma } from '../../generated/prisma/client.js';
+import { type ImpersonationEndReason, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 
 export interface ParentSession {
@@ -203,6 +203,20 @@ export class ImpersonationRepository {
     };
   }
 
+  /** What the user's notice of an ended sign-in says, and where it goes. */
+  async findNotice(impersonationId: string) {
+    const row = await this.prisma.impersonation.findUnique({
+      where: { id: impersonationId },
+      select: {
+        reason: true,
+        ticketRef: true,
+        endedAt: true,
+        target: { select: { id: true, email: true, locale: true } },
+      },
+    });
+    return row;
+  }
+
   /** The open sign-ins of one admin (stop from the admin side). */
   async findOpenByAdmin(adminUserId: string, impersonationId: string): Promise<boolean> {
     const count = await this.prisma.impersonation.count({
@@ -226,7 +240,10 @@ export class ImpersonationRepository {
    * Mode ran out (EXPIRED), the admin's session ended or the admin lost the role or was
    * deactivated (PARENT_ENDED), or the user revoked the session (USER_ENDED). The verifier already refuses them; this ends them for good.
    */
-  async listStale(): Promise<{ id: string; reason: ImpersonationEndReason }[]> {
+  async listStale(adminUserId?: string): Promise<{ id: string; reason: ImpersonationEndReason }[]> {
+    const ofAdmin = adminUserId
+      ? Prisma.sql`AND i.admin_user_id = ${adminUserId}::uuid`
+      : Prisma.empty;
     return this.prisma.$queryRaw<{ id: string; reason: ImpersonationEndReason }[]>`
       SELECT i.id,
         CASE
@@ -241,7 +258,7 @@ export class ImpersonationRepository {
       LEFT JOIN sessions s ON s.id = i.session_id
       LEFT JOIN sessions p ON p.id = i.parent_session_id
       JOIN users a ON a.id = i.admin_user_id
-      WHERE i.ended_at IS NULL AND (
+      WHERE i.ended_at IS NULL ${ofAdmin} AND (
         i.expires_at <= now() OR s.id IS NULL OR s.revoked_at IS NOT NULL
         OR p.id IS NULL OR p.revoked_at IS NOT NULL OR p.expires_at <= now()
         OR p.admin_mode_until IS NULL OR p.admin_mode_until <= now()

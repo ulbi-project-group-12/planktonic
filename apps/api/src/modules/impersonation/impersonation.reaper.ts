@@ -6,7 +6,10 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { ImpersonationRepository, type EndedImpersonation } from './impersonation.repository.js';
 import { ImpersonationService } from './impersonation.service.js';
 
-const SWEEP_MS = 30_000;
+/** Criterion 4: a socket of an expired sign-in drops within 60 s. */
+const SWEEP_MS = 15_000;
+/** The first sweep after boot: IMPERSONATION_ENABLED may have been switched off meanwhile. */
+const FIRST_SWEEP_MS = 2_000;
 
 /**
  * Ends the impersonations that no longer hold (ADR-0007 §7.9). The verifier already refuses them on
@@ -43,6 +46,7 @@ export class ImpersonationReaper implements OnModuleInit, OnModuleDestroy {
     });
     this.timer = setInterval(() => void this.sweep(), SWEEP_MS);
     this.timer.unref();
+    setTimeout(() => void this.sweep(), FIRST_SWEEP_MS).unref();
   }
 
   onModuleDestroy(): void {

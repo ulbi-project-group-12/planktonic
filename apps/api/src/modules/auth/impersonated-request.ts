@@ -13,6 +13,7 @@ export function impersonatedRequest(request: AuthRequest): ImpersonatedRequest {
     method: (request.method ?? 'GET').toUpperCase(),
     route,
     params,
+    sessionId: request.sessionId ?? null,
     requestId: typeof id === 'string' || typeof id === 'number' ? String(id) : null,
     ip: request.ip ?? null,
     userAgent: request.headers['user-agent'] ?? null,

@@ -22,8 +22,8 @@ model Impersonation {
   id               String                  @id @default(dbgenerated("uuidv7()")) @db.Uuid
   adminUserId      String                  @map("admin_user_id") @db.Uuid
   targetUserId     String                  @map("target_user_id") @db.Uuid
-  /// The admin's session that started it.
-  parentSessionId  String                  @map("parent_session_id") @db.Uuid
+  /// The admin's session that started it; NULL once that row is gone (history stays).
+  parentSessionId  String?                 @map("parent_session_id") @db.Uuid
   /// The impersonation session; NULL once that row is gone (sessions are pruned, history stays).
   sessionId        String?                 @unique @map("session_id") @db.Uuid
   reason           String
@@ -40,7 +40,7 @@ model Impersonation {
 
   admin         User     @relation("ImpersonationAdmin", fields: [adminUserId], references: [id], onDelete: Cascade)
   target        User     @relation("ImpersonationTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
-  parentSession Session  @relation("ImpersonationParentSession", fields: [parentSessionId], references: [id], onDelete: Cascade)
+  parentSession Session? @relation("ImpersonationParentSession", fields: [parentSessionId], references: [id], onDelete: SetNull)
   session       Session? @relation("ImpersonationSession", fields: [sessionId], references: [id], onDelete: SetNull)
 
   @@index([targetUserId, startedAt])

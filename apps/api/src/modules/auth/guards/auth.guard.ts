@@ -2,6 +2,7 @@ import {
   type CanActivate,
   type ExecutionContext,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -22,7 +23,7 @@ export class AuthGuard implements CanActivate {
   constructor(
     private readonly verifier: AccessTokenVerifier,
     private readonly reflector: Reflector,
-    private readonly auditor: ImpersonationAuditor,
+    @Optional() private readonly auditor?: ImpersonationAuditor,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -63,12 +64,11 @@ export class AuthGuard implements CanActivate {
       }
     }
 
+    request.user = access.user;
+    request.sessionId = access.sessionId;
     if (access.impersonation) {
       await this.admitImpersonation(request, access.user.id, access.impersonation);
     }
-
-    request.user = access.user;
-    request.sessionId = access.sessionId;
     return true;
   }
 
@@ -82,6 +82,8 @@ export class AuthGuard implements CanActivate {
     userId: string,
     impersonation: ImpersonationActor,
   ): Promise<void> {
+    // Fail closed: without the journal (a test module without ImpersonationModule) nothing is served.
+    if (!this.auditor) throw new UnauthorizedException();
     ActorContext.setImpersonation(impersonation);
     const facts = impersonatedRequest(request);
     const verdict = impersonationVerdict(facts.method, facts.route);

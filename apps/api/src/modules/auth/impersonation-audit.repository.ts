@@ -9,6 +9,8 @@ export interface ImpersonatedRequest {
   route: string;
   /** Path parameters only: ids, slugs and keys. No query and no body (ADR-0007 §6). */
   params: Record<string, string>;
+  /** The impersonation session the request came with. */
+  sessionId?: string | null;
   requestId?: string | null;
   ip?: string | null;
   userAgent?: string | null;
@@ -53,7 +55,8 @@ export class ImpersonationAuditor {
         meta: {
           method: request.method,
           route: request.route,
-          params: request.params,
+          resourceIds: request.params,
+          impersonationSessionId: request.sessionId ?? null,
           ...(refusal ? { refusal } : {}),
         },
       });

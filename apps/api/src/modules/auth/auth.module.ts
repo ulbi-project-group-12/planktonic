@@ -19,7 +19,6 @@ import { EmailVerificationService } from './email-verification/email-verificatio
 import { AccessTokenVerifier } from './access-token.verifier.js';
 import { AuthRepository } from './auth.repository.js';
 import { AuthGuard } from './guards/auth.guard.js';
-import { ImpersonationAuditor } from './impersonation-audit.repository.js';
 import { LoginAttemptsConnection } from './login/login-attempts.connection.js';
 import { LoginController } from './login/login.controller.js';
 import { LoginRepository } from './login/login.repository.js';
@@ -80,10 +79,9 @@ import { RegisterService } from './register/register.service.js';
     GithubOAuthConnection,
     GithubOAuthRepository,
     GithubOAuthService,
-    ImpersonationAuditor,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
   // The socket handshake checks the same access token as the REST guard (UL-184).
-  exports: [AccessTokenVerifier, TwoFactorService, SessionIssuer, ImpersonationAuditor],
+  exports: [AccessTokenVerifier, TwoFactorService, SessionIssuer],
 })
 export class AuthModule {}

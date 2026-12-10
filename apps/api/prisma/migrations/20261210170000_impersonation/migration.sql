@@ -13,7 +13,7 @@ CREATE TABLE "impersonations" (
     "id" UUID NOT NULL DEFAULT uuidv7(),
     "admin_user_id" UUID NOT NULL,
     "target_user_id" UUID NOT NULL,
-    "parent_session_id" UUID NOT NULL,
+    "parent_session_id" UUID,
     "session_id" UUID,
     "reason" TEXT NOT NULL,
     "ticket_ref" TEXT NOT NULL,
@@ -49,7 +49,7 @@ ALTER TABLE "impersonations" ADD CONSTRAINT "impersonations_admin_user_id_fkey" 
 ALTER TABLE "impersonations" ADD CONSTRAINT "impersonations_target_user_id_fkey" FOREIGN KEY ("target_user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "impersonations" ADD CONSTRAINT "impersonations_parent_session_id_fkey" FOREIGN KEY ("parent_session_id") REFERENCES "sessions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "impersonations" ADD CONSTRAINT "impersonations_parent_session_id_fkey" FOREIGN KEY ("parent_session_id") REFERENCES "sessions"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "impersonations" ADD CONSTRAINT "impersonations_session_id_fkey" FOREIGN KEY ("session_id") REFERENCES "sessions"("id") ON DELETE SET NULL ON UPDATE CASCADE;

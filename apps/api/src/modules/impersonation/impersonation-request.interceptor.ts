@@ -4,7 +4,8 @@ import {
   Injectable,
   type NestInterceptor,
 } from '@nestjs/common';
-import { concatMap, type Observable } from 'rxjs';
+import { HttpException } from '@nestjs/common';
+import { catchError, concatMap, from, type Observable, switchMap, throwError } from 'rxjs';
 import { ActorContext } from '../../core/access/actor-context.js';
 import type { AuthRequest } from '../auth/auth.request.js';
 import { ImpersonationAuditor } from '../auth/impersonation-audit.repository.js';
@@ -31,6 +32,25 @@ export class ImpersonationRequestInterceptor implements NestInterceptor {
         }
         return body;
       }),
+      // A refusal past the guard (404 `channel.not_found` for a closed channel, a 403 of a
+      // service) is journaled too: probing closed channels leaves a trace (§7.10).
+      catchError((error: unknown) => {
+        if (!userId) return throwError(() => error);
+        const code = refusalCode(error);
+        return from(
+          this.auditor.record(impersonation, userId, 'refused', impersonatedRequest(request), code),
+        ).pipe(switchMap(() => throwError(() => error)));
+      }),
     );
   }
+}
+
+function refusalCode(error: unknown): string {
+  if (error instanceof HttpException) {
+    const body = error.getResponse();
+    if (typeof body === 'object' && 'code' in body && typeof body.code === 'string')
+      return body.code;
+    return `http.${String(error.getStatus())}`;
+  }
+  return 'error';
 }
