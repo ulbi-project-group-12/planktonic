@@ -1,5 +1,5 @@
-import { ConnectionState, type Room, RoomEvent, Track } from 'livekit-client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ConnectionState, type LocalAudioTrack, type Room, RoomEvent, Track } from 'livekit-client';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/shared/api';
 import { createVoiceRoomStore, type VoiceRoomDeps } from './voice-room-store';
 
@@ -16,9 +16,7 @@ class FakeRoom {
     return Promise.resolve();
   });
   localParticipant = {
-    setMicrophoneEnabled: vi.fn<(enabled: boolean) => Promise<undefined>>(() =>
-      Promise.resolve(undefined),
-    ),
+    publishTrack: vi.fn<(track: unknown) => Promise<unknown>>(() => Promise.resolve({})),
   };
 
   on(event: string, listener: Listener) {
@@ -30,6 +28,16 @@ class FakeRoom {
     for (const listener of this.listeners.get(event) ?? []) listener(...args);
   }
 }
+
+/** The part of a `LocalAudioTrack` the store uses. */
+function fakeMic() {
+  return {
+    mute: vi.fn(() => Promise.resolve()),
+    unmute: vi.fn(() => Promise.resolve()),
+    stop: vi.fn(),
+  };
+}
+type FakeMic = ReturnType<typeof fakeMic>;
 
 /** A remote track whose `attach` hands out one audio element and `detach` takes it back. */
 function remoteTrack(kind: Track.Kind) {
@@ -47,6 +55,7 @@ function setup(
   prepareRoom: (room: FakeRoom) => void = () => {},
 ) {
   const rooms: FakeRoom[] = [];
+  const mics: FakeMic[] = [];
   const container = document.createElement('div');
   const fetchToken = vi.fn((_slug: string, channelId: string) =>
     Promise.resolve({ url: 'wss://livekit.example.test', token: `token-${channelId}` }),
@@ -59,26 +68,46 @@ function setup(
       return room as unknown as Room;
     },
     fetchToken,
+    createMicTrack: () => {
+      const mic = fakeMic();
+      mics.push(mic);
+      return Promise.resolve(mic as unknown as LocalAudioTrack);
+    },
     audioContainer: () => container,
     ...overrides,
   });
-  return { store, rooms, container, fetchToken };
+  return { store, rooms, mics, container, fetchToken };
+}
+
+/** A microphone whose permission prompt the test answers. */
+function pendingMic() {
+  const mic = fakeMic();
+  let grant: () => void = () => {};
+  const createMicTrack = () =>
+    new Promise<LocalAudioTrack>((resolve) => {
+      grant = () => {
+        resolve(mic as unknown as LocalAudioTrack);
+      };
+    });
+  return {
+    mic,
+    createMicTrack,
+    grant: () => {
+      grant();
+    },
+  };
 }
 
 describe('voice room store', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it('joins with a fresh token and publishes the microphone', async () => {
-    const { store, rooms, fetchToken } = setup();
+    const { store, rooms, mics, fetchToken } = setup();
 
     await store.getState().join('acme', 'c1');
 
     expect(fetchToken).toHaveBeenCalledWith('acme', 'c1');
     expect(rooms).toHaveLength(1);
     expect(rooms[0]!.connect).toHaveBeenCalledWith('wss://livekit.example.test', 'token-c1');
-    expect(rooms[0]!.localParticipant.setMicrophoneEnabled).toHaveBeenCalledWith(true);
+    expect(rooms[0]!.localParticipant.publishTrack).toHaveBeenCalledWith(mics[0]);
     expect(store.getState()).toMatchObject({
       status: 'connected',
       workspaceSlug: 'acme',
@@ -89,27 +118,45 @@ describe('voice room store', () => {
   });
 
   it('mutes and unmutes the published track instead of unpublishing it', async () => {
-    const { store, rooms } = setup();
+    const { store, rooms, mics } = setup();
     await store.getState().join('acme', 'c1');
-    const mic = rooms[0]!.localParticipant.setMicrophoneEnabled;
 
     await store.getState().toggleMic();
-    expect(mic).toHaveBeenLastCalledWith(false);
+    expect(mics[0]!.mute).toHaveBeenCalledTimes(1);
     expect(store.getState().micEnabled).toBe(false);
 
     await store.getState().toggleMic();
-    expect(mic).toHaveBeenLastCalledWith(true);
+    expect(mics[0]!.unmute).toHaveBeenCalledTimes(1);
     expect(store.getState().micEnabled).toBe(true);
+    expect(rooms[0]!.localParticipant.publishTrack).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves with stopTracks so the browser releases the microphone', async () => {
-    const { store, rooms } = setup();
+  it('leaves with stopTracks and stops the microphone so the browser releases it', async () => {
+    const { store, rooms, mics } = setup();
     await store.getState().join('acme', 'c1');
 
     await store.getState().leave();
 
     expect(rooms[0]!.disconnect).toHaveBeenCalledWith(true);
+    expect(mics[0]!.stop).toHaveBeenCalled();
     expect(store.getState()).toMatchObject({ status: 'idle', channelId: null, error: null });
+  });
+
+  it('stops a microphone that arrives after Leave (permission prompt still open)', async () => {
+    const pending = pendingMic();
+    const { store, rooms } = setup({ createMicTrack: pending.createMicTrack });
+
+    const joining = store.getState().join('acme', 'c1');
+    await vi.waitFor(() => {
+      expect(store.getState().status).toBe('connected');
+    });
+    await store.getState().leave();
+    pending.grant();
+    await joining;
+
+    expect(pending.mic.stop).toHaveBeenCalled();
+    expect(rooms[0]!.localParticipant.publishTrack).not.toHaveBeenCalled();
+    expect(store.getState()).toMatchObject({ status: 'idle', micEnabled: false });
   });
 
   it('plays remote audio through hidden elements and removes them on unsubscribe and leave', async () => {
@@ -134,13 +181,14 @@ describe('voice room store', () => {
   });
 
   it('moves the call when joining another channel', async () => {
-    const { store, rooms } = setup();
+    const { store, rooms, mics } = setup();
     await store.getState().join('acme', 'c1');
 
     await store.getState().join('acme', 'c2');
 
     expect(rooms).toHaveLength(2);
     expect(rooms[0]!.disconnect).toHaveBeenCalledWith(true);
+    expect(mics[0]!.stop).toHaveBeenCalled();
     expect(store.getState()).toMatchObject({ status: 'connected', channelId: 'c2' });
   });
 
@@ -159,7 +207,7 @@ describe('voice room store', () => {
     [403, 'noAccess'],
     [404, 'noAccess'],
     [500, 'tokenFailed'],
-  ] as const)('maps a %i token answer to %s and stays idle', async (status, error) => {
+  ] as const)('maps a %i token answer to %s for that channel', async (status, error) => {
     const { store, rooms } = setup({
       fetchToken: vi.fn(() => Promise.reject(new ApiError(status, undefined))),
     });
@@ -167,7 +215,12 @@ describe('voice room store', () => {
     await store.getState().join('acme', 'c1');
 
     expect(rooms).toHaveLength(0);
-    expect(store.getState()).toMatchObject({ status: 'idle', channelId: null, error });
+    expect(store.getState()).toMatchObject({
+      status: 'idle',
+      channelId: null,
+      error,
+      errorChannelId: 'c1',
+    });
   });
 
   it('reports a refused LiveKit connection and closes the room', async () => {
@@ -181,20 +234,25 @@ describe('voice room store', () => {
     expect(store.getState()).toMatchObject({ status: 'idle', error: 'connectFailed' });
   });
 
-  it('stays in the room to listen when the microphone is refused', async () => {
-    const { store } = setup({}, (room) => {
-      room.localParticipant.setMicrophoneEnabled.mockRejectedValue(
-        new DOMException('Permission denied', 'NotAllowedError'),
-      );
-    });
+  it('stays in the room to listen when the microphone is refused, and asks again on Unmute', async () => {
+    const createMicTrack = vi
+      .fn<() => Promise<LocalAudioTrack>>()
+      .mockRejectedValueOnce(new DOMException('Permission denied', 'NotAllowedError'))
+      .mockResolvedValueOnce(fakeMic() as unknown as LocalAudioTrack);
+    const { store, rooms } = setup({ createMicTrack });
 
     await store.getState().join('acme', 'c1');
-
     expect(store.getState()).toMatchObject({
       status: 'connected',
       micEnabled: false,
       error: 'micUnavailable',
+      errorChannelId: 'c1',
     });
+
+    await store.getState().toggleMic();
+    expect(createMicTrack).toHaveBeenCalledTimes(2);
+    expect(rooms[0]!.localParticipant.publishTrack).toHaveBeenCalledTimes(1);
+    expect(store.getState()).toMatchObject({ micEnabled: true, error: null });
   });
 
   it('drops a join that a leave overtook while the token was on its way', async () => {
@@ -217,7 +275,7 @@ describe('voice room store', () => {
   });
 
   it('follows LiveKit reconnecting and ends the call when the server drops it', async () => {
-    const { store, rooms } = setup();
+    const { store, rooms, mics } = setup();
     await store.getState().join('acme', 'c1');
 
     rooms[0]!.emit(RoomEvent.ConnectionStateChanged, ConnectionState.Reconnecting);
@@ -226,7 +284,32 @@ describe('voice room store', () => {
     expect(store.getState().status).toBe('connected');
 
     rooms[0]!.emit(RoomEvent.Disconnected);
-    expect(store.getState()).toMatchObject({ status: 'idle', error: 'dropped' });
+    expect(mics[0]!.stop).toHaveBeenCalled();
+    expect(store.getState()).toMatchObject({
+      status: 'idle',
+      error: 'dropped',
+      errorChannelId: 'c1',
+    });
+  });
+
+  it('keeps "dropped" when the drop happens while the microphone prompt is open', async () => {
+    const pending = pendingMic();
+    const { store, rooms } = setup({ createMicTrack: pending.createMicTrack });
+
+    const joining = store.getState().join('acme', 'c1');
+    await vi.waitFor(() => {
+      expect(store.getState().status).toBe('connected');
+    });
+    rooms[0]!.emit(RoomEvent.Disconnected);
+    pending.grant();
+    await joining;
+
+    expect(pending.mic.stop).toHaveBeenCalled();
+    expect(store.getState()).toMatchObject({
+      status: 'idle',
+      micEnabled: false,
+      error: 'dropped',
+    });
   });
 
   it('ignores the Disconnected event of its own leave', async () => {
@@ -250,5 +333,18 @@ describe('voice room store', () => {
     await store.getState().startAudio();
     expect(rooms[0]!.startAudio).toHaveBeenCalled();
     expect(store.getState().audioBlocked).toBe(false);
+  });
+
+  it('keeps the sound button when the browser still refuses playback', async () => {
+    const { store, rooms } = setup({}, (room) => {
+      room.canPlaybackAudio = false;
+      room.startAudio.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
+    });
+    await store.getState().join('acme', 'c1');
+
+    await expect(store.getState().startAudio()).resolves.toBeUndefined();
+
+    expect(rooms[0]!.startAudio).toHaveBeenCalled();
+    expect(store.getState().audioBlocked).toBe(true);
   });
 });

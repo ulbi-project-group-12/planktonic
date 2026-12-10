@@ -1,4 +1,12 @@
-import { ConnectionState, type RemoteTrack, Room, RoomEvent, Track } from 'livekit-client';
+import {
+  ConnectionState,
+  createLocalAudioTrack,
+  type LocalAudioTrack,
+  type RemoteTrack,
+  Room,
+  RoomEvent,
+  Track,
+} from 'livekit-client';
 import { createStore, type StoreApi } from 'zustand';
 import { hasApiStatus, voiceCreateToken } from '@/shared/api';
 
@@ -10,7 +18,7 @@ import { hasApiStatus, voiceCreateToken } from '@/shared/api';
  *
  * | Status         | Meaning                                                            |
  * |----------------|--------------------------------------------------------------------|
- * | `idle`         | no call; `error` may tell why the last one ended or failed          |
+ * | `idle`         | no call; `error` may tell why the last attempt failed or ended      |
  * | `connecting`   | asking the api for a token, then connecting to LiveKit              |
  * | `connected`    | in the room: remote audio plays, the microphone follows `micEnabled` |
  * | `reconnecting` | LiveKit lost the connection and is getting it back on its own        |
@@ -35,11 +43,13 @@ export interface VoiceRoomState {
   /** Workspace and channel of the call; null when idle. */
   workspaceSlug: string | null;
   channelId: string | null;
-  /** Whether our microphone track is live (unmuted). */
+  /** Whether our microphone track is live (published and unmuted). */
   micEnabled: boolean;
   /** The browser blocked audio playback (autoplay policy); `startAudio` from a click fixes it. */
   audioBlocked: boolean;
   error: VoiceError | null;
+  /** The channel the error belongs to, so another channel's page does not show it. */
+  errorChannelId: string | null;
 }
 
 export interface VoiceRoomActions {
@@ -59,6 +69,8 @@ export type VoiceRoomStore = StoreApi<VoiceRoomState & VoiceRoomActions>;
 export interface VoiceRoomDeps {
   createRoom: () => Room;
   fetchToken: (workspaceSlug: string, channelId: string) => Promise<{ url: string; token: string }>;
+  /** Opens the microphone (the browser's permission prompt happens here). */
+  createMicTrack: () => Promise<LocalAudioTrack>;
   /** Where remote audio elements are mounted; they are hidden and only play sound. */
   audioContainer: () => HTMLElement;
 }
@@ -70,6 +82,7 @@ const idleState: VoiceRoomState = {
   micEnabled: false,
   audioBlocked: false,
   error: null,
+  errorChannelId: null,
 };
 
 function tokenError(error: unknown): VoiceError {
@@ -80,14 +93,25 @@ function tokenError(error: unknown): VoiceError {
 
 export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
   let room: Room | null = null;
-  // Bumped by every join and leave: a join that finishes after a newer join or a leave started
-  // drops its own room instead of overwriting the state.
+  // Our microphone. The store opens it itself (not `setMicrophoneEnabled`), so a call that ends
+  // while the permission prompt is open can stop the track the moment it arrives.
+  let micTrack: LocalAudioTrack | null = null;
+  // Bumped by every join, leave and drop: work that finishes after a newer one started drops its
+  // own result instead of overwriting the state.
   let generation = 0;
   const audioElements = new Set<HTMLMediaElement>();
 
-  function removeAudio() {
+  function teardown() {
+    generation += 1;
+    room = null;
+    micTrack?.stop();
+    micTrack = null;
     for (const element of audioElements) element.remove();
     audioElements.clear();
+  }
+
+  function fail(error: VoiceError, channelId: string | null) {
+    store.setState({ ...idleState, error, errorChannelId: channelId });
   }
 
   function wire(target: Room, own: number) {
@@ -124,21 +148,52 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
         }
       })
       .on(RoomEvent.Disconnected, () => {
-        // Our own leave() bumps the generation first, so only a drop gets here as current.
+        // Our own leave() tears down first, so only a drop gets here as current.
         if (!current()) return;
-        room = null;
-        removeAudio();
-        store.setState({ ...idleState, error: 'dropped' });
+        const { channelId } = store.getState();
+        teardown();
+        fail('dropped', channelId);
       });
   }
 
+  /** Opens and publishes the microphone; a stale result is stopped at once. */
+  async function publishMic(target: Room, own: number, channelId: string) {
+    const isCurrent = () => own === generation && room === target;
+    let track: LocalAudioTrack;
+    try {
+      track = await deps.createMicTrack();
+    } catch {
+      if (isCurrent()) {
+        store.setState({ micEnabled: false, error: 'micUnavailable', errorChannelId: channelId });
+      }
+      return;
+    }
+    if (!isCurrent()) {
+      track.stop();
+      return;
+    }
+    micTrack = track;
+    try {
+      await target.localParticipant.publishTrack(track);
+    } catch {
+      if (micTrack === track) {
+        track.stop();
+        micTrack = null;
+      }
+      if (isCurrent()) {
+        store.setState({ micEnabled: false, error: 'micUnavailable', errorChannelId: channelId });
+      }
+      return;
+    }
+    if (isCurrent()) store.setState({ micEnabled: true });
+  }
+
   async function leave() {
-    generation += 1;
     const leaving = room;
-    room = null;
-    removeAudio();
+    teardown();
     store.setState({ ...idleState });
-    // `true` stops the local tracks too: the microphone is released, not only unpublished.
+    // `true` stops the published local tracks too: the microphone is released, not only
+    // unpublished.
     if (leaving) await leaving.disconnect(true);
   }
 
@@ -155,7 +210,7 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
     try {
       credentials = await deps.fetchToken(workspaceSlug, channelId);
     } catch (error) {
-      if (own === generation) store.setState({ ...idleState, error: tokenError(error) });
+      if (own === generation) fail(tokenError(error), channelId);
       return;
     }
     if (own !== generation) return;
@@ -163,45 +218,54 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
     const next = deps.createRoom();
     room = next;
     wire(next, own);
+    const isCurrent = () => own === generation && room === next;
     try {
       await next.connect(credentials.url, credentials.token);
     } catch {
+      const stillOurs = isCurrent();
       if (room === next) room = null;
       await next.disconnect(true);
-      if (own === generation) store.setState({ ...idleState, error: 'connectFailed' });
+      if (stillOurs) fail('connectFailed', channelId);
       return;
     }
-    if (own !== generation) {
+    if (!isCurrent()) {
       await next.disconnect(true);
       return;
     }
     store.setState({ status: 'connected', audioBlocked: !next.canPlaybackAudio });
-
-    try {
-      await next.localParticipant.setMicrophoneEnabled(true);
-      if (own === generation) store.setState({ micEnabled: true });
-    } catch {
-      if (own === generation) store.setState({ micEnabled: false, error: 'micUnavailable' });
-    }
+    await publishMic(next, own, channelId);
   }
 
   async function toggleMic() {
     const target = room;
-    const { status, micEnabled } = store.getState();
-    if (!target || status === 'idle' || status === 'connecting') return;
-    const next = !micEnabled;
+    const { status, micEnabled, channelId } = store.getState();
+    if (!target || !channelId || (status !== 'connected' && status !== 'reconnecting')) return;
+    if (!micTrack) {
+      // Refused or missing before: ask again (the user may have allowed it meanwhile).
+      store.setState({ error: null, errorChannelId: null });
+      await publishMic(target, generation, channelId);
+      return;
+    }
+    const track = micTrack;
     try {
-      await target.localParticipant.setMicrophoneEnabled(next);
-      if (room === target) store.setState({ micEnabled: next, error: null });
+      if (micEnabled) await track.mute();
+      else await track.unmute();
+      if (micTrack === track) store.setState({ micEnabled: !micEnabled, error: null });
     } catch {
-      if (room === target) store.setState({ micEnabled: false, error: 'micUnavailable' });
+      if (micTrack === track) {
+        store.setState({ micEnabled: false, error: 'micUnavailable', errorChannelId: channelId });
+      }
     }
   }
 
   async function startAudio() {
     const target = room;
     if (!target) return;
-    await target.startAudio();
+    try {
+      await target.startAudio();
+    } catch {
+      // Still blocked: the button stays for another click.
+    }
     if (room === target) store.setState({ audioBlocked: !target.canPlaybackAudio });
   }
 
@@ -212,7 +276,7 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
     toggleMic,
     startAudio,
     clearError: () => {
-      store.setState({ error: null });
+      store.setState({ error: null, errorChannelId: null });
     },
   }));
   return store;
@@ -230,6 +294,7 @@ export function getVoiceRoomStore(): VoiceRoomStore {
   const store = createVoiceRoomStore({
     createRoom: () => new Room({ adaptiveStream: true, dynacast: true }),
     fetchToken: (workspaceSlug, channelId) => voiceCreateToken(workspaceSlug, channelId),
+    createMicTrack: () => createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true }),
     audioContainer: () => document.body,
   });
   // The server render of a client component gets a throwaway idle store: nothing joins there,

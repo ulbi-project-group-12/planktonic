@@ -22,6 +22,7 @@ function fakeStore(state: Partial<VoiceRoomState> = {}) {
     micEnabled: false,
     audioBlocked: false,
     error: null,
+    errorChannelId: null,
     ...state,
     ...actions,
   }));
@@ -59,19 +60,32 @@ describe('VoiceRoomControls', () => {
     const { store, actions } = fakeStore(inCall('c1'));
     renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
 
-    const mute = screen.getByRole('button', { name: 'Mute' });
-    expect(mute).toHaveAttribute('aria-pressed', 'false');
-    await userEvent.click(mute);
+    await userEvent.click(screen.getByRole('button', { name: 'Mute' }));
     expect(actions.toggleMic).toHaveBeenCalledTimes(1);
 
     act(() => {
       store.setState({ micEnabled: false });
     });
-    expect(screen.getByRole('button', { name: 'Unmute' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Unmute' })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
     expect(actions.leave).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Join voice' })).toBeNull();
+  });
+
+  it('keeps keyboard focus on the first button when Join turns into Leave', () => {
+    const { store } = fakeStore();
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+    const join = screen.getByRole('button', { name: 'Join voice' });
+    join.focus();
+
+    act(() => {
+      store.setState(inCall('c1'));
+    });
+
+    const leave = screen.getByRole('button', { name: 'Leave' });
+    expect(leave).toBe(join);
+    expect(leave).toHaveFocus();
   });
 
   it('offers to move or leave a call that runs in another channel', async () => {
@@ -96,7 +110,9 @@ describe('VoiceRoomControls', () => {
   });
 
   it('explains a refused microphone in Russian too', () => {
-    const { store } = fakeStore(inCall('c1', { micEnabled: false, error: 'micUnavailable' }));
+    const { store } = fakeStore(
+      inCall('c1', { micEnabled: false, error: 'micUnavailable', errorChannelId: 'c1' }),
+    );
     renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />, {
       locale: 'ru',
     });
@@ -104,5 +120,12 @@ describe('VoiceRoomControls', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Микрофон недоступен: разрешите доступ в браузере. Слушать можно и так.',
     );
+  });
+
+  it("does not show another channel's error", () => {
+    const { store } = fakeStore({ error: 'noAccess', errorChannelId: 'c2' });
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

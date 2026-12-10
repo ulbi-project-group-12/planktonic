@@ -145,7 +145,6 @@
     "leaveOther": "Leave call in another channel",
     "enableAudio": "Turn on sound",
     "status": {
-      "idle": "",
       "connecting": "Connecting to the voice room…",
       "connected": "In the voice room",
       "reconnecting": "Reconnecting to the voice room…"
