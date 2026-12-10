@@ -165,15 +165,18 @@ describe('MessageImage on file:ready (UL-268)', () => {
     expect(calls).toEqual([[pending.fileId]]);
   });
 
-  it('shows a PENDING image as unavailable once it is recorded REJECTED', () => {
+  it('shows a PENDING image as unavailable once it is recorded REJECTED', async () => {
     const pending = image(1, { status: 'PENDING' });
     const { queryClient } = renderWithApi(<MessageAttachments attachments={[pending]} />);
     act(() => {
       markFileSettled(queryClient, pending.fileId, { status: 'REJECTED' });
     });
-    expect(screen.getByTestId('message-image-box')).toHaveTextContent(
-      'Image photo-1.jpg is unavailable',
-    );
+    // The query cache notifies its observers on a scheduled tick, after act() returns.
+    await waitFor(() => {
+      expect(screen.getByTestId('message-image-box')).toHaveTextContent(
+        'Image photo-1.jpg is unavailable',
+      );
+    });
   });
 
   it('cannot be opened while the preview is being made', () => {
