@@ -42,6 +42,7 @@ import { userRoom } from '../../core/realtime/rooms.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
+import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 
 const INVITE_TTL_MS = 24 * 60 * 60 * 1_000;
@@ -58,6 +59,7 @@ export class WorkspaceService {
     private readonly repository: WorkspaceRepository,
     private readonly access: AccessService,
     private readonly realtime: RealtimePublisher,
+    private readonly voiceRooms: VoiceRoomsService,
   ) {}
 
   async listForUser(userId: string): Promise<ListWorkspacesResponse> {
@@ -148,8 +150,36 @@ export class WorkspaceService {
       });
     }
     if (readableBefore) await this.announceLostChannels(workspaceId, userId, readableBefore);
+    await this.leaveVoiceRooms(workspaceId, userId, readableBefore);
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);
     await this.announceConversationsChanged(workspaceId, workspace.slug, userId);
+  }
+
+  /**
+   * After a committed removal, takes the user out of the calls of this workspace (UL-442): without
+   * a workspace membership they may read none of its channels (ADR-0002 §4), so every room they
+   * could be in goes. Unlike `channel:removed` this is not only a UI hint (a join token is checked
+   * only at connect), so when the channels readable before could not be read it falls back to
+   * every channel of the workspace. Never throws: the removal is already committed.
+   */
+  private async leaveVoiceRooms(
+    workspaceId: string,
+    userId: string,
+    readableBefore: readonly string[] | null,
+  ): Promise<void> {
+    let channelIds = readableBefore;
+    if (!channelIds) {
+      try {
+        channelIds = await this.repository.listChannelIds(workspaceId);
+      } catch (error) {
+        this.logger.error(
+          `Failed to list the voice rooms of workspace:${workspaceId} for user:${userId}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        return;
+      }
+    }
+    await this.voiceRooms.removeFromRooms(channelIds, userId);
   }
 
   /** Channels of this workspace the user may read now, or null (logged) when that fails. */
