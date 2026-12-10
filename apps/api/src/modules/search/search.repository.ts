@@ -3,6 +3,13 @@ import { type ChannelType, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 
 /** One found message with what a result row shows: its channel and author. */
+
+/**
+ * `word_similarity` a fallback hit needs (UL-367), as text for `set_config`. Below the 0.6
+ * default so a letter dropped inside a short word is still found; lower pulls in noise.
+ */
+const WORD_SIMILARITY_THRESHOLD = '0.5';
+
 export interface MessageHitRow {
   id: string;
   seq: bigint;
@@ -84,12 +91,17 @@ export class SearchRepository {
    * The hits of one branch, joined with what a result row shows and cut to one keyset page.
    * `hits` must select `id, seq, channel_id, author_id, body_text, created_at, edited_at, rank`.
    */
-  private page(hits: Prisma.Sql, after: SearchKeyset | null, take: number) {
+  private page(
+    hits: Prisma.Sql,
+    after: SearchKeyset | null,
+    take: number,
+    client: Pick<Prisma.TransactionClient, '$queryRaw'> = this.prisma,
+  ) {
     const afterKeyset =
       after === null
         ? Prisma.empty
         : Prisma.sql`AND (hit.rank, hit.id) < (${after.rank}::real, ${after.id}::uuid)`;
-    return this.prisma.$queryRaw<MessageHitRow[]>`
+    return client.$queryRaw<MessageHitRow[]>`
       WITH hit AS (${hits})
       SELECT hit.id, hit.seq, hit.channel_id, c.name AS channel_name, c.type AS channel_type,
              p.key AS project_key, hit.author_id, u.name AS author_name, hit.body_text,
@@ -134,31 +146,46 @@ export class SearchRepository {
 
   /**
    * The fallback for typos and parts of identifiers (UL-367): messages whose text contains
-   * something similar to `text` — `деплй` finds `деплой`, `ConnectionStore` finds
+   * something similar to `text` — `migrtion` finds `migration`, `ConnectionStore` finds
    * `useConnectionStore`. Best first by `word_similarity`, ties newest first.
    *
    * `text <% body_text` is true when some extent of `body_text` has a `word_similarity` with
-   * `text` of at least `pg_trgm.word_similarity_threshold` (0.6 by default, kept: lower values
-   * pull in noise on short words). Trigrams are case-insensitive. The GIN index
-   * `messages_body_text_trgm_idx` (`gin_trgm_ops`, migration 20261211090000_message_search_trgm)
-   * serves the operator; a text shorter than three characters has no trigrams to look up, so the
-   * caller never sends one here.
+   * `text` of at least `pg_trgm.word_similarity_threshold`. The default 0.6 misses a letter
+   * dropped inside a short word (in the middle of an 8-letter word it scores about 0.55), so the
+   * query runs in a transaction with the threshold set to `WORD_SIMILARITY_THRESHOLD` for that
+   * transaction only.
+   * Trigrams are case-insensitive. The GIN index `messages_body_text_trgm_idx` (`gin_trgm_ops`,
+   * migration 20261211090000_message_search_trgm) serves the operator.
+   *
+   * A query of stop words only (`the`, `and`) gives an empty tsquery: full text found nothing
+   * because there is nothing to look for, not because of a typo, and similarity would match
+   * every word that starts the same. The `numnode` guard makes that an empty page.
+   *
+   * Known limit: a fragment from the middle of an identifier needs about six letters or more to
+   * reach the threshold (`Vault` in `useSecretVaultClient` does not).
    *
    * Same access conditions as the full-text branch, first (`accessible`).
    */
   async searchMessagesBySimilarity(search: MessageSearch): Promise<MessageHitRow[]> {
     const { readableChannelIds, text, after, take } = search;
     if (readableChannelIds.length === 0) return [];
-    return this.page(
-      Prisma.sql`
-        SELECT m.id, m.seq, m.channel_id, m.author_id, m.body_text, m.created_at, m.edited_at,
-               word_similarity(${text}::text, m.body_text) AS rank
-        FROM messages m
-        WHERE ${this.accessible(readableChannelIds)}
-          ${this.filters(search)}
-          AND ${text}::text <% m.body_text`,
-      after,
-      take,
-    );
+    return this.prisma.$transaction(async (tx) => {
+      // `true`: local to this transaction, so no other query on the pooled connection sees it.
+      await tx.$queryRaw`
+        SELECT set_config('pg_trgm.word_similarity_threshold', ${WORD_SIMILARITY_THRESHOLD}, true)`;
+      return this.page(
+        Prisma.sql`
+          SELECT m.id, m.seq, m.channel_id, m.author_id, m.body_text, m.created_at, m.edited_at,
+                 word_similarity(${text}::text, m.body_text) AS rank
+          FROM messages m
+          WHERE ${this.accessible(readableChannelIds)}
+            ${this.filters(search)}
+            AND numnode(websearch_to_tsquery('russian', ${text})) > 0
+            AND ${text}::text <% m.body_text`,
+        after,
+        take,
+        tx,
+      );
+    });
   }
 }

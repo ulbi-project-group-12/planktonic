@@ -29,8 +29,9 @@ function toHit(row: MessageHitRow): SearchMessageHit {
 }
 
 /**
- * Shortest query, in letters and digits, the trigram fallback takes: a shorter pattern has no
- * trigrams to look up in the index and would scan it whole (UL-367).
+ * Fewest letters and digits a query needs for the trigram fallback (UL-367). A query without any
+ * has no trigrams at all, and the GIN index would then scan every entry; a query of one or two
+ * letters has a few padded trigrams but matches far too much to be a useful "similar" result.
  */
 const TRIGRAM_MIN_LENGTH = 3;
 
@@ -87,10 +88,14 @@ export class SearchService {
 
     // Every page of one search keeps the mode of its first page, carried in the cursor.
     let mode: SearchMode = cursor?.mode ?? 'fts';
+    // A `t:` cursor can be forged, so the trigram guard holds on later pages too: such a query
+    // gets an empty page instead of a whole-index scan.
     let rows =
       mode === 'fts'
         ? await this.repository.searchMessages(search)
-        : await this.repository.searchMessagesBySimilarity(search);
+        : hasTrigrams(query.q)
+          ? await this.repository.searchMessagesBySimilarity(search)
+          : [];
     // The trigram fallback (UL-367) runs only when full-text search finds nothing at all, and
     // only for a query long enough to have trigrams.
     if (mode === 'fts' && cursor === null && rows.length === 0 && hasTrigrams(query.q)) {
