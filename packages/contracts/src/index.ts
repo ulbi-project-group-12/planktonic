@@ -169,6 +169,13 @@ export {
   UpdateMessageBody,
 } from './message.js';
 export {
+  MENTION_KINDS,
+  MENTION_PATTERN,
+  MentionKind,
+  mentionedUserIds,
+  mentionToken,
+} from './mention.js';
+export {
   applyCatchUp,
   catchUp,
   type CatchUpPage,
@@ -197,6 +204,8 @@ export {
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
+  MENTION_NEW_EVENT,
+  MentionNewEvent,
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,

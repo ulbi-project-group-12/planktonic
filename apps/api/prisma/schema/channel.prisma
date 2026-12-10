@@ -39,6 +39,7 @@ model Channel {
   members   ChannelMember[]
   messages  Message[]
   invites   ChannelInvite[]
+  mentions  Mention[]
 
   @@index([workspaceId])
   @@index([projectId])
