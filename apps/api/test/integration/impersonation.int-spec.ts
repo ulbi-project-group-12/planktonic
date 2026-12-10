@@ -3,7 +3,7 @@
 // GROUP hidden; every read and refusal journaled; nothing written by reading; stop, the switch and
 // the parent session end it on the next request.
 import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { PlatformRole } from '../../src/generated/prisma/client.js';
 import { authorization, openAdminMode } from './support/http.js';
@@ -12,7 +12,9 @@ import { useStand } from './support/stand.js';
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 const app = () => stand.apps[0]!;
 
-afterEach(async () => {
+// Registered after useStand, so it runs after the stand's reset has emptied system_settings: a
+// test that switched impersonation off does not leave the next one with a stale snapshot.
+beforeEach(async () => {
   await app().get(SettingsService).reload();
 });
 
@@ -261,8 +263,11 @@ describe('the impersonation session (criteria 5, 6, 10, 11, 12)', () => {
     expect(write.status).toBe(403);
     expect(write.body.code).toBe('impersonation.read_only');
     // The user is the workspace OWNER: still no workspace administration (criterion 10).
-    const rename = await call('PATCH', `/workspaces/${w.slug}`, header, { name: 'renamed' });
+    const rename = await call('PATCH', `/workspaces/${w.slug}/projects/IMP`, header, {
+      name: 'renamed',
+    });
     expect(rename.status).toBe(403);
+    expect(rename.body.code).toBe('impersonation.read_only');
     for (const path of [
       '/auth/me',
       '/auth/sessions',

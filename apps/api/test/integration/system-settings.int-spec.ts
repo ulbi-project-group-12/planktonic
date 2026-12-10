@@ -214,11 +214,17 @@ describe('what the admin cannot change', () => {
     expect(secret).toMatchObject({ secret: true, isSet: true, value: null, readOnly: true });
   });
 
-  it('cannot turn impersonation on while IMPERSONATION_ENABLED is off', async () => {
+  // vitest.integration.config.ts turns IMPERSONATION_ENABLED on for the UL-550 spec, so here the
+  // setting can switch it off and back on. That it never turns on what env keeps off is the
+  // registry's check, covered by settings.registry.spec.ts.
+  it('switches impersonation off and back on within what IMPERSONATION_ENABLED allows', async () => {
     const auth = await admin();
-    const refused = await put(auth, 'impersonation.enabled', { value: true, reason: 'support' });
-    expect(refused.status).toBe(400);
-    await expect(refused.json()).resolves.toMatchObject({ code: 'settings.invalid_value' });
+    const off = await put(auth, 'impersonation.enabled', { value: false, reason: 'incident' });
+    expect(off.status).toBe(200);
+    await expect(off.json()).resolves.toMatchObject({ value: false });
+    const on = await put(auth, 'impersonation.enabled', { value: true, reason: 'resolved' });
+    expect(on.status).toBe(200);
+    await expect(on.json()).resolves.toMatchObject({ value: true });
   });
 
   it('asks for a reason on a destructive switch and refuses invalid values', async () => {
