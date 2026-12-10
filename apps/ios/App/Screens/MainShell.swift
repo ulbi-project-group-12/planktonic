@@ -196,7 +196,9 @@ private struct ChannelListColumn: View {
 
     var body: some View {
         @Bindable var navigation = navigation
-        List(selection: $navigation.channelID) {
+        // Selection drives the detail column on iPad. On iPhone the rows push onto the stack and a
+        // selection binding would write the same state a second time.
+        List(selection: showsWorkspaceSwitcher ? .constant(nil) : $navigation.channelID) {
             if workspaces.current == nil {
                 WorkspaceSummary(workspaces: workspaces, onCreate: onCreateWorkspace)
                     .listRowBackground(Color.clear)
@@ -221,16 +223,19 @@ private struct ChannelListColumn: View {
                     Section("Direct messages") {
                         ForEach(directory.conversations) { conversation in
                             ChannelRow(
-                                title: conversation.title,
+                                title: conversation.title.isEmpty
+                                    ? String(localized: "Only you are left") : conversation.title,
                                 systemImage: conversation.isGroup ? "person.2" : "person",
                                 unreadCount: conversation.unreadCount, id: conversation.id,
                                 dimmed: !conversation.active)
                         }
                     }
                 }
-                if directory.workspaceSlug == workspaces.currentSlug, directory.loadFailure == nil,
-                    directory.projects.isEmpty, directory.conversations.isEmpty
-                {
+                if directory.loadedSlug != workspaces.currentSlug {
+                    if directory.loadFailure == nil {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                } else if directory.projects.isEmpty, directory.conversations.isEmpty {
                     Text("No channels yet.").foregroundStyle(.secondary)
                 }
             }
@@ -344,7 +349,11 @@ private struct ChannelSwitcherSheet: View {
             }
             .overlay {
                 if entries.isEmpty {
-                    ContentUnavailableView.search(text: query)
+                    if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        ContentUnavailableView("No channels yet.", systemImage: "number")
+                    } else {
+                        ContentUnavailableView.search(text: query)
+                    }
                 }
             }
             .navigationTitle("Go to channel")

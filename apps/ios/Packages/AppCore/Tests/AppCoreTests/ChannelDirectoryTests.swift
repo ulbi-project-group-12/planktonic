@@ -89,3 +89,32 @@ struct ChannelDirectoryTests {
         #expect(directory.workspaceSlug == nil)
     }
 }
+
+struct ServerDateTranscoderTests {
+    @Test func readsTheApisDatesWithOrWithoutMilliseconds() throws {
+        let transcoder = ServerDateTranscoder()
+        let withMilliseconds = try transcoder.decode("2026-11-01T10:00:00.250Z")
+        let whole = try transcoder.decode("2026-11-01T10:00:00Z")
+        #expect(withMilliseconds.timeIntervalSince(whole) == 0.25)
+        #expect(try transcoder.encode(whole) == "2026-11-01T10:00:00.000Z")
+        #expect(throws: DecodingError.self) { try transcoder.decode("1 November 2026") }
+    }
+}
+
+@MainActor
+struct ChannelDirectoryRaceTests {
+    @Test func aProjectGoneSinceTheListIsSkipped() async {
+        let server = workspaceServer()
+        let transport = ScriptedTransport { path, authorization, body in
+            if path.hasSuffix("/projects/MOB/channels") {
+                return (404, #"{"statusCode":404,"code":"project.not_found","message":"Not found"}"#)
+            }
+            return await server.answer(path, authorization, body)
+        }
+        let directory = ChannelDirectory(client: client(transport, signedIn()))
+        await directory.load(workspace: "team")
+        #expect(directory.loadFailure == nil)
+        #expect(directory.loadedSlug == "team")
+        #expect(directory.projects.first?.channels.count == 2)
+    }
+}

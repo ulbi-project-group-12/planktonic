@@ -451,6 +451,16 @@
         }
       }
     },
+    "Only you are left": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остались только вы"
+          }
+        }
+      }
+    },
     "Password": {
       "localizations": {
         "ru": {

@@ -56,6 +56,7 @@ public struct Conversation: Equatable, Identifiable, Sendable {
         self.unreadCount = unreadCount
     }
 
+    /// The people by name; empty when everyone else has left a group.
     public var title: String { people.joined(separator: ", ") }
 }
 
@@ -69,6 +70,9 @@ public final class ChannelDirectory {
     public private(set) var conversations: [Conversation] = []
     /// The workspace the lists belong to; nil before the first load.
     public private(set) var workspaceSlug: String?
+    /// The workspace whose lists have loaded at least once: until then an empty list means
+    /// "loading", not "no channels".
+    public private(set) var loadedSlug: String?
     public private(set) var loadFailure: WorkspaceFailure?
 
     private let client: Client
@@ -99,6 +103,8 @@ public final class ChannelDirectory {
             projects = []
             conversations = []
             workspaceSlug = slug
+            loadedSlug = nil
+            loadFailure = nil
         }
         do {
             let client = self.client
@@ -110,9 +116,14 @@ public final class ChannelDirectory {
             let channels = try await withThrowingTaskGroup(of: (Int, [ChannelSummary]).self) { group in
                 for (index, project) in listed.enumerated() {
                     group.addTask {
-                        let answer = try await client.channelList(path: .init(slug: slug, key: project.key))
-                            .ok.body.json
-                        return (index, answer.compactMap(Self.summary))
+                        do {
+                            let answer = try await client.channelList(path: .init(slug: slug, key: project.key))
+                                .ok.body.json
+                            return (index, answer.compactMap(Self.summary))
+                        } catch let error where error.apiError?.status == 404 {
+                            // Deleted, or the membership ended, since the project list: skip it.
+                            return (index, [])
+                        }
                     }
                 }
                 var byIndex: [Int: [ChannelSummary]] = [:]
@@ -134,9 +145,11 @@ public final class ChannelDirectory {
             guard started == generation else { return }
             projects = loadedProjects
             conversations = loadedConversations
+            loadedSlug = slug
             loadFailure = nil
         } catch {
-            guard started == generation else { return }
+            // Cancelled (a workspace switch, a refresh gesture let go): not a failure to show.
+            guard started == generation, !Task.isCancelled, !Self.isCancellation(error) else { return }
             loadFailure = WorkspaceFailure(error)
         }
     }
@@ -147,7 +160,14 @@ public final class ChannelDirectory {
         projects = []
         conversations = []
         workspaceSlug = nil
+        loadedSlug = nil
         loadFailure = nil
+    }
+
+    private nonisolated static func isCancellation(_ error: any Error) -> Bool {
+        if error is CancellationError { return true }
+        if let error = error as? ClientError { return isCancellation(error.underlyingError) }
+        return (error as? URLError)?.code == .cancelled
     }
 
     /// Open project channels; archived ones and conversation types (listed apart) are left out.
