@@ -109,6 +109,34 @@ describe('subscribeToPresence', () => {
     expect(connectionMocks.tasks.size).toBe(0);
   });
 
+  it('loads a snapshot again when a change arrives while it is loading', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const key = getWorkspacePresenceQueryKey('one');
+    const responses = [
+      // The first load read the snapshot before ADA came online, and answers after the event.
+      new Promise<WorkspacePresenceResponse>((resolve) => {
+        setTimeout(() => {
+          resolve({ onlineUserIds: [BOB] });
+        }, 0);
+      }),
+      Promise.resolve<WorkspacePresenceResponse>({ onlineUserIds: [BOB, ADA] }),
+    ];
+    const queryFn = vi.fn(() => responses.shift()!);
+    const { socket, emit } = fakeSocket();
+    subscribeToPresence(queryClient, socket);
+
+    const loading = queryClient.query({ queryKey: key, queryFn }).catch(() => undefined);
+    emit(PRESENCE_CHANGED_EVENT, { userId: ADA, status: 'online' });
+    await loading;
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData<WorkspacePresenceResponse>(key)?.onlineUserIds).toEqual([
+        BOB,
+        ADA,
+      ]);
+    });
+    expect(queryFn).toHaveBeenCalledTimes(2);
+  });
+
   it('reloads every snapshot on connect, since events may have been missed', async () => {
     const { queryClient, one, two } = seeded();
     const { socket } = fakeSocket();

@@ -17,7 +17,7 @@ function isPresenceQuery(query: Query): boolean {
 /**
  * `presence:changed` (UL-237): one user went online or offline. Presence is per user, so every
  * cached workspace snapshot takes the change; a snapshot of a workspace the user is not in only
- * gains an id nobody looks up. No refetch: the event is the change.
+ * gains an id nobody looks up. No refetch of a loaded snapshot: the event is the change.
  */
 export function applyPresenceChanged(queryClient: QueryClient, payload: unknown): void {
   const parsed = PresenceChangedEvent.safeParse(payload);
@@ -60,6 +60,11 @@ export function subscribeToPresence(
 ): () => void {
   const onChanged = (payload: unknown) => {
     applyPresenceChanged(queryClient, payload);
+    // A snapshot still loading may have been read before this change, and with an infinite
+    // staleTime nothing would correct it until the next connect: load it again.
+    if (queryClient.isFetching({ predicate: isPresenceQuery }) > 0) {
+      void refetchPresence(queryClient);
+    }
   };
   const catchUp = () => refetchPresence(queryClient);
   const unregisterCatchUp = registerCatchUp(catchUp);

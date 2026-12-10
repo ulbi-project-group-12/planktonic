@@ -8,6 +8,7 @@ import {
   getAuthMeQueryKey,
   type WorkspaceListMembers200Item,
 } from '@/shared/api';
+import { getWorkspacePresenceQueryKey } from '@/entities/workspace';
 import { renderWithApi } from '@/shared/lib/testing';
 import { WorkspaceMembersSection } from './workspace-members-section';
 
@@ -115,9 +116,14 @@ describe('WorkspaceMembersSection', () => {
         HttpResponse.json({ statusCode: 503, message: 'Unavailable' }, { status: 503 }),
       ),
     );
-    renderWithApi(section(), { locale: 'ru' });
+    const queryClient = createQueryClient({ retry: false });
+    renderWithApi(section(), { locale: 'ru', queryClient });
 
     expect(await screen.findByText('Мария Соколова')).toBeVisible();
+    // The snapshot request starts only once the roster is shown: wait for its 503 to land.
+    await waitFor(() => {
+      expect(queryClient.getQueryState(getWorkspacePresenceQueryKey(SLUG))?.status).toBe('error');
+    });
     expect(document.querySelector('[data-slot="avatar-presence"]')).toBeNull();
   });
 

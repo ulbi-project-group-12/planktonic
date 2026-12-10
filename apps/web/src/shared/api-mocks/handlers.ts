@@ -858,7 +858,7 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
         );
       return HttpResponse.json(items);
     }),
-    // UL-237 snapshot: the signed-in user and every other member, in name order, are online.
+    // UL-237 snapshot: the signed-in user and every second member (in list order) are online.
     http.get<{ slug: string }>('*/api/workspaces/:slug/presence', ({ params }) => {
       if (!workspaces.get(params.slug)) return workspaceNotFound();
       const onlineUserIds = membersOf(params.slug)
