@@ -2,7 +2,7 @@
 -- webhook route.
 
 -- CreateEnum
-CREATE TYPE "github_delivery_status" AS ENUM ('PENDING', 'PROCESSED', 'FAILED');
+CREATE TYPE "github_delivery_status" AS ENUM ('PENDING', 'DONE', 'IGNORED', 'FAILED');
 
 -- CreateTable
 CREATE TABLE "github_deliveries" (
@@ -14,6 +14,8 @@ CREATE TABLE "github_deliveries" (
     "status" "github_delivery_status" NOT NULL DEFAULT 'PENDING',
     "received_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "processed_at" TIMESTAMPTZ(3),
+    "attempts" INTEGER NOT NULL DEFAULT 0,
+    "last_error" VARCHAR(1000),
 
     CONSTRAINT "github_deliveries_pkey" PRIMARY KEY ("delivery_id")
 );

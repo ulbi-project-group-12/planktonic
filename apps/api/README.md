@@ -368,7 +368,7 @@ answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
   writes), 5 attempts with exponential backoff; the worker reads the payload from the row
   (UL-319);
 - **202** for new work; **200** for a redelivery of a delivery that is already queued or
-  `PROCESSED`, with no new row and no new job, also when two arrive at once; a manual
+  `DONE` or `IGNORED`, with no new row and no new job, also when two arrive at once; a manual
   redelivery of a `FAILED` delivery goes back to `PENDING` and is queued again (202);
 - **503** when Redis is unreachable: the row stays `PENDING` and GitHub shows the delivery as
   failed. GitHub does not retry by itself; its manual redelivery then queues it, since a `PENDING`

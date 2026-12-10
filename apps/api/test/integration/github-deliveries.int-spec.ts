@@ -101,7 +101,7 @@ describe('POST /api/github/webhooks on the stand (UL-318)', () => {
     await queue().obliterate({ force: true });
     await stand.prisma.githubDelivery.update({
       where: { deliveryId: DELIVERY_ID },
-      data: { status: 'PROCESSED', processedAt: new Date() },
+      data: { status: 'DONE', processedAt: new Date() },
     });
 
     expect(await deliver()).toBe(200);

@@ -14,7 +14,7 @@ import {
   githubWebhookJobId,
 } from './github-delivery.service.js';
 
-type Status = 'PENDING' | 'PROCESSED' | 'FAILED';
+type Status = 'PENDING' | 'DONE' | 'IGNORED' | 'FAILED';
 
 interface Row {
   deliveryId: string;
@@ -152,16 +152,19 @@ describe('GithubDeliveryService.receive (UL-318)', () => {
     expect(queue.jobs.size).toBe(1);
   });
 
-  it('does nothing for a redelivery of a processed delivery', async () => {
-    await deliver();
-    table.rows.get(DELIVERY_ID)!.status = 'PROCESSED';
-    queue.jobs.clear();
-    const adds = queue.adds;
+  it.each(['DONE', 'IGNORED'] as const)(
+    'does nothing for a redelivery of a %s delivery',
+    async (status) => {
+      await deliver();
+      table.rows.get(DELIVERY_ID)!.status = status;
+      queue.jobs.clear();
+      const adds = queue.adds;
 
-    await expect(deliver()).resolves.toBe('duplicate');
-    expect(queue.adds).toBe(adds);
-    expect(queue.jobs.size).toBe(0);
-  });
+      await expect(deliver()).resolves.toBe('duplicate');
+      expect(queue.adds).toBe(adds);
+      expect(queue.jobs.size).toBe(0);
+    },
+  );
 
   it('queues a manual redelivery of a failed delivery again, replacing the failed job', async () => {
     await deliver();

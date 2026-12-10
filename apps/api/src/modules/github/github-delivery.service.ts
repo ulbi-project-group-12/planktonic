@@ -75,7 +75,7 @@ export class GithubDeliveryService {
 
     const status = await this.repository.status(deliveryId);
     // Done already, or removed meanwhile: nothing to repeat.
-    if (status === null || status === 'PROCESSED') return 'duplicate';
+    if (status === null || status === 'DONE' || status === 'IGNORED') return 'duplicate';
 
     // A manual redelivery of a delivery the worker gave up on: process it again rather than drop
     // it as a duplicate. The guarded update keeps two concurrent redeliveries to one reset.
