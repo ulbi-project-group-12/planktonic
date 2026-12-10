@@ -3,11 +3,11 @@ import { translatorFor } from '@/shared/lib/testing';
 import { typingText, type TypingTexts } from './typing-indicator';
 
 function textsIn(locale: 'en' | 'ru'): TypingTexts {
-  const t = translatorFor(locale, 'chat.typing');
+  const t = translatorFor(locale);
   return {
-    one: (name) => t('one' as never, { name }),
-    two: (first, second) => t('two' as never, { first, second }),
-    many: (first, second, count) => t('many' as never, { first, second, count }),
+    one: (name) => t('chat.typing.one', { name }),
+    two: (first, second) => t('chat.typing.two', { first, second }),
+    many: (first, second, count) => t('chat.typing.many', { first, second, count }),
   };
 }
 
