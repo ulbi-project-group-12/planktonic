@@ -316,6 +316,17 @@ describe('ThreadsService events (UL-245)', () => {
     });
   });
 
+  it('answers a committed reply even when reading the summary fails', async () => {
+    createReply.mockResolvedValue({ row: reply, created: true });
+    findRoot.mockRejectedValue(new Error('connection reset'));
+    const service = await setup();
+
+    await expect(service.reply(CHANNEL, ROOT, AUTHOR, KEY, 'reply')).resolves.toMatchObject({
+      created: true,
+    });
+    expect(publishToChannel).not.toHaveBeenCalled();
+  });
+
   it('publishes nothing for a retry, a lost race or a refusal', async () => {
     findByKey.mockResolvedValueOnce(reply);
     const service = await setup();

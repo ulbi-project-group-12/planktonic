@@ -10,6 +10,7 @@ import { createStore, useStore } from 'zustand';
 import {
   type GetThreadResponse,
   type MessageResponse,
+  THREAD_RECENT_REPLIERS_LIMIT,
   THREAD_REPLY_DELETED_EVENT,
   THREAD_REPLY_NEW_EVENT,
   THREAD_REPLY_UPDATED_EVENT,
@@ -140,10 +141,32 @@ export function useThread(channelId: string, rootId: string) {
 }
 
 /**
+ * The root's summary once `reply` is known to exist: `threadSeq` is gapless, so the count is at
+ * least the reply's number; the newest reply's author leads the recent repliers. The server's
+ * summary (thread read, live event) replaces this guess when it comes.
+ */
+function summaryWith(
+  current: ThreadSummary | undefined,
+  reply: ThreadReplyResponse,
+): ThreadSummary {
+  if (current !== undefined && reply.threadSeq < current.replyCount) return current;
+  const others = current?.recentReplierIds.filter((id) => id !== reply.authorId) ?? [];
+  return {
+    replyCount: reply.threadSeq,
+    lastReplyAt: reply.createdAt,
+    recentReplierIds:
+      reply.deletedAt === null
+        ? [reply.authorId, ...others].slice(0, THREAD_RECENT_REPLIERS_LIMIT)
+        : (current?.recentReplierIds ?? []),
+  };
+}
+
+/**
  * Puts the server's copy of a reply into the thread cache, keeping `InfiniteData` intact: an
  * existing copy (same id) is replaced in its page when the server's is not older, a new reply is
- * appended to the last page. Nothing is created when the thread is not cached: the panel reads it
- * fresh when it opens.
+ * appended to the last page, and the root's summary on every page counts it (so the panel's
+ * count follows an own send at once). Nothing is created when the thread is not cached: the panel
+ * reads it fresh when it opens.
  */
 export function applyReply(
   queryClient: QueryClient,
@@ -164,14 +187,64 @@ export function applyReply(
       next[pageIndex] = { ...page, replies };
       return { ...data, pages: next };
     }
-    const last = pages.at(-1);
+    const counted = pages.map((page) => ({
+      ...page,
+      root: { ...page.root, thread: summaryWith(page.root.thread, reply) },
+    }));
+    const last = counted.at(-1);
     // The last page has more after it: the reply belongs past what is loaded and comes with it.
-    if (!last || last.hasMore) return data;
+    if (!last || last.hasMore) return { ...data, pages: counted };
     return {
       ...data,
-      pages: [...pages.slice(0, -1), { ...last, replies: [...last.replies, reply] }],
+      pages: [...counted.slice(0, -1), { ...last, replies: [...last.replies, reply] }],
     };
   });
+}
+
+/**
+ * Reads the pages of a cached thread that are not loaded yet, up to its end, and appends them
+ * with their `pageParams`: an own reply sent into a long thread lies past what is loaded and
+ * must show before its optimistic row goes away.
+ */
+export async function loadThreadToEnd(
+  queryClient: QueryClient,
+  channelId: string,
+  rootId: string,
+): Promise<void> {
+  const queryKey = threadQueryKey(channelId, rootId);
+  for (;;) {
+    const data = queryClient.getQueryData<ThreadData>(queryKey);
+    const last = data?.pages.at(-1);
+    if (!data || !last?.hasMore) return;
+    const after = last.replies.at(-1)?.threadSeq ?? data.pageParams.at(-1) ?? 0;
+    const page = await threadsList(channelId, rootId, {
+      afterThreadSeq: String(after),
+      limit: String(THREAD_REPLIES_LIMIT),
+    });
+    queryClient.setQueryData<ThreadData>(queryKey, (current) =>
+      current
+        ? {
+            pages: [...current.pages, page],
+            pageParams: [...current.pageParams, after],
+          }
+        : current,
+    );
+    if (page.replies.length === 0) return;
+  }
+}
+
+/**
+ * Applies a mutation answer to the thread cache. A thread read in flight started before the
+ * mutation committed and would bring the old copy back, so it is cancelled first (query-core
+ * restores the cache it had, and later reads see the new copy).
+ */
+async function applyAnswer(
+  queryClient: QueryClient,
+  channelId: string,
+  reply: ThreadReplyResponse,
+): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: threadQueryKey(channelId, reply.parentId) });
+  applyReply(queryClient, channelId, reply);
 }
 
 /** What a reply send needs: the thread, and the key and text of the logical message. */
@@ -205,20 +278,24 @@ export function useSendReply() {
         status: 'pending',
       });
     },
-    onSuccess: (reply, { channelId, rootId }) => {
-      applyReply(queryClient, channelId, reply);
-      const data = queryClient.getQueryData<ThreadData>(threadQueryKey(channelId, rootId));
-      const cached = data?.pages.some((page) => page.replies.some((item) => item.id === reply.id));
-      if (cached || !data) {
-        confirmPendingChannelSend(threadDraftKey(rootId), reply.clientMsgId);
-      } else {
-        // The reply lies past the loaded pages: read the thread again, then let it confirm.
-        void queryClient
-          .invalidateQueries({ queryKey: threadQueryKey(channelId, rootId) })
-          .then(() => {
-            confirmPendingChannelSend(threadDraftKey(rootId), reply.clientMsgId);
-          });
+    onSuccess: async (reply, { channelId, rootId }) => {
+      await applyAnswer(queryClient, channelId, reply);
+      const queryKey = threadQueryKey(channelId, rootId);
+      const isCached = () =>
+        queryClient
+          .getQueryData<ThreadData>(queryKey)
+          ?.pages.some((page) => page.replies.some((item) => item.id === reply.id));
+      if (queryClient.getQueryData(queryKey) !== undefined && !isCached()) {
+        // The reply lies past the loaded pages: load the thread to its end, so the reply shows
+        // before its optimistic row goes away. If that fails, read the thread again.
+        try {
+          await loadThreadToEnd(queryClient, channelId, rootId);
+          applyReply(queryClient, channelId, reply);
+        } catch {
+          await queryClient.invalidateQueries({ queryKey });
+        }
       }
+      confirmPendingChannelSend(threadDraftKey(rootId), reply.clientMsgId);
     },
     onError: (error, { rootId, clientMsgId }) => {
       failPendingChannelSend(threadDraftKey(rootId), clientMsgId, classifySendError(error));
@@ -241,9 +318,7 @@ export function useEditReply() {
         body: variables.body,
         version: variables.version,
       }),
-    onSuccess: (reply, { channelId }) => {
-      applyReply(queryClient, channelId, reply);
-    },
+    onSuccess: (reply, { channelId }) => applyAnswer(queryClient, channelId, reply),
   });
 }
 
@@ -253,9 +328,7 @@ export function useDeleteReply() {
   return useMutation({
     mutationFn: async (variables: { channelId: string; rootId: string; replyId: string }) =>
       await threadsDelete(variables.channelId, variables.rootId, variables.replyId),
-    onSuccess: (reply, { channelId }) => {
-      applyReply(queryClient, channelId, reply);
-    },
+    onSuccess: (reply, { channelId }) => applyAnswer(queryClient, channelId, reply),
   });
 }
 
@@ -284,15 +357,6 @@ export function applyThreadRoot(
     });
     return { ...data, pages };
   });
-}
-
-/** The highest `threadSeq` in the cached thread, or 0 for none. */
-function lastThreadSeq(data: ThreadData): number {
-  let last = 0;
-  for (const page of data.pages) {
-    for (const reply of page.replies) last = Math.max(last, reply.threadSeq);
-  }
-  return last;
 }
 
 /**
@@ -331,10 +395,12 @@ export function applyThreadReplyNewEvent(
   if (reply.channelId !== channelId) return null;
   const rootId = reply.parentId;
   const data = queryClient.getQueryData<ThreadData>(threadQueryKey(channelId, rootId));
+  // Against the first hole, not the highest number: a reply past a dropped one is cached too, so
+  // until the hole is filled every later reply asks for the catch-up again.
   const gap =
     data !== undefined &&
     data.pages.at(-1)?.hasMore === false &&
-    reply.threadSeq > lastThreadSeq(data) + 1;
+    reply.threadSeq > contiguousThreadSeq(data) + 1;
   applyReply(queryClient, channelId, reply);
   applyThreadRoot(queryClient, channelId, rootId, thread);
   applyThreadSummary(queryClient, channelId, rootId, thread);
@@ -429,13 +495,19 @@ export function useLiveThreads(channelId: string): void {
 }
 
 /**
- * Catches the open thread up on every reconnect (`registerCatchUp`): the transport runs it on each
- * `connect` and keeps the tab in `syncing` until it settles. Closing the panel unregisters it.
+ * Catches the open thread up when the panel opens on a live socket, and on every reconnect
+ * (`registerCatchUp`): the transport runs it on each `connect` and keeps the tab in `syncing`
+ * until it settles. Closing the panel unregisters it.
  */
 export function useThreadCatchUp(channelId: string, rootId: string): void {
   const queryClient = useQueryClient();
-  useEffect(
-    () => registerCatchUp(() => catchUpThread(queryClient, channelId, rootId)),
-    [channelId, rootId, queryClient],
-  );
+  useEffect(() => {
+    const unregister = registerCatchUp(() => catchUpThread(queryClient, channelId, rootId));
+    // A thread reopened from the cache missed the events sent while it was closed (or while its
+    // channel was not open): read what came after it, quietly, as a channel does when it opens.
+    if (getSocket().connected) {
+      void runCatchUp(() => catchUpThread(queryClient, channelId, rootId));
+    }
+    return unregister;
+  }, [channelId, rootId, queryClient]);
 }

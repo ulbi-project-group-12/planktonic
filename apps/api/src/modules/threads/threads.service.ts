@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   type GetThreadQuery,
   type GetThreadResponse,
@@ -30,6 +30,8 @@ export interface CreateReplyResult {
  */
 @Injectable()
 export class ThreadsService {
+  private readonly logger = new Logger(ThreadsService.name);
+
   constructor(
     private readonly repository: ThreadsRepository,
     private readonly messages: MessagesRepository,
@@ -87,14 +89,24 @@ export class ThreadsService {
    * matter. A root gone by now (it cannot be hard-deleted, but be safe) publishes nothing.
    */
   private async publishReply(reply: ThreadReplyResponse): Promise<void> {
-    const root = await this.repository.findRoot(reply.channelId, reply.parentId);
-    if (root === null) return;
-    const thread = (await this.messagesService.threadSummaries([root])).get(root.id);
-    if (thread === undefined) return;
-    await this.realtime.publishToChannel(reply.channelId, THREAD_REPLY_NEW_EVENT, {
-      reply,
-      thread,
-    });
+    // The reply is committed: a failed read here must not turn its POST into a 500, since the
+    // retry would be answered from the stored row and publish nothing. Delivery is at most once
+    // anyway; clients catch up on reconnect and on a threadSeq gap.
+    try {
+      const root = await this.repository.findRoot(reply.channelId, reply.parentId);
+      if (root === null) return;
+      const thread = (await this.messagesService.threadSummaries([root])).get(root.id);
+      if (thread === undefined) return;
+      await this.realtime.publishToChannel(reply.channelId, THREAD_REPLY_NEW_EVENT, {
+        reply,
+        thread,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Failed to announce reply ${reply.id}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
   }
 
   /**

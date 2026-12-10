@@ -17,6 +17,7 @@ import {
   applyThreadReplyNewEvent,
   catchUpThread,
   closeThread,
+  loadThreadToEnd,
   openThread,
   selectThread,
   subscribeToThreadEvents,
@@ -253,6 +254,16 @@ describe('live thread events (UL-245)', () => {
     ).toBe(ROOT);
   });
 
+  it('keeps reporting the gap until the hole is filled, even for the next number', () => {
+    const queryClient = withThreadAndFeed([reply(1)]);
+
+    applyThreadReplyNewEvent(queryClient, CHANNEL, { reply: reply(3), thread: summary(3) });
+
+    expect(
+      applyThreadReplyNewEvent(queryClient, CHANNEL, { reply: reply(4), thread: summary(4) }),
+    ).toBe(ROOT);
+  });
+
   it('replaces an edited or deleted reply in place', () => {
     const queryClient = withThreadAndFeed([reply(1), reply(2)]);
 
@@ -344,5 +355,63 @@ describe('live thread events (UL-245)', () => {
 
     unsubscribe();
     expect(socket.off).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('own replies in the cache (review fixes)', () => {
+  function cached(pages: { replies: ThreadReplyResponse[]; hasMore: boolean }[]) {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(threadQueryKey(CHANNEL, ROOT), data(pages));
+    return queryClient;
+  }
+
+  const read = (queryClient: QueryClient) =>
+    queryClient.getQueryData<ThreadData>(threadQueryKey(CHANNEL, ROOT));
+
+  it('counts a new reply on the root of every page, the newest author first', () => {
+    const queryClient = cached([
+      { replies: [reply(1)], hasMore: true },
+      { replies: [reply(2)], hasMore: false },
+    ]);
+    const author = '00000000-0000-7000-8000-000000000009';
+
+    applyReply(queryClient, CHANNEL, reply(3, { authorId: author }));
+
+    for (const page of read(queryClient)?.pages ?? []) {
+      expect(page.root.thread).toMatchObject({
+        replyCount: 3,
+        recentReplierIds: [author],
+      });
+    }
+  });
+
+  it('does not lower the count for an older reply, and counts one past the loaded pages', () => {
+    const queryClient = cached([{ replies: [reply(1)], hasMore: true }]);
+
+    applyReply(queryClient, CHANNEL, reply(60));
+    applyReply(queryClient, CHANNEL, reply(2));
+
+    const page = read(queryClient)?.pages[0];
+    expect(page?.root.thread?.replyCount).toBe(60);
+    expect(page?.replies).toHaveLength(1);
+  });
+
+  it('loads the remaining pages to the end with their pageParams', async () => {
+    const queryClient = cached([{ replies: [reply(1)], hasMore: true }]);
+    vi.mocked(threadsList)
+      .mockResolvedValueOnce({ root, replies: [reply(2)], hasMore: true })
+      .mockResolvedValueOnce({ root, replies: [reply(3)], hasMore: false });
+
+    await loadThreadToEnd(queryClient, CHANNEL, ROOT);
+
+    expect(vi.mocked(threadsList).mock.calls.map((call) => call[2])).toEqual([
+      { afterThreadSeq: '1', limit: '50' },
+      { afterThreadSeq: '2', limit: '50' },
+    ]);
+    const result = read(queryClient);
+    expect(result?.pageParams).toEqual([0, 1, 2]);
+    expect(result && selectThread(result)?.replies.map((item) => item.threadSeq)).toEqual([
+      1, 2, 3,
+    ]);
   });
 });
