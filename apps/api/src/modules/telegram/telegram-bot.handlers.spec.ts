@@ -72,14 +72,17 @@ function command(text: string, chatType: 'private' | 'group' = 'private'): Updat
   };
 }
 
-function blocked(status: 'kicked' | 'member'): Update {
+function blocked(status: 'kicked' | 'member', date = 1_765_000_000): Update {
   return {
     update_id: updateId++,
     my_chat_member: {
       chat: { id: CHAT, type: 'private', first_name: 'Ann' },
       from: { id: CHAT, is_bot: false, first_name: 'Ann' },
-      date: 1_765_000_000,
-      old_chat_member: { status: 'member', user: { id: 1, is_bot: true, first_name: 'Test' } },
+      date,
+      old_chat_member:
+        status === 'kicked'
+          ? { status: 'member', user: { id: 1, is_bot: true, first_name: 'Test' } }
+          : { status: 'kicked', until_date: 0, user: { id: 1, is_bot: true, first_name: 'Test' } },
       new_chat_member:
         status === 'kicked'
           ? { status: 'kicked', until_date: 0, user: { id: 1, is_bot: true, first_name: 'Test' } }
@@ -91,7 +94,7 @@ function blocked(status: 'kicked' | 'member'): Update {
 beforeEach(() => {
   sent.length = 0;
   failSend = undefined;
-  links.redeem.mockReset().mockResolvedValue(true);
+  links.redeem.mockReset().mockResolvedValue({ kind: 'linked', account: 'a***@example.com' });
   links.unlinkChat.mockReset().mockResolvedValue(true);
 });
 
@@ -108,11 +111,22 @@ describe('/start', () => {
     const token = 'T'.repeat(43);
     await service().handleUpdate(command(`/start ${token}`));
     expect(links.redeem).toHaveBeenCalledWith(token, CHAT);
-    expect(sent[0]?.text).toMatch(/^Done: Telegram is linked to your Acme account/);
+    expect(sent[0]?.text).toBe(
+      'Done: Telegram is linked to the Acme account a***@example.com. Notifications will arrive here.',
+    );
+  });
+
+  it.each([
+    ['taken', /^This Telegram is already linked to another Acme account/],
+    ['already_linked', /^This Telegram is already linked to a Acme account/],
+  ] as const)('answers the %s outcome with its own text', async (kind, text) => {
+    links.redeem.mockResolvedValue({ kind });
+    await service().handleUpdate(command(`/start ${'T'.repeat(43)}`));
+    expect(sent[0]?.text).toMatch(text);
   });
 
   it('answers a refused token with one text that does not echo it', async () => {
-    links.redeem.mockResolvedValue(false);
+    links.redeem.mockResolvedValue({ kind: 'invalid' });
     await service().handleUpdate(command('/start some-used-token'));
     expect(sent[0]?.text).toMatch(/^This link has expired or was already used/);
     expect(sent[0]?.text).not.toContain('some-used-token');
@@ -128,7 +142,7 @@ describe('/stop', () => {
 
   it('answers a chat that was never linked the same way, without an error', async () => {
     links.unlinkChat.mockResolvedValue(false);
-    await expect(service().handleUpdate(command('/stop'))).resolves.toBeUndefined();
+    await service().handleUpdate(command('/stop'));
     expect(sent[0]?.text).toMatch(/^Telegram is unlinked from Acme/);
   });
 
@@ -141,12 +155,13 @@ describe('/stop', () => {
 
 describe('blocking the bot', () => {
   it('unlinks the chat when the user blocks the bot', async () => {
-    await service().handleUpdate(blocked('kicked'));
-    expect(links.unlinkChat).toHaveBeenCalledWith(CHAT);
+    await service().handleUpdate(blocked('kicked', 1_765_000_000));
+    // Only links made before the block: a late update must not undo a newer link.
+    expect(links.unlinkChat).toHaveBeenCalledWith(CHAT, new Date(1_765_000_000_000));
     expect(sent).toEqual([]);
   });
 
-  it('keeps the link when the user unblocks the bot', async () => {
+  it('keeps the link when the user unblocks the bot (kicked → member)', async () => {
     await service().handleUpdate(blocked('member'));
     expect(links.unlinkChat).not.toHaveBeenCalled();
   });
@@ -168,5 +183,6 @@ describe('confirmUnlinked', () => {
       {},
     );
     await expect(service().confirmUnlinked(BigInt(CHAT), null)).resolves.toBeUndefined();
+    expect(sent).toEqual([]);
   });
 });

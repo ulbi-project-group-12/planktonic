@@ -57,11 +57,13 @@ describe('NotificationSettingsPage: Telegram', () => {
       () => {
         expect(screen.getByText('Linked Dec 10, 2026')).toBeInTheDocument();
       },
-      { timeout: 5000 },
+      { timeout: 10_000 },
     );
     expect(screen.queryByRole('link', { name: 'Open Telegram' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Telegram is linked');
     expect(screen.getByRole('button', { name: 'Link another account' })).toBeInTheDocument();
-  });
+    // A real 3 s poll: more than vitest's default 5 s per test on a slow runner.
+  }, 15_000);
 
   it('says so, without a button, when the server has no bot', async () => {
     status({ available: false, linked: false, linkedAt: null });
@@ -118,5 +120,25 @@ describe('NotificationSettingsPage: Telegram', () => {
     expect(remove).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Unlink' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Link Telegram' })).toBeInTheDocument();
+  });
+
+  it('keeps the link and shows the error when unlinking fails', async () => {
+    status({ available: true, linked: true, linkedAt: '2026-12-01T10:00:00.000Z' });
+    server.use(
+      http.delete('*/api/users/me/telegram', () =>
+        HttpResponse.json(
+          { statusCode: 500, message: 'Internal server error', error: 'Internal Server Error' },
+          { status: 500 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<NotificationSettingsPage />, { locale: 'en' });
+
+    await user.click(await screen.findByRole('button', { name: 'Unlink' }));
+
+    expect(await screen.findByText('Couldn’t unlink Telegram')).toBeInTheDocument();
+    expect(screen.getByText('Linked Dec 1, 2026')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unlink' })).toBeInTheDocument();
   });
 });

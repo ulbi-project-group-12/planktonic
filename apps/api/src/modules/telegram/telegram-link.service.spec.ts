@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import { TELEGRAM_LINK_TOKEN_PATTERN } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { RedeemResult, TelegramLinkRepository } from './telegram-link.repository.js';
-import { TelegramLinkService } from './telegram-link.service.js';
+import { maskEmail, TelegramLinkService } from './telegram-link.service.js';
 
 const NOW = new Date('2026-12-10T12:00:00.000Z');
 const USER = '019a8f00-0000-7000-8000-000000000001';
 
-function fakeRepository(result: RedeemResult = { kind: 'linked', userId: USER }) {
+function fakeRepository(
+  result: RedeemResult = { kind: 'linked', userId: USER, email: 'ann.lee@example.com' },
+) {
   return {
     replaceToken: vi.fn<TelegramLinkRepository['replaceToken']>().mockResolvedValue(undefined),
     redeem: vi.fn<TelegramLinkRepository['redeem']>().mockResolvedValue(result),
@@ -42,24 +44,41 @@ describe('TelegramLinkService.redeem', () => {
   it('links by the hash of the token and the chat id', async () => {
     const repository = fakeRepository();
     const service = new TelegramLinkService(repository as unknown as TelegramLinkRepository);
-    expect(await service.redeem(token, 555, NOW)).toBe(true);
+    expect(await service.redeem(token, 555, NOW)).toEqual({
+      kind: 'linked',
+      account: 'a***@example.com',
+    });
     expect(repository.redeem).toHaveBeenCalledWith(sha256(token), 555n, NOW);
   });
 
-  it('reports an unknown, used or expired token as a failure', async () => {
-    const service = new TelegramLinkService(
-      fakeRepository({ kind: 'invalid' }) as unknown as TelegramLinkRepository,
-    );
-    expect(await service.redeem(token, 555, NOW)).toBe(false);
-  });
+  it.each(['invalid', 'taken', 'already_linked'] as const)(
+    'passes the %s outcome through',
+    async (kind) => {
+      const service = new TelegramLinkService(
+        fakeRepository({ kind }) as unknown as TelegramLinkRepository,
+      );
+      expect(await service.redeem(token, 555, NOW)).toEqual({ kind });
+    },
+  );
 
   it.each(['', 'short', 'A'.repeat(44), `${'A'.repeat(42)}.`, `${'A'.repeat(42)} `])(
     'refuses the malformed token %j without asking the database',
     async (malformed) => {
       const repository = fakeRepository();
       const service = new TelegramLinkService(repository as unknown as TelegramLinkRepository);
-      expect(await service.redeem(malformed, 555, NOW)).toBe(false);
+      expect(await service.redeem(malformed, 555, NOW)).toEqual({ kind: 'invalid' });
       expect(repository.redeem).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('maskEmail', () => {
+  it.each([
+    ['ann.lee@example.com', 'a***@example.com'],
+    ['b@x.io', 'b***@x.io'],
+    ['odd@name@example.com', 'o***@example.com'],
+    ['no-at-sign', '***'],
+  ])('masks %s as %s', (email, masked) => {
+    expect(maskEmail(email)).toBe(masked);
+  });
 });

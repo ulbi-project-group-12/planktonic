@@ -331,13 +331,21 @@ const twoFactorKeyed = githubOAuthPaired.refine(
 
 // Half a bot is a startup error: a token without a secret would accept forged updates, and a
 // secret without a token cannot answer anything.
-const telegramPaired = twoFactorKeyed.refine(
-  (env) => (env.TELEGRAM_BOT_TOKEN === undefined) === (env.TELEGRAM_WEBHOOK_SECRET === undefined),
-  {
-    path: ['TELEGRAM_WEBHOOK_SECRET'],
-    message: 'is required together with TELEGRAM_BOT_TOKEN',
-  },
-);
+const telegramPaired = twoFactorKeyed
+  .refine(
+    (env) => env.TELEGRAM_BOT_TOKEN === undefined || env.TELEGRAM_WEBHOOK_SECRET !== undefined,
+    {
+      path: ['TELEGRAM_WEBHOOK_SECRET'],
+      message: 'is required together with TELEGRAM_BOT_TOKEN',
+    },
+  )
+  .refine(
+    (env) => env.TELEGRAM_WEBHOOK_SECRET === undefined || env.TELEGRAM_BOT_TOKEN !== undefined,
+    {
+      path: ['TELEGRAM_BOT_TOKEN'],
+      message: 'is required together with TELEGRAM_WEBHOOK_SECRET',
+    },
+  );
 
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {

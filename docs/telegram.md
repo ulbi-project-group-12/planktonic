@@ -12,14 +12,19 @@ to a user (UL-354, below). Notification delivery arrives with UL-356.
    would take updates from each other.
 2. `TelegramWebhookGuard` compares `X-Telegram-Bot-Api-Secret-Token` with
    `TELEGRAM_WEBHOOK_SECRET` (SHA-256 digests, `crypto.timingSafeEqual`). It runs before the body
-   is validated or the bot sees the update:
+   is validated or the bot sees the update. Express has already parsed the JSON body by then,
+   within its default 100 KB limit, so malformed JSON gets 400 even without a secret:
    - **404**: the bot is not configured (both variables empty);
    - **401**: the header is missing or wrong.
-3. With the right secret the update is handed to grammY and the answer is **200**, also when the
-   reply fails. Telegram re-sends an update for as long as the webhook answers anything but 2xx,
-   so a failed reply is logged and dropped rather than retried in a loop.
+3. With the right secret the answer is **200**, also when the reply fails or the body has no
+   `update_id`. Telegram re-sends an update for as long as the webhook answers anything but 2xx,
+   so a failed update is logged and dropped rather than retried in a loop.
 4. On its first update each replica fetches the bot's profile (`getMe`) once. It does not do this
-   at startup, so the api boots even when Telegram is unreachable.
+   at startup, so the api boots even when Telegram is unreachable. It is one attempt, not grammY's
+   `bot.init()`, which retries network errors without end. A failure drops that update and the
+   next one tries again.
+5. Every Bot API call is limited to 10 seconds (grammY's default is 500). A stalled
+   api.telegram.org therefore fails the reply quickly instead of holding webhook requests open.
 
 ## Linking a chat to a user (UL-354)
 
@@ -36,9 +41,14 @@ to a user (UL-354, below). Notification delivery arrives with UL-356.
    finds nothing and gets "expired or already used". An expired token is deleted and refused, and
    so is a deactivated user's. Unknown, used and expired tokens all get the same reply, so
    nobody can probe which tokens exist.
-4. `users.telegram_chat_id` (unique) and `telegram_linked_at` are set. A chat already linked to
-   another user moves to this one: only the chat's owner can press Start in it, so the same person
-   started both links.
+4. `users.telegram_chat_id` (unique) and `telegram_linked_at` are set, and the bot names the account
+   by its masked email (`a***@example.com`). A chat already linked to **another** user is never
+   moved: anyone can be sent a `t.me` link, so pressing Start on someone else's link must not take
+   over the victim's chat. The bot says the chat belongs to another account, which must unlink it
+   first. A re-sent `/start` whose token is already spent, in a linked chat, gets "already
+   linked" instead of an error. Of two users racing for one chat, the one that loses the unique
+   index is refused the same way. Concurrent link requests of one user lock the user row, so
+   only one token survives.
 5. `GET /api/users/me/telegram` answers `{ available, linked, linkedAt }`. The settings page polls
    it while a link is open, so "linked" appears a few seconds after Start.
 
@@ -52,8 +62,8 @@ to a user (UL-354, below). Notification delivery arrives with UL-356.
 - **Blocking the bot** sends a `my_chat_member` update with status `kicked`, which unlinks the chat
   too. Telegram sends it only if `my_chat_member` is in the webhook's `allowed_updates` (see the
   `setWebhook` command below).
-- Notifications already queued for an unlinked user are dropped: the delivery job (UL-356) reads
-  the link again right before sending.
+- Unlinking does not touch notifications that are already queued. The delivery job (UL-356, not
+  built yet) must read the link again right before sending and skip the message when it is gone.
 
 ## Variables
 

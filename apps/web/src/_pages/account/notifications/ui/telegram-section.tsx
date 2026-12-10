@@ -1,6 +1,7 @@
 'use client';
 
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import { TELEGRAM_LINK_TTL_SECONDS } from '@app/contracts';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { isApiError, useApiErrorText } from '@/shared/api';
@@ -9,7 +10,11 @@ import { useStartTelegramLink, useTelegramLinkStatus, useUnlinkTelegram } from '
 
 interface OpenLink {
   url: string;
-  expiresAt: string;
+  /**
+   * When the link stops working, by this browser's clock: counted from the answer's arrival, not
+   * from the server's expiresAt, so a client clock that is off cannot hide or keep a link.
+   */
+  expiresAtMs: number;
   /** linkedAt when the link was created: a change means this link was used. */
   linkedAtBefore: string | null;
 }
@@ -32,6 +37,8 @@ export function TelegramSection() {
   const linkedAt = status.data?.linkedAt ?? null;
   // A new link time means the open link was used: it is not shown any more.
   const shownLink = openLink?.linkedAtBefore === linkedAt ? openLink : null;
+  // The link this page opened was used just now: say so, also to screen readers.
+  const justLinked = openLink !== null && shownLink === null && linkedAt !== null;
 
   // Past its expiry the link is useless; the timer drops it (a state update in a callback).
   useEffect(() => {
@@ -40,7 +47,7 @@ export function TelegramSection() {
       () => {
         setOpenLink(null);
       },
-      Math.max(new Date(openLink.expiresAt).getTime() - Date.now(), 0),
+      Math.max(openLink.expiresAtMs - Date.now(), 0),
     );
     return () => {
       window.clearTimeout(timer);
@@ -53,8 +60,12 @@ export function TelegramSection() {
   const onLink = async () => {
     setError(undefined);
     try {
-      const { url, expiresAt } = await startLink.mutateAsync();
-      setOpenLink({ url, expiresAt, linkedAtBefore: linkedAt });
+      const { url } = await startLink.mutateAsync();
+      const expiresAtMs = Date.now() + TELEGRAM_LINK_TTL_SECONDS * 1000;
+      // The link time as the server has it now, not as this tab cached it: another tab may have
+      // linked or unlinked meanwhile, and a stale value would hide the fresh link at once.
+      const fresh = await status.refetch();
+      setOpenLink({ url, expiresAtMs, linkedAtBefore: fresh.data?.linkedAt ?? null });
     } catch (caught) {
       setError({ title: t('linkFailed'), text: failureText(caught) });
     }
@@ -62,9 +73,9 @@ export function TelegramSection() {
 
   const onUnlink = async () => {
     setError(undefined);
-    setOpenLink(null);
     try {
       await unlink.mutateAsync();
+      setOpenLink(null);
     } catch (caught) {
       setError({ title: t('unlinkFailed'), text: failureText(caught) });
     }
@@ -93,7 +104,7 @@ export function TelegramSection() {
     );
   }
 
-  const available = status.data.available;
+  const available = status.data?.available ?? false;
   const description = !available
     ? t('unavailable')
     : linkedAt
@@ -102,6 +113,9 @@ export function TelegramSection() {
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby="telegram-section-title">
+      <div role="status" aria-live="polite">
+        {justLinked ? <Alert palette="success" title={t('linkedNow')} /> : null}
+      </div>
       {error ? <Alert palette="danger" title={error.title} description={error.text} /> : null}
       <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface p-4">
         <span className="flex min-w-0 flex-col">
@@ -149,7 +163,7 @@ export function TelegramSection() {
           </Typography>
           <Typography as="p" size="body-s" color="text-secondary">
             {t('openHint', {
-              time: format.dateTime(new Date(shownLink.expiresAt), { timeStyle: 'short' }),
+              time: format.dateTime(new Date(shownLink.expiresAtMs), { timeStyle: 'short' }),
             })}
           </Typography>
           <Link

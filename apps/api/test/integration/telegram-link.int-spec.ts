@@ -47,7 +47,10 @@ const fakeTelegram: Transformer = (_previous, method, payload) => {
 };
 
 beforeAll(() => {
-  stand.apps[0]!.get(TelegramBotService).bot?.api.config.use(fakeTelegram);
+  const bot = stand.apps[0]!.get(TelegramBotService).bot;
+  // The hoisted env must have reached ConfigModule; otherwise every test below would be vacuous.
+  if (!bot) throw new Error('TELEGRAM_* did not reach the app: no bot');
+  bot.api.config.use(fakeTelegram);
 });
 
 beforeEach(() => {
@@ -185,12 +188,44 @@ describe('Telegram linking', () => {
     expect((await status()).linked).toBe(false);
   });
 
-  it('moves a chat linked to one user to the user whose link it opened', async () => {
-    const other = await createUser('Mover');
+  it("never moves a chat linked to another account (someone else's link)", async () => {
+    const attacker = await createUser('Attacker');
     expect(await start((await startLink()).token, 777_000_007)).toMatch(/^Done/);
-    expect(await start((await startLink(other.id)).token, 777_000_007)).toMatch(/^Done/);
-    expect((await status()).linked).toBe(false);
-    expect((await status(other.id)).linked).toBe(true);
+    expect(await start((await startLink(attacker.id)).token, 777_000_007)).toMatch(
+      /^This Telegram is already linked to another/,
+    );
+    expect((await status()).linked).toBe(true);
+    expect((await status(attacker.id)).linked).toBe(false);
+    const victim = await stand.prisma.user.findUniqueOrThrow({ where: { id: DEFAULT_AUTHOR_ID } });
+    expect(victim.telegramChatId).toBe(777_000_007n);
+  });
+
+  it('names the linked account by its masked email', async () => {
+    expect(await start((await startLink()).token, 777_000_009)).toContain('t***@users.invalid');
+  });
+
+  it('answers a re-sent /start that already worked with "already linked"', async () => {
+    const { token } = await startLink();
+    expect(await start(token, 777_000_010)).toMatch(/^Done/);
+    expect(await start(token, 777_000_010)).toMatch(/^This Telegram is already linked to a /);
+  });
+
+  it('links one of two users racing for one chat, and refuses the other', async () => {
+    const other = await createUser('Racer');
+    const [mine, theirs] = await Promise.all([startLink(), startLink(other.id)]);
+    const replies = await Promise.all([
+      start(mine.token, 777_000_011),
+      start(theirs.token, 777_000_011),
+    ]);
+    expect(replies.filter((reply) => reply?.startsWith('Done'))).toHaveLength(1);
+    expect(replies.filter((reply) => reply?.includes('already linked to another'))).toHaveLength(1);
+    const linked = await stand.prisma.user.count({ where: { telegramChatId: 777_000_011n } });
+    expect(linked).toBe(1);
+  });
+
+  it('keeps one live link per user when two are requested at once', async () => {
+    await Promise.all([startLink(), startLink()]);
+    expect(await stand.prisma.telegramLinkToken.count()).toBe(1);
   });
 
   it("refuses a deactivated user's token", async () => {
@@ -246,9 +281,20 @@ describe('Telegram unlinking (UL-355)', () => {
 
   it('unlinks only the current user', async () => {
     const other = await createUser('Keeper');
+    expect(await start((await startLink()).token, 777_000_106)).toMatch(/^Done/);
     expect(await start((await startLink(other.id)).token, 777_000_104)).toMatch(/^Done/);
     expect((await unlink()).status).toBe(204);
+    expect((await status()).linked).toBe(false);
     expect((await status(other.id)).linked).toBe(true);
+  });
+
+  it('drops a pending link on unlink, so it cannot relink afterwards', async () => {
+    expect(await start((await startLink()).token, 777_000_107)).toMatch(/^Done/);
+    const pending = await startLink();
+    expect((await unlink()).status).toBe(204);
+    expect(await stand.prisma.telegramLinkToken.count()).toBe(0);
+    expect(await start(pending.token, 777_000_107)).toMatch(/^This link has expired/);
+    expect((await status()).linked).toBe(false);
   });
 
   it('unlinks the chat when the user blocks the bot', async () => {
@@ -279,5 +325,36 @@ describe('Telegram unlinking (UL-355)', () => {
     });
     expect(response.status).toBe(200);
     expect((await status()).linked).toBe(false);
+  });
+
+  it('keeps a link made after a late "blocked" update', async () => {
+    const blockedAt = Math.floor(Date.now() / 1000) - 60;
+    expect(await start((await startLink()).token, 777_000_108)).toMatch(/^Done/);
+    const response = await fetch(await url('/api/telegram/webhook'), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-telegram-bot-api-secret-token': WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: updateId++,
+        my_chat_member: {
+          chat: { id: 777_000_108, type: 'private', first_name: 'Ann' },
+          from: { id: 777_000_108, is_bot: false, first_name: 'Ann' },
+          date: blockedAt,
+          old_chat_member: {
+            status: 'member',
+            user: { id: 515151, is_bot: true, first_name: 'T' },
+          },
+          new_chat_member: {
+            status: 'kicked',
+            until_date: 0,
+            user: { id: 515151, is_bot: true, first_name: 'T' },
+          },
+        },
+      }),
+    });
+    expect(response.status).toBe(200);
+    expect((await status()).linked).toBe(true);
   });
 });
