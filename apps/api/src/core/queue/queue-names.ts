@@ -6,6 +6,8 @@
 export const QUEUES = {
   /** Diagnostic job behind QUEUE_DEBUG (UL-254): proves api → Redis → worker end to end. */
   debugPing: 'debug.ping',
+  /** Scheduled messages (UL-201): one delayed job per version of a message, plus the sweep. */
+  scheduledMessages: 'messages.scheduled',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

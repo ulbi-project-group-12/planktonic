@@ -169,6 +169,18 @@ export {
   UpdateMessageBody,
 } from './message.js';
 export {
+  ChannelScheduledMessagesParams,
+  CreateScheduledMessageBody,
+  GetScheduledMessagesQuery,
+  GetScheduledMessagesResponse,
+  SCHEDULED_MESSAGE_MAX_DAYS_AHEAD,
+  SCHEDULED_MESSAGE_MAX_LATENESS_HOURS,
+  ScheduledMessageParams,
+  ScheduledMessageResponse,
+  ScheduledMessageStatus,
+  UpdateScheduledMessageBody,
+} from './scheduled-message.js';
+export {
   applyCatchUp,
   catchUp,
   type CatchUpPage,
@@ -200,6 +212,8 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  SCHEDULED_MESSAGES_CHANGED_EVENT,
+  ScheduledMessagesChangedEvent,
   type ServerToClientEvents,
   SOCKET_CONNECT_ERROR_CODES,
   SOCKET_PATH,

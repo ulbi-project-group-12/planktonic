@@ -15,7 +15,7 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 
-function toResponse(row: MessageRow): MessageResponse {
+export function toResponse(row: MessageRow): MessageResponse {
   return {
     id: row.id,
     seq: row.seq.toString(),

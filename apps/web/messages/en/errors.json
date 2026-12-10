@@ -146,6 +146,12 @@
       "delete_forbidden": "You cannot delete this message.",
       "version_conflict": "The message was edited elsewhere. Review it and try again."
     },
+    "scheduled_message": {
+      "not_found": "Scheduled message not found: it may have been sent or deleted already.",
+      "send_at_invalid": "Pick a time in the future, at most a year ahead.",
+      "sending": "The message is being sent right now. Refresh the list.",
+      "expired": "The server could not send the message in time. Reschedule it or delete it."
+    },
     "platform": {
       "two_factor_required": "Turn on two-factor authentication to open the platform admin.",
       "admin_has_no_workspace_roles": "A platform admin account cannot create or join workspaces. Use your work account for that."

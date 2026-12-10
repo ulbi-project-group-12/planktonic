@@ -107,6 +107,7 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const SCHEDULED_MESSAGES_CHANGED_EVENT = 'scheduled-messages:changed';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -210,6 +211,18 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `scheduled-messages:changed`: one of the user's scheduled messages changed without a request of
+ * theirs in this tab (UL-201): the worker sent it or could not send it, or another tab edited it.
+ * Sent to `user:{id}` after the commit. The client refetches its scheduled list (of that channel),
+ * so a failed send shows its error instead of silence. At most once: the list is also read on open.
+ */
+export const ScheduledMessagesChangedEvent = z.object({
+  channelId: z.uuid(),
+});
+
+export type ScheduledMessagesChangedEvent = z.infer<typeof ScheduledMessagesChangedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -221,6 +234,7 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [SCHEDULED_MESSAGES_CHANGED_EVENT]: (event: ScheduledMessagesChangedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

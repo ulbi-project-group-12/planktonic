@@ -11,5 +11,7 @@ import { MessagesService } from './messages.service.js';
   imports: [AccessModule, MetricsModule, RealtimeModule, TasksModule],
   controllers: [MessagesController],
   providers: [MessagesService, MessagesRepository],
+  // Scheduled messages (UL-201) send through the same path.
+  exports: [MessagesService, MessagesRepository],
 })
 export class MessagesModule {}

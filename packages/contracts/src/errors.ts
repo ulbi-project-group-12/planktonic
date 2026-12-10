@@ -141,6 +141,12 @@ export const ERROR_MESSAGES = {
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
 
+  'scheduled_message.not_found': 'Scheduled message not found',
+  'scheduled_message.send_at_invalid':
+    'The send time must be in the future and at most a year ahead',
+  'scheduled_message.sending': 'The scheduled message is being sent right now',
+  'scheduled_message.expired': 'The server could not send the message in time',
+
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',
   'invite.consumed': 'Invite has already been used',

@@ -38,6 +38,7 @@ model Channel {
   createdBy User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
   members   ChannelMember[]
   messages  Message[]
+  scheduledMessages ScheduledMessage[]
   invites   ChannelInvite[]
 
   @@index([workspaceId])
