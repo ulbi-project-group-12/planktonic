@@ -7,6 +7,9 @@ import app.mobile.auth.AuthResult
 import app.mobile.auth.GitHubRedirects
 import app.mobile.auth.GitHubSignIn
 import app.mobile.auth.GitHubStart
+import app.mobile.auth.GoogleOutcome
+import app.mobile.auth.GoogleSignInRepository
+import app.mobile.auth.GoogleStart
 import app.mobile.auth.PasskeyOutcome
 import app.mobile.auth.PasskeyPrompt
 import app.mobile.auth.PasskeyRepository
@@ -35,6 +38,7 @@ class AuthViewModel @Inject constructor(
     private val github: GitHubSignIn,
     private val redirects: GitHubRedirects,
     private val passkeys: PasskeyRepository,
+    private val google: GoogleSignInRepository,
 ) : ViewModel() {
     /** null until the stored session has been read: a blank frame, never a flash of the sign-in form. */
     val session: StateFlow<Session?> =
@@ -114,6 +118,36 @@ class AuthViewModel @Inject constructor(
         state.value = FormState(result = result.takeUnless { it == AuthResult.Success || it == AuthResult.PasskeyCancelled })
     }
 
+    /** The build has a Google client id: the sign-in screen shows the button (UL-529). */
+    val googleEnabled: Boolean get() = google.enabled
+
+    private val googleState = MutableStateFlow<GoogleStart.Prompt?>(null)
+    private var googleJob: Job? = null
+
+    /** The Google sheet for the screen to show with its activity, once. */
+    val googlePrompt: StateFlow<GoogleStart.Prompt?> = googleState.asStateFlow()
+
+    fun signInWithGoogle() {
+        if (formState.value.busy) return
+        formState.value = FormState(busy = true)
+        noticeState.value = null
+        googleJob = viewModelScope.launch {
+            when (val start = google.start()) {
+                is GoogleStart.Prompt -> googleState.value = start
+                is GoogleStart.Failed -> formState.value = FormState(result = start.result)
+            }
+        }
+    }
+
+    fun onGoogleAnswered(outcome: GoogleOutcome) {
+        if (googleState.value == null) return
+        googleState.value = null
+        googleJob = viewModelScope.launch {
+            val result = google.complete(outcome)
+            formState.value = FormState(result = result.takeUnless { it == AuthResult.Success || it == AuthResult.GoogleCancelled })
+        }
+    }
+
     fun signInWithGitHub() {
         if (formState.value.busy) return
         formState.value = FormState(busy = true)
@@ -178,6 +212,8 @@ class AuthViewModel @Inject constructor(
         // A passkey ceremony of this session must not go on into the signed-out screen.
         passkeyJob?.cancel()
         passkeyState.value = null
+        googleJob?.cancel()
+        googleState.value = null
         addPasskeyState.value = FormState()
         viewModelScope.launch {
             repository.signOut()

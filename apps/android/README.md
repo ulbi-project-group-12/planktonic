@@ -86,6 +86,13 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
   Needs the server's `PASSKEY_EXTRA_ORIGINS` to list `android:apk-key-hash:<base64url sha256 of the
 signing certificate>` for each signing key, and the site's `assetlinks.json` (UL-494) to grant
   `get_login_creds` to the same fingerprints.
+- **Google sign-in** (UL-529): Credential Manager's "Sign in with Google"
+  (`GetSignInWithGoogleOption`, `com.google.android.libraries.identity.googleid`) with a single-use
+  nonce from `POST /api/auth/google/nonce`; the ID token goes to `POST /api/auth/google` (UL-526).
+  The sheet needs the **web** OAuth client id of the Google Cloud project, passed as
+  `-PgoogleWebClientId=…` or `GOOGLE_WEB_CLIENT_ID` and never committed; a build without it has no
+  Google button. The Android OAuth client (package name + SHA-1 of the signing key) only has to exist
+  in the same project.
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the

@@ -15,6 +15,7 @@ import app.mobile.auth.BearerTokenInterceptor
 import app.mobile.auth.EncryptedPendingGitHubStore
 import app.mobile.auth.EncryptedTokenStore
 import app.mobile.auth.GitHubNativeApi
+import app.mobile.auth.GoogleApi
 import app.mobile.auth.KeystoreCipher
 import app.mobile.auth.PasskeyApi
 import app.mobile.auth.PendingGitHubStore
@@ -59,6 +60,11 @@ annotation class ApplicationScope
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class RefreshClient
+
+/** The web OAuth client id for Sign in with Google, empty when the build has none (UL-529). */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class GoogleWebClientId
 
 /** The custom scheme GitHub's sign-in returns to in this build (UL-514, app/build.gradle.kts). */
 @Qualifier
@@ -173,6 +179,13 @@ object AppModule {
 
     @Provides
     fun logoutApi(retrofit: Retrofit): LogoutApi = retrofit.create(LogoutApi::class.java)
+
+    @Provides
+    fun googleApi(retrofit: Retrofit): GoogleApi = retrofit.create(GoogleApi::class.java)
+
+    @Provides
+    @GoogleWebClientId
+    fun googleWebClientId(): String = BuildConfig.GOOGLE_WEB_CLIENT_ID
 
     @Provides
     fun passkeyApi(retrofit: Retrofit): PasskeyApi = retrofit.create(PasskeyApi::class.java)

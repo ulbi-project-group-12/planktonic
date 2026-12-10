@@ -95,6 +95,21 @@ sealed interface AuthResult {
 
     /** The account already has the most passkeys it may hold. */
     data object PasskeyLimit : AuthResult
+
+    /** The user closed the Google sheet (UL-529): shown as nothing. */
+    data object GoogleCancelled : AuthResult
+
+    /** No Google account on the device. */
+    data object NoGoogleAccount : AuthResult
+
+    /** Google sign-in is not set up in this build or on the server, or the sheet failed. */
+    data object GoogleUnavailable : AuthResult
+
+    /** The ID token or its nonce did not check out (expired, replayed): start again. */
+    data object ExternalTokenInvalid : AuthResult
+
+    /** The provider proved the account, but it cannot sign in here; [code] says why (`auth.external_unlinked`, …). */
+    data class ExternalRefused(val code: String) : AuthResult
 }
 
 /**

@@ -50,6 +50,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mobile.R
 import app.mobile.auth.AuthResult
+import app.mobile.auth.GoogleOutcome
+import app.mobile.auth.GooglePrompts
 import app.mobile.auth.PasskeyOutcome
 import app.mobile.auth.PasskeyPrompt
 import app.mobile.auth.PasskeyPrompts
@@ -85,6 +87,7 @@ private fun SignedOutFlow(viewModel: AuthViewModel) {
     }
     GitHubBrowser(viewModel)
     PasskeyPromptHost(viewModel, creating = false)
+    GooglePromptHost(viewModel)
     if (registering) {
         RegisterScreen(form, onRegister = viewModel::register, onSignIn = { switch(false) })
     } else {
@@ -94,7 +97,21 @@ private fun SignedOutFlow(viewModel: AuthViewModel) {
             onRegister = { switch(true) },
             onGitHub = viewModel::signInWithGitHub,
             onPasskey = viewModel::signInWithPasskey,
+            onGoogle = viewModel::signInWithGoogle.takeIf { viewModel.googleEnabled },
         )
+    }
+}
+
+/** Shows Credential Manager's "Sign in with Google" sheet with the activity (UL-529). */
+@Composable
+private fun GooglePromptHost(viewModel: AuthViewModel) {
+    val activity = LocalActivity.current
+    val prompt by viewModel.googlePrompt.collectAsStateWithLifecycle()
+    LaunchedEffect(prompt) {
+        val current = prompt ?: return@LaunchedEffect
+        val outcome = activity?.let { GooglePrompts.show(it, current.serverClientId, current.nonce) }
+            ?: GoogleOutcome.Failed("no activity")
+        viewModel.onGoogleAnswered(outcome)
     }
 }
 
@@ -157,6 +174,8 @@ fun SignInScreen(
     onRegister: () -> Unit,
     onGitHub: () -> Unit = {},
     onPasskey: () -> Unit = {},
+    /** null in a build without a Google client id: no button. */
+    onGoogle: (() -> Unit)? = null,
 ) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -170,6 +189,11 @@ fun SignInScreen(
             enabled = !form.busy && email.isNotBlank() && password.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.sign_in_action)) }
+        onGoogle?.let {
+            OutlinedButton(onClick = it, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.sign_in_google))
+            }
+        }
         OutlinedButton(onClick = onGitHub, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.sign_in_github))
         }
@@ -398,6 +422,20 @@ private fun ResultText(result: AuthResult?) {
         AuthResult.PasskeyRejected -> stringResource(R.string.error_passkey_rejected)
         AuthResult.ReauthenticationFailed -> stringResource(R.string.error_reauthentication_failed)
         AuthResult.PasskeyLimit -> stringResource(R.string.error_passkey_limit)
+        AuthResult.GoogleCancelled -> return
+        AuthResult.NoGoogleAccount -> stringResource(R.string.error_no_google_account)
+        AuthResult.GoogleUnavailable -> stringResource(R.string.error_google_unavailable)
+        AuthResult.ExternalTokenInvalid -> stringResource(R.string.error_external_token_invalid)
+        is AuthResult.ExternalRefused -> stringResource(
+            when (result.code) {
+                "auth.external_no_verified_email" -> R.string.error_external_no_verified_email
+                "auth.external_email_unverified" -> R.string.error_external_email_unverified
+                "auth.external_email_ambiguous" -> R.string.error_external_email_ambiguous
+                "auth.external_unlinked" -> R.string.error_external_unlinked
+                "auth.external_account_taken" -> R.string.error_external_account_taken
+                else -> R.string.error_google_unavailable
+            },
+        )
         AuthResult.AccountDeactivated -> stringResource(R.string.error_account_deactivated)
         is AuthResult.GitHubRefused -> stringResource(
             when (result.code) {

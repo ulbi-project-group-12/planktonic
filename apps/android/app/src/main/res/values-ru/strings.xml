@@ -57,6 +57,15 @@
     <string name="error_github_expired">Вход через GitHub прервался или занял слишком много времени. Попробуйте ещё раз.</string>
     <string name="error_github_unavailable">Вход через GitHub сейчас недоступен. Попробуйте позже или войдите по почте.</string>
     <string name="error_no_browser">Нет браузера, чтобы открыть GitHub. Включите браузер и попробуйте ещё раз.</string>
+    <string name="sign_in_google">Войти через Google</string>
+    <string name="error_no_google_account">На устройстве нет аккаунта Google. Добавьте его в настройках системы или войдите другим способом.</string>
+    <string name="error_google_unavailable">Вход через Google сейчас недоступен. Попробуйте позже или войдите по почте.</string>
+    <string name="error_external_token_invalid">Попытка входа недействительна или устарела. Начните заново.</string>
+    <string name="error_external_no_verified_email">У этого аккаунта нет подтверждённого адреса почты.</string>
+    <string name="error_external_email_unverified">Этот адрес здесь ещё не подтверждён. Сначала подтвердите его ссылкой из письма, затем попробуйте снова.</string>
+    <string name="error_external_email_ambiguous">Этот адрес совпадает с несколькими аккаунтами. Войдите другим способом.</string>
+    <string name="error_external_unlinked">Этот аккаунт был отвязан. Войдите другим способом и привяжите его заново в настройках в веб-версии.</string>
+    <string name="error_external_account_taken">Этот аккаунт уже привязан к другому пользователю.</string>
     <string name="sign_in_passkey">Войти с ключом доступа</string>
     <string name="passkey_title">Ключ доступа</string>
     <string name="passkey_body">Вход по отпечатку, лицу или блокировке экрана вместо пароля. Ключ сохраняется в менеджере паролей.</string>
