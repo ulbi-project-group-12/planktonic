@@ -600,9 +600,10 @@ good, set `isPaused: true` in its file and restart Grafana.
 UL-430 and later: append the rule to the group `app` of `rules-app.yml`, following the
 conventions in that file's header (refIds A and C, `for` of at least 5 minutes, an explicit
 `noDataState`, a `summary`, a `description`, the same `runbook_url`), add a row to the table
-above, add its promtool unit test `infra/grafana/alerting-tests/<uid>.test.yml` (the query is
-the recording rule `grafana_rule:<uid>` with `-` as `_`), run `pnpm check:alerts`, restart Grafana (`docker compose restart grafana`) and check it with the commands above.
-The contact point and the policy need no change.
+above and its promtool unit test `infra/grafana/alerting-tests/<uid>.test.yml` (the query is the
+recording rule `grafana_rule:<uid>`, `-` written as `_`). Run `pnpm check:alerts`, then restart
+Grafana (`docker compose restart grafana`) and check it with the commands above. The contact
+point and the policy need no change.
 
 ## Limits and health
 
