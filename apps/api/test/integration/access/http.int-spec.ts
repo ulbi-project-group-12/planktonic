@@ -375,14 +375,20 @@ describe('messages: owner of B against team A', () => {
     const { a, b } = await twoTeams();
     const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: a.message.id } });
     // The idempotency key is per author: B reusing A's key in B's channel is a new message.
+    // The bodies must not contain A's label: expectRefusal looks for it in the response.
     const own = await api(b.owner.id, `/channels/${b.channel.id}/messages`, {
-      body: { clientMsgId: row.clientMsgId, body: 'bravo with alpha key' },
+      body: { clientMsgId: row.clientMsgId, body: 'bravo reusing a key' },
     });
+    const created = own.clone();
     await expectRefusal(own, 201, a);
+    const message = MessageResponse.parse(await created.json());
+    expect(message.id).not.toBe(a.message.id);
+    expect(message.channelId).toBe(b.channel.id);
+    expect(message.body).toBe('bravo reusing a key');
     // And in A's channel it is refused like any other send.
     await expectRefusal(
       await api(b.owner.id, `/channels/${a.channel.id}/messages`, {
-        body: { clientMsgId: row.clientMsgId, body: 'bravo with alpha key' },
+        body: { clientMsgId: row.clientMsgId, body: 'bravo reusing a key' },
       }),
       404,
       a,
