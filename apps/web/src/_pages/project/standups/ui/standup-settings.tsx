@@ -11,11 +11,15 @@ import {
   STANDUP_QUESTION_MAX_LENGTH,
   STANDUP_QUESTIONS_MAX,
   STANDUP_WEEKDAYS,
-  type StandupSettingsResponse,
 } from '@app/contracts';
 import { useChannels } from '@/entities/channel';
 import { useStandupSettings, useUpdateStandupSettings } from '@/entities/standup';
-import { getApiIssues, hasApiStatus, useApiErrorText } from '@/shared/api';
+import {
+  getApiIssues,
+  hasApiStatus,
+  type StandupGetSettings200,
+  useApiErrorText,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { getBrowserTimeZone, TIMEZONE_OPTIONS } from '@/shared/lib';
 import {
@@ -105,7 +109,7 @@ function StandupForm({
   settings,
   onSaved,
 }: StandupSettingsProps & {
-  settings: StandupSettingsResponse;
+  settings: StandupGetSettings200;
   onSaved: (updatedAt: string | null) => void;
 }) {
   const t = useTranslations('project.standups');

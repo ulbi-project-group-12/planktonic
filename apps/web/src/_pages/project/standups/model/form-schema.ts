@@ -2,10 +2,9 @@ import {
   STANDUP_LOCAL_TIME_PATTERN,
   STANDUP_QUESTION_MAX_LENGTH,
   STANDUP_QUESTIONS_MAX,
-  type StandupConfig,
-  type UpdateStandupConfigRequest,
 } from '@app/contracts';
 import { z } from 'zod';
+import type { StandupConfig, StandupUpdateSettingsBody } from '@/shared/api';
 
 /** A key of `project.standups.validation`, translated when shown. */
 export type StandupValidationKey =
@@ -79,13 +78,13 @@ export function toFormValues(
   };
 }
 
-export function toRequest(values: StandupFormValues): UpdateStandupConfigRequest {
+export function toRequest(values: StandupFormValues): StandupUpdateSettingsBody {
   return {
     enabled: values.enabled,
-    channelId: values.channelId as UpdateStandupConfigRequest['channelId'],
+    channelId: values.channelId,
     localTime: values.localTime,
     days: [...values.days].sort((a, b) => a - b),
-    tz: values.tz as UpdateStandupConfigRequest['tz'],
+    tz: values.tz,
     questions: values.questions.map(({ questionId, text }) =>
       questionId === undefined ? { text } : { id: questionId, text },
     ),
