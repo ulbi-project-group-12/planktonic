@@ -16,6 +16,7 @@ import app.mobile.auth.EncryptedPendingGitHubStore
 import app.mobile.auth.EncryptedTokenStore
 import app.mobile.auth.GitHubNativeApi
 import app.mobile.auth.KeystoreCipher
+import app.mobile.auth.PasskeyApi
 import app.mobile.auth.PendingGitHubStore
 import app.mobile.auth.PreferencesSecretFile
 import app.mobile.auth.RefreshAuthenticator
@@ -172,6 +173,9 @@ object AppModule {
 
     @Provides
     fun logoutApi(retrofit: Retrofit): LogoutApi = retrofit.create(LogoutApi::class.java)
+
+    @Provides
+    fun passkeyApi(retrofit: Retrofit): PasskeyApi = retrofit.create(PasskeyApi::class.java)
 
     @Provides
     fun gitHubNativeApi(retrofit: Retrofit): GitHubNativeApi = retrofit.create(GitHubNativeApi::class.java)

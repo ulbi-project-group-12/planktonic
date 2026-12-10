@@ -7,8 +7,13 @@ import app.mobile.auth.AuthResult
 import app.mobile.auth.GitHubRedirects
 import app.mobile.auth.GitHubSignIn
 import app.mobile.auth.GitHubStart
+import app.mobile.auth.PasskeyOutcome
+import app.mobile.auth.PasskeyPrompt
+import app.mobile.auth.PasskeyRepository
+import app.mobile.auth.PasskeyStart
 import app.mobile.auth.Session
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,13 +27,14 @@ import javax.inject.Inject
 data class FormState(val busy: Boolean = false, val result: AuthResult? = null)
 
 /** What a success just did, for a one-line confirmation on the home screen. */
-enum class Notice { EMAIL_CONFIRMED, CONFIRMATION_SENT }
+enum class Notice { EMAIL_CONFIRMED, CONFIRMATION_SENT, PASSKEY_ADDED }
 
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val repository: AuthRepository,
     private val github: GitHubSignIn,
     private val redirects: GitHubRedirects,
+    private val passkeys: PasskeyRepository,
 ) : ViewModel() {
     /** null until the stored session has been read: a blank frame, never a flash of the sign-in form. */
     val session: StateFlow<Session?> =
@@ -56,6 +62,56 @@ class AuthViewModel @Inject constructor(
         if (redirects.pending.value == null) github.forgetStale()
         // GitHub's redirect, also when it restarted the process.
         viewModelScope.launch { redirects.pending.filterNotNull().collect { completeGitHub() } }
+    }
+
+    private val passkeyState = MutableStateFlow<PasskeyPrompt?>(null)
+
+    /** A passkey prompt for the screen to show with its activity (UL-533), once. */
+    val passkeyPrompt: StateFlow<PasskeyPrompt?> = passkeyState.asStateFlow()
+
+    private val addPasskeyState = MutableStateFlow(FormState())
+
+    /** Adding a passkey on the signed-in home, apart from the email confirmation's [form]. */
+    val addPasskeyForm: StateFlow<FormState> = addPasskeyState.asStateFlow()
+
+    private var passkeyJob: Job? = null
+
+    fun signInWithPasskey() = startPasskey(formState) { passkeys.signInOptions() }
+
+    /** Adding a passkey re-authenticates: the password and the two-factor code, when the account has them. */
+    fun addPasskey(password: String, code: String) = startPasskey(addPasskeyState) { passkeys.registrationOptions(password, code) }
+
+    /** The prompt's answer, from the screen. */
+    fun onPasskeyAnswered(outcome: PasskeyOutcome) {
+        val prompt = passkeyState.value ?: return
+        passkeyState.value = null
+        passkeyJob = viewModelScope.launch {
+            when (prompt) {
+                is PasskeyPrompt.SignIn -> finish(formState, passkeys.signIn(outcome))
+                is PasskeyPrompt.Create -> {
+                    val result = passkeys.register(outcome)
+                    finish(addPasskeyState, result)
+                    if (result == AuthResult.Success) noticeState.value = Notice.PASSKEY_ADDED
+                }
+            }
+        }
+    }
+
+    private fun startPasskey(state: MutableStateFlow<FormState>, options: suspend () -> PasskeyStart) {
+        if (state.value.busy || passkeyState.value != null) return
+        state.value = FormState(busy = true)
+        noticeState.value = null
+        passkeyJob = viewModelScope.launch {
+            when (val start = options()) {
+                is PasskeyStart.Prompt -> passkeyState.value = start.prompt
+                is PasskeyStart.Failed -> finish(state, start.result)
+            }
+        }
+    }
+
+    private fun finish(state: MutableStateFlow<FormState>, result: AuthResult) {
+        // A closed prompt is the user's choice, not an error.
+        state.value = FormState(result = result.takeUnless { it == AuthResult.Success || it == AuthResult.PasskeyCancelled })
     }
 
     fun signInWithGitHub() {
@@ -119,6 +175,10 @@ class AuthViewModel @Inject constructor(
     fun resendConfirmation() = submit(Notice.CONFIRMATION_SENT) { repository.resendConfirmation() }
 
     fun signOut() {
+        // A passkey ceremony of this session must not go on into the signed-out screen.
+        passkeyJob?.cancel()
+        passkeyState.value = null
+        addPasskeyState.value = FormState()
         viewModelScope.launch {
             repository.signOut()
             formState.value = FormState()

@@ -179,6 +179,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.browser)
+    implementation(libs.androidx.credentials)
+    // Passkeys on Android 13 and older go through Google Play services (UL-533).
+    implementation(libs.androidx.credentials.play.services)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 

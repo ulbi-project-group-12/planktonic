@@ -77,6 +77,24 @@ sealed interface AuthResult {
 
     /** No browser on the device can open GitHub's page. */
     data object NoBrowser : AuthResult
+
+    /** The user closed the passkey prompt (UL-533): shown as nothing. */
+    data object PasskeyCancelled : AuthResult
+
+    /** No passkey for this app on the device. */
+    data object NoPasskey : AuthResult
+
+    /** Passkeys are off on the server, or the device cannot make or use one. */
+    data object PasskeyUnavailable : AuthResult
+
+    /** The server did not accept the passkey (removed elsewhere, or not this site's). */
+    data object PasskeyRejected : AuthResult
+
+    /** Adding a passkey: the password or code was wrong, or the new passkey did not verify. */
+    data object ReauthenticationFailed : AuthResult
+
+    /** The account already has the most passkeys it may hold. */
+    data object PasskeyLimit : AuthResult
 }
 
 /**

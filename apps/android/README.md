@@ -78,6 +78,14 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
   counts as cancelled. The scheme is `app.<slug>` with `.staging` / `.dev` like the application id;
   each server's `GITHUB_OAUTH_NATIVE_REDIRECT_URI` must be `<scheme>:/oauth/github`. The two routes
   are a hand-written Retrofit interface until `pnpm gen:mobile` regenerates the client.
+- **Passkeys** (UL-533): Credential Manager (`androidx.credentials`, plus its Play services module for
+  Android 13 and older) over the api's WebAuthn routes (UL-530). The api's options go to the prompt
+  as they are and the prompt's JSON answer goes back as it is (`auth/Passkeys.kt`). Signing in uses
+  a discoverable passkey, so no email is typed; adding one (signed-in home) re-authenticates with the
+  password and the two-factor code when the account has them. A closed prompt says nothing.
+  Needs the server's `PASSKEY_EXTRA_ORIGINS` to list `android:apk-key-hash:<base64url sha256 of the
+signing certificate>` for each signing key, and the site's `assetlinks.json` (UL-494) to grant
+  `get_login_creds` to the same fingerprints.
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the

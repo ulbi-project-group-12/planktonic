@@ -13,6 +13,7 @@ import app.mobile.auth.GitHubRedirects
 import app.mobile.auth.GitHubSignIn
 import app.mobile.auth.GitHubStart
 import app.mobile.auth.PendingGitHubFlow
+import app.mobile.auth.PasskeyRepository
 import app.mobile.auth.Pkce
 import app.mobile.auth.Tokens
 import app.mobile.ui.auth.AuthViewModel
@@ -199,7 +200,7 @@ class GitHubSignInTest {
         assertEquals(STATE, pending.load()?.state)
     }
 
-    private fun viewModel() = AuthViewModel(repository, github, redirects)
+    private fun viewModel() = AuthViewModel(repository, github, redirects, PasskeyRepository(FakePasskeyApi(), store, repository))
 
     @Test
     fun theScreenOpensGitHubAndTheRedirectSignsIn() = runTest {
