@@ -200,6 +200,14 @@ import type {
   ChannelUpdateMemberRole404,
   ChannelUpdateMemberRole409,
   ChannelUpdateMemberRoleBody,
+  DndClear200,
+  DndClear401,
+  DndGet200,
+  DndGet401,
+  DndSet200,
+  DndSet400,
+  DndSet401,
+  DndSetBody,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -6338,6 +6346,275 @@ export function useTaskGetByKey<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getDndGetUrl = () => {
+  return `/api/users/me/dnd`;
+};
+
+/**
+ * @summary Read "do not disturb" of the current user
+ */
+export const dndGet = async (options?: Parameters<typeof apiFetch>[1]): Promise<DndGet200> => {
+  return apiFetch<DndGet200>(getDndGetUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getDndGetQueryKey = () => {
+  return [`/api/users/me/dnd`] as const;
+};
+
+export const getDndGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof dndGet>>,
+  TError = ErrorType<DndGet401>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof dndGet>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getDndGetQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof dndGet>>> = ({ signal }) =>
+    dndGet({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof dndGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type DndGetQueryResult = NonNullable<Awaited<ReturnType<typeof dndGet>>>;
+export type DndGetQueryError = ErrorType<DndGet401>;
+
+/** @summary Read "do not disturb" of the current user */
+export function useDndGet<
+  TData = Awaited<ReturnType<typeof dndGet>>,
+  TError = ErrorType<DndGet401>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof dndGet>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof dndGet>>,
+          TError,
+          Awaited<ReturnType<typeof dndGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read "do not disturb" of the current user */
+export function useDndGet<
+  TData = Awaited<ReturnType<typeof dndGet>>,
+  TError = ErrorType<DndGet401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof dndGet>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof dndGet>>,
+          TError,
+          Awaited<ReturnType<typeof dndGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read "do not disturb" of the current user */
+export function useDndGet<
+  TData = Awaited<ReturnType<typeof dndGet>>,
+  TError = ErrorType<DndGet401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof dndGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read "do not disturb" of the current user */
+export function useDndGet<
+  TData = Awaited<ReturnType<typeof dndGet>>,
+  TError = ErrorType<DndGet401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof dndGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getDndGetQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getDndSetUrl = () => {
+  return `/api/users/me/dnd`;
+};
+
+/**
+ * Telegram and push wait until the period ends; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
+ * @summary Switch "do not disturb" on for a period
+ */
+export const dndSet = async (
+  dndSetBody: DndSetBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<DndSet200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<DndSet200>(getDndSetUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(dndSetBody),
+  });
+};
+
+export const getDndSetMutationKey = () => ['dndSet'] as const;
+
+export const getDndSetMutationOptions = <
+  TError = ErrorType<DndSet400 | DndSet401>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof dndSet>>,
+    TError,
+    DndSetMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof dndSet>>,
+  TError,
+  DndSetMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDndSetMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof dndSet>>,
+    DndSetMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return dndSet(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DndSetMutationResult = NonNullable<Awaited<ReturnType<typeof dndSet>>>;
+export type DndSetMutationBody = DndSetBody;
+export type DndSetMutationError = ErrorType<DndSet400 | DndSet401>;
+export type DndSetMutationVariables = { data: DndSetBody };
+
+/**
+ * Telegram and push wait until the period ends; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
+ * @summary Switch "do not disturb" on for a period
+ */
+export const useDndSet = <TError = ErrorType<DndSet400 | DndSet401>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof dndSet>>,
+      TError,
+      DndSetMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof dndSet>>,
+  TError,
+  DndSetMutationVariables,
+  TContext
+> => {
+  return useMutation(getDndSetMutationOptions(options), queryClient);
+};
+
+export const getDndClearUrl = () => {
+  return `/api/users/me/dnd`;
+};
+
+/**
+ * @summary Switch "do not disturb" off
+ */
+export const dndClear = async (options?: Parameters<typeof apiFetch>[1]): Promise<DndClear200> => {
+  return apiFetch<DndClear200>(getDndClearUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getDndClearMutationKey = () => ['dndClear'] as const;
+
+export const getDndClearMutationOptions = <
+  TError = ErrorType<DndClear401>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof dndClear>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof dndClear>>, TError, void, TContext> => {
+  const mutationKey = getDndClearMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof dndClear>>, void> = () => {
+    return dndClear(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DndClearMutationResult = NonNullable<Awaited<ReturnType<typeof dndClear>>>;
+
+export type DndClearMutationError = ErrorType<DndClear401>;
+
+/** @summary Switch "do not disturb" off */
+export const useDndClear = <TError = ErrorType<DndClear401>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<Awaited<ReturnType<typeof dndClear>>, TError, void, TContext>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof dndClear>>, TError, void, TContext> => {
+  return useMutation(getDndClearMutationOptions(options), queryClient);
+};
 
 export const getUsersUpdateMeUrl = () => {
   return `/api/users/me`;

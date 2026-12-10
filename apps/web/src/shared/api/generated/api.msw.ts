@@ -190,6 +190,14 @@ import type {
   ChannelUpdateMemberRole404,
   ChannelUpdateMemberRole409,
   ChannelUpdateMemberRoleBody,
+  DndClear200,
+  DndClear401,
+  DndGet200,
+  DndGet401,
+  DndSet200,
+  DndSet400,
+  DndSet401,
+  DndSetBody,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -4823,6 +4831,102 @@ export const getTaskGetByKeyResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDndGetResponseMock = (
+  overrideResponse: Partial<Extract<DndGet200, object>> = {},
+): DndGet200 => ({
+  until: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getDndGetResponseMock200 = (
+  overrideResponse: Partial<Extract<DndGet200, object>> = {},
+): DndGet200 => ({
+  until: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getDndGetResponseMock401 = (
+  overrideResponse: Partial<Extract<DndGet401, object>> = {},
+): DndGet401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDndSetResponseMock = (
+  overrideResponse: Partial<Extract<DndSet200, object>> = {},
+): DndSet200 => ({
+  until: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getDndSetResponseMock200 = (
+  overrideResponse: Partial<Extract<DndSet200, object>> = {},
+): DndSet200 => ({
+  until: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getDndSetResponseMock400 = (
+  overrideResponse: Partial<Extract<DndSet400, object>> = {},
+): DndSet400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getDndSetResponseMock401 = (
+  overrideResponse: Partial<Extract<DndSet401, object>> = {},
+): DndSet401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDndClearResponseMock = (
+  overrideResponse: Partial<Extract<DndClear200, object>> = {},
+): DndClear200 => ({
+  until: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getDndClearResponseMock200 = (
+  overrideResponse: Partial<Extract<DndClear200, object>> = {},
+): DndClear200 => ({
+  until: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getDndClearResponseMock401 = (
+  overrideResponse: Partial<Extract<DndClear401, object>> = {},
+): DndClear401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -12899,6 +13003,231 @@ export const getTaskGetByKeyMockHandler404 = (
   );
 };
 
+export const getDndGetMockHandler = (
+  overrideResponse?:
+    DndGet200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<DndGet200> | DndGet200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/users/me/dnd',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDndGetResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDndGetMockHandler200 = (
+  overrideResponse?:
+    DndGet200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<DndGet200> | DndGet200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/users/me/dnd',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDndGetResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDndGetMockHandler401 = (
+  overrideResponse?:
+    DndGet401 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<DndGet401> | DndGet401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/users/me/dnd',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDndGetResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDndSetMockHandler = (
+  overrideResponse?:
+    | DndSet200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, DndSetBody>>[0],
+      ) => Promise<DndSet200> | DndSet200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, DndSetBody>(
+    '*/api/users/me/dnd',
+    async (info: Parameters<HttpResponseResolver<PathParams, DndSetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDndSetResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDndSetMockHandler200 = (
+  overrideResponse?:
+    | DndSet200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, DndSetBody>>[0],
+      ) => Promise<DndSet200> | DndSet200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, DndSetBody>(
+    '*/api/users/me/dnd',
+    async (info: Parameters<HttpResponseResolver<PathParams, DndSetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDndSetResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDndSetMockHandler400 = (
+  overrideResponse?:
+    | DndSet400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, DndSetBody>>[0],
+      ) => Promise<DndSet400> | DndSet400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, DndSetBody>(
+    '*/api/users/me/dnd',
+    async (info: Parameters<HttpResponseResolver<PathParams, DndSetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDndSetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDndSetMockHandler401 = (
+  overrideResponse?:
+    | DndSet401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, DndSetBody>>[0],
+      ) => Promise<DndSet401> | DndSet401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, DndSetBody>(
+    '*/api/users/me/dnd',
+    async (info: Parameters<HttpResponseResolver<PathParams, DndSetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDndSetResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDndClearMockHandler = (
+  overrideResponse?:
+    | DndClear200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<DndClear200> | DndClear200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/dnd',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDndClearResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDndClearMockHandler200 = (
+  overrideResponse?:
+    | DndClear200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<DndClear200> | DndClear200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/dnd',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDndClearResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDndClearMockHandler401 = (
+  overrideResponse?:
+    | DndClear401
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<DndClear401> | DndClear401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/dnd',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDndClearResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUsersUpdateMeMockHandler = (
   overrideResponse?:
     | UsersUpdateMe200
@@ -15123,6 +15452,9 @@ export const getApiMock = () => [
   getTaskListMockHandler(),
   getTaskUpdateMockHandler(),
   getTaskGetByKeyMockHandler(),
+  getDndGetMockHandler(),
+  getDndSetMockHandler(),
+  getDndClearMockHandler(),
   getUsersUpdateMeMockHandler(),
   getWorkspaceListMockHandler(),
   getWorkspaceCreateMockHandler(),

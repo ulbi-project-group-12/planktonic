@@ -93,6 +93,11 @@ export const ERROR_MESSAGES = {
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 
+  // "Do not disturb" for a period (UL-351).
+  'dnd.until_in_past': 'Must be in the future',
+  'dnd.until_too_far': 'Must be at most 7 days ahead',
+  'dnd.until_not_allowed': 'Only allowed with preset "until"',
+
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',
   'workspace.slug_reserved': 'This slug is reserved',

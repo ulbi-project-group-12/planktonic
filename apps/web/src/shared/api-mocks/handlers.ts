@@ -23,6 +23,8 @@ import {
   UpdateChannelMemberRoleRequestSchema,
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
+  SetDndRequestSchema,
+  DND_MORNING_HOUR,
   UpdateProjectRequestSchema,
   UpdateTaskRequestSchema,
   UpdateMessageBody,
@@ -30,6 +32,7 @@ import {
   type ValidationErrorResponse,
   type WorkspaceMember,
 } from '@app/contracts';
+import { TZDate } from '@date-fns/tz';
 import { HttpResponse, http } from 'msw';
 import { z } from 'zod';
 import {
@@ -2118,7 +2121,33 @@ function createEmailLinkHandlers() {
  * checked against the same contract schema the real API applies.
  */
 function createUserHandlers(user: typeof currentUser) {
+  // "Do not disturb" (UL-351): off until a story or test switches it on.
+  let dndUntil: Date | null = null;
+  const dndStatus = () =>
+    HttpResponse.json({
+      until: dndUntil && dndUntil.getTime() > Date.now() ? dndUntil.toISOString() : null,
+    });
   return [
+    http.get('*/api/users/me/dnd', dndStatus),
+    http.put('*/api/users/me/dnd', async ({ request }) => {
+      const parsed = SetDndRequestSchema.safeParse(await request.json(), { reportInput: true });
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      const now = new Date();
+      if (parsed.data.preset === 'until') dndUntil = new Date(parsed.data.until ?? '');
+      else if (parsed.data.preset === 'hour') dndUntil = new Date(now.getTime() + 60 * 60 * 1000);
+      else {
+        // The api's rule: the nearest DND_MORNING_HOUR:00 of the user's zone after now.
+        const morning = new TZDate(now.getTime(), user.tz);
+        morning.setHours(DND_MORNING_HOUR, 0, 0, 0);
+        if (morning.getTime() <= now.getTime()) morning.setDate(morning.getDate() + 1);
+        dndUntil = new Date(morning.getTime());
+      }
+      return dndStatus();
+    }),
+    http.delete('*/api/users/me/dnd', () => {
+      dndUntil = null;
+      return dndStatus();
+    }),
     http.patch('*/api/users/me', async ({ request }) => {
       const parsed = UpdateMeRequestSchema.safeParse(await request.json(), { reportInput: true });
       if (!parsed.success) {

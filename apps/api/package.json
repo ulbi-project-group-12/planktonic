@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "@app/contracts": "workspace:*",
+    "@date-fns/tz": "catalog:",
     "@nestjs/bullmq": "catalog:",
     "@nestjs/common": "catalog:",
     "@nestjs/config": "catalog:",

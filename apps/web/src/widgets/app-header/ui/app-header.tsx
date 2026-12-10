@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import { DndSwitcher } from '@/features/dnd-switch';
 import { LocaleSwitcher } from '@/features/locale-switch';
 import { ThemeSwitcher } from '@/features/theme-switch';
 import { signOut, useAuthMe } from '@/shared/api';
@@ -87,6 +88,7 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
 
         {/* On a phone the header has no room for it: the mobile menu carries the switcher. */}
         <LocaleSwitcher className={onOpenMobileSidebar ? 'hidden desktop-s:flex' : undefined} />
+        <DndSwitcher />
         <ThemeSwitcher />
 
         <Dropdown>

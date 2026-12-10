@@ -1,4 +1,5 @@
 src/main/kotlin/app/mobile/api/apis/ChannelsApi.kt
+src/main/kotlin/app/mobile/api/apis/DndApi.kt
 src/main/kotlin/app/mobile/api/apis/EmailLinkApi.kt
 src/main/kotlin/app/mobile/api/apis/EmailVerificationApi.kt
 src/main/kotlin/app/mobile/api/apis/GithubApi.kt
@@ -110,6 +111,8 @@ src/main/kotlin/app/mobile/api/models/ChannelUpdate409Response.kt
 src/main/kotlin/app/mobile/api/models/ChannelUpdate409ResponseIssuesInner.kt
 src/main/kotlin/app/mobile/api/models/ChannelUpdateMemberRoleRequest.kt
 src/main/kotlin/app/mobile/api/models/ChannelUpdateRequest.kt
+src/main/kotlin/app/mobile/api/models/DndGet200Response.kt
+src/main/kotlin/app/mobile/api/models/DndSetRequest.kt
 src/main/kotlin/app/mobile/api/models/ErrorCode.kt
 src/main/kotlin/app/mobile/api/models/HealthLive200Response.kt
 src/main/kotlin/app/mobile/api/models/HealthReady200Response.kt
