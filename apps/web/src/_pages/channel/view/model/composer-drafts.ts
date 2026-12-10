@@ -1,6 +1,12 @@
 import { createStore, useStore } from 'zustand';
 import { getSessionGeneration, sessionStore } from '@/shared/api';
 import { keyOf, type OutgoingMessage, type OutgoingMessageFailure } from './outgoing-messages';
+import {
+  clearStoredSends,
+  deleteStoredSend,
+  readStoredSends,
+  saveStoredSend,
+} from './outbox-storage';
 
 interface ComposerDraftsState {
   drafts: Record<string, string>;
@@ -20,14 +26,94 @@ const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
 // never sees the previous user's unsent text. A routine token refresh swaps the
 // access token within the same session and must keep the drafts.
 let draftsGeneration = getSessionGeneration();
+/** Counts session resets, so a restore that started before one never brings old sends back. */
+let sessionResets = 0;
 sessionStore.subscribe((state, prevState) => {
   const generation = getSessionGeneration();
   const sessionEnded = prevState.accessToken !== undefined && state.accessToken === undefined;
   if (sessionEnded || generation !== draftsGeneration) {
     draftsGeneration = generation;
+    sessionResets += 1;
     composerDraftsStore.setState({ drafts: {}, pendingSends: {} }, true);
+    // The stored copy may also hold sends this tab never loaded (another tab, an earlier visit).
+    void clearStoredSends();
   }
 });
+
+/**
+ * Mirrors every change of the unconfirmed sends into IndexedDB (UL-194): a new or changed row is
+ * saved, a row that left the list (confirmed or removed by the user) is deleted. Rows are compared
+ * by reference, since every store update replaces the rows it changes.
+ */
+function mirrorPendingSends(
+  prev: Record<string, OutgoingMessage[]>,
+  next: Record<string, OutgoingMessage[]>,
+): void {
+  for (const channelId of new Set([...Object.keys(prev), ...Object.keys(next)])) {
+    const before = prev[channelId] ?? [];
+    const after = next[channelId] ?? [];
+    if (before === after) continue;
+    const kept = new Set(after.map((row) => keyOf(row.clientMsgId)));
+    for (const row of before) {
+      if (!kept.has(keyOf(row.clientMsgId))) void deleteStoredSend(row.clientMsgId);
+    }
+    for (const row of after) {
+      if (!before.includes(row)) void saveStoredSend(channelId, row);
+    }
+  }
+}
+
+composerDraftsStore.subscribe((state, prevState) => {
+  if (state.pendingSends !== prevState.pendingSends) {
+    mirrorPendingSends(prevState.pendingSends, state.pendingSends);
+  }
+});
+
+/**
+ * A send that was still in flight when the page went away may or may not have reached the server.
+ * It comes back as failed with an unknown outcome: Retry is safe (the server deduplicates by
+ * `clientMsgId`), and the row can only be hidden, never deleted as if it was certainly not sent.
+ */
+function restoredRow(row: OutgoingMessage): OutgoingMessage {
+  if (row.status === 'failed') return row;
+  return {
+    clientMsgId: row.clientMsgId,
+    body: row.body,
+    createdAt: row.createdAt,
+    status: 'failed',
+    failure: { retryable: true, reason: 'interrupted', outcomeUnknown: true },
+    uncertain: true,
+  };
+}
+
+/**
+ * Loads the sends a previous page left unconfirmed back into the store, ahead of anything sent
+ * since this page started. A send already in the store under the same key wins. Once the channel's
+ * feed loads, a send the server did store is confirmed by its canonical copy and leaves both the
+ * store and IndexedDB.
+ */
+export async function restorePendingSends(): Promise<void> {
+  const resetsAtStart = sessionResets;
+  const stored = await readStoredSends();
+  if (stored.length === 0 || sessionResets !== resetsAtStart) return;
+  composerDraftsStore.setState((state) => {
+    const restored: Record<string, OutgoingMessage[]> = {};
+    for (const { channelId, row } of stored) {
+      const current = state.pendingSends[channelId] ?? [];
+      const known = [...current, ...(restored[channelId] ?? [])];
+      if (known.some((r) => keyOf(r.clientMsgId) === keyOf(row.clientMsgId))) continue;
+      restored[channelId] = [...(restored[channelId] ?? []), restoredRow(row)];
+    }
+    if (Object.keys(restored).length === 0) return state;
+    const pendingSends = { ...state.pendingSends };
+    for (const [channelId, rows] of Object.entries(restored)) {
+      pendingSends[channelId] = [...rows, ...(pendingSends[channelId] ?? [])];
+    }
+    return { pendingSends };
+  });
+}
+
+if (typeof window !== 'undefined') void restorePendingSends();
 
 /** Current draft text for one channel. */
 export function useComposerDraft(channelId: string): string {

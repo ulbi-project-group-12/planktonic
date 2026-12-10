@@ -3,6 +3,7 @@ import { focusManager, type InfiniteData, onlineManager } from '@tanstack/react-
 import userEvent from '@testing-library/user-event';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
+import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { createApiHandlers } from '@/shared/api-mocks';
@@ -25,7 +26,8 @@ import {
   FEED_RECOVERY_INTERVAL_MS,
   messagesQueryKey,
 } from '../model/messages';
-import { resetComposerDrafts } from '../model/composer-drafts';
+import { resetComposerDrafts, restorePendingSends } from '../model/composer-drafts';
+import { closeOutboxStorage, readStoredSends, saveStoredSend } from '../model/outbox-storage';
 import { getNewMessagesStore } from '../model/new-messages';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -1039,6 +1041,53 @@ describe('ChannelView', () => {
     // The composer clears at once for the optimistic row.
     expect(input).toHaveValue('');
   });
+
+  it(
+    'shows a send an earlier page left unsent with Retry, and forgets it once sent (UL-194)',
+    { timeout: 60_000 },
+    async () => {
+      vi.stubGlobal('indexedDB', new IDBFactory());
+      try {
+        const channel = await postChannel({ name: 'reloaded' });
+        await postMessage(channel.id, 'Already there');
+        // The previous page went away while this send was in flight.
+        await saveStoredSend(channel.id, {
+          clientMsgId: uuidv7(),
+          body: 'Left behind',
+          createdAt: Date.now(),
+          status: 'pending',
+        });
+        await restorePendingSends();
+        renderWithApi(view(channel.id));
+
+        // The feed remounts once its first page loads: query it fresh every time.
+        const feed = () => screen.getByRole('log', { name: 'Channel messages' });
+        await waitFor(
+          () => {
+            expect(within(feed()).getByText('Left behind').closest('article')).toHaveTextContent(
+              /Not sent: the page was closed before the server answered/,
+            );
+          },
+          { timeout: 10_000 },
+        );
+        // It may have reached the server, so it can only be hidden, not dismissed as unsent.
+        expect(within(feed()).getByRole('button', { name: 'Hide' })).toBeInTheDocument();
+        fireEvent.click(within(feed()).getByRole('button', { name: 'Retry' }));
+
+        await waitFor(() => {
+          const sent = within(feed()).getByText('Left behind').closest('article');
+          expect(sent).not.toHaveTextContent(/Not sent/);
+          expect(sent).toHaveAttribute('data-message-seq');
+        });
+        await waitFor(async () => {
+          expect(await readStoredSends()).toEqual([]);
+        });
+      } finally {
+        await closeOutboxStorage();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it('retries a failed row with the same clientMsgId, then starts a new key for a new message', async () => {
     const channel = await postChannel({ name: 'retry' });
