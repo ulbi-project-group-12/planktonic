@@ -6,7 +6,16 @@ import {
   TaskVersionConflictResponseSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
-import { describe, expect, it } from 'vitest';
+import { getQueueToken } from '@nestjs/bullmq';
+import type { ModuleRef } from '@nestjs/core';
+import { Queue } from 'bullmq';
+import { describe, expect, it, vi } from 'vitest';
+import { TaskAssignedPayloadSchema } from '../../src/core/outbox/outbox-events.js';
+import { OutboxRelayService } from '../../src/core/outbox/outbox-relay.service.js';
+import { OutboxRepository } from '../../src/core/outbox/outbox.repository.js';
+import { OutboxService } from '../../src/core/outbox/outbox.service.js';
+import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
+import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
@@ -1295,5 +1304,159 @@ describe('task assignee (UL-278)', () => {
 
     const outsider = await createUser('Outsider', `list-out-${workspace.slug}@users.invalid`);
     expect((await listAssignees(workspace.slug, outsider.id)).status).toBe(404);
+  });
+
+  describe('task.assigned outbox event (UL-292)', () => {
+    const assignedRows = () =>
+      stand.prisma.outbox.findMany({ where: { type: 'task.assigned' }, orderBy: { id: 'asc' } });
+
+    it('writes the event with the task, both assignees, the actor and the project', async () => {
+      const { workspace, project } = await fixture();
+      const bob = await addProjectMember(
+        workspace.id,
+        project.id,
+        'Bob',
+        `outbox-bob-${workspace.slug}@users.invalid`,
+      );
+      const carol = await addProjectMember(
+        workspace.id,
+        project.id,
+        'Carol',
+        `outbox-carol-${workspace.slug}@users.invalid`,
+      );
+      await createTask(workspace.slug, 'Notify me');
+
+      await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id });
+      await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: carol.id });
+
+      const rows = await assignedRows();
+      expect(rows).toHaveLength(2);
+      const [first, second] = rows.map((row) => TaskAssignedPayloadSchema.parse(row.payload));
+      const author = await stand.prisma.user.findUniqueOrThrow({
+        where: { id: DEFAULT_AUTHOR_ID },
+      });
+      expect(first).toMatchObject({
+        task: { key: 'WEB-1', title: 'Notify me', version: 2 },
+        project: { id: project.id, key: 'WEB' },
+        workspaceId: workspace.id,
+        assignee: { id: bob.id, name: 'Bob' },
+        previousAssignee: null,
+        assignedBy: { id: DEFAULT_AUTHOR_ID, name: author.name },
+      });
+      expect(first?.dedupeKey).toBe(`task.assigned:${first!.task.id}:2`);
+      expect(second).toMatchObject({
+        task: { version: 3 },
+        assignee: { id: carol.id, name: 'Carol' },
+        previousAssignee: { id: bob.id, name: 'Bob' },
+      });
+      expect(second?.dedupeKey).not.toBe(first?.dedupeKey);
+    });
+
+    it('writes no second event for a repeated request, the same person again or an unassign', async () => {
+      const { workspace, project } = await fixture();
+      const bob = await addProjectMember(
+        workspace.id,
+        project.id,
+        'Bob',
+        `outbox-repeat-${workspace.slug}@users.invalid`,
+      );
+      await createTask(workspace.slug, 'Once');
+
+      const body = { version: 1, assigneeId: bob.id };
+      expect((await patchTask(workspace.slug, 'WEB-1', body)).status).toBe(200);
+      // The very same request again is stale now: 409, nothing written.
+      expect((await patchTask(workspace.slug, 'WEB-1', body)).status).toBe(409);
+      // The same person at the current version is a no-op.
+      expect(
+        (await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: bob.id })).status,
+      ).toBe(200);
+      // Clearing the assignee notifies nobody.
+      expect(
+        (await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: null })).status,
+      ).toBe(200);
+
+      expect(await assignedRows()).toHaveLength(1);
+    });
+
+    it('writes the event for self-assignment too, leaving the decision to the notification', async () => {
+      const { workspace } = await fixture();
+      await createTask(workspace.slug, 'Mine');
+      await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: DEFAULT_AUTHOR_ID });
+
+      const [row] = await assignedRows();
+      const payload = TaskAssignedPayloadSchema.parse(row?.payload);
+      expect(payload.assignee.id).toBe(payload.assignedBy.id);
+    });
+
+    it('rolls the assignment back when the event cannot be written', async () => {
+      const { workspace, project } = await fixture();
+      const bob = await addProjectMember(
+        workspace.id,
+        project.id,
+        'Bob',
+        `outbox-rollback-${workspace.slug}@users.invalid`,
+      );
+      await createTask(workspace.slug, 'All or nothing');
+      const add = vi
+        .spyOn(stand.apps[0]!.get(OutboxService), 'add')
+        .mockRejectedValueOnce(new Error('outbox write failed'));
+
+      try {
+        const response = await patchTask(workspace.slug, 'WEB-1', {
+          version: 1,
+          assigneeId: bob.id,
+        });
+        expect(response.status).toBe(500);
+      } finally {
+        add.mockRestore();
+      }
+
+      const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+      expect(task).toMatchObject({ assigneeId: null, version: 1 });
+      expect(await stand.prisma.taskEvent.count()).toBe(0);
+      expect(await stand.prisma.outbox.count()).toBe(0);
+    });
+
+    it('gives one job when the relay retries after a crash', async () => {
+      const { workspace, project } = await fixture();
+      const bob = await addProjectMember(
+        workspace.id,
+        project.id,
+        'Bob',
+        `outbox-relay-${workspace.slug}@users.invalid`,
+      );
+      await createTask(workspace.slug, 'Relayed once');
+      await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id });
+
+      const queue = new Queue(QUEUES.taskAssigned, { connection: { url: process.env.REDIS_URL! } });
+      try {
+        const repository = new OutboxRepository(stand.prisma as unknown as PrismaService);
+        const moduleRef = {
+          get: (token: string) => {
+            expect(token).toBe(getQueueToken(QUEUES.taskAssigned));
+            return queue;
+          },
+        } as unknown as ModuleRef;
+        const relay = new OutboxRelayService(repository, moduleRef);
+
+        // The first run adds the job and dies before marking the row.
+        await expect(
+          repository.relayBatch(['task.assigned'], 100, async (rows) => {
+            await queue.add('assigned', rows[0]!.payload, { jobId: rows[0]!.id });
+            throw new Error('relay crashed');
+          }),
+        ).rejects.toThrow('relay crashed');
+        expect(await relay.relay()).toBe(1);
+        expect(await relay.relay()).toBe(0);
+
+        const [row] = await assignedRows();
+        expect(await queue.getJobCountByTypes('waiting', 'active', 'completed', 'delayed')).toBe(1);
+        expect((await queue.getJob(row!.id))?.data).toMatchObject({
+          assignee: { id: bob.id },
+        });
+      } finally {
+        await queue.close();
+      }
+    });
   });
 });

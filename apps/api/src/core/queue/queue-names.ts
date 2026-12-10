@@ -8,6 +8,8 @@ export const QUEUES = {
   debugPing: 'debug.ping',
   /** Every 2 s moves unrelayed outbox rows to their queues (UL-256, src/core/outbox). */
   outboxRelay: 'outbox.relay',
+  /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
+  taskAssigned: 'task.assigned',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

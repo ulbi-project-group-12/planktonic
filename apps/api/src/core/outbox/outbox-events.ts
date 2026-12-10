@@ -9,6 +9,34 @@ export interface OutboxRoute<Schema extends z.ZodType = z.ZodType> {
   payload: Schema;
 }
 
+const person = z.object({ id: z.uuid(), name: z.string() });
+
+/**
+ * `task.assigned` (UL-292): everything the assignment notification (UL-345) needs, so it never
+ * reads the task back. `version` is the task version the change produced: one change, one
+ * version, so `dedupeKey` (`task.assigned:<taskId>:<version>`) names this assignment and nothing
+ * else — UL-345 deduplicates the notification on it. Self-assignment is written too
+ * (`assignedBy.id === assignee.id`); whether to notify is UL-345's rule (architecture §11: an
+ * author is not notified of their own action).
+ */
+export const TaskAssignedPayloadSchema = z.object({
+  dedupeKey: z.string().min(1),
+  task: z.object({
+    id: z.uuid(),
+    key: z.string().min(1),
+    title: z.string(),
+    version: z.number().int().positive(),
+  }),
+  project: z.object({ id: z.uuid(), key: z.string().min(1) }),
+  workspaceId: z.uuid(),
+  assignee: person,
+  previousAssignee: person.nullable(),
+  assignedBy: person,
+  assignedAt: z.iso.datetime(),
+});
+
+export type TaskAssignedPayload = z.infer<typeof TaskAssignedPayloadSchema>;
+
 function route<Schema extends z.ZodType>(r: OutboxRoute<Schema>): OutboxRoute<Schema> {
   return r;
 }
@@ -29,6 +57,12 @@ export const OUTBOX_EVENTS = {
     queue: QUEUES.debugPing,
     job: 'ping',
     payload: z.object({ requestedBy: z.string().min(1), requestedAt: z.iso.datetime() }),
+  }),
+  /** A task got a new assignee (UL-292), written in the transaction of the change. */
+  'task.assigned': route({
+    queue: QUEUES.taskAssigned,
+    job: 'assigned',
+    payload: TaskAssignedPayloadSchema,
   }),
 } as const;
 

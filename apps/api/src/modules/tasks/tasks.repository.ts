@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { CreateTaskRequest, TaskAssigneeEventValue, UpdateTaskRequest } from '@app/contracts';
 import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
+import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import {
   type ColumnCategory,
@@ -65,7 +66,10 @@ interface TaskMembershipFacts {
 /** Prisma access for project tasks (STACK §3.1). */
 @Injectable()
 export class TasksRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   findWorkspaceBySlug(slug: string) {
     return this.prisma.workspace.findUnique({ where: { slug }, select: { id: true } });
@@ -348,8 +352,12 @@ export class TasksRepository {
       // UL-278: the assignee is a reference, so its event carries the id and the name shown at
       // the time of the change (Jira's from/fromString), and a new one must be an active project
       // member right now — checked under a share lock, so a concurrent removal waits for us.
-      let assignee: { before: TaskEventValue; after: TaskEventValue; id: string | null } | null =
-        null;
+      let assignee: {
+        before: TaskEventValue;
+        after: TaskEventValue;
+        id: string | null;
+        next: { id: string; name: string } | null;
+      } | null = null;
       // Postgres prints uuids in lower case; an upper-case id of the same person is no change.
       const requested = input.assigneeId?.toLowerCase() ?? input.assigneeId;
       if (requested !== undefined && requested !== (task.assignee?.id ?? null)) {
@@ -362,6 +370,7 @@ export class TasksRepository {
           before: assigneeEventValue(task.assignee),
           after: assigneeEventValue(next),
           id: next?.id ?? null,
+          next,
         };
       }
       if (changes.length === 0 && assignee === null) return { status: 'unchanged', task };
@@ -408,6 +417,31 @@ export class TasksRepository {
         where: { id: task.id },
         include: taskInclude,
       });
+      // UL-292: a new assignee is notified (UL-345) through an outbox event written in this very
+      // transaction — it commits with the change or not at all. A repeated PATCH and the same
+      // person again are no-ops above, so they never reach here; clearing the assignee notifies
+      // nobody and writes no event.
+      if (assignee?.next) {
+        const actor = await tx.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: { id: true, name: true },
+        });
+        await this.outbox.add(tx, 'task.assigned', {
+          dedupeKey: `task.assigned:${updated.id}:${String(updated.version)}`,
+          task: {
+            id: updated.id,
+            key: `${updated.project.key}-${String(updated.number)}`,
+            title: updated.title,
+            version: updated.version,
+          },
+          project: { id: projectId, key: updated.project.key },
+          workspaceId,
+          assignee: assignee.next,
+          previousAssignee: task.assignee,
+          assignedBy: actor,
+          assignedAt: new Date().toISOString(),
+        });
+      }
       return { status: 'updated', task: updated };
     });
   }
