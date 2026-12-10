@@ -19,7 +19,7 @@ import {
   reactionsAdd,
   reactionsRemove,
 } from '@/shared/api';
-import { messagesQueryKey } from './messages';
+import { messagesQueryKey, refetchMessages } from './messages';
 
 type ChannelMessagesData = InfiniteData<GetMessagesResponse>;
 
@@ -62,6 +62,22 @@ export function updateMessageReactions(
 
 function reactionsMutationKey(channelId: string) {
   return ['reactions', channelId] as const;
+}
+
+/**
+ * Messages that got a `reaction:changed` while this reader's toggle of them was in flight, per
+ * client. The toggle's answer may have been read before that change committed, so writing it
+ * would put an older count over a newer one: the feed is read again instead.
+ */
+const changedWhileToggling = new WeakMap<QueryClient, Set<string>>();
+
+function changedWhileTogglingOf(queryClient: QueryClient): Set<string> {
+  let messages = changedWhileToggling.get(queryClient);
+  if (!messages) {
+    messages = new Set();
+    changedWhileToggling.set(queryClient, messages);
+  }
+  return messages;
 }
 
 /**
@@ -112,8 +128,12 @@ export function useToggleReaction(
       });
       if (pendingHere > 1) return;
       updateMessageReactions(queryClient, channelId, messageId, () => summary.reactions);
+      if (changedWhileTogglingOf(queryClient).delete(`${channelId}:${messageId}`)) {
+        refetchMessages(queryClient, channelId);
+      }
     },
     onError: (error, { messageId, emoji, on }, context) => {
+      changedWhileTogglingOf(queryClient).delete(`${channelId}:${messageId}`);
       if (context?.changed !== false) {
         updateMessageReactions(queryClient, channelId, messageId, (chips) =>
           toggleReaction(chips, emoji, !on),
@@ -165,12 +185,21 @@ export function applyReactionChangedEvent(
   currentUserId: string | undefined,
 ): void {
   const parsed = ReactionChangedEvent.safeParse(payload);
-  if (!parsed.success) return;
+  if (!parsed.success) {
+    console.warn('reaction:changed: ignored an invalid payload', parsed.error);
+    return;
+  }
   const event = parsed.data;
   if (event.channelId.toLowerCase() !== channelId.toLowerCase()) return;
-  const own = currentUserId?.toLowerCase() === event.actorId;
+  const own = currentUserId?.toLowerCase() === event.actorId.toLowerCase();
+  const pending = pendingEmojis(queryClient, channelId, event.messageId);
+  if (pending.size > 0) changedWhileTogglingOf(queryClient).add(`${channelId}:${event.messageId}`);
+  const loaded =
+    queryClient
+      .getQueryData<ChannelMessagesData>(messagesQueryKey(channelId))
+      ?.pages.some((page) => page.messages.some((message) => message.id === event.messageId)) ??
+    false;
   updateMessageReactions(queryClient, channelId, event.messageId, (chips) => {
-    const pending = pendingEmojis(queryClient, channelId, event.messageId);
     const local = new Map(chips.map((chip) => [chip.emoji, chip]));
     const next: MessageReaction[] = [];
     for (const { emoji, count } of event.reactions) {
@@ -188,12 +217,21 @@ export function applyReactionChangedEvent(
     }
     return next;
   });
+  // A feed read already in flight started before this change and would land without it.
+  if (loaded && queryClient.isFetching({ queryKey: messagesQueryKey(channelId) }) > 0) {
+    refetchMessages(queryClient, channelId);
+  }
 }
 
 /**
- * Listens for `reaction:changed` of one channel while its feed is open. The chips of loaded
- * messages are read again with the feed (first load, the periodic newest-page read, a focus), so
- * nothing is registered for the reconnect catch-up here.
+ * Listens for `reaction:changed` of one channel while its feed is open. Events missed while the
+ * socket was down need no catch-up of their own: the message catch-up after a reconnect reads the
+ * loaded pages again, chips included. A reader kept in the history window is the gap — their
+ * chips wait for the next change of that message or the return to the latest page.
+ *
+ * The server publishes after each commit, but two changes of one message close together can reach
+ * readers in either order (no version on reactions): the older counts then stand until the next
+ * change or the periodic newest-page read.
  */
 export function subscribeToChannelReactions(
   channelId: string,

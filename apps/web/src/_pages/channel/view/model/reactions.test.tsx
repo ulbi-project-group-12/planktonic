@@ -413,3 +413,40 @@ describe('subscribeToChannelReactions', () => {
     expect(handlers.size).toBe(0);
   });
 });
+
+describe('a reaction:changed during the reader’s own toggle', () => {
+  it('reads the feed again instead of trusting the toggle’s possibly older answer', async () => {
+    const message = msg(1, [{ emoji: '👍', count: 1, mine: false }]);
+    const queryClient = seed([message]);
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const { promise: answer, resolve: release } = Promise.withResolvers<undefined>();
+    server.use(
+      http.put(ROUTE, async () => {
+        await answer;
+        return HttpResponse.json({
+          messageId: message.id,
+          reactions: [{ emoji: '👍', count: 2, mine: true }],
+        });
+      }),
+    );
+    const { result } = renderToggle(queryClient);
+    act(() => {
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: true });
+    });
+    await waitFor(() => {
+      expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 2, mine: true }]);
+    });
+
+    applyReactionChangedEvent(
+      queryClient,
+      CHANNEL,
+      changed(message.id, { emoji: '👍', added: true, reactions: [{ emoji: '👍', count: 3 }] }),
+      ME,
+    );
+    release(undefined);
+
+    await waitFor(() => {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: messagesQueryKey(CHANNEL) });
+    });
+  });
+});

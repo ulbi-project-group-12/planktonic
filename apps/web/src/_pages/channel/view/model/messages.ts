@@ -564,7 +564,7 @@ export function returnToLatestMessages(queryClient: QueryClient, channelId: stri
 }
 
 /** Drops any older in-flight read, then refetches the newest page. */
-function refetchMessages(queryClient: QueryClient, channelId: string): void {
+export function refetchMessages(queryClient: QueryClient, channelId: string): void {
   const queryKey = messagesQueryKey(channelId);
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
   // Before the first page arrives an invalidation would join that in-flight request, which may
