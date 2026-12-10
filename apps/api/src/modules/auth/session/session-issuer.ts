@@ -60,8 +60,9 @@ export class SessionIssuer {
     userId: string,
     userAgent?: string,
     fillLocale?: Locale,
+    client: SessionClient = SessionClient.WEB,
   ): Promise<IssuedSession | null> {
-    const { row, ...session } = await this.prepare(userId, userAgent);
+    const { row, ...session } = await this.prepare(userId, userAgent, client);
     const created = await this.sessionRepository.createIfUserActive(row, fillLocale);
     return created ? session : null;
   }
@@ -122,8 +123,9 @@ export class SessionIssuer {
     link: { id: string; providerAccountId: string },
     userAgent?: string,
     fillLocale?: Locale,
+    client: SessionClient = SessionClient.WEB,
   ): Promise<IssuedSession | null> {
-    const { row, ...session } = await this.prepare(userId, userAgent);
+    const { row, ...session } = await this.prepare(userId, userAgent, client);
     const created = await this.sessionRepository.createIfExternalAccountCurrent(
       row,
       provider,
@@ -136,8 +138,7 @@ export class SessionIssuer {
   /**
    * Signs the tokens of a new session without writing it: the caller inserts `row` inside its own
    * transaction, so the session exists only if whatever else that transaction does commits too.
-   * `client` is who gets the refresh token and how (UL-492, `deliverRefreshToken`); GitHub sign-in
-   * stays web-only until its native flow (UL-495).
+   * `client` is who gets the refresh token and how (UL-492, `deliverRefreshToken`).
    */
   async prepare(
     userId: string,
