@@ -3,21 +3,22 @@
 import Link from 'next/link';
 import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
-import { TaskStatusChip } from '@/entities/task';
 import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
+import { TaskStatusField } from './task-status-field';
 
 interface TaskCardProps {
   task: TaskResponse;
   workspaceSlug: string;
+  projectKey: string;
 }
 
 /**
- * Task card widget (UL-276), read-only: key, title, description, author, status and creation
- * date. Editing, the checklist, history, files and the branch arrive with their own slices
+ * Task card widget (UL-276): key, title, description, author, status and creation date. The
+ * status is editable (UL-280). Editing, the checklist, history, files and the branch arrive with their own slices
  * (UL-277+) and take the empty slots of this layout.
  */
-export function TaskCard({ task, workspaceSlug }: TaskCardProps) {
+export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
   const t = useTranslations('task');
   const format = useFormatter();
 
@@ -34,14 +35,7 @@ export function TaskCard({ task, workspaceSlug }: TaskCardProps) {
       </header>
 
       <div className="flex flex-wrap gap-x-8 gap-y-3">
-        <div className="flex flex-col items-center gap-1 text-center">
-          <Typography size="caption" color="text-secondary">
-            {t('view.status')}
-          </Typography>
-          <div>
-            <TaskStatusChip status={task.status} />
-          </div>
-        </div>
+        <TaskStatusField task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
         <div className="flex flex-col items-center gap-1 text-center">
           <Typography size="caption" color="text-secondary">
             {t('view.author')}

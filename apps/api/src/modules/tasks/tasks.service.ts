@@ -1,6 +1,8 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
   type CreateTaskRequest,
+  type ListBoardColumnsResponse,
+  ListBoardColumnsResponseSchema,
   type ListTasksResponse,
   ListTasksResponseSchema,
   type TaskResponse,
@@ -26,6 +28,7 @@ function toResponse(task: TaskRow): TaskResponse {
     title: task.title,
     description: task.description,
     status: task.column.category,
+    column: { id: task.column.id, name: task.column.name, category: task.column.category },
     author: task.author,
     version: task.version,
     createdAt: task.createdAt.toISOString(),
@@ -96,6 +99,23 @@ export class TasksService {
     return ListTasksResponseSchema.parse(
       (await this.repository.listByProject(project.id)).map(toResponse),
     );
+  }
+
+  /**
+   * The board columns a task of the project can be in (UL-280): the options of the status
+   * picker. Same gate as the task list — whoever reads the tasks reads their statuses.
+   */
+  async listColumns(slug: string, key: string, userId: string): Promise<ListBoardColumnsResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'project.task.read', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'task.read_forbidden');
+    }
+    return ListBoardColumnsResponseSchema.parse(await this.repository.listColumns(project.id));
   }
 
   /**
@@ -187,6 +207,9 @@ export class TasksService {
     if (result.status === 'project_not_found') throw apiError(404, 'project.not_found');
     if (result.status === 'task_not_found') throw apiError(404, 'task.not_found');
     if (result.status === 'forbidden') throw apiError(403, 'task.write_forbidden');
+    if (result.status === 'column_not_in_project') {
+      throw apiError(400, 'task.column_not_in_project');
+    }
     if (result.status === 'conflict') {
       throw new ConflictException(
         TaskVersionConflictResponseSchema.parse({

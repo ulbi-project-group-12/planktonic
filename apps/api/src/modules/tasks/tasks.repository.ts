@@ -9,6 +9,11 @@ import {
   type WsRole,
 } from '../../generated/prisma/client.js';
 import { TASK_PATCH_FIELDS, type TaskPatchData } from './task-patch-fields.js';
+import {
+  findProjectColumnForMove,
+  recordTaskStatusChange,
+  type TaskStatusColumn,
+} from './task-status.repository.js';
 
 export interface TaskRow {
   id: string;
@@ -20,13 +25,13 @@ export interface TaskRow {
   sourceMessageId: string | null;
   project: { key: string };
   author: { id: string; name: string };
-  column: { category: ColumnCategory };
+  column: TaskStatusColumn;
 }
 
 const taskInclude = {
   project: { select: { key: true } },
   author: { select: { id: true, name: true } },
-  column: { select: { category: true } },
+  column: { select: { id: true, name: true, category: true } },
 } as const;
 
 export type UpdateTaskRepositoryResult =
@@ -35,6 +40,7 @@ export type UpdateTaskRepositoryResult =
   | { status: 'conflict'; task: TaskRow }
   | { status: 'project_not_found' }
   | { status: 'task_not_found' }
+  | { status: 'column_not_in_project' }
   | { status: 'forbidden' };
 
 export interface UpdateTaskAccess {
@@ -60,6 +66,18 @@ export class TasksRepository {
     return this.prisma.project.findUnique({
       where: { workspaceId_key: { workspaceId, key } },
       select: { id: true, key: true },
+    });
+  }
+
+  /**
+   * The board columns of a project (UL-280), in board order: by category until column positions
+   * arrive (UL-293), then by id — uuidv7 grows with creation time, so the order is stable.
+   */
+  listColumns(projectId: string): Promise<TaskStatusColumn[]> {
+    return this.prisma.boardColumn.findMany({
+      where: { projectId },
+      select: { id: true, name: true, category: true },
+      orderBy: [{ category: 'asc' }, { id: 'asc' }],
     });
   }
 
@@ -290,7 +308,15 @@ export class TasksRepository {
         const before = field.current(task);
         if (!Object.is(before, after)) changes.push({ field, before, after });
       }
-      if (changes.length === 0) return { status: 'unchanged', task };
+      // The status (UL-280) is a column of the task's own project: a foreign or missing column
+      // is refused before anything is written, the same way for both.
+      let statusChange: { from: TaskStatusColumn; to: TaskStatusColumn } | null = null;
+      if (input.columnId !== undefined && input.columnId !== task.column.id) {
+        const to = await findProjectColumnForMove(tx, projectId, input.columnId);
+        if (to === null) return { status: 'column_not_in_project' };
+        statusChange = { from: task.column, to };
+      }
+      if (changes.length === 0 && statusChange === null) return { status: 'unchanged', task };
 
       const patch = changes.reduce<TaskPatchData>(
         (update, { field, after }) => ({ ...update, ...field.write(after) }),
@@ -298,7 +324,11 @@ export class TasksRepository {
       );
       const { count } = await tx.task.updateMany({
         where: { id: task.id, projectId, number, version: input.version },
-        data: { ...patch, version: { increment: 1 } },
+        data: {
+          ...patch,
+          ...(statusChange === null ? {} : { columnId: statusChange.to.id }),
+          version: { increment: 1 },
+        },
       });
       if (count !== 1) {
         const current = await tx.task.findUnique({
@@ -309,6 +339,13 @@ export class TasksRepository {
         return { status: 'conflict', task: current };
       }
 
+      if (statusChange !== null) {
+        await recordTaskStatusChange(tx, {
+          taskId: task.id,
+          actor: { type: 'USER', id: userId },
+          ...statusChange,
+        });
+      }
       await tx.taskEvent.createMany({
         data: changes.map(({ field, before, after }) => ({
           taskId: task.id,

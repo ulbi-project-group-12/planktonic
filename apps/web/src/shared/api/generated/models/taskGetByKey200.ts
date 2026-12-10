@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { TaskGetByKey200Author } from './taskGetByKey200Author';
+import type { TaskGetByKey200Column } from './taskGetByKey200Column';
 import type { TaskGetByKey200SourceMessage } from './taskGetByKey200SourceMessage';
 import type { TaskGetByKey200Status } from './taskGetByKey200Status';
 
@@ -21,6 +22,7 @@ export type TaskGetByKey200 = {
   title: string;
   description: string;
   status: TaskGetByKey200Status;
+  column: TaskGetByKey200Column;
   author: TaskGetByKey200Author;
   /**
    * @maximum 9007199254740991

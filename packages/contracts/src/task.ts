@@ -42,7 +42,7 @@ export const CreateTaskRequestSchema = z.object({
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
 
 /** The fields `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` may change. */
-export const UPDATE_TASK_FIELDS = ['title', 'description'] as const;
+export const UPDATE_TASK_FIELDS = ['title', 'description', 'columnId'] as const;
 
 /**
  * Body of `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` (UL-461). `version` is the
@@ -55,6 +55,12 @@ export const UpdateTaskRequestSchema = z
     version: z.number().int().min(1).max(2_147_483_647),
     title: TaskTitleSchema.optional(),
     description: TaskDescriptionSchema.optional(),
+    /**
+     * The status of the task (UL-280): one of the board columns of the task's own project, as
+     * `GET …/projects/:key/columns` lists them. A column of another project is a 400
+     * `task.column_not_in_project`, never a silent move across projects.
+     */
+    columnId: z.uuid().optional(),
   })
   .refine((body) => UPDATE_TASK_FIELDS.some((field) => body[field] !== undefined), {
     error: 'At least one field must be provided',
@@ -67,6 +73,27 @@ export type UpdateTaskRequest = z.infer<typeof UpdateTaskRequestSchema>;
 export const TaskStatusSchema = z.enum(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE']);
 
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;
+
+/**
+ * A board column of a project as the task card shows it (UL-280): the status a task is in. The
+ * `category` drives the colour and the semantics (UL-306 lets several columns share one); the
+ * `name` is what the reader sees.
+ */
+export const BoardColumnSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  category: TaskStatusSchema,
+});
+
+export type BoardColumn = z.infer<typeof BoardColumnSchema>;
+
+/**
+ * `GET /workspaces/:slug/projects/:key/columns` (UL-280): the columns a task of the project may
+ * be moved to, in board order (by category until UL-293 adds column positions).
+ */
+export const ListBoardColumnsResponseSchema = z.array(BoardColumnSchema);
+
+export type ListBoardColumnsResponse = z.infer<typeof ListBoardColumnsResponseSchema>;
 
 /**
  * The public key (`WEB-12`) is rendered from the immutable project key and the project-local
@@ -102,7 +129,10 @@ export const TaskResponseSchema = z.object({
   number: z.number().int().positive(),
   title: z.string(),
   description: z.string(),
+  /** The category of `column`, kept for clients that only colour the status (UL-284). */
   status: TaskStatusSchema,
+  /** The board column the task is in: its status with the column's own name (UL-280). */
+  column: BoardColumnSchema,
   author: z.object({ id: z.uuid(), name: z.string() }),
   version: z.number().int().positive(),
   createdAt: z.iso.datetime(),

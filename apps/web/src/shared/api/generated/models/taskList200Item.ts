@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { TaskList200ItemAuthor } from './taskList200ItemAuthor';
+import type { TaskList200ItemColumn } from './taskList200ItemColumn';
 import type { TaskList200ItemSourceMessage } from './taskList200ItemSourceMessage';
 import type { TaskList200ItemStatus } from './taskList200ItemStatus';
 
@@ -21,6 +22,7 @@ export type TaskList200Item = {
   title: string;
   description: string;
   status: TaskList200ItemStatus;
+  column: TaskList200ItemColumn;
   author: TaskList200ItemAuthor;
   /**
    * @maximum 9007199254740991

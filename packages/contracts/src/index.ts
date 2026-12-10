@@ -73,6 +73,10 @@ export {
   UpdateProjectRequestSchema,
 } from './project.js';
 export {
+  type BoardColumn,
+  BoardColumnSchema,
+  type ListBoardColumnsResponse,
+  ListBoardColumnsResponseSchema,
   type CreateTaskRequest,
   CreateTaskRequestSchema,
   type ListTasksResponse,

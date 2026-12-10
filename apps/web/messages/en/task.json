@@ -43,7 +43,8 @@
     "author": "Author",
     "created": "Created",
     "description": "Description",
-    "noDescription": "No description"
+    "noDescription": "No description",
+    "statusFailed": "Couldn’t change the status"
   },
   "columns": {
     "key": "Key",

@@ -43,7 +43,8 @@
     "author": "Автор",
     "created": "Создана",
     "description": "Описание",
-    "noDescription": "Описания нет"
+    "noDescription": "Описания нет",
+    "statusFailed": "Не удалось сменить статус"
   },
   "columns": {
     "key": "Ключ",

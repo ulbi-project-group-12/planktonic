@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  ListBoardColumnsResponseSchema,
   ListTasksResponseSchema,
   TaskResponseSchema,
   TaskVersionConflictResponseSchema,
@@ -1058,5 +1059,136 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
       expect(await response.json()).toMatchObject({ code: 'task.not_found' });
     }
     expect(await stand.prisma.taskEvent.count()).toBe(0);
+  });
+});
+
+describe('task status (UL-280)', () => {
+  async function listColumns(slug: string, userId = DEFAULT_AUTHOR_ID) {
+    const app = stand.apps[0]!;
+    return fetch(`${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/columns`, {
+      headers: { authorization: await authorization(app, userId) },
+    });
+  }
+
+  it('lists the project columns in board order', async () => {
+    const { workspace } = await fixture();
+    const response = await listColumns(workspace.slug);
+    expect(response.status).toBe(200);
+    const columns = ListBoardColumnsResponseSchema.parse(await response.json());
+    expect(columns.map(({ name, category }) => ({ name, category }))).toEqual(
+      BASE_BOARD_COLUMNS.map(({ name, category }) => ({ name, category })),
+    );
+  });
+
+  it('hides the columns from a workspace member outside the project', async () => {
+    const { workspace } = await fixture();
+    const member = await createUser('Column outsider', 'columns-member@users.invalid');
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
+    });
+    const response = await listColumns(workspace.slug, member.id);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: 'project.not_found' });
+  });
+
+  it('moves a task to a column of its project and records one status event', async () => {
+    const { workspace, project } = await fixture();
+    await createTask(workspace.slug, 'Status task');
+    const todo = await stand.prisma.boardColumn.findFirstOrThrow({
+      where: { projectId: project.id, category: 'TODO' },
+    });
+    const review = await stand.prisma.boardColumn.findFirstOrThrow({
+      where: { projectId: project.id, category: 'REVIEW' },
+    });
+
+    const response = await patchTask(workspace.slug, 'WEB-1', { version: 1, columnId: review.id });
+    expect(response.status).toBe(200);
+    expect(TaskResponseSchema.parse(await response.json())).toMatchObject({
+      status: 'REVIEW',
+      column: { id: review.id, name: review.name, category: 'REVIEW' },
+      version: 2,
+    });
+
+    const listed = ListTasksResponseSchema.parse(await (await listTasks(workspace.slug)).json());
+    expect(listed[0]).toMatchObject({ status: 'REVIEW', column: { id: review.id } });
+
+    const events = await stand.prisma.taskEvent.findMany();
+    expect(events).toEqual([
+      expect.objectContaining({
+        kind: 'STATUS',
+        actorType: 'USER',
+        actorId: DEFAULT_AUTHOR_ID,
+        before: { columnId: todo.id, name: todo.name, category: 'TODO' },
+        after: { columnId: review.id, name: review.name, category: 'REVIEW' },
+      }),
+    ]);
+  });
+
+  it('keeps the column name of the change after the column is renamed', async () => {
+    const { workspace, project } = await fixture();
+    await createTask(workspace.slug, 'Renamed column task');
+    const done = await stand.prisma.boardColumn.findFirstOrThrow({
+      where: { projectId: project.id, category: 'DONE' },
+    });
+    await patchTask(workspace.slug, 'WEB-1', { version: 1, columnId: done.id });
+    await stand.prisma.boardColumn.update({ where: { id: done.id }, data: { name: 'Shipped' } });
+
+    const [event] = await stand.prisma.taskEvent.findMany();
+    expect(event?.after).toEqual({ columnId: done.id, name: done.name, category: 'DONE' });
+    const task = TaskResponseSchema.parse(await (await getTask(workspace.slug, 'WEB-1')).json());
+    expect(task.column).toEqual({ id: done.id, name: 'Shipped', category: 'DONE' });
+  });
+
+  it('refuses a column of another project and a missing column the same way', async () => {
+    const { workspace } = await fixture();
+    const other = await fixture();
+    await createTask(workspace.slug, 'Guarded task');
+    const foreign = await stand.prisma.boardColumn.findFirstOrThrow({
+      where: { projectId: other.project.id, category: 'DONE' },
+    });
+
+    for (const columnId of [foreign.id, randomUUID()]) {
+      const response = await patchTask(workspace.slug, 'WEB-1', { version: 1, columnId });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'task.column_not_in_project' });
+    }
+    const task = TaskResponseSchema.parse(await (await getTask(workspace.slug, 'WEB-1')).json());
+    expect(task).toMatchObject({ status: 'TODO', version: 1 });
+    expect(await stand.prisma.taskEvent.count()).toBe(0);
+  });
+
+  it('treats the current column as a no-op and a stale version as a conflict', async () => {
+    const { workspace, project } = await fixture();
+    await createTask(workspace.slug, 'Idle task');
+    const todo = await stand.prisma.boardColumn.findFirstOrThrow({
+      where: { projectId: project.id, category: 'TODO' },
+    });
+    const same = await patchTask(workspace.slug, 'WEB-1', { version: 1, columnId: todo.id });
+    expect(same.status).toBe(200);
+    expect(TaskResponseSchema.parse(await same.json()).version).toBe(1);
+
+    const stale = await patchTask(workspace.slug, 'WEB-1', { version: 7, columnId: todo.id });
+    expect(stale.status).toBe(409);
+    expect(TaskVersionConflictResponseSchema.parse(await stale.json()).task.column.id).toBe(
+      todo.id,
+    );
+    expect(await stand.prisma.taskEvent.count()).toBe(0);
+  });
+
+  it('writes a title event and a status event for one patch changing both', async () => {
+    const { workspace, project } = await fixture();
+    await createTask(workspace.slug, 'Two changes');
+    const inProgress = await stand.prisma.boardColumn.findFirstOrThrow({
+      where: { projectId: project.id, category: 'IN_PROGRESS' },
+    });
+    const response = await patchTask(workspace.slug, 'WEB-1', {
+      version: 1,
+      title: 'Two changes, taken',
+      columnId: inProgress.id,
+    });
+    expect(response.status).toBe(200);
+    expect(TaskResponseSchema.parse(await response.json()).version).toBe(2);
+    const kinds = (await stand.prisma.taskEvent.findMany()).map(({ kind }) => kind).sort();
+    expect(kinds).toEqual(['STATUS', 'TITLE']);
   });
 });

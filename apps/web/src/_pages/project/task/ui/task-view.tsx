@@ -87,7 +87,7 @@ export function TaskView({ workspaceSlug, projectKey, taskKey }: TaskViewProps) 
           {t('view.backToTasks')}
         </Link>
       </nav>
-      <TaskCard task={task.data} workspaceSlug={workspaceSlug} />
+      <TaskCard task={task.data} workspaceSlug={workspaceSlug} projectKey={projectKey} />
     </main>
   );
 }

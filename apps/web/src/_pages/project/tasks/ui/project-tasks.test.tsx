@@ -34,6 +34,7 @@ function useTasksApi(tasks: unknown[]) {
         title: body.title,
         description: body.description,
         status: 'TODO',
+        column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1', name: 'To do', category: 'TODO' },
         author: { id: AUTHOR_ID, name: 'Ann' },
         version: 1,
       };
@@ -68,6 +69,7 @@ describe('ProjectTasks', () => {
         title: 'Сделать список задач',
         description: '',
         status: 'TODO',
+        column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1', name: 'To do', category: 'TODO' },
         author: { id: AUTHOR_ID, name: 'Анна' },
         version: 1,
       },
@@ -161,6 +163,11 @@ describe('ProjectTasks', () => {
                 title: 'Первая попытка',
                 description: '',
                 status: 'TODO',
+                column: {
+                  id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1',
+                  name: 'To do',
+                  category: 'TODO',
+                },
                 author: { id: AUTHOR_ID, name: 'Ann' },
                 version: 1,
               },

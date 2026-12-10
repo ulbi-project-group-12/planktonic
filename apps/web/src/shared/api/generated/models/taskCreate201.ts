@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { TaskCreate201Author } from './taskCreate201Author';
+import type { TaskCreate201Column } from './taskCreate201Column';
 import type { TaskCreate201SourceMessage } from './taskCreate201SourceMessage';
 import type { TaskCreate201Status } from './taskCreate201Status';
 
@@ -21,6 +22,7 @@ export type TaskCreate201 = {
   title: string;
   description: string;
   status: TaskCreate201Status;
+  column: TaskCreate201Column;
   author: TaskCreate201Author;
   /**
    * @maximum 9007199254740991

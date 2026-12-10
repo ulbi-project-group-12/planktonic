@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CreateTaskRequestSchema,
+  ListBoardColumnsResponseSchema,
   ListTasksResponseSchema,
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_KEY_PATTERN,
@@ -19,6 +20,7 @@ const task = {
   title: 'Implement tasks',
   description: '',
   status: 'TODO',
+  column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'To do', category: 'TODO' },
   author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Ann' },
   version: 1,
   createdAt: '2026-12-03T09:00:00.000Z',
@@ -150,6 +152,24 @@ describe('task contracts', () => {
     for (const version of [undefined, 0, 1.5, 2_147_483_648]) {
       expect(UpdateTaskRequestSchema.safeParse({ version, title: 'x' }).success).toBe(false);
     }
+  });
+
+  it('accepts a status change by column id and rejects a malformed one (UL-280)', () => {
+    const columnId = '0198e99f-5b4d-7b3f-b58f-0e675c876ec3';
+    expect(UpdateTaskRequestSchema.parse({ version: 3, columnId })).toEqual({
+      version: 3,
+      columnId,
+    });
+    expect(UpdateTaskRequestSchema.safeParse({ version: 3, columnId: 'todo' }).success).toBe(false);
+  });
+
+  it('requires the column of a task response and lists project columns (UL-280)', () => {
+    const { column, ...withoutColumn } = task;
+    expect(TaskResponseSchema.safeParse(withoutColumn).success).toBe(false);
+    expect(ListBoardColumnsResponseSchema.parse([column])).toEqual([column]);
+    expect(
+      ListBoardColumnsResponseSchema.safeParse([{ ...column, category: 'BACKLOG' }]).success,
+    ).toBe(false);
   });
 
   it('describes a 409 carrying the current task', () => {
