@@ -57,8 +57,6 @@ struct HomeView: View {
                 await workspaces.load()
                 await openDestination()
             }
-            // Signed out (or the update screen took over): the next user starts from their own list.
-            .onDisappear { workspaces.reset() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     WorkspaceSwitcher(workspaces: workspaces) { showsCreate = true }

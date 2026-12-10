@@ -27,6 +27,10 @@ public struct InvitePreview: Equatable, Sendable {
 public struct PendingInvite: Equatable, Identifiable, Sendable {
     public let token: String
     public var id: String { token }
+
+    public init(token: String) {
+        self.token = token
+    }
 }
 
 /// Why a workspace action failed, by status and `code` (packages/contracts/src/workspace.ts, invite.ts).
@@ -74,10 +78,11 @@ public enum WorkspaceSlugRule {
     }
 
     /// A slug proposed from a name: Latin letters (other scripts transliterated), digits and single
-    /// inner hyphens, at most 40 characters. Empty when nothing usable is left.
+    /// inner hyphens, at most 40 characters. Empty when nothing usable is left. Russian follows the
+    /// web's table (apps/web/src/shared/lib/transliterate.ts), so both propose the same slug.
     public static func suggest(from name: String) -> String {
-        let latin = name.applyingTransform(.toLatin, reverse: false) ?? name
-        let plain = latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin
+        let russian = name.lowercased().map { russianLatin[$0] ?? String($0) }.joined()
+        let plain = russian.applyingTransform(StringTransform("Any-Latin; Latin-ASCII"), reverse: false) ?? russian
         var slug = ""
         for character in plain.lowercased() {
             if isSlugCharacter(character), character != "-" {
@@ -90,6 +95,22 @@ public enum WorkspaceSlugRule {
         while slug.last == "-" { slug.removeLast() }
         return reserved.contains(slug) ? "" : slug
     }
+
+    /// Latin for the Russian lowercase alphabet U+0430…U+044F in its order (hard and soft signs
+    /// drop out), plus yo (U+0451). Built from code points: Swift sources stay free of Cyrillic
+    /// (pnpm check:cyrillic, docs/i18n.md).
+    private static let russianLatin: [Character: String] = {
+        let latin = [
+            "a", "b", "v", "g", "d", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p",
+            "r", "s", "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya",
+        ]
+        var table: [Character: String] = [:]
+        for (index, value) in latin.enumerated() {
+            table[Character(Unicode.Scalar(0x0430 + index)!)] = value
+        }
+        table[Character(Unicode.Scalar(0x0451)!)] = "yo"
+        return table
+    }()
 
     private static func isSlugCharacter(_ character: Character) -> Bool {
         character.isASCII && (character.isLowercase || character.isNumber || character == "-")
@@ -114,6 +135,9 @@ public final class WorkspaceStore {
     private let client: Client
     private let defaults: UserDefaults
     private let storageKey: String
+    /// Bumped by every load and reset: an answer to an older one is dropped (a list of the user
+    /// before a sign-out, or one from before an invitation was accepted).
+    private var generation = 0
 
     public init(client: Client, defaults: UserDefaults = .standard, storageKey: String = "workspace.current") {
         self.client = client
@@ -128,13 +152,17 @@ public final class WorkspaceStore {
 
     /// Loads the list and settles the current workspace.
     public func load() async {
+        generation += 1
+        let started = generation
         do {
             let list = try await client.workspaceList().ok.body.json
+            guard started == generation else { return }
             workspaces = list.map { Workspace(id: $0.id, name: $0.name, slug: $0.slug) }
             loaded = true
             loadFailure = nil
             settleCurrent()
         } catch {
+            guard started == generation else { return }
             loadFailure = WorkspaceFailure(error)
         }
     }
@@ -177,10 +205,9 @@ public final class WorkspaceStore {
         do {
             let answer = try await client.inviteAccept(path: .init(token: invite.token)).ok.body.json
             if pendingInvite == invite { pendingInvite = nil }
+            // Current even if the reload fails; a later list settles it if the slug is missing.
+            setCurrent(answer.workspaceSlug)
             await load()
-            if workspaces.contains(where: { $0.slug == answer.workspaceSlug }) {
-                setCurrent(answer.workspaceSlug)
-            }
             return nil
         } catch {
             return WorkspaceFailure(error)
@@ -190,6 +217,7 @@ public final class WorkspaceStore {
     /// Signed out: forget the list and the current workspace. A pending invitation stays, to be
     /// answered after the next sign-in.
     public func reset() {
+        generation += 1
         workspaces = []
         loaded = false
         loadFailure = nil

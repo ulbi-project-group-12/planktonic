@@ -141,7 +141,7 @@ struct WorkspaceSlugRuleTests {
         for slug in ["a", "team", "my-team", "t3am", String(repeating: "a", count: 40)] {
             #expect(WorkspaceSlugRule.isValid(slug), "\(slug)")
         }
-        for slug in ["", "-team", "team-", "Team", "my_team", "my team", "create", "тим", String(repeating: "a", count: 41)] {
+        for slug in ["", "-team", "team-", "Team", "my_team", "my team", "create", "\u{0442}\u{0438}\u{043C}", String(repeating: "a", count: 41)] {
             #expect(!WorkspaceSlugRule.isValid(slug), "\(slug)")
         }
     }
@@ -149,7 +149,11 @@ struct WorkspaceSlugRuleTests {
     @Test func suggestsASlugFromTheName() {
         #expect(WorkspaceSlugRule.suggest(from: "My Team") == "my-team")
         #expect(WorkspaceSlugRule.suggest(from: "  Café — Ops!! ") == "cafe-ops")
-        #expect(WorkspaceSlugRule.suggest(from: "Команда") == "komanda")
+        // Russian as the web transliterates it (written as escapes: no Cyrillic in sources).
+        #expect(WorkspaceSlugRule.suggest(from: "\u{041A}\u{043E}\u{043C}\u{0430}\u{043D}\u{0434}\u{0430}") == "komanda")
+        #expect(WorkspaceSlugRule.suggest(from: "\u{0401}\u{043B}\u{043A}\u{0430} \u{0434}\u{0440}\u{0443}\u{0437}\u{044C}\u{044F}") == "yolka-druzya")
+        #expect(WorkspaceSlugRule.suggest(from: "\u{0429}\u{0443}\u{043A}\u{0430}") == "shchuka")
+        #expect(WorkspaceSlugRule.suggest(from: "Stra\u{00DF}e") == "strasse")
         #expect(WorkspaceSlugRule.suggest(from: "Create") == "")
         #expect(WorkspaceSlugRule.suggest(from: "!!!") == "")
         #expect(WorkspaceSlugRule.isValid(WorkspaceSlugRule.suggest(from: String(repeating: "ab ", count: 30))))

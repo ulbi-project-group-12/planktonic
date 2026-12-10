@@ -113,7 +113,7 @@ struct CreateWorkspaceSheet: View {
                         }
                     }
                     .disabled(
-                        busy || trimmedName.isEmpty || trimmedName.count > WorkspaceSlugRule.nameMaxLength
+                        busy || trimmedName.isEmpty || trimmedName.utf16.count > WorkspaceSlugRule.nameMaxLength
                             || !WorkspaceSlugRule.isValid(slug))
                 }
             }
