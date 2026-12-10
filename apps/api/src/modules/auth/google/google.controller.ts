@@ -71,7 +71,7 @@ export class GoogleController {
     @Ip() ip: string,
     @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<ExternalNonceResponse> {
-    return withRetryAfter(response, async () => ({ nonce: await this.service.createNonce(ip) }));
+    return withRetryAfter(response, () => this.service.createNonce(ip));
   }
 
   @Post()

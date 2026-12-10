@@ -11,4 +11,10 @@ export type AuthGoogleNonce200 = {
    * @pattern ^[A-Za-z0-9_-]{43}$
    */
   nonce: string;
+  /**
+   * The OAuth client id the web initializes the provider SDK with (public); null when sign-in is configured for the native apps only. The apps use their own built-in ids.
+   * @minLength 1
+   * @nullable
+   */
+  webClientId: string | null;
 };

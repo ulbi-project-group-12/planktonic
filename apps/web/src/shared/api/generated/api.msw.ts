@@ -2076,6 +2076,10 @@ export const getAuthGoogleNonceResponseMock = (
   overrideResponse: Partial<Extract<AuthGoogleNonce200, object>> = {},
 ): AuthGoogleNonce200 => ({
   nonce: faker.helpers.fromRegExp('^[A-Za-z0-9_-]{43}$'),
+  webClientId: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 20 } }),
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -2083,6 +2087,10 @@ export const getAuthGoogleNonceResponseMock200 = (
   overrideResponse: Partial<Extract<AuthGoogleNonce200, object>> = {},
 ): AuthGoogleNonce200 => ({
   nonce: faker.helpers.fromRegExp('^[A-Za-z0-9_-]{43}$'),
+  webClientId: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 20 } }),
+    null,
+  ]),
   ...overrideResponse,
 });
 

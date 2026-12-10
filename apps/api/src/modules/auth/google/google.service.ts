@@ -77,12 +77,12 @@ export class GoogleSignInService {
   ) {}
 
   /** `POST /api/auth/google/nonce`. */
-  async createNonce(ip: string): Promise<string> {
+  async createNonce(ip: string): Promise<{ nonce: string; webClientId: string | null }> {
     this.requireConfigured();
     await this.consumeLimit(ip, 'google:nonce:ip', GOOGLE_SIGNIN_LIMITS.noncePerIp);
     const nonce = randomBytes(32).toString('base64url');
     await this.connection.run((store) => store.saveNonce(GOOGLE_PROVIDER, nonce, NONCE_TTL_MS));
-    return nonce;
+    return { nonce, webClientId: this.verifier.webClientId() };
   }
 
   /**

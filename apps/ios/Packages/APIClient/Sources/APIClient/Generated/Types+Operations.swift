@@ -7042,15 +7042,25 @@ public enum Operations {
                         ///
                         /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/200/content/json/nonce`.
                         public var nonce: Swift.String
+                        /// The OAuth client id the web initializes the provider SDK with (public); null when sign-in is configured for the native apps only. The apps use their own built-in ids.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/200/content/json/webClientId`.
+                        public var webClientId: Swift.String?
                         /// Creates a new `JsonPayload`.
                         ///
                         /// - Parameters:
                         ///   - nonce: Pass to the provider SDK as the sign-in nonce; valid once, for ten minutes.
-                        public init(nonce: Swift.String) {
+                        ///   - webClientId: The OAuth client id the web initializes the provider SDK with (public); null when sign-in is configured for the native apps only. The apps use their own built-in ids.
+                        public init(
+                            nonce: Swift.String,
+                            webClientId: Swift.String? = nil
+                        ) {
                             self.nonce = nonce
+                            self.webClientId = webClientId
                         }
                         public enum CodingKeys: String, CodingKey {
                             case nonce
+                            case webClientId
                         }
                         public init(from decoder: any Swift.Decoder) throws {
                             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -7058,8 +7068,13 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .nonce
                             )
+                            self.webClientId = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .webClientId
+                            )
                             try decoder.ensureNoAdditionalProperties(knownKeys: [
-                                "nonce"
+                                "nonce",
+                                "webClientId"
                             ])
                         }
                     }

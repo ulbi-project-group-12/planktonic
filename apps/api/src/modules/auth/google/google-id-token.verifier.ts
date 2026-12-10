@@ -51,6 +51,12 @@ export class GoogleIdTokenVerifier {
     });
   }
 
+  /** The web client id, which the web app initializes Google Identity Services with. */
+  webClientId(): string | null {
+    const value = this.config.get('GOOGLE_OAUTH_WEB_CLIENT_ID', { infer: true });
+    return typeof value === 'string' && value.trim() ? value.trim() : null;
+  }
+
   isConfigured(): boolean {
     return this.audiences().length > 0;
   }

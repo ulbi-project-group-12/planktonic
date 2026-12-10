@@ -17,8 +17,12 @@ describe('external ID-token sign-in (UL-526)', () => {
   });
 
   it('answers a 43-character nonce', () => {
-    expect(ExternalNonceResponseSchema.safeParse({ nonce: 'n'.repeat(43) }).success).toBe(true);
-    expect(ExternalNonceResponseSchema.safeParse({ nonce: 'n'.repeat(42) }).success).toBe(false);
+    expect(
+      ExternalNonceResponseSchema.safeParse({ nonce: 'n'.repeat(43), webClientId: null }).success,
+    ).toBe(true);
+    expect(
+      ExternalNonceResponseSchema.safeParse({ nonce: 'n'.repeat(42), webClientId: 'w' }).success,
+    ).toBe(false);
   });
 
   it('refuses only with catalogued codes', () => {

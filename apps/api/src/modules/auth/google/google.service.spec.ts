@@ -26,6 +26,7 @@ function harness() {
   });
   const verifier = {
     isConfigured: vi.fn(() => true),
+    webClientId: vi.fn(() => 'web-client'),
     verify: vi.fn((): Promise<GoogleIdentity | null> => Promise.resolve(IDENTITY)),
   };
   const repository = {
@@ -66,7 +67,7 @@ async function failure(promise: Promise<unknown>) {
 describe('GoogleSignInService', () => {
   it('creates an account with its Google link and signs it in', async () => {
     const h = harness();
-    await h.service.createNonce('127.0.0.1');
+    expect((await h.service.createNonce('127.0.0.1')).webClientId).toBe('web-client');
     h.verifier.verify.mockResolvedValue({
       ...IDENTITY,
       nonce: [...h.data.keys()][0]!.split(':')[3]!,

@@ -27,6 +27,10 @@ export const ExternalNonceResponseSchema = z.object({
   nonce: z.string().regex(EXTERNAL_NONCE_PATTERN).meta({
     description: 'Pass to the provider SDK as the sign-in nonce; valid once, for ten minutes.',
   }),
+  webClientId: z.string().min(1).nullable().meta({
+    description:
+      'The OAuth client id the web initializes the provider SDK with (public); null when sign-in is configured for the native apps only. The apps use their own built-in ids.',
+  }),
 });
 
 export type ExternalNonceResponse = z.infer<typeof ExternalNonceResponseSchema>;
