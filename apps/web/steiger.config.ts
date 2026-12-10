@@ -21,6 +21,12 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // Reactions (UL-246/UL-247) are used by the channel feed today; the thread view and later
+    // feeds render the same message row, so the picker stays a feature of its own.
+    files: ['./src/features/react/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The FSD Next.js guide renames app/pages to _app/_pages so they cannot clash with Next's
     // routing folders (D-17); @feature-sliced/filesystem maps them, but this rule compares raw names.
     files: ['./src/_app/**', './src/_pages/**'],
