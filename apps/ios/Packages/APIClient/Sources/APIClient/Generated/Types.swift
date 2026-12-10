@@ -72,6 +72,20 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/auth/github/native/start`.
     /// - Remark: Generated from `#/paths//api/auth/github/native/start/post(Auth_startGithubNative)`.
     func authStartGithubNative(_ input: Operations.AuthStartGithubNative.Input) async throws -> Operations.AuthStartGithubNative.Output
+    /// Sign in with a Google ID token
+    ///
+    /// Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+    ///
+    /// - Remark: HTTP `POST /api/auth/google`.
+    /// - Remark: Generated from `#/paths//api/auth/google/post(Auth_googleSignIn)`.
+    func authGoogleSignIn(_ input: Operations.AuthGoogleSignIn.Input) async throws -> Operations.AuthGoogleSignIn.Output
+    /// Get a nonce for sign-in with Google
+    ///
+    /// A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
+    ///
+    /// - Remark: HTTP `POST /api/auth/google/nonce`.
+    /// - Remark: Generated from `#/paths//api/auth/google/nonce/post(Auth_googleNonce)`.
+    func authGoogleNonce(_ input: Operations.AuthGoogleNonce.Input) async throws -> Operations.AuthGoogleNonce.Output
     /// List linked external accounts
     ///
     /// - Remark: HTTP `GET /api/auth/linked-accounts`.
@@ -495,6 +509,30 @@ extension APIProtocol {
             headers: headers,
             body: body
         ))
+    }
+    /// Sign in with a Google ID token
+    ///
+    /// Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+    ///
+    /// - Remark: HTTP `POST /api/auth/google`.
+    /// - Remark: Generated from `#/paths//api/auth/google/post(Auth_googleSignIn)`.
+    public func authGoogleSignIn(
+        headers: Operations.AuthGoogleSignIn.Input.Headers = .init(),
+        body: Operations.AuthGoogleSignIn.Input.Body
+    ) async throws -> Operations.AuthGoogleSignIn.Output {
+        try await authGoogleSignIn(Operations.AuthGoogleSignIn.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Get a nonce for sign-in with Google
+    ///
+    /// A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
+    ///
+    /// - Remark: HTTP `POST /api/auth/google/nonce`.
+    /// - Remark: Generated from `#/paths//api/auth/google/nonce/post(Auth_googleNonce)`.
+    public func authGoogleNonce(headers: Operations.AuthGoogleNonce.Input.Headers = .init()) async throws -> Operations.AuthGoogleNonce.Output {
+        try await authGoogleNonce(Operations.AuthGoogleNonce.Input(headers: headers))
     }
     /// List linked external accounts
     ///

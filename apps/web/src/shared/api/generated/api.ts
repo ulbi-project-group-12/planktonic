@@ -46,6 +46,16 @@ import type {
   AuthGithubComplete429,
   AuthGithubComplete503,
   AuthGithubCompleteBody,
+  AuthGoogleNonce200,
+  AuthGoogleNonce429,
+  AuthGoogleNonce503,
+  AuthGoogleSignIn200,
+  AuthGoogleSignIn400,
+  AuthGoogleSignIn401,
+  AuthGoogleSignIn403,
+  AuthGoogleSignIn429,
+  AuthGoogleSignIn503,
+  AuthGoogleSignInBody,
   AuthListLinkedAccounts200Item,
   AuthListSessions200Item,
   AuthListSessions401,
@@ -3260,6 +3270,208 @@ export const useAuthCompleteGithubLink = <
   TContext
 > => {
   return useMutation(getAuthCompleteGithubLinkMutationOptions(options), queryClient);
+};
+
+export const getAuthGoogleNonceUrl = () => {
+  return `/api/auth/google/nonce`;
+};
+
+/**
+ * A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
+ * @summary Get a nonce for sign-in with Google
+ */
+export const authGoogleNonce = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthGoogleNonce200> => {
+  return apiFetch<AuthGoogleNonce200>(getAuthGoogleNonceUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthGoogleNonceMutationKey = () => ['authGoogleNonce'] as const;
+
+export const getAuthGoogleNonceMutationOptions = <
+  TError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authGoogleNonce>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof authGoogleNonce>>, TError, void, TContext> => {
+  const mutationKey = getAuthGoogleNonceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authGoogleNonce>>, void> = () => {
+    return authGoogleNonce(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthGoogleNonceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authGoogleNonce>>
+>;
+
+export type AuthGoogleNonceMutationError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>;
+
+/**
+ * A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
+ * @summary Get a nonce for sign-in with Google
+ */
+export const useAuthGoogleNonce = <
+  TError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authGoogleNonce>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authGoogleNonce>>, TError, void, TContext> => {
+  return useMutation(getAuthGoogleNonceMutationOptions(options), queryClient);
+};
+
+export const getAuthGoogleSignInUrl = () => {
+  return `/api/auth/google`;
+};
+
+/**
+ * Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with a Google ID token
+ */
+export const authGoogleSignIn = async (
+  authGoogleSignInBody: AuthGoogleSignInBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthGoogleSignIn200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthGoogleSignIn200>(getAuthGoogleSignInUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authGoogleSignInBody),
+  });
+};
+
+export const getAuthGoogleSignInMutationKey = () => ['authGoogleSignIn'] as const;
+
+export const getAuthGoogleSignInMutationOptions = <
+  TError = ErrorType<
+    | AuthGoogleSignIn400
+    | AuthGoogleSignIn401
+    | AuthGoogleSignIn403
+    | AuthGoogleSignIn429
+    | AuthGoogleSignIn503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authGoogleSignIn>>,
+    TError,
+    AuthGoogleSignInMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authGoogleSignIn>>,
+  TError,
+  AuthGoogleSignInMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthGoogleSignInMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authGoogleSignIn>>,
+    AuthGoogleSignInMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authGoogleSignIn(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthGoogleSignInMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authGoogleSignIn>>
+>;
+export type AuthGoogleSignInMutationBody = AuthGoogleSignInBody;
+export type AuthGoogleSignInMutationError = ErrorType<
+  | AuthGoogleSignIn400
+  | AuthGoogleSignIn401
+  | AuthGoogleSignIn403
+  | AuthGoogleSignIn429
+  | AuthGoogleSignIn503
+>;
+export type AuthGoogleSignInMutationVariables = { data: AuthGoogleSignInBody };
+
+/**
+ * Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with a Google ID token
+ */
+export const useAuthGoogleSignIn = <
+  TError = ErrorType<
+    | AuthGoogleSignIn400
+    | AuthGoogleSignIn401
+    | AuthGoogleSignIn403
+    | AuthGoogleSignIn429
+    | AuthGoogleSignIn503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authGoogleSignIn>>,
+      TError,
+      AuthGoogleSignInMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authGoogleSignIn>>,
+  TError,
+  AuthGoogleSignInMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthGoogleSignInMutationOptions(options), queryClient);
 };
 
 export const getAuthListLinkedAccountsUrl = () => {

@@ -5829,6 +5829,1574 @@ public enum Operations {
             }
         }
     }
+    /// Sign in with a Google ID token
+    ///
+    /// Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+    ///
+    /// - Remark: HTTP `POST /api/auth/google`.
+    /// - Remark: Generated from `#/paths//api/auth/google/post(Auth_googleSignIn)`.
+    public enum AuthGoogleSignIn {
+        public static let id: Swift.String = "Auth_googleSignIn"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/auth/google/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AuthGoogleSignIn.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AuthGoogleSignIn.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.AuthGoogleSignIn.Input.Headers
+            /// - Remark: Generated from `#/paths/api/auth/google/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/google/POST/requestBody/json`.
+                public struct JsonPayload: Codable, Hashable, Sendable {
+                    /// The provider ID token (a JWT) obtained with the nonce of the nonce route.
+                    ///
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/requestBody/json/idToken`.
+                    public var idToken: Swift.String
+                    /// Creates a new `JsonPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - idToken: The provider ID token (a JWT) obtained with the nonce of the nonce route.
+                    public init(idToken: Swift.String) {
+                        self.idToken = idToken
+                    }
+                    public enum CodingKeys: String, CodingKey {
+                        case idToken
+                    }
+                    public init(from decoder: any Swift.Decoder) throws {
+                        let container = try decoder.container(keyedBy: CodingKeys.self)
+                        self.idToken = try container.decode(
+                            Swift.String.self,
+                            forKey: .idToken
+                        )
+                        try decoder.ensureNoAdditionalProperties(knownKeys: [
+                            "idToken"
+                        ])
+                    }
+                }
+                /// - Remark: Generated from `#/paths/api/auth/google/POST/requestBody/content/application\/json`.
+                case json(Operations.AuthGoogleSignIn.Input.Body.JsonPayload)
+            }
+            public var body: Operations.AuthGoogleSignIn.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.AuthGoogleSignIn.Input.Headers = .init(),
+                body: Operations.AuthGoogleSignIn.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/200/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/200/content/json/accessToken`.
+                        public var accessToken: Swift.String
+                        /// The in-app path kept with the sign-in challenge, returned only after every required factor.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/200/content/json/next`.
+                        public var next: Swift.String?
+                        /// Native apps only (`X-Client: ios|android`): the new refresh token. The web gets it as the httpOnly cookie instead. Each refresh replaces it.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/200/content/json/refreshToken`.
+                        public var refreshToken: Swift.String?
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - accessToken:
+                        ///   - next: The in-app path kept with the sign-in challenge, returned only after every required factor.
+                        ///   - refreshToken: Native apps only (`X-Client: ios|android`): the new refresh token. The web gets it as the httpOnly cookie instead. Each refresh replaces it.
+                        public init(
+                            accessToken: Swift.String,
+                            next: Swift.String? = nil,
+                            refreshToken: Swift.String? = nil
+                        ) {
+                            self.accessToken = accessToken
+                            self.next = next
+                            self.refreshToken = refreshToken
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case accessToken
+                            case next
+                            case refreshToken
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.accessToken = try container.decode(
+                                Swift.String.self,
+                                forKey: .accessToken
+                            )
+                            self.next = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .next
+                            )
+                            self.refreshToken = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .refreshToken
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "accessToken",
+                                "next",
+                                "refreshToken"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/200/content/application\/json`.
+                    case json(Operations.AuthGoogleSignIn.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthGoogleSignIn.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthGoogleSignIn.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthGoogleSignIn.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Access token issued
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/google/post(Auth_googleSignIn)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.AuthGoogleSignIn.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.AuthGoogleSignIn.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case validation_failed = "validation.failed"
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/code`.
+                        public var code: Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/IssuesPayload`.
+                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/IssuesPayload/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/IssuesPayload/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/IssuesPayload/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/IssuesPayload/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/IssuesPayload/params`.
+                            public var params: Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/IssuesPayload/path`.
+                            public var path: Swift.String
+                            /// Creates a new `IssuesPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - params:
+                            ///   - path:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                message: Swift.String,
+                                params: Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                path: Swift.String
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.params = params
+                                self.path = path
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case params
+                                case path
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.path = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .path
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "params",
+                                    "path"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/issues`.
+                        public typealias IssuesPayload = [Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/issues`.
+                        public var issues: Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload.IssuesPayload
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - issues:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload.CodePayload,
+                            issues: Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload.IssuesPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.issues = issues
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case issues
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.issues = try container.decode(
+                                Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
+                                forKey: .issues
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "issues",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/400/content/application\/json`.
+                    case json(Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthGoogleSignIn.Output.BadRequest.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthGoogleSignIn.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthGoogleSignIn.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// A body that fails the contract
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/google/post(Auth_googleSignIn)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.AuthGoogleSignIn.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.AuthGoogleSignIn.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value1`.
+                        public struct Value1Payload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value1/code`.
+                            @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case auth_externalTokenInvalid = "auth.external_token_invalid"
+                            }
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value1/code`.
+                            public var code: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value1Payload.CodePayload
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value1/error`.
+                            public var error: Swift.String
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value1/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value1/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value1/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value1/params`.
+                            public var params: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value1Payload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value1/statusCode`.
+                            public var statusCode: Swift.Int
+                            /// Creates a new `Value1Payload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - error:
+                            ///   - message:
+                            ///   - params:
+                            ///   - statusCode:
+                            public init(
+                                code: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value1Payload.CodePayload,
+                                error: Swift.String,
+                                message: Swift.String,
+                                params: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value1Payload.ParamsPayload? = nil,
+                                statusCode: Swift.Int
+                            ) {
+                                self.code = code
+                                self.error = error
+                                self.message = message
+                                self.params = params
+                                self.statusCode = statusCode
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case error
+                                case message
+                                case params
+                                case statusCode
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value1Payload.CodePayload.self,
+                                    forKey: .code
+                                )
+                                self.error = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .error
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value1Payload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.statusCode = try container.decode(
+                                    Swift.Int.self,
+                                    forKey: .statusCode
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "error",
+                                    "message",
+                                    "params",
+                                    "statusCode"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value1`.
+                        public var value1: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value1Payload?
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value2`.
+                        public struct Value2Payload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value2/code`.
+                            @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case auth_twoFactorRequired = "auth.two_factor_required"
+                            }
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value2/code`.
+                            public var code: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value2Payload.CodePayload
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value2/error`.
+                            @frozen public enum _ErrorPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case unauthorized = "Unauthorized"
+                            }
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value2/error`.
+                            public var error: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value2Payload._ErrorPayload
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value2/message`.
+                            @frozen public enum MessagePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case twoFactorAuthenticationRequired = "Two-factor authentication required"
+                            }
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value2/message`.
+                            public var message: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value2Payload.MessagePayload
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value2/statusCode`.
+                            public var statusCode: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value2/twoFactorTicket`.
+                            public var twoFactorTicket: Swift.String
+                            /// Creates a new `Value2Payload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - error:
+                            ///   - message:
+                            ///   - statusCode:
+                            ///   - twoFactorTicket:
+                            public init(
+                                code: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value2Payload.CodePayload,
+                                error: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value2Payload._ErrorPayload,
+                                message: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value2Payload.MessagePayload,
+                                statusCode: Swift.Int,
+                                twoFactorTicket: Swift.String
+                            ) {
+                                self.code = code
+                                self.error = error
+                                self.message = message
+                                self.statusCode = statusCode
+                                self.twoFactorTicket = twoFactorTicket
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case error
+                                case message
+                                case statusCode
+                                case twoFactorTicket
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value2Payload.CodePayload.self,
+                                    forKey: .code
+                                )
+                                self.error = try container.decode(
+                                    Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value2Payload._ErrorPayload.self,
+                                    forKey: .error
+                                )
+                                self.message = try container.decode(
+                                    Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value2Payload.MessagePayload.self,
+                                    forKey: .message
+                                )
+                                self.statusCode = try container.decode(
+                                    Swift.Int.self,
+                                    forKey: .statusCode
+                                )
+                                self.twoFactorTicket = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .twoFactorTicket
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "error",
+                                    "message",
+                                    "statusCode",
+                                    "twoFactorTicket"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value2`.
+                        public var value2: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value2Payload?
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value3`.
+                        public struct Value3Payload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value3/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value3/error`.
+                            public var error: Swift.String
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value3/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value3/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value3/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value3/params`.
+                            public var params: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value3Payload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value3/statusCode`.
+                            public var statusCode: Swift.Int
+                            /// Creates a new `Value3Payload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - error:
+                            ///   - message:
+                            ///   - params:
+                            ///   - statusCode:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                error: Swift.String,
+                                message: Swift.String,
+                                params: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value3Payload.ParamsPayload? = nil,
+                                statusCode: Swift.Int
+                            ) {
+                                self.code = code
+                                self.error = error
+                                self.message = message
+                                self.params = params
+                                self.statusCode = statusCode
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case error
+                                case message
+                                case params
+                                case statusCode
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.error = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .error
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value3Payload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.statusCode = try container.decode(
+                                    Swift.Int.self,
+                                    forKey: .statusCode
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "error",
+                                    "message",
+                                    "params",
+                                    "statusCode"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/json/value3`.
+                        public var value3: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value3Payload?
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - value1:
+                        ///   - value2:
+                        ///   - value3:
+                        public init(
+                            value1: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value1Payload? = nil,
+                            value2: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value2Payload? = nil,
+                            value3: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload.Value3Payload? = nil
+                        ) {
+                            self.value1 = value1
+                            self.value2 = value2
+                            self.value3 = value3
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            var errors: [any Swift.Error] = []
+                            do {
+                                self.value1 = try .init(from: decoder)
+                            } catch {
+                                errors.append(error)
+                            }
+                            do {
+                                self.value2 = try .init(from: decoder)
+                            } catch {
+                                errors.append(error)
+                            }
+                            do {
+                                self.value3 = try .init(from: decoder)
+                            } catch {
+                                errors.append(error)
+                            }
+                            try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                                [
+                                    self.value1,
+                                    self.value2,
+                                    self.value3
+                                ],
+                                type: Self.self,
+                                codingPath: decoder.codingPath,
+                                errors: errors
+                            )
+                        }
+                        public func encode(to encoder: any Swift.Encoder) throws {
+                            try self.value1?.encode(to: encoder)
+                            try self.value2?.encode(to: encoder)
+                            try self.value3?.encode(to: encoder)
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/401/content/application\/json`.
+                    case json(Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthGoogleSignIn.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthGoogleSignIn.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthGoogleSignIn.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// An invalid token or nonce, a deactivated account, or the second factor is due
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/google/post(Auth_googleSignIn)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.AuthGoogleSignIn.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.AuthGoogleSignIn.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/403/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case auth_externalNoVerifiedEmail = "auth.external_no_verified_email"
+                            case auth_externalEmailUnverified = "auth.external_email_unverified"
+                            case auth_externalEmailAmbiguous = "auth.external_email_ambiguous"
+                            case auth_externalUnlinked = "auth.external_unlinked"
+                            case auth_externalAccountTaken = "auth.external_account_taken"
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/403/content/json/code`.
+                        public var code: Operations.AuthGoogleSignIn.Output.Forbidden.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/403/content/json/params`.
+                        public var params: Operations.AuthGoogleSignIn.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.AuthGoogleSignIn.Output.Forbidden.Body.JsonPayload.CodePayload,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AuthGoogleSignIn.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.AuthGoogleSignIn.Output.Forbidden.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AuthGoogleSignIn.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/403/content/application\/json`.
+                    case json(Operations.AuthGoogleSignIn.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthGoogleSignIn.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthGoogleSignIn.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthGoogleSignIn.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// This Google account cannot sign in here
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/google/post(Auth_googleSignIn)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.AuthGoogleSignIn.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.AuthGoogleSignIn.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct TooManyRequests: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/429/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/429/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/429/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case auth_tooManyExternalRequests = "auth.too_many_external_requests"
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/429/content/json/code`.
+                        public var code: Operations.AuthGoogleSignIn.Output.TooManyRequests.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/429/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/429/content/json/retryAfterSeconds`.
+                        public var retryAfterSeconds: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/429/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - message:
+                        ///   - retryAfterSeconds:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.AuthGoogleSignIn.Output.TooManyRequests.Body.JsonPayload.CodePayload,
+                            message: Swift.String,
+                            retryAfterSeconds: Swift.Int,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.message = message
+                            self.retryAfterSeconds = retryAfterSeconds
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case message
+                            case retryAfterSeconds
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.AuthGoogleSignIn.Output.TooManyRequests.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.retryAfterSeconds = try container.decode(
+                                Swift.Int.self,
+                                forKey: .retryAfterSeconds
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "message",
+                                "retryAfterSeconds",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/429/content/application\/json`.
+                    case json(Operations.AuthGoogleSignIn.Output.TooManyRequests.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthGoogleSignIn.Output.TooManyRequests.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthGoogleSignIn.Output.TooManyRequests.Body
+                /// Creates a new `TooManyRequests`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthGoogleSignIn.Output.TooManyRequests.Body) {
+                    self.body = body
+                }
+            }
+            /// Too many attempts from this client
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/google/post(Auth_googleSignIn)/responses/429`.
+            ///
+            /// HTTP response code: `429 tooManyRequests`.
+            case tooManyRequests(Operations.AuthGoogleSignIn.Output.TooManyRequests)
+            /// The associated value of the enum case if `self` is `.tooManyRequests`.
+            ///
+            /// - Throws: An error if `self` is not `.tooManyRequests`.
+            /// - SeeAlso: `.tooManyRequests`.
+            public var tooManyRequests: Operations.AuthGoogleSignIn.Output.TooManyRequests {
+                get throws {
+                    switch self {
+                    case let .tooManyRequests(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "tooManyRequests",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ServiceUnavailable: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/503/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/503/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/503/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/503/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/503/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/503/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/503/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/503/content/json/params`.
+                        public var params: Operations.AuthGoogleSignIn.Output.ServiceUnavailable.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/503/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AuthGoogleSignIn.Output.ServiceUnavailable.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AuthGoogleSignIn.Output.ServiceUnavailable.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/google/POST/responses/503/content/application\/json`.
+                    case json(Operations.AuthGoogleSignIn.Output.ServiceUnavailable.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthGoogleSignIn.Output.ServiceUnavailable.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthGoogleSignIn.Output.ServiceUnavailable.Body
+                /// Creates a new `ServiceUnavailable`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthGoogleSignIn.Output.ServiceUnavailable.Body) {
+                    self.body = body
+                }
+            }
+            /// Sign-in with Google is unavailable
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/google/post(Auth_googleSignIn)/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            case serviceUnavailable(Operations.AuthGoogleSignIn.Output.ServiceUnavailable)
+            /// The associated value of the enum case if `self` is `.serviceUnavailable`.
+            ///
+            /// - Throws: An error if `self` is not `.serviceUnavailable`.
+            /// - SeeAlso: `.serviceUnavailable`.
+            public var serviceUnavailable: Operations.AuthGoogleSignIn.Output.ServiceUnavailable {
+                get throws {
+                    switch self {
+                    case let .serviceUnavailable(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "serviceUnavailable",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Get a nonce for sign-in with Google
+    ///
+    /// A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
+    ///
+    /// - Remark: HTTP `POST /api/auth/google/nonce`.
+    /// - Remark: Generated from `#/paths//api/auth/google/nonce/post(Auth_googleNonce)`.
+    public enum AuthGoogleNonce {
+        public static let id: Swift.String = "Auth_googleNonce"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AuthGoogleNonce.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AuthGoogleNonce.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.AuthGoogleNonce.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.AuthGoogleNonce.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/200/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// Pass to the provider SDK as the sign-in nonce; valid once, for ten minutes.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/200/content/json/nonce`.
+                        public var nonce: Swift.String
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - nonce: Pass to the provider SDK as the sign-in nonce; valid once, for ten minutes.
+                        public init(nonce: Swift.String) {
+                            self.nonce = nonce
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case nonce
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.nonce = try container.decode(
+                                Swift.String.self,
+                                forKey: .nonce
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "nonce"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/200/content/application\/json`.
+                    case json(Operations.AuthGoogleNonce.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthGoogleNonce.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthGoogleNonce.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthGoogleNonce.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// The nonce
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/google/nonce/post(Auth_googleNonce)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.AuthGoogleNonce.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.AuthGoogleNonce.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct TooManyRequests: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/429/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/429/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/429/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case auth_tooManyExternalRequests = "auth.too_many_external_requests"
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/429/content/json/code`.
+                        public var code: Operations.AuthGoogleNonce.Output.TooManyRequests.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/429/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/429/content/json/retryAfterSeconds`.
+                        public var retryAfterSeconds: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/429/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - message:
+                        ///   - retryAfterSeconds:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.AuthGoogleNonce.Output.TooManyRequests.Body.JsonPayload.CodePayload,
+                            message: Swift.String,
+                            retryAfterSeconds: Swift.Int,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.message = message
+                            self.retryAfterSeconds = retryAfterSeconds
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case message
+                            case retryAfterSeconds
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.AuthGoogleNonce.Output.TooManyRequests.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.retryAfterSeconds = try container.decode(
+                                Swift.Int.self,
+                                forKey: .retryAfterSeconds
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "message",
+                                "retryAfterSeconds",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/429/content/application\/json`.
+                    case json(Operations.AuthGoogleNonce.Output.TooManyRequests.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthGoogleNonce.Output.TooManyRequests.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthGoogleNonce.Output.TooManyRequests.Body
+                /// Creates a new `TooManyRequests`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthGoogleNonce.Output.TooManyRequests.Body) {
+                    self.body = body
+                }
+            }
+            /// Too many attempts from this client
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/google/nonce/post(Auth_googleNonce)/responses/429`.
+            ///
+            /// HTTP response code: `429 tooManyRequests`.
+            case tooManyRequests(Operations.AuthGoogleNonce.Output.TooManyRequests)
+            /// The associated value of the enum case if `self` is `.tooManyRequests`.
+            ///
+            /// - Throws: An error if `self` is not `.tooManyRequests`.
+            /// - SeeAlso: `.tooManyRequests`.
+            public var tooManyRequests: Operations.AuthGoogleNonce.Output.TooManyRequests {
+                get throws {
+                    switch self {
+                    case let .tooManyRequests(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "tooManyRequests",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ServiceUnavailable: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/503/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/503/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/503/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/503/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/503/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/503/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/503/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/503/content/json/params`.
+                        public var params: Operations.AuthGoogleNonce.Output.ServiceUnavailable.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/503/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AuthGoogleNonce.Output.ServiceUnavailable.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AuthGoogleNonce.Output.ServiceUnavailable.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/google/nonce/POST/responses/503/content/application\/json`.
+                    case json(Operations.AuthGoogleNonce.Output.ServiceUnavailable.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthGoogleNonce.Output.ServiceUnavailable.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthGoogleNonce.Output.ServiceUnavailable.Body
+                /// Creates a new `ServiceUnavailable`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthGoogleNonce.Output.ServiceUnavailable.Body) {
+                    self.body = body
+                }
+            }
+            /// Sign-in with Google is unavailable
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/google/nonce/post(Auth_googleNonce)/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            case serviceUnavailable(Operations.AuthGoogleNonce.Output.ServiceUnavailable)
+            /// The associated value of the enum case if `self` is `.serviceUnavailable`.
+            ///
+            /// - Throws: An error if `self` is not `.serviceUnavailable`.
+            /// - SeeAlso: `.serviceUnavailable`.
+            public var serviceUnavailable: Operations.AuthGoogleNonce.Output.ServiceUnavailable {
+                get throws {
+                    switch self {
+                    case let .serviceUnavailable(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "serviceUnavailable",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// List linked external accounts
     ///
     /// - Remark: HTTP `GET /api/auth/linked-accounts`.

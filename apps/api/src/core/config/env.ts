@@ -131,6 +131,12 @@ export const envSchema = z.object({
       })
       .optional(),
   ),
+  // Sign-in with Google (UL-526): the OAuth client ids whose ID tokens the api accepts as `aud`.
+  // The web id also serves Android (Credential Manager asks for a token for the server's web
+  // client); iOS has its own. Public values, no secret: the api only verifies Google's signature.
+  // Neither set disables `/api/auth/google*` (503).
+  GOOGLE_OAUTH_WEB_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  GOOGLE_OAUTH_IOS_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   GITHUB_OAUTH_NATIVE_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   GITHUB_OAUTH_NATIVE_CLIENT_SECRET: z.preprocess(
     emptyAsUnset,

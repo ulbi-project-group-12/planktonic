@@ -6,6 +6,10 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { EmailLinkController } from './email-link/email-link.controller.js';
 import { GithubController } from './github/github.controller.js';
+import { GoogleIdTokenVerifier } from './google/google-id-token.verifier.js';
+import { GoogleController } from './google/google.controller.js';
+import { GoogleAccountRepository } from './google/google.repository.js';
+import { GoogleSignInService } from './google/google.service.js';
 import { GithubClient } from './github/github.client.js';
 import { GithubOAuthConnection } from './github/github.connection.js';
 import { GithubOAuthRepository } from './github/github.repository.js';
@@ -53,6 +57,7 @@ import { RegisterService } from './register/register.service.js';
     SessionsController,
     TwoFactorController,
     GithubController,
+    GoogleController,
     LinkedAccountsController,
   ],
   providers: [
@@ -78,6 +83,9 @@ import { RegisterService } from './register/register.service.js';
     GithubClient,
     GithubOAuthConnection,
     GithubOAuthRepository,
+    GoogleIdTokenVerifier,
+    GoogleAccountRepository,
+    GoogleSignInService,
     GithubOAuthService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],

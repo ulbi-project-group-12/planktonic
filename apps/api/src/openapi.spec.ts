@@ -85,6 +85,8 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/github/link/complete Auth_completeGithubLink',
       'post /api/auth/github/native/complete Auth_completeGithubNative',
       'post /api/auth/github/native/start Auth_startGithubNative',
+      'post /api/auth/google Auth_googleSignIn',
+      'post /api/auth/google/nonce Auth_googleNonce',
       'post /api/auth/login Auth_login',
       'post /api/auth/login/two-factor Auth_twoFactorLogin',
       'post /api/auth/logout Auth_logout',
@@ -320,6 +322,8 @@ describe('pnpm openapi:export', () => {
 
     expect(responsesOf('/api/auth/github/complete')).toEqual(['200', '400', '401', '429', '503']);
     expect(responsesOf('/api/auth/github/link')).toEqual(['200', '400', '429', '503']);
+    expect(responsesOf('/api/auth/google/nonce')).toEqual(['200', '429', '503']);
+    expect(responsesOf('/api/auth/google')).toEqual(['200', '400', '401', '403', '429', '503']);
     expect(responsesOf('/api/auth/github/native/start')).toEqual(['200', '400', '429', '503']);
     expect(responsesOf('/api/auth/github/native/complete')).toEqual([
       '200',

@@ -176,6 +176,10 @@ services:
       GITHUB_OAUTH_NATIVE_REDIRECT_URI: ${GITHUB_OAUTH_NATIVE_REDIRECT_URI:-}
       GITHUB_OAUTH_NATIVE_CLIENT_ID: ${GITHUB_OAUTH_NATIVE_CLIENT_ID:-}
       GITHUB_OAUTH_NATIVE_CLIENT_SECRET: ${GITHUB_OAUTH_NATIVE_CLIENT_SECRET:-}
+      # Sign-in with Google (UL-526): the OAuth client ids accepted as the ID token audience.
+      # Public values; neither set means unavailable.
+      GOOGLE_OAUTH_WEB_CLIENT_ID: ${GOOGLE_OAUTH_WEB_CLIENT_ID:-}
+      GOOGLE_OAUTH_IOS_CLIENT_ID: ${GOOGLE_OAUTH_IOS_CLIENT_ID:-}
       # Errors to GlitchTip (UL-176, apps/api/README.md "Errors"). The stack .env holds one DSN
       # per GlitchTip project; the api's is SENTRY_API_DSN (web: SENTRY_WEB_DSN, UL-177). Empty:
       # nothing is reported. Events leave over the `edge` bridge to https://errors.<domain>; `data`

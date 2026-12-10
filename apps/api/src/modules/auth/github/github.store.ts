@@ -71,6 +71,7 @@ export interface GithubOAuthRedis {
 }
 
 const key = (prefix: KeyPrefix, secret: string) => `oauth:github:${prefix}:${secret}`;
+const nonceKey = (provider: string, nonce: string) => `oauth:${provider}:nonce:${nonce}`;
 
 /**
  * Ephemeral OAuth flow data in Redis, so every api replica sees the same flows. Everything here
@@ -95,6 +96,19 @@ export class GithubOAuthStore {
 
   takeNativeState(state: string): Promise<GithubNativeStateData | null> {
     return this.take('native-state', state, NativeStateDataSchema);
+  }
+
+  /**
+   * A single-use sign-in nonce of an ID-token provider (UL-526): the client passes it to the
+   * provider SDK, the provider signs it into the token, the sign-in spends it.
+   */
+  saveNonce(provider: string, nonce: string, ttlMs: number): Promise<unknown> {
+    return this.redis.set(nonceKey(provider, nonce), '1', { PX: ttlMs });
+  }
+
+  /** True once per saved nonce; false for an unknown, spent or expired one. */
+  async takeNonce(provider: string, nonce: string): Promise<boolean> {
+    return (await this.redis.getDel(nonceKey(provider, nonce))) === '1';
   }
 
   saveSigninTicket(ticket: string, data: SigninTicketData, ttlMs: number): Promise<unknown> {
