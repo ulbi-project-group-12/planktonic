@@ -219,6 +219,11 @@ export {
   type SocketConnectErrorCode,
   SocketConnectErrorData,
   SocketHandshakeAuth,
+  THREAD_REPLY_DELETED_EVENT,
+  THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
+  ThreadReplyChangedEvent,
+  ThreadReplyNewEvent,
 } from './realtime.js';
 export {
   ERROR_CODES,
