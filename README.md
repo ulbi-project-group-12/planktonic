@@ -188,6 +188,42 @@ done
 Compare `instanceId` in the responses: it should stay the same with the cookie and vary across
 replicas without it. Replace `58080` if you changed `TRAEFIK_PORT`. The loops work in Bash and Zsh.
 
+## Load scenario (UL-426)
+
+`pnpm load:run` starts 50 Socket.IO clients split evenly over the api replicas behind Traefik,
+each signed in as its own load user, each sending messages with its own `clientMsgId` into the
+`long-history` channel. Then it reconciles the sent keys against the database (the REST history
+after the seq it saw before sending) and against the `message:new` events every client got, and
+prints: sent, stored, received per client, losses, duplicates, order breaks and p50/p95 of send →
+`message:new`. It exits 0 only for a clean run: nothing lost or duplicated, `seq` gapless, every
+client in order, clients on `LOAD_EXPECTED_INSTANCES` replicas split evenly (checked with the
+`io_srv` cookie against `GET /api/health`). Exit 1 is a failed check, 2 a broken setup.
+
+```bash
+docker compose --profile realtime up -d --build    # two api replicas behind Traefik on 58080
+pnpm db:seed && pnpm db:seed:load                   # 50 load users and the channel (UL-425)
+LOAD_CLIENTS=5 LOAD_MESSAGES_PER_CLIENT=10 pnpm load:run   # small run first
+pnpm load:run
+```
+
+| Variable                   | Default                  | Meaning                                       |
+| -------------------------- | ------------------------ | --------------------------------------------- |
+| `LOAD_BASE_URL`            | `http://127.0.0.1:58080` | Traefik in front of the replicas              |
+| `LOAD_CLIENTS`             | `50`                     | Clients, user `load-NN` each (≤ seeded users) |
+| `LOAD_MESSAGES_PER_CLIENT` | `20`                     | Messages each client sends                    |
+| `LOAD_SEND_INTERVAL_MS`    | `1000`                   | Pause between one client's sends              |
+| `LOAD_SETTLE_MS`           | `10000`                  | How long to wait for the last deliveries      |
+| `LOAD_EXPECTED_INSTANCES`  | `2`                      | Replicas the clients must be split over       |
+| `LOAD_MAX_SEND_ATTEMPTS`   | `5`                      | Tries per message on 429, 5xx or no answer    |
+| `LOAD_CHANNEL_ID`          | the `long-history` id    | Channel to send into                          |
+| `LOAD_PASSWORD`            | the load seed's password | Password of the load users                    |
+| `LOAD_COOKIE_NAME`         | `io_srv`                 | Traefik's sticky cookie                       |
+
+A retry resends the same `clientMsgId`, so the server's idempotent send keeps it a single row; a
+429 waits for `Retry-After`. The production compose works the same way with
+`LOAD_BASE_URL=http://localhost:58180`, but its database is on an internal network and the seeds
+refuse `NODE_ENV=production`, so the load users must be seeded there another way first.
+
 ## Production compose (UL-162)
 
 `compose.prod.yml` runs the stack the server will run: web, two api replicas, Postgres, Redis and

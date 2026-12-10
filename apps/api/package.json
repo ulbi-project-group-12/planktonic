@@ -26,7 +26,8 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "prisma generate && prisma db seed",
     "db:seed:long-history": "tsx prisma/seed-long-channel.ts",
-    "db:seed:load": "tsx prisma/seed-long-channel.ts --load"
+    "db:seed:load": "tsx prisma/seed-long-channel.ts --load",
+    "load:run": "tsx load/run.ts"
   },
   "dependencies": {
     "@app/contracts": "workspace:*",
