@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Headphones, Mic, MicOff, PhoneOff, RotateCcw, Volume2 } from 'lucide-react';
 import { useStore } from 'zustand';
@@ -45,6 +45,9 @@ export function VoiceRoomControls({
   const error = useStore(voiceStore, (s) => s.error);
   const errorChannelId = useStore(voiceStore, (s) => s.errorChannelId);
   const { join, leave, toggleMic, retryMic, startAudio } = voiceStore.getState();
+  // The error notice unmounts when its action works; focus then moves to a button that stays.
+  const primaryRef = useRef<HTMLButtonElement>(null);
+  const micRef = useRef<HTMLButtonElement>(null);
 
   const inCall = status !== 'idle';
   const here = inCall && callChannelId === channelId;
@@ -55,6 +58,7 @@ export function VoiceRoomControls({
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('label')}>
       {here ? (
         <Button
+          ref={primaryRef}
           type="button"
           variant="solid"
           palette="danger"
@@ -66,6 +70,7 @@ export function VoiceRoomControls({
         </Button>
       ) : (
         <Button
+          ref={primaryRef}
           type="button"
           variant="secondary"
           size="s"
@@ -78,6 +83,7 @@ export function VoiceRoomControls({
       )}
       {here ? (
         <Button
+          ref={micRef}
           type="button"
           variant="secondary"
           size="s"
@@ -115,8 +121,16 @@ export function VoiceRoomControls({
       {error && errorChannelId === channelId ? (
         <VoiceErrorNotice
           error={error}
-          onRetryMic={() => void retryMic()}
-          onJoinAgain={() => void join(workspaceSlug, channelId)}
+          onRetryMic={() => {
+            void retryMic().then(() => {
+              if (voiceStore.getState().micEnabled) micRef.current?.focus();
+            });
+          }}
+          onJoinAgain={() => {
+            // The first button stays in place through join (Join, then Leave).
+            primaryRef.current?.focus();
+            void join(workspaceSlug, channelId);
+          }}
         />
       ) : null}
     </div>

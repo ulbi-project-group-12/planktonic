@@ -126,6 +126,34 @@ describe('VoiceRoomControls', () => {
     expect(actions.retryMic).toHaveBeenCalledTimes(1);
   });
 
+  it('moves focus to the first button when Join again starts the call', async () => {
+    const { store, actions } = fakeStore({ error: 'dropped', errorChannelId: 'c1' });
+    vi.mocked(actions.join).mockImplementation(() => {
+      store.setState({ ...inCall('c1'), error: null, errorChannelId: null });
+      return Promise.resolve();
+    });
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Join again' }));
+
+    expect(screen.getByRole('button', { name: 'Leave' })).toHaveFocus();
+  });
+
+  it('moves focus to the microphone button once Try again works', async () => {
+    const { store, actions } = fakeStore(
+      inCall('c1', { micEnabled: false, error: 'micDenied', errorChannelId: 'c1' }),
+    );
+    vi.mocked(actions.retryMic).mockImplementation(() => {
+      store.setState({ micEnabled: true, error: null, errorChannelId: null });
+      return Promise.resolve();
+    });
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(screen.getByRole('button', { name: 'Mute' })).toHaveFocus();
+  });
+
   it('explains a refused microphone in Russian too', () => {
     const { store } = fakeStore(
       inCall('c1', { micEnabled: false, error: 'micDenied', errorChannelId: 'c1' }),

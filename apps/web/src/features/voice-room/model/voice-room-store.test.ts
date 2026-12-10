@@ -297,6 +297,53 @@ describe('voice room store', () => {
     expect(createMicTrack).toHaveBeenCalledTimes(3);
   });
 
+  it('asks for the microphone once when Try again and Unmute are clicked during the prompt', async () => {
+    const first = pendingMic();
+    const createMicTrack = vi
+      .fn<() => Promise<LocalAudioTrack>>()
+      .mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
+      .mockImplementationOnce(first.createMicTrack);
+    const { store, rooms } = setup({ createMicTrack });
+    await store.getState().join('acme', 'c1');
+
+    const retry = store.getState().retryMic();
+    const unmute = store.getState().toggleMic();
+    const again = store.getState().retryMic();
+    first.grant();
+    await Promise.all([retry, unmute, again]);
+
+    expect(createMicTrack).toHaveBeenCalledTimes(2);
+    expect(rooms[0]!.localParticipant.publishTrack).toHaveBeenCalledTimes(1);
+    expect(store.getState()).toMatchObject({ micEnabled: true, error: null });
+  });
+
+  it('keeps the error shown while a retry is pending', async () => {
+    const pending = pendingMic();
+    const createMicTrack = vi
+      .fn<() => Promise<LocalAudioTrack>>()
+      .mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
+      .mockImplementationOnce(pending.createMicTrack);
+    const { store } = setup({ createMicTrack });
+    await store.getState().join('acme', 'c1');
+
+    const retry = store.getState().retryMic();
+    expect(store.getState().error).toBe('micDenied');
+    pending.grant();
+    await retry;
+    expect(store.getState().error).toBeNull();
+  });
+
+  it('treats a rejected non-error value from the microphone as unavailable', async () => {
+    const { store } = setup({
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the case under test
+      createMicTrack: () => Promise.reject('boom'),
+    });
+
+    await store.getState().join('acme', 'c1');
+
+    expect(store.getState().error).toBe('micUnavailable');
+  });
+
   it.each([
     [DisconnectReason.PARTICIPANT_REMOVED, 'removed'],
     [DisconnectReason.ROOM_DELETED, 'roomClosed'],

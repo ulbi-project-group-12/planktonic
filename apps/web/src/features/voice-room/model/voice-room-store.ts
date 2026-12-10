@@ -120,7 +120,10 @@ const idleState: VoiceRoomState = {
 };
 
 function micError(error: unknown): VoiceError {
-  switch (MediaDeviceFailure.getFailure(error)) {
+  // getFailure reads `error.name` and throws on a primitive: hand it objects only.
+  const failure =
+    typeof error === 'object' && error !== null ? MediaDeviceFailure.getFailure(error) : undefined;
+  switch (failure) {
     case MediaDeviceFailure.PermissionDenied:
       return 'micDenied';
     case MediaDeviceFailure.NotFound:
@@ -159,6 +162,8 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
   // Bumped by every join, leave and drop: work that finishes after a newer one started drops its
   // own result instead of overwriting the state.
   let generation = 0;
+  // The microphone request in flight (permission prompt, publish), if any.
+  let micRequest: Promise<void> | null = null;
   const audioElements = new Set<HTMLMediaElement>();
 
   function teardown() {
@@ -166,6 +171,8 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
     room = null;
     micTrack?.stop();
     micTrack = null;
+    // A request still waiting on the prompt finds the generation changed and stops its track.
+    micRequest = null;
     for (const element of audioElements) element.remove();
     audioElements.clear();
   }
@@ -195,10 +202,8 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
       })
       .on(RoomEvent.ConnectionStateChanged, (state: ConnectionState) => {
         if (!current()) return;
-        if (
-          state === ConnectionState.Reconnecting ||
-          state === ConnectionState.SignalReconnecting
-        ) {
+        // A short signal-only reconnect (SignalReconnecting) keeps media flowing: not shown.
+        if (state === ConnectionState.Reconnecting) {
           store.setState({ status: 'reconnecting' });
         } else if (
           state === ConnectionState.Connected &&
@@ -216,8 +221,22 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
       });
   }
 
+  /**
+   * Opens and publishes the microphone, one request at a time: a second Try again or Unmute
+   * while the permission prompt is open waits for the first instead of publishing a second
+   * track that Mute would not reach.
+   */
+  function publishMic(target: Room, own: number, channelId: string): Promise<void> {
+    if (micRequest) return micRequest;
+    const request = openAndPublishMic(target, own, channelId).finally(() => {
+      if (micRequest === request) micRequest = null;
+    });
+    micRequest = request;
+    return request;
+  }
+
   /** Opens and publishes the microphone; a stale result is stopped at once. */
-  async function publishMic(target: Room, own: number, channelId: string) {
+  async function openAndPublishMic(target: Room, own: number, channelId: string) {
     const isCurrent = () => own === generation && room === target;
     let track: LocalAudioTrack;
     try {
@@ -307,7 +326,8 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
     ) {
       return;
     }
-    store.setState({ error: null, errorChannelId: null });
+    // The error stays until the attempt settles: success clears it, failure replaces it, and the
+    // notice with the focused Try again button stays mounted meanwhile.
     await publishMic(target, generation, channelId);
   }
 
@@ -324,7 +344,9 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
     try {
       if (micEnabled) await track.mute();
       else await track.unmute();
-      if (micTrack === track) store.setState({ micEnabled: !micEnabled, error: null });
+      if (micTrack === track) {
+        store.setState({ micEnabled: !micEnabled, error: null, errorChannelId: null });
+      }
     } catch (error) {
       if (micTrack === track) {
         store.setState({ micEnabled: false, error: micError(error), errorChannelId: channelId });
