@@ -1,0 +1,42 @@
+// UL-254: the api never processes jobs. @nestjs/bullmq starts a BullMQ Worker for every provider
+// that is a `@Processor` class (they all extend WorkerHost), so the rule is "no WorkerHost provider
+// in AppModule, every processor in WorkerModule". Both modules are compiled for real; their Redis
+// (127.0.0.1:1 in vitest.config.ts) is unreachable and nothing waits on it.
+import { WorkerHost } from '@nestjs/bullmq';
+import { DiscoveryModule, DiscoveryService } from '@nestjs/core';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { afterEach, describe, expect, it } from 'vitest';
+import { AppModule } from './app.module.js';
+import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
+import { WorkerModule } from './worker.module.js';
+
+const opened: TestingModule[] = [];
+
+async function processorsOf(root: object): Promise<unknown[]> {
+  const moduleRef = await Test.createTestingModule({
+    imports: [root as never, DiscoveryModule],
+  }).compile();
+  opened.push(moduleRef);
+  return moduleRef
+    .get(DiscoveryService)
+    .getProviders()
+    .map((wrapper) => wrapper.metatype)
+    .filter(
+      (metatype): metatype is new (...args: never[]) => unknown =>
+        typeof metatype === 'function' && metatype.prototype instanceof WorkerHost,
+    );
+}
+
+afterEach(async () => {
+  for (const moduleRef of opened.splice(0)) await moduleRef.close();
+});
+
+describe('processor registration', () => {
+  it('registers no processor in AppModule, so the api never takes a job', async () => {
+    expect(await processorsOf(AppModule)).toEqual([]);
+  });
+
+  it('registers the processors in WorkerModule', async () => {
+    expect(await processorsOf(WorkerModule)).toEqual([QueueDebugProcessor]);
+  });
+});

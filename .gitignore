@@ -1,6 +1,8 @@
 node_modules
 .turbo
 dist
+# `pnpm dev` output of the api worker (apps/api/tsconfig.worker-dev.json).
+dist-worker
 coverage
 .env*
 !.env.example

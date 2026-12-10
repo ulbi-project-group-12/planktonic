@@ -23,6 +23,9 @@ allowBuilds:
   '@swc/core': true
   argon2: true
   esbuild: true
+  # msgpackr's native speed-up (via bullmq): it ships prebuilt @msgpackr-extract/* binaries, and
+  # msgpackr falls back to plain JS without it, so its node-gyp fallback build never runs.
+  msgpackr-extract: false
   prisma: true
 
 # Top-level keys are allowlisted by scripts/check-pins.mjs (`pnpm check:pins`); a new key,
@@ -34,6 +37,7 @@ catalog:
   '@faker-js/faker': 10.6.0
   '@feature-sliced/steiger-plugin': 0.8.1
   '@hookform/resolvers': 7.0.3
+  '@nestjs/bullmq': 12.0.1
   '@nestjs/cli': 12.0.11
   '@nestjs/common': 12.3.2
   '@nestjs/config': 12.0.1
@@ -115,5 +119,7 @@ catalog:
   zod: 4.6.7
   zustand: 5.0.16
   argon2: 0.45.2
+  bullmq: 6.7.2
+  ioredis: 6.0.0
   qrcode: 1.5.4
   '@types/qrcode': 1.5.6
