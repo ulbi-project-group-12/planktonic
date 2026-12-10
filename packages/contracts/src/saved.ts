@@ -22,7 +22,12 @@ const SavedCursor = z
   .regex(
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     'cursor must be the nextCursor of a previous page',
-  );
+  )
+  // The shape alone lets through a date that does not exist (month 13): that would reach the
+  // query as an Invalid Date and fail as a 500, so it is a 400 here.
+  .refine((cursor) => !Number.isNaN(Date.parse(cursor.slice(0, cursor.lastIndexOf('_')))), {
+    message: 'cursor must be the nextCursor of a previous page',
+  });
 
 /** `GET /workspaces/:slug/saved-messages?cursor=&limit=`. Newest saves first. */
 export const ListSavedMessagesQuery = z.object({

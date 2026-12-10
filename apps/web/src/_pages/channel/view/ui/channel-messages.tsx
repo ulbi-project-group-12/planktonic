@@ -46,6 +46,12 @@ interface ChannelMessagesProps {
   workspaceSlug: string;
   channelId: string;
   /**
+   * A message to scroll to and highlight once it is in the loaded pages (`?message=`, UL-250).
+   * Older than the loaded window, it is not fetched: that needs the window around a `seq`
+   * (UL-233), and until then the feed stays at its newest messages.
+   */
+  targetMessageId?: string;
+  /**
    * The key of the project the channel belongs to, `null` for a DM or a group: the
    * create-task dialog prefills its project selector with it (UL-283).
    */
@@ -137,6 +143,7 @@ const EMPTY_MESSAGES: readonly never[] = [];
 export function ChannelMessages({
   workspaceSlug,
   channelId,
+  targetMessageId,
   channelProjectKey = null,
   sendCount = 0,
   onFocusComposer,
@@ -222,6 +229,10 @@ export function ChannelMessages({
   confirmedRef.current = confirmed;
   // Personal saves (UL-250): the menu offers save or remove, the row shows a mark.
   const savedIds = useSavedMessageIds(channelId);
+  // Read through a ref by the menu, so a save does not rebuild the shared actions array and
+  // re-render every row; the toggled row re-renders anyway, its mark (timeAccessories) changed.
+  const savedIdsRef = useRef(savedIds);
+  savedIdsRef.current = savedIds;
   const toggleSaved = useToggleSavedMessage();
   const toggleSavedRef = useRef(toggleSaved.mutate);
   toggleSavedRef.current = toggleSaved.mutate;
@@ -244,7 +255,7 @@ export function ChannelMessages({
         id: 'save',
         label: t('saveAction'),
         icon: <Bookmark className="size-3.5 text-fg-muted" />,
-        visible: ({ message }) => message.deletedAt == null && !savedIds.has(message.id),
+        visible: ({ message }) => message.deletedAt == null && !savedIdsRef.current.has(message.id),
         onSelect: ({ message }) => {
           toggleSavedRef.current({ channelId, messageId: message.id, saved: true });
         },
@@ -253,7 +264,7 @@ export function ChannelMessages({
         id: 'unsave',
         label: t('unsaveAction'),
         icon: <BookmarkX className="size-3.5 text-fg-muted" />,
-        visible: ({ message }) => message.deletedAt == null && savedIds.has(message.id),
+        visible: ({ message }) => message.deletedAt == null && savedIdsRef.current.has(message.id),
         onSelect: ({ message }) => {
           toggleSavedRef.current({ channelId, messageId: message.id, saved: false });
         },
@@ -281,7 +292,7 @@ export function ChannelMessages({
         },
       },
     ],
-    [t, tTask, editingId, isArchived, canModerate, savedIds, channelId],
+    [t, tTask, editingId, isArchived, canModerate, channelId],
   );
   // Stable accessories per combination, so the memoized rows keep skipping re-renders.
   const accessories = useMemo(() => {
@@ -555,6 +566,29 @@ export function ChannelMessages({
     return saved ? accessories.saved : null;
   };
 
+  // `?message=` (UL-250): once the target is in the loaded rows, bring it to the middle of the
+  // viewport and highlight it, once per channel and target.
+  const [highlightedId, setHighlightedId] = useState<string | undefined>(undefined);
+  const jumpedToRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (targetMessageId === undefined) return;
+    const jumpKey = `${channelId}:${targetMessageId}`;
+    if (jumpedToRef.current === jumpKey) return;
+    const index = rows.findIndex(
+      (row) => row.status === 'confirmed' && row.message.id === targetMessageId,
+    );
+    if (index < 0) return;
+    jumpedToRef.current = jumpKey;
+    const frame = requestAnimationFrame(() => {
+      listRef.current?.scrollToIndex({ index, align: 'center' });
+      atBottomRef.current = false;
+      setHighlightedId(targetMessageId);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [channelId, rows, targetMessageId]);
+
   const renderFeedRow = (row: FeedRow) => {
     if (row.status === 'confirmed') {
       const message = row.message;
@@ -566,7 +600,11 @@ export function ChannelMessages({
         <MessageRow
           message={message}
           tabIndex={-1}
-          className="focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
+          className={
+            message.id === highlightedId
+              ? 'bg-brand-subtle focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset'
+              : 'focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset'
+          }
           workspaceSlug={workspaceSlug}
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}

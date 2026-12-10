@@ -25,5 +25,9 @@ describe('saved messages (UL-250)', () => {
     });
     expect(ListSavedMessagesQuery.safeParse({ cursor: 'yesterday' }).success).toBe(false);
     expect(ListSavedMessagesQuery.safeParse({ cursor: `x_${MESSAGE}` }).success).toBe(false);
+    // The right shape, but no such date.
+    expect(
+      ListSavedMessagesQuery.safeParse({ cursor: `2026-13-45T99:99:99Z_${MESSAGE}` }).success,
+    ).toBe(false);
   });
 });

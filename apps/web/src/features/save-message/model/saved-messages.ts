@@ -63,11 +63,15 @@ export function useToggleSavedMessage() {
       const queryKey = getSavedMessageListInChannelQueryKey(channelId);
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<ChannelSavedMessageIdsResponse>(queryKey);
-      setSaved(queryClient, channelId, messageId, saved);
+      // Without a cached list (the channel was never opened, e.g. "Remove" on the Saved page)
+      // there is nothing to flip: writing one would claim the channel has no other saves.
+      if (previous !== undefined) setSaved(queryClient, channelId, messageId, saved);
       return { previous };
     },
     onError: (_error, { channelId }, context) => {
-      queryClient.setQueryData(getSavedMessageListInChannelQueryKey(channelId), context?.previous);
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(getSavedMessageListInChannelQueryKey(channelId), context.previous);
+      }
     },
     onSettled: (_data, _error, { channelId }) => {
       void queryClient.invalidateQueries({

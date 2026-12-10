@@ -34,13 +34,18 @@ describe('saved messages (UL-250)', () => {
     expect(result.current.has(OTHER)).toBe(false);
   });
 
-  it('marks a message at once and keeps it after the save succeeds', async () => {
+  it('marks a message before the server answers, and keeps it after the save succeeds', async () => {
+    let release: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let saved: string[] = [SAVED];
     server.use(
       http.get(`*/api/channels/${CHANNEL}/saved-messages`, () =>
         HttpResponse.json({ messageIds: saved }),
       ),
-      http.put(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, () => {
+      http.put(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, async () => {
+        await answered;
         saved = [OTHER, ...saved];
         return new HttpResponse(null, { status: 204 });
       }),
@@ -57,25 +62,54 @@ describe('saved messages (UL-250)', () => {
     act(() => {
       result.current.toggle.mutate({ channelId: CHANNEL, messageId: OTHER, saved: true });
     });
+    // The PUT is still held: only the optimistic update can have marked it.
     await waitFor(() => {
       expect(result.current.ids.has(OTHER)).toBe(true);
     });
+    expect(result.current.toggle.isPending).toBe(true);
+
+    release();
     await waitFor(() => {
       expect(result.current.toggle.isSuccess).toBe(true);
     });
-    expect(queryClient.getQueryData(getSavedMessageListInChannelQueryKey(CHANNEL))).toEqual({
-      messageIds: [OTHER, SAVED],
+    await waitFor(() => {
+      expect(queryClient.getQueryData(getSavedMessageListInChannelQueryKey(CHANNEL))).toEqual({
+        messageIds: [OTHER, SAVED],
+      });
     });
   });
 
+  it('writes no list for a channel whose saves were never loaded', async () => {
+    server.use(
+      http.delete(`*/api/channels/${CHANNEL}/messages/${SAVED}/saved`, () =>
+        HttpResponse.json({ statusCode: 500, code: 'internal' }, { status: 500 }),
+      ),
+    );
+    const { wrapper, queryClient } = wrapperWith();
+    const { result } = renderHook(() => useToggleSavedMessage(), { wrapper });
+
+    act(() => {
+      result.current.mutate({ channelId: CHANNEL, messageId: SAVED, saved: false });
+    });
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+    expect(queryClient.getQueryData(getSavedMessageListInChannelQueryKey(CHANNEL))).toBeUndefined();
+  });
+
   it('rolls the mark back when the request fails', async () => {
+    let fail: () => void = () => undefined;
+    const failLater = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
     server.use(
       http.get(`*/api/channels/${CHANNEL}/saved-messages`, () =>
         HttpResponse.json({ messageIds: [SAVED] }),
       ),
-      http.delete(`*/api/channels/${CHANNEL}/messages/${SAVED}/saved`, () =>
-        HttpResponse.json({ statusCode: 500, code: 'internal' }, { status: 500 }),
-      ),
+      http.delete(`*/api/channels/${CHANNEL}/messages/${SAVED}/saved`, async () => {
+        await failLater;
+        return HttpResponse.json({ statusCode: 500, code: 'internal' }, { status: 500 });
+      }),
     );
     const { wrapper } = wrapperWith();
     const { result } = renderHook(
@@ -89,6 +123,12 @@ describe('saved messages (UL-250)', () => {
     act(() => {
       result.current.toggle.mutate({ channelId: CHANNEL, messageId: SAVED, saved: false });
     });
+    // Removed at once, while the DELETE is held …
+    await waitFor(() => {
+      expect(result.current.ids.has(SAVED)).toBe(false);
+    });
+    fail();
+    // … and back once it fails.
     await waitFor(() => {
       expect(result.current.toggle.isError).toBe(true);
     });

@@ -18,6 +18,8 @@ import { MessageComposer } from './message-composer';
 interface ChannelViewProps {
   workspaceSlug: string;
   channelId: string;
+  /** A message to scroll to once it is loaded (`?message=`, UL-250). */
+  targetMessageId?: string;
 }
 
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
@@ -30,7 +32,7 @@ const chatColumnClass =
  * channel and for one the caller may not read — the page shows a single "not found or no access"
  * state, so it does not leak which of the two it was. Other failures offer a retry.
  */
-export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
+export function ChannelView({ workspaceSlug, channelId, targetMessageId }: ChannelViewProps) {
   const t = useTranslations('channel.view');
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
@@ -169,6 +171,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
       <ChannelMessages
         workspaceSlug={workspaceSlug}
         channelId={channelId}
+        targetMessageId={targetMessageId}
         channelProjectKey={channel.data.projectKey}
         sendCount={sendCount}
         isArchived={isArchived}
