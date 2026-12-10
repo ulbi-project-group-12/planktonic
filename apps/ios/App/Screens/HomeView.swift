@@ -1,20 +1,23 @@
 import AppCore
 import SwiftUI
 
-/// Home for now (UL-499): who is signed in, the email confirmation, sign-out and the settings.
-/// Workspaces arrive with UL-503.
+/// Signed in: the current workspace with a switcher (UL-503), who is signed in, the email
+/// confirmation, sign-out and the settings. An invitation link is answered here; a sign-in's
+/// return address (`next`) opens its invitation or workspace. The channels arrive with UL-504.
 struct HomeView: View {
     let configuration: AppConfiguration
     let session: SessionStore
+    let workspaces: WorkspaceStore
     let user: CurrentUser?
     @State private var showsSettings = false
+    @State private var showsCreate = false
     @State private var signingOut = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
-                    BrandHeader(markSize: 64)
+                    WorkspaceSummary(workspaces: workspaces) { showsCreate = true }
                     if let user {
                         VStack(spacing: 4) {
                             Text(verbatim: user.name).font(.title2.bold())
@@ -24,8 +27,6 @@ struct HomeView: View {
                             ConfirmEmailCard(session: session, email: user.email)
                         }
                     }
-                    Text("Workspaces are coming soon.")
-                        .foregroundStyle(.secondary)
                     Button(role: .destructive) {
                         Task {
                             signingOut = true
@@ -45,9 +46,23 @@ struct HomeView: View {
                 .frame(maxWidth: 420)
                 .frame(maxWidth: .infinity)
             }
-            .refreshable { await session.refreshProfile() }
-            .task { await session.refreshProfile() }
+            .navigationTitle(workspaces.current?.name ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .refreshable {
+                await session.refreshProfile()
+                await workspaces.load()
+            }
+            .task {
+                await session.refreshProfile()
+                await workspaces.load()
+                await openDestination()
+            }
+            // Signed out (or the update screen took over): the next user starts from their own list.
+            .onDisappear { workspaces.reset() }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    WorkspaceSwitcher(workspaces: workspaces) { showsCreate = true }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showsSettings = true
@@ -59,6 +74,25 @@ struct HomeView: View {
             .sheet(isPresented: $showsSettings) {
                 SettingsView(configuration: configuration)
             }
+            .sheet(isPresented: $showsCreate) {
+                CreateWorkspaceSheet(workspaces: workspaces)
+            }
+            .sheet(item: Bindable(workspaces).pendingInvite) { invite in
+                InviteSheet(workspaces: workspaces, invite: invite)
+            }
+        }
+    }
+
+    /// Where the sign-in asked to go (an emailed link with `next`, UL-501).
+    private func openDestination() async {
+        switch session.consumeDestination() {
+        case .invite(let token)?:
+            workspaces.pendingInvite = PendingInvite(token: token)
+        case .workspace(let slug)?:
+            await workspaces.select(slug)
+        case .channelInvite?, .home?, nil:
+            // Channel invitations need the channels (UL-504).
+            break
         }
     }
 }
@@ -145,11 +179,11 @@ extension AppEnvironment {
         environment: .dev,
         apiBaseURL: URL(string: "http://localhost:3001")!,
         appVersion: AppVersion(major: 0, minor: 1, patch: 0))
+    let client = APIFactory.authenticatedClient(
+        configuration: configuration, tokens: tokens, onSessionEnded: {}, onUpdateRequired: { _ in })
     HomeView(
         configuration: configuration,
-        session: SessionStore(
-            client: APIFactory.authenticatedClient(
-                configuration: configuration, tokens: tokens, onSessionEnded: {}, onUpdateRequired: { _ in }),
-            tokens: tokens),
+        session: SessionStore(client: client, tokens: tokens),
+        workspaces: WorkspaceStore(client: client, defaults: UserDefaults(suiteName: "preview")!),
         user: CurrentUser(id: "1", email: "ada@example.com", name: "Ada", emailVerified: false))
 }

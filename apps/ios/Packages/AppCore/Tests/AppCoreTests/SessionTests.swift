@@ -7,7 +7,7 @@ import Testing
 @testable import AppCore
 
 /// A server stand-in: answers each request from a handler and records what was sent.
-private actor ScriptedTransport: ClientTransport {
+actor ScriptedTransport: ClientTransport {
     struct Sent: Sendable {
         let path: String
         let authorization: String?
@@ -43,7 +43,7 @@ private actor ScriptedTransport: ClientTransport {
 }
 
 /// Fails every request as if the network were down.
-private struct OfflineTransport: ClientTransport {
+struct OfflineTransport: ClientTransport {
     func send(
         _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String
     ) async throws -> (HTTPResponse, HTTPBody?) {
@@ -51,20 +51,20 @@ private struct OfflineTransport: ClientTransport {
     }
 }
 
-private actor Flag {
+actor Flag {
     private(set) var raised = 0
     func raise() { raised += 1 }
 }
 
-private let configuration = AppConfiguration(
+let configuration = AppConfiguration(
     environment: .dev,
     apiBaseURL: URL(string: "http://localhost:3001")!,
     appVersion: AppVersion(major: 1, minor: 0, patch: 0))
 
-private let meBody = #"{"id":"00000000-0000-4000-8000-000000000001","email":"ada@example.com","name":"Ada","emailVerified":false,"locale":null,"tz":"UTC"}"#
+let meBody = #"{"id":"00000000-0000-4000-8000-000000000001","email":"ada@example.com","name":"Ada","emailVerified":false,"locale":null,"tz":"UTC"}"#
 private let unauthorized = #"{"statusCode":401,"message":"Unauthorized","error":"Unauthorized"}"#
 
-private func client(_ transport: any ClientTransport, _ tokens: any TokenStore, ended: Flag = Flag()) -> Client {
+func client(_ transport: any ClientTransport, _ tokens: any TokenStore, ended: Flag = Flag()) -> Client {
     APIFactory.authenticatedClient(
         configuration: configuration, transport: transport, tokens: tokens,
         onSessionEnded: { await ended.raise() }, onUpdateRequired: { _ in })

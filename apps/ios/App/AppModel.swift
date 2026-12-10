@@ -1,11 +1,11 @@
 import AppCore
 import Foundation
 
-/// What the app runs with: the configuration of this build, the minimum-version gate and the session
-/// (UL-499), or why the build cannot run (a staging or prod build made without APP_DOMAIN).
+/// What the app runs with: the configuration of this build, the minimum-version gate, the session
+/// (UL-499) and the workspaces (UL-503), or why the build cannot run (a staging or prod build made without APP_DOMAIN).
 @MainActor
 enum AppModel {
-    case ready(AppConfiguration, UpdateGate, SessionStore)
+    case ready(AppConfiguration, UpdateGate, SessionStore, WorkspaceStore)
     case misconfigured(AppConfiguration.Failure)
 
     static func launch(bundle: Bundle = .main, processInfo: ProcessInfo = .processInfo) -> AppModel {
@@ -38,7 +38,9 @@ enum AppModel {
         )
         let session = SessionStore(client: authenticated, tokens: tokens)
         sessionReference.session = session
-        return .ready(configuration, gate, session)
+        // The current workspace is kept per build, like the session (UL-503).
+        let workspaces = WorkspaceStore(client: authenticated)
+        return .ready(configuration, gate, session, workspaces)
     }
 }
 

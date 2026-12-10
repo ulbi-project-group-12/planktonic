@@ -21,6 +21,16 @@
         }
       }
     },
+    "Address": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Адрес"
+          }
+        }
+      }
+    },
     "Already registered? Sign in": {
       "localizations": {
         "ru": {
@@ -61,12 +71,32 @@
         }
       }
     },
+    "Cancel": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отмена"
+          }
+        }
+      }
+    },
     "Change language": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Сменить язык"
+          }
+        }
+      }
+    },
+    "Channels are coming soon.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Каналы скоро появятся."
           }
         }
       }
@@ -121,12 +151,42 @@
         }
       }
     },
+    "Create": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создать"
+          }
+        }
+      }
+    },
+    "Create a workspace": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создать пространство"
+          }
+        }
+      }
+    },
     "Create an account": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Регистрация"
+          }
+        }
+      }
+    },
+    "Create one, or open an invitation link from a colleague.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создайте своё или откройте ссылку-приглашение от коллеги."
           }
         }
       }
@@ -211,6 +271,36 @@
         }
       }
     },
+    "Invitation": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приглашение"
+          }
+        }
+      }
+    },
+    "Join": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вступить"
+          }
+        }
+      }
+    },
+    "Join %@?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вступить в «%@»?"
+          }
+        }
+      }
+    },
     "Language": {
       "localizations": {
         "ru": {
@@ -241,12 +331,32 @@
         }
       }
     },
+    "Lowercase Latin letters, digits and hyphens, up to 40 characters.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Строчные латинские буквы, цифры и дефисы, до 40 символов."
+          }
+        }
+      }
+    },
     "Name": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Имя"
+          }
+        }
+      }
+    },
+    "New workspace": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новое пространство"
           }
         }
       }
@@ -267,6 +377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нет соединения. Проверьте сеть и попробуйте снова."
+          }
+        }
+      }
+    },
+    "Not now": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не сейчас"
           }
         }
       }
@@ -481,6 +601,26 @@
         }
       }
     },
+    "This address is reserved. Choose another one.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот адрес зарезервирован. Выберите другой."
+          }
+        }
+      }
+    },
+    "This address is taken. Choose another one.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот адрес занят. Выберите другой."
+          }
+        }
+      }
+    },
     "This build is not configured": {
       "localizations": {
         "ru": {
@@ -497,6 +637,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Этот email уже зарегистрирован."
+          }
+        }
+      }
+    },
+    "This invitation does not exist.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Такого приглашения нет."
+          }
+        }
+      }
+    },
+    "This invitation has already been used.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это приглашение уже использовано."
+          }
+        }
+      }
+    },
+    "This invitation has been revoked.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это приглашение отозвано."
+          }
+        }
+      }
+    },
+    "This invitation has expired. Ask for a new one.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Срок приглашения истёк. Попросите новое."
           }
         }
       }
@@ -561,6 +741,16 @@
         }
       }
     },
+    "This workspace is not available to you.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это пространство вам недоступно."
+          }
+        }
+      }
+    },
     "Too many attempts. Try again in %lld h.": {
       "localizations": {
         "ru": {
@@ -597,6 +787,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Слишком много попыток. Повторите позже."
+          }
+        }
+      }
+    },
+    "Try again": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторить"
           }
         }
       }
@@ -701,12 +901,22 @@
         }
       }
     },
-    "Workspaces are coming soon.": {
+    "Workspace name": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Пространства скоро появятся."
+            "value": "Название"
+          }
+        }
+      }
+    },
+    "Workspaces": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пространства"
           }
         }
       }
@@ -727,6 +937,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Неверный email или пароль."
+          }
+        }
+      }
+    },
+    "You are not in any workspace yet.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы пока не состоите ни в одном пространстве."
+          }
+        }
+      }
+    },
+    "You cannot accept this invitation.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы не можете принять это приглашение."
+          }
+        }
+      }
+    },
+    "You will be a member.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы станете участником."
+          }
+        }
+      }
+    },
+    "You will be an admin.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы станете администратором."
           }
         }
       }
