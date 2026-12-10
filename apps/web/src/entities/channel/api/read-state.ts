@@ -1,7 +1,7 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import type { ChannelUnread, MarkChannelReadResponse } from '@app/contracts';
-import { useChannelMarkRead } from '@/shared/api';
+import { channelMarkRead } from '@/shared/api';
 
 /** Every sidebar list that carries unread counts (UL-229): project channels, DMs and groups. */
 const UNREAD_LIST_KEY =
@@ -50,17 +50,21 @@ export function useMarkChannelRead(
   latestSeq: string | undefined,
 ): void {
   const queryClient = useQueryClient();
-  const { mutate } = useChannelMarkRead({
-    mutation: { onSuccess: (state) => { applyChannelRead(queryClient, workspaceSlug, state); } },
-  });
   const sentRef = useRef<{ channelId: string; seq: bigint } | undefined>(undefined);
 
+  // A plain request, not a mutation: its state is of no interest to the feed, and subscribing to
+  // it would re-render the whole feed on every mark.
   useEffect(() => {
     if (latestSeq === undefined) return;
     const seq = BigInt(latestSeq);
     const previous = sentRef.current;
     if (previous?.channelId === channelId && previous.seq >= seq) return;
     sentRef.current = { channelId, seq };
-    mutate({ channelId, data: { seq: latestSeq } });
-  }, [channelId, latestSeq, mutate]);
+    channelMarkRead(channelId, { seq: latestSeq }).then(
+      (state) => {
+        applyChannelRead(queryClient, workspaceSlug, state);
+      },
+      () => undefined,
+    );
+  }, [channelId, latestSeq, queryClient, workspaceSlug]);
 }
