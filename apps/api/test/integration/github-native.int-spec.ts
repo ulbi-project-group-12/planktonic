@@ -11,6 +11,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { GithubClient } from '../../src/modules/auth/github/github.client.js';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { useStand } from './support/stand.js';
 
 const REDIRECT = 'app.example:/oauth/github';
@@ -120,7 +121,8 @@ it('signs the same GitHub account in again through its link', async () => {
   expect(again.status).toBe(200);
   const body = GithubNativeCompleteResponseSchema.parse(await again.json());
   expect(jwt.decode<{ sub: string }>(body.accessToken).sub).toBe(firstUser);
-  expect(await stand.prisma.user.count()).toBe(1);
+  // The stand seeds the placeholder author before every test; only GitHub's user counts here.
+  expect(await stand.prisma.user.count({ where: { id: { not: DEFAULT_AUTHOR_ID } } })).toBe(1);
 });
 
 it('refuses a foreign verifier and spends the state, without calling GitHub', async () => {
