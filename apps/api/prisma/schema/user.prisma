@@ -52,6 +52,7 @@ model User {
   createdChannelInvites  ChannelInvite[]   @relation("ChannelInviteCreator")
   twoFactorBackupCodes     TwoFactorBackupCode[]
   twoFactorLoginChallenges TwoFactorLoginChallenge[]
+  passkeys                 Passkey[]
 
   @@map("users")
 }

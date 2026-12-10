@@ -214,6 +214,32 @@ export class TwoFactorService {
     return { recoveryCodes };
   }
 
+  /**
+   * Re-authentication before a sensitive account change outside two-factor itself (UL-530 adds and
+   * removes passkeys with it), under the same attempt budget as turning two-factor off: the
+   * password when the account has one, and the authenticator or recovery code when two-factor is
+   * on. An account with neither (signed up through GitHub, Google or Apple, no 2FA) has nothing
+   * stronger than its session to offer and passes.
+   */
+  async verifyAccountOwner(
+    userId: string,
+    proof: { password?: string | undefined; code?: string | undefined },
+  ): Promise<void> {
+    const row = await this.requireUser(userId);
+    const hasPassword = row.passwordHash.startsWith('$argon2id$');
+    const hasSecondFactor = Boolean(row.totpEnabledAt && row.totpSecretEncrypted);
+    if (!hasPassword && !hasSecondFactor) return;
+    await this.consumeAttemptBudget('two-factor:manage:user', userId, MANAGE_ATTEMPT_LIMITS);
+    if (hasPassword) {
+      if (!proof.password) throw apiError(WRONG_FACTOR_STATUS, 'auth.invalid_credentials');
+      await this.requirePassword(row, proof.password);
+    }
+    if (hasSecondFactor) {
+      if (!proof.code) throw apiError(WRONG_FACTOR_STATUS, 'auth.two_factor_invalid');
+      await this.requireSecondFactor(row, proof.code);
+    }
+  }
+
   /** Creates the half-authenticated ticket after a password login has verified the password. */
   async createLoginChallenge(userId: string, passwordHash: string): Promise<string> {
     const { ticket, challenge } = preparePasswordLoginChallenge(userId, passwordHash);

@@ -171,6 +171,11 @@ services:
       # Production needs APP_PUBLIC_URL set for the flow to start (validated at boot).
       GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
       GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+      # Passkeys (UL-530, docs/passkeys.md). The rp id defaults to APP_PUBLIC_URL's host; set
+      # planktonic.app so the web app and the native apps share keys. Extra origins add the Android
+      # app as android:apk-key-hash:<base64url sha256 of the signing certificate>.
+      PASSKEY_RP_ID: ${PASSKEY_RP_ID:-}
+      PASSKEY_EXTRA_ORIGINS: ${PASSKEY_EXTRA_ORIGINS:-}
       # Errors to GlitchTip (UL-176, apps/api/README.md "Errors"). The stack .env holds one DSN
       # per GlitchTip project; the api's is SENTRY_API_DSN (web: SENTRY_WEB_DSN, UL-177). Empty:
       # nothing is reported. Events leave over the `edge` bridge to https://errors.<domain>; `data`

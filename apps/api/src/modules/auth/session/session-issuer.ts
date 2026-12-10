@@ -60,8 +60,9 @@ export class SessionIssuer {
     userId: string,
     userAgent?: string,
     fillLocale?: Locale,
+    client: SessionClient = SessionClient.WEB,
   ): Promise<IssuedSession | null> {
-    const { row, ...session } = await this.prepare(userId, userAgent);
+    const { row, ...session } = await this.prepare(userId, userAgent, client);
     const created = await this.sessionRepository.createIfUserActive(row, fillLocale);
     return created ? session : null;
   }

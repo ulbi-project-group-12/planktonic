@@ -31,6 +31,10 @@ import { RefreshService } from './refresh/refresh.service.js';
 import { SessionIssuer } from './session/session-issuer.js';
 import { SessionRepository } from './session/session.repository.js';
 import { SessionsController } from './session/sessions.controller.js';
+import { PasskeyChallengeConnection } from './passkey/passkey.connection.js';
+import { PasskeyController } from './passkey/passkey.controller.js';
+import { PasskeyRepository } from './passkey/passkey.repository.js';
+import { PasskeyService } from './passkey/passkey.service.js';
 import { TwoFactorController } from './two-factor/two-factor.controller.js';
 import { TwoFactorRepository } from './two-factor/two-factor.repository.js';
 import { TwoFactorService } from './two-factor/two-factor.service.js';
@@ -52,6 +56,7 @@ import { RegisterService } from './register/register.service.js';
     EmailVerificationController,
     SessionsController,
     TwoFactorController,
+    PasskeyController,
     GithubController,
     LinkedAccountsController,
   ],
@@ -71,6 +76,9 @@ import { RegisterService } from './register/register.service.js';
     SessionIssuer,
     TwoFactorService,
     TwoFactorRepository,
+    PasskeyChallengeConnection,
+    PasskeyRepository,
+    PasskeyService,
     EmailLinkService,
     EmailLinkRepository,
     EmailVerificationService,

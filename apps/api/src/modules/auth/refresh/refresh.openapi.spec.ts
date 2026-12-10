@@ -11,6 +11,7 @@ import { EmailLinkRepository } from '../email-link/email-link.repository.js';
 import { EmailVerificationRepository } from '../email-verification/email-verification.repository.js';
 import { GithubOAuthRepository } from '../github/github.repository.js';
 import { TwoFactorRepository } from '../two-factor/two-factor.repository.js';
+import { PasskeyRepository } from '../passkey/passkey.repository.js';
 
 it('documents the refresh request and responses', async () => {
   const moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
@@ -29,6 +30,8 @@ it('documents the refresh request and responses', async () => {
     .overrideProvider(GithubOAuthRepository)
     .useValue({})
     .overrideProvider(TwoFactorRepository)
+    .useValue({})
+    .overrideProvider(PasskeyRepository)
     .useValue({})
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });

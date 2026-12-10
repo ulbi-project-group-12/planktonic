@@ -42,6 +42,7 @@
     "@prisma/adapter-pg": "catalog:",
     "@prisma/client": "catalog:",
     "@sentry/nestjs": "catalog:",
+    "@simplewebauthn/server": "catalog:",
     "@socket.io/redis-streams-adapter": "catalog:",
     "argon2": "catalog:",
     "bullmq": "catalog:",

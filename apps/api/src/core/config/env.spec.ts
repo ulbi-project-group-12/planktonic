@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appPublicUrl, resolveMailTransport, validateEnv } from './env.js';
+import { appPublicUrl, parsePasskeyOrigins, resolveMailTransport, validateEnv } from './env.js';
 
 /** The message validateEnv throws for `raw`; fails the test if it does not throw. */
 function errorOf(raw: Record<string, unknown>): string {
@@ -558,5 +558,42 @@ describe('native app settings (UL-493)', () => {
     expect(
       validateEnv({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' }),
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
+  });
+});
+
+describe('passkey settings', () => {
+  const APK = `android:apk-key-hash:${'A'.repeat(42)}w`;
+
+  it('lowercases the relying-party id', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, PASSKEY_RP_ID: 'Planktonic.App' }).PASSKEY_RP_ID,
+    ).toBe('planktonic.app');
+  });
+
+  it.each(['https://planktonic.app/', 'localhost:3000', 'a b.app'])(
+    'refuses %s as a relying-party id',
+    (value) => {
+      expect(errorOf({ DATABASE_URL, REDIS_URL, PASSKEY_RP_ID: value })).toContain('PASSKEY_RP_ID');
+    },
+  );
+
+  it('accepts https origins and an APK signing hash', () => {
+    const value = `https://www.planktonic.app, ${APK}`;
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, PASSKEY_EXTRA_ORIGINS: value })).toMatchObject({
+      PASSKEY_EXTRA_ORIGINS: value,
+    });
+    expect(parsePasskeyOrigins(value)).toEqual(['https://www.planktonic.app', APK]);
+    expect(parsePasskeyOrigins(undefined)).toEqual([]);
+  });
+
+  it.each([
+    'http://planktonic.app',
+    'https://planktonic.app/login',
+    'android:apk-key-hash:short',
+    'planktonic.app',
+  ])('refuses the extra origin %s', (value) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, PASSKEY_EXTRA_ORIGINS: value })).toContain(
+      'PASSKEY_EXTRA_ORIGINS',
+    );
   });
 });

@@ -21,6 +21,7 @@ import { RegisterRepository } from '../../src/modules/auth/register/register.rep
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
+import { PasskeyRepository } from '../../src/modules/auth/passkey/passkey.repository.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000001';
@@ -97,6 +98,8 @@ beforeAll(async () => {
     .overrideProvider(GithubOAuthRepository)
     .useValue({})
     .overrideProvider(TwoFactorRepository)
+    .useValue({})
+    .overrideProvider(PasskeyRepository)
     .useValue({})
     .compile();
 
