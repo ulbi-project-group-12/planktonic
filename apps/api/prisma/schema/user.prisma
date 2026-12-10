@@ -1,3 +1,12 @@
+/// A role above every workspace (ADR-0007 §1). An account that has one is a separate account:
+/// it never holds a workspace, project or channel membership. Rights come from the platform
+/// permission table in AccessService, never from checking the role itself.
+enum PlatformRole {
+  PLATFORM_ADMIN
+
+  @@map("platform_role")
+}
+
 // Users table
 model User {
   id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
@@ -24,6 +33,9 @@ model User {
   /// "Do not disturb" ends at this moment (UL-351); null when it is off. A moment instead of a
   /// flag: the mode expires by itself, no job switches it off. Read through `isQuiet`.
   dndUntil           DateTime? @map("dnd_until") @db.Timestamptz(3)
+  /// Null for an ordinary user. Granted and revoked only from the CLI (UL-543); read from the
+  /// database on every check, so a revocation takes effect on the next request (ADR-0007 §2).
+  platformRole       PlatformRole? @map("platform_role")
 
   messages               Message[]         @relation("MessageAuthor")
   deletedMessages        Message[]         @relation("MessageDeletedBy")

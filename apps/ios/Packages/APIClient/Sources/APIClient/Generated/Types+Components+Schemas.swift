@@ -212,6 +212,8 @@ extension Components {
             case dnd_untilInPast = "dnd.until_in_past"
             case dnd_untilTooFar = "dnd.until_too_far"
             case dnd_untilNotAllowed = "dnd.until_not_allowed"
+            case platform_twoFactorRequired = "platform.two_factor_required"
+            case platform_adminHasNoWorkspaceRoles = "platform.admin_has_no_workspace_roles"
             case workspace_notFound = "workspace.not_found"
             case workspace_slugInvalid = "workspace.slug_invalid"
             case workspace_slugReserved = "workspace.slug_reserved"

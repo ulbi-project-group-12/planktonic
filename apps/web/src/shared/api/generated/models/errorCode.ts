@@ -83,6 +83,8 @@ export const ErrorCode = {
   dnduntil_in_past: 'dnd.until_in_past',
   dnduntil_too_far: 'dnd.until_too_far',
   dnduntil_not_allowed: 'dnd.until_not_allowed',
+  platformtwo_factor_required: 'platform.two_factor_required',
+  platformadmin_has_no_workspace_roles: 'platform.admin_has_no_workspace_roles',
   workspacenot_found: 'workspace.not_found',
   workspaceslug_invalid: 'workspace.slug_invalid',
   workspaceslug_reserved: 'workspace.slug_reserved',

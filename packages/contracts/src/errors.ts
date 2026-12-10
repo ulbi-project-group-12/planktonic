@@ -97,6 +97,10 @@ export const ERROR_MESSAGES = {
   'dnd.until_in_past': 'Must be in the future',
   'dnd.until_too_far': 'Must be at most 7 days ahead',
   'dnd.until_not_allowed': 'Only allowed with preset "until"',
+  // Platform admin (ADR-0007).
+  'platform.two_factor_required': 'Turn on two-factor authentication to use the platform admin',
+  'platform.admin_has_no_workspace_roles':
+    'A platform admin account cannot create or join workspaces',
 
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',
