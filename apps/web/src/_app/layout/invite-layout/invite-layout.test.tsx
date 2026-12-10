@@ -63,8 +63,10 @@ describe('InviteLayout', () => {
     renderLayout();
 
     await waitFor(() => {
-      expect(replace).toHaveBeenCalledExactlyOnceWith('/login?next=%2Finvite');
+      expect(replace).toHaveBeenCalledWith('/login?next=%2Finvite');
     });
+    // First the router learns the bare address (its own copy still had the fragment).
+    expect(replace.mock.calls).toEqual([['/invite', { scroll: false }], ['/login?next=%2Finvite']]);
     expect(screen.queryByText('invite screen')).not.toBeInTheDocument();
     // The token left the address bar and waits in storage for the return.
     expect(window.location.hash).toBe('');
@@ -77,8 +79,24 @@ describe('InviteLayout', () => {
 
     expect(await screen.findByText('invite screen')).toBeInTheDocument();
     expect(sessionStore.getState().accessToken).toBe('msw-refreshed-token');
-    expect(replace).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledExactlyOnceWith('/invite', { scroll: false });
     expect(readPendingInvite()).toBe(TOKEN);
+  });
+
+  it('captures a second link pasted into the same tab (a fragment change, no reload)', async () => {
+    openAddress('/invite');
+    renderLayout();
+    expect(await screen.findByText('invite screen')).toBeInTheDocument();
+
+    const second = 'second-invite-token-0123456789abcdef';
+    window.history.replaceState(null, '', `/invite#${second}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+
+    await waitFor(() => {
+      expect(readPendingInvite()).toBe(second);
+    });
+    expect(window.location.hash).toBe('');
+    expect(replace).toHaveBeenCalledWith('/invite', { scroll: false });
   });
 
   it('keeps an old-format link working: stores its token and moves to /invite', async () => {

@@ -3,6 +3,7 @@ import {
   captureInviteToken,
   clearPendingInvite,
   LEGACY_INVITE_LINKS_UNTIL,
+  PENDING_INVITE_EVENT,
   PENDING_INVITE_KEY,
   readPendingInvite,
   savePendingInvite,
@@ -51,34 +52,65 @@ describe('captureInviteToken', () => {
   });
 
   it('moves the token of /invite#<token> into storage and drops the fragment', () => {
-    const history = { replaceState: vi.fn() };
-    expect(captureInviteToken(at(`/invite#${TOKEN}`), history, NOW)).toEqual({ legacy: false });
-    expect(history.replaceState).toHaveBeenCalledExactlyOnceWith(null, '', '/invite');
+    const history = { replaceState: vi.fn(), state: { router: 'entry' } };
+    const captured = vi.fn();
+    window.addEventListener(PENDING_INVITE_EVENT, captured);
+    expect(captureInviteToken(at(`/invite#${TOKEN}`), history, NOW)).toEqual({
+      legacy: false,
+      fragment: true,
+    });
+    window.removeEventListener(PENDING_INVITE_EVENT, captured);
+    // The router's state of the entry survives; only the address loses the fragment.
+    expect(history.replaceState).toHaveBeenCalledExactlyOnceWith(
+      { router: 'entry' },
+      '',
+      '/invite',
+    );
     expect(readPendingInvite(NOW)).toBe(TOKEN);
+    expect(captured).toHaveBeenCalledOnce();
+  });
+
+  it('lets a newly opened link replace a kept one, and a broken link drop it', () => {
+    const older = 'older-invite-token-0123456789abcdef';
+    savePendingInvite(older, NOW);
+    captureInviteToken(at(`/invite#${TOKEN}`), undefined, NOW);
+    expect(readPendingInvite(NOW)).toBe(TOKEN);
+
+    captureInviteToken(at('/invite#cut-sho'), undefined, NOW);
+    expect(readPendingInvite(NOW)).toBeUndefined();
   });
 
   it('drops any fragment of /invite even when it is no token', () => {
-    const history = { replaceState: vi.fn() };
+    const history = { replaceState: vi.fn(), state: { router: 'entry' } };
     captureInviteToken(at('/invite?x=1#nope'), history, NOW);
-    expect(history.replaceState).toHaveBeenCalledWith(null, '', '/invite?x=1');
+    expect(history.replaceState).toHaveBeenCalledWith({ router: 'entry' }, '', '/invite?x=1');
     expect(readPendingInvite(NOW)).toBeUndefined();
   });
 
   it('leaves a bare /invite and its kept token alone', () => {
     savePendingInvite(TOKEN, NOW);
-    const history = { replaceState: vi.fn() };
-    expect(captureInviteToken(at('/invite'), history, NOW)).toEqual({ legacy: false });
+    const history = { replaceState: vi.fn(), state: { router: 'entry' } };
+    expect(captureInviteToken(at('/invite'), history, NOW)).toEqual({
+      legacy: false,
+      fragment: false,
+    });
     expect(history.replaceState).not.toHaveBeenCalled();
     expect(readPendingInvite(NOW)).toBe(TOKEN);
   });
 
   it('stores the token of an old-format link until the format is retired', () => {
-    expect(captureInviteToken(at(`/invite/${TOKEN}`), undefined, NOW)).toEqual({ legacy: true });
+    expect(captureInviteToken(at(`/invite/${TOKEN}`), undefined, NOW)).toEqual({
+      legacy: true,
+      fragment: false,
+    });
     expect(readPendingInvite(NOW)).toBe(TOKEN);
 
     localStorage.clear();
     const late = LEGACY_INVITE_LINKS_UNTIL;
-    expect(captureInviteToken(at(`/invite/${TOKEN}`), undefined, late)).toEqual({ legacy: true });
+    expect(captureInviteToken(at(`/invite/${TOKEN}`), undefined, late)).toEqual({
+      legacy: true,
+      fragment: false,
+    });
     expect(readPendingInvite(late)).toBeUndefined();
   });
 });

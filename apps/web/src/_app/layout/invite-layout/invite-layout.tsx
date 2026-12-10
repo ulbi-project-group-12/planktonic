@@ -25,8 +25,24 @@ export function InviteLayout({ children }: Readonly<{ children: ReactNode }>) {
   const legacyAccepted = legacy && legacyInviteLinksAccepted();
 
   useLayoutEffect(() => {
-    captureInviteToken(window.location, window.history);
-  }, [pathname]);
+    const { fragment } = captureInviteToken(window.location, window.history);
+    // The router hydrated with the fragment in its own copy of the address and would write it
+    // back on its next update (a refresh, say): tell it the address is the bare page now.
+    if (fragment) router.replace(routes.invite(), { scroll: false });
+  }, [pathname, router]);
+
+  // A second link pasted into this tab is a same-document fragment change: no reload, no new
+  // pathname. It is captured the same way, and the page re-reads storage on PENDING_INVITE_EVENT.
+  useEffect(() => {
+    function onHashChange() {
+      const { fragment } = captureInviteToken(window.location, window.history);
+      if (fragment) router.replace(routes.invite(), { scroll: false });
+    }
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, [router]);
 
   useEffect(() => {
     if (legacyAccepted) router.replace(routes.invite());

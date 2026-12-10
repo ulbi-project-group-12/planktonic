@@ -85,29 +85,37 @@ function decode(value: string): string | undefined {
   }
 }
 
+/** Fired on `window` after a token was taken from the address, so the open page re-reads it. */
+export const PENDING_INVITE_EVENT = 'pending-invite-captured';
+
 /**
- * Moves an invitation token from the current address into storage and reports whether the
- * address was an invitation link at all. `/invite#<token>` loses its fragment in place (no
- * navigation, no request); the old `/invite/<token>` is stored too, and the caller navigates to
- * `/invite` (`legacy: true`). Runs before the session gate can turn the address into a `next`.
+ * Moves an invitation token from the current address into storage and reports what it found.
+ * `/invite#<token>` loses its fragment in place (no navigation, no request; `fragment: true`, and
+ * the caller syncs its router, which still remembers the old address). The old `/invite/<token>`
+ * is stored too, and the caller navigates to `/invite` (`legacy: true`). Runs before the session
+ * gate can turn the address into a `next`.
  */
 export function captureInviteToken(
   location: Pick<Location, 'hash' | 'pathname' | 'search'>,
-  history?: Pick<History, 'replaceState'>,
+  history?: Pick<History, 'replaceState' | 'state'>,
   now = Date.now(),
-): { legacy: boolean } {
+): { legacy: boolean; fragment: boolean } {
   const legacy = LEGACY_INVITE_PATH.exec(location.pathname);
   if (legacy) {
     const token = decode(legacy[1] ?? '');
     if (token && legacyInviteLinksAccepted(now)) savePendingInvite(token, now);
-    return { legacy: true };
+    return { legacy: true, fragment: false };
   }
-  if (location.pathname === INVITE_PATH && location.hash) {
-    const token = decode(location.hash.replace(/^#/, ''));
-    // Drop the fragment whatever it held: the token must not linger in the address bar, the
-    // history, or a `next` built from the current address.
-    history?.replaceState(null, '', `${location.pathname}${location.search}`);
-    if (token) savePendingInvite(token, now);
-  }
-  return { legacy: false };
+  if (location.pathname !== INVITE_PATH || !location.hash)
+    return { legacy: false, fragment: false };
+  const token = decode(location.hash.replace(/^#/, ''));
+  // Drop the fragment whatever it held: the token must not linger in the address bar, the
+  // history, or a `next` built from the current address. The entry's state is kept: it is the
+  // router's, and Back would not restore the page without it.
+  history?.replaceState(history.state, '', `${location.pathname}${location.search}`);
+  // The link just opened wins over an older kept one; a broken link must not open the old one.
+  clearPendingInvite();
+  if (token) savePendingInvite(token, now);
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(PENDING_INVITE_EVENT));
+  return { legacy: false, fragment: true };
 }

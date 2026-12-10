@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { useApiErrorText } from '@/shared/api';
-import { readPendingInvite } from '@/shared/config';
+import { PENDING_INVITE_EVENT, readPendingInvite } from '@/shared/config';
 import { Alert, Skeleton } from '@/shared/ui';
 import { InviteAcceptance } from './invite-acceptance';
 
@@ -19,15 +19,28 @@ export function InvitePage() {
   const t = useTranslations('invite');
   const errorText = useApiErrorText();
   const [state, setState] = useState<TokenState>({ status: 'reading' });
+  // Read after hydration (storage exists only in the browser; the layout stores the token in a
+  // layout effect, which has run by now), and again whenever the layout captures another link
+  // opened in this tab.
   const readRef = useRef(false);
 
   useEffect(() => {
+    // StrictMode runs this twice; one read is enough.
     if (readRef.current) return;
     readRef.current = true;
-    // Storage exists only in the browser, and the layout stores the token in a layout effect,
-    // which has run by the time this passive effect does.
     const token = readPendingInvite();
     setState(token ? { status: 'ready', token } : { status: 'missing' });
+  }, []);
+
+  useEffect(() => {
+    function reread() {
+      const token = readPendingInvite();
+      setState(token ? { status: 'ready', token } : { status: 'missing' });
+    }
+    window.addEventListener(PENDING_INVITE_EVENT, reread);
+    return () => {
+      window.removeEventListener(PENDING_INVITE_EVENT, reread);
+    };
   }, []);
 
   return (
@@ -45,7 +58,7 @@ export function InvitePage() {
           description={t('askForNew')}
         />
       )}
-      {state.status === 'ready' && <InviteAcceptance token={state.token} />}
+      {state.status === 'ready' && <InviteAcceptance key={state.token} token={state.token} />}
     </main>
   );
 }
