@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import type { GetPinsResponse, PinResponse } from '@app/contracts';
+import {
+  type GetPinsResponse,
+  PIN_ADDED_EVENT,
+  PIN_REMOVED_EVENT,
+  type PinResponse,
+} from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { toResponse } from '../messages/messages.service.js';
 import { type PinRow, PinsRepository } from './pins.repository.js';
 
@@ -20,12 +26,17 @@ function toPinResponse(row: PinRow): PinResponse {
  * the list, and in an active channel anyone who can read it may pin and unpin (ADR-0002 §7), any
  * message of the channel, a thread reply too. A channel the caller cannot read is `404` (ADR-0002
  * П-4); a readable archived channel refuses changes with `403 pin.forbidden` (П-3).
+ *
+ * A change is announced to the channel's readers after its commit (UL-249, ADR-0006):
+ * `pin:added` with the pin, `pin:removed` with the ids. A no-op (a repeated pin, an unpin of a
+ * message that is not pinned) sends nothing.
  */
 @Injectable()
 export class PinsService {
   constructor(
     private readonly repository: PinsRepository,
     private readonly access: AccessService,
+    private readonly realtime: RealtimePublisher,
   ) {}
 
   async list(channelId: string, userId: string): Promise<GetPinsResponse> {
@@ -37,15 +48,23 @@ export class PinsService {
   /** Pins a message of the channel; pinning it again returns the existing pin. */
   async pin(channelId: string, messageId: string, userId: string): Promise<PinResponse> {
     await this.assertCanPin(channelId, userId);
-    const row = await this.repository.pin(channelId, messageId, userId);
-    if (row === null) throw apiError(404, 'message.not_found');
-    return toPinResponse(row);
+    const result = await this.repository.pin(channelId, messageId, userId);
+    if (result === null) throw apiError(404, 'message.not_found');
+    const pin = toPinResponse(result.row);
+    if (result.created) {
+      await this.realtime.publishToChannel(pin.channelId, PIN_ADDED_EVENT, { pin });
+    }
+    return pin;
   }
 
   /** Unpins a message; unpinning one that is not pinned succeeds as well. */
   async unpin(channelId: string, messageId: string, userId: string): Promise<void> {
     await this.assertCanPin(channelId, userId);
-    await this.repository.unpin(channelId, messageId);
+    if (await this.repository.unpin(channelId, messageId)) {
+      // The path keeps its letter case; rows and events carry lowercase ids.
+      const ids = { channelId: channelId.toLowerCase(), messageId: messageId.toLowerCase() };
+      await this.realtime.publishToChannel(ids.channelId, PIN_REMOVED_EVENT, ids);
+    }
   }
 
   private async assertCanPin(channelId: string, userId: string): Promise<void> {

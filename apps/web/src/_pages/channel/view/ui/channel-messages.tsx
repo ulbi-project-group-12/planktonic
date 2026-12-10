@@ -15,7 +15,12 @@ import { useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
-import { forgetPinnedMessage, usePinActions, usePinnedMessageIds } from '@/features/pin-message';
+import {
+  forgetPinnedMessage,
+  useLiveChannelPins,
+  usePinActions,
+  usePinnedMessageIds,
+} from '@/features/pin-message';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Spinner, Typography } from '@/shared/ui';
@@ -170,6 +175,8 @@ export function ChannelMessages({
   const members = useWorkspaceMembers(workspaceSlug);
   // Pins are shared by the channel (UL-248): anyone who can read an active channel pins and unpins.
   const pinnedIds = usePinnedMessageIds(channelId);
+  // Other readers' pins and unpins arrive over the socket (UL-249).
+  useLiveChannelPins(channelId);
   const pinActions = usePinActions(channelId);
   // TanStack's `mutate` keeps its identity, so the memoized menu below stays stable.
   const pinMessage = pinActions.pin.mutate;
