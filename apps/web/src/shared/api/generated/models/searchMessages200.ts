@@ -10,4 +10,5 @@ export type SearchMessages200 = {
   items: SearchMessages200ItemsItem[];
   /** @nullable */
   nextCursor: string | null;
+  approximate: boolean;
 };

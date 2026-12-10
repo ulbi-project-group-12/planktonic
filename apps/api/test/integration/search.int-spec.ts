@@ -146,6 +146,7 @@ describe('GET /workspaces/:slug/search/messages', () => {
         },
       ],
       nextCursor: null,
+      approximate: false,
     });
   });
 
@@ -394,5 +395,91 @@ describe('GET /workspaces/:slug/search/messages', () => {
       `${await stand.apps[0]!.getUrl()}/api/workspaces/${f.slug}/search/messages?q=x`,
     );
     expect(response.status).toBe(401);
+  });
+
+  describe('trigram fallback (UL-367)', () => {
+    it.each([
+      ['a typo', 'Сегодня деплой в пять', 'деплй'],
+      ['a part of an identifier', 'call useConnectionStore() before render', 'ConnectionStore'],
+      [
+        'a part of an identifier in another case',
+        'call useConnectionStore() before render',
+        'connectionstore',
+      ],
+    ])('finds %s when full-text search finds nothing', async (_, body, q) => {
+      const f = await fixture();
+      const message = await send(f.publicChannelId, body);
+      const page = await search(f.slug, q);
+      expect(page.approximate).toBe(true);
+      expect(page.items.map((hit) => hit.id)).toEqual([message.id]);
+    });
+
+    it('is not used when full-text search finds something', async () => {
+      const f = await fixture();
+      const exact = await send(f.publicChannelId, 'деплой готов');
+      await send(f.publicChannelId, 'деплй с опечаткой');
+      const page = await search(f.slug, 'деплой');
+      expect(page.approximate).toBe(false);
+      expect(page.items.map((hit) => hit.id)).toEqual([exact.id]);
+    });
+
+    it('keeps the access rules: a private channel is not found through it by outsiders', async () => {
+      const f = await fixture();
+      const insider = await member(f);
+      const outsider = await member(f);
+      const outsideProject = await member(f, { project: false });
+      const removed = await member(f);
+      const channelId = await privateChannel(f, [insider, removed]);
+      const message = await send(channelId, 'migrate useSecretVaultClient now');
+      await stand.prisma.channelMember.delete({
+        where: { channelId_userId: { channelId, userId: removed } },
+      });
+
+      for (const userId of [DEFAULT_AUTHOR_ID, insider]) {
+        const page = await search(f.slug, 'SecretVault', userId);
+        expect(page).toMatchObject({ approximate: true });
+        expect(page.items.map((hit) => hit.id)).toEqual([message.id]);
+      }
+      for (const userId of [outsider, outsideProject, removed]) {
+        expect((await search(f.slug, 'SecretVault', userId)).items).toEqual([]);
+      }
+    });
+
+    it('does not find a deleted message', async () => {
+      const f = await fixture();
+      const message = await send(f.publicChannelId, 'useDeletedThing here');
+      expect(await foundIds(f.slug, 'DeletedThing')).toEqual([message.id]);
+      expect((await deleteMessage(stand.apps[0]!, f.publicChannelId, message.id)).status).toBe(200);
+      expect(await foundIds(f.slug, 'DeletedThing')).toEqual([]);
+    });
+
+    it('is not used for a query shorter than three letters', async () => {
+      const f = await fixture();
+      await send(f.publicChannelId, 'ab ab ab');
+      expect(await search(f.slug, 'ab')).toEqual({
+        items: [],
+        nextCursor: null,
+        approximate: false,
+      });
+    });
+
+    it('pages through its hits and stays approximate on every page', async () => {
+      const f = await fixture();
+      const sent = [];
+      for (let i = 0; i < 3; i++) {
+        sent.push(await send(f.publicChannelId, `useWidgetFactory variant ${String(i)}`));
+      }
+      const first = await search(f.slug, 'WidgetFactory', DEFAULT_AUTHOR_ID, { limit: '2' });
+      expect(first.approximate).toBe(true);
+      expect(first.nextCursor).not.toBeNull();
+      const second = await search(f.slug, 'WidgetFactory', DEFAULT_AUTHOR_ID, {
+        limit: '2',
+        cursor: first.nextCursor!,
+      });
+      expect(second).toMatchObject({ approximate: true, nextCursor: null });
+      expect(new Set([...first.items, ...second.items].map((hit) => hit.id))).toEqual(
+        new Set(sent.map((message) => message.id)),
+      );
+    });
   });
 });

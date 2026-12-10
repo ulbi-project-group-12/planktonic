@@ -5,6 +5,7 @@ import {
   type SearchMessagesQuery,
   type SearchMessagesResponse,
   SearchMessagesResponseSchema,
+  type SearchMode,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
@@ -25,6 +26,16 @@ function toHit(row: MessageHitRow): SearchMessageHit {
     editedAt: row.edited_at?.toISOString() ?? null,
     text: row.body_text,
   };
+}
+
+/**
+ * Shortest query, in letters and digits, the trigram fallback takes: a shorter pattern has no
+ * trigrams to look up in the index and would scan it whole (UL-367).
+ */
+const TRIGRAM_MIN_LENGTH = 3;
+
+function hasTrigrams(text: string): boolean {
+  return (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= TRIGRAM_MIN_LENGTH;
 }
 
 /** Search rules (STACK §6): who may search where, and the paging around the query. */
@@ -52,21 +63,37 @@ export class SearchService {
       throw apiError(404, 'workspace.not_found');
     }
     const readableChannelIds = await this.access.listReadableChannelIds(user, workspace.id);
+    const cursor = query.cursor ?? null;
     // One row more than the page tells whether a next page exists without a count query.
-    const rows = await this.repository.searchMessages({
+    const search = {
       readableChannelIds,
       text: query.q,
-      after: query.cursor ?? null,
+      after: cursor === null ? null : { rank: cursor.rank, id: cursor.id },
       take: query.limit + 1,
-    });
+    };
+
+    // Every page of one search keeps the mode of its first page, carried in the cursor.
+    let mode: SearchMode = cursor?.mode ?? 'fts';
+    let rows =
+      mode === 'fts'
+        ? await this.repository.searchMessages(search)
+        : await this.repository.searchMessagesBySimilarity(search);
+    // The trigram fallback (UL-367) runs only when full-text search finds nothing at all, and
+    // only for a query long enough to have trigrams.
+    if (mode === 'fts' && cursor === null && rows.length === 0 && hasTrigrams(query.q)) {
+      mode = 'trigram';
+      rows = await this.repository.searchMessagesBySimilarity(search);
+    }
+
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
     return SearchMessagesResponseSchema.parse({
       items: page.map(toHit),
       nextCursor:
         rows.length > query.limit && last !== undefined
-          ? encodeSearchCursor(last.rank, last.id)
+          ? encodeSearchCursor(mode, last.rank, last.id)
           : null,
+      approximate: mode === 'trigram',
     });
   }
 }

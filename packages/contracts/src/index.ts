@@ -185,6 +185,7 @@ export {
   SearchMessagesQuerySchema,
   type SearchMessagesResponse,
   SearchMessagesResponseSchema,
+  SearchMode,
 } from './search.js';
 export {
   applyCatchUp,

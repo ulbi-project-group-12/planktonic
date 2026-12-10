@@ -61,12 +61,22 @@ describe('SearchMessagesQuerySchema', () => {
 });
 
 describe('SearchCursor', () => {
-  it.each([0.1, 0, 1.5e-7, 12, 0.06079271])('round-trips rank %s', (rank) => {
-    expect(SearchCursor.parse(encodeSearchCursor(rank, id))).toEqual({ rank, id });
+  it.each([0.1, 0, 1.5e-7, 12, 0.06079271])('round-trips rank %s in both modes', (rank) => {
+    expect(SearchCursor.parse(encodeSearchCursor('fts', rank, id))).toEqual({
+      mode: 'fts',
+      rank,
+      id,
+    });
+    expect(SearchCursor.parse(encodeSearchCursor('trigram', rank, id))).toEqual({
+      mode: 'trigram',
+      rank,
+      id,
+    });
   });
 
-  it('lowercases the id it encodes', () => {
-    expect(encodeSearchCursor(1, id.toUpperCase())).toBe(`1~${id}`);
+  it('lowercases the id it encodes and marks the trigram mode', () => {
+    expect(encodeSearchCursor('fts', 1, id.toUpperCase())).toBe(`1~${id}`);
+    expect(encodeSearchCursor('trigram', 0.5, id)).toBe(`t:0.5~${id}`);
   });
 
   it.each([
@@ -78,6 +88,8 @@ describe('SearchCursor', () => {
     `0.1~${id}~x`,
     `0.1~${id.toUpperCase()}`,
     `1e999~${id}`,
+    `x:0.5~${id}`,
+    `t0.5~${id}`,
   ])('rejects %s', (cursor) => {
     expect(SearchCursor.safeParse(cursor).success).toBe(false);
   });
@@ -95,12 +107,16 @@ describe('SearchMessagesResponseSchema', () => {
   };
 
   it('accepts a page of hits and a cursor or null', () => {
-    expect(SearchMessagesResponseSchema.safeParse({ items: [hit], nextCursor: null }).success).toBe(
-      true,
-    );
     expect(
-      SearchMessagesResponseSchema.safeParse({ items: [], nextCursor: encodeSearchCursor(1, id) })
+      SearchMessagesResponseSchema.safeParse({ items: [hit], nextCursor: null, approximate: false })
         .success,
+    ).toBe(true);
+    expect(
+      SearchMessagesResponseSchema.safeParse({
+        items: [],
+        nextCursor: encodeSearchCursor('trigram', 1, id),
+        approximate: true,
+      }).success,
     ).toBe(true);
   });
 

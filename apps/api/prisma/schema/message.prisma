@@ -36,5 +36,7 @@ model Message {
   @@index([authorId])
   // Declared so `prisma migrate dev` keeps the raw-SQL GIN index instead of proposing to drop it.
   @@index([searchTsv], map: "messages_search_tsv_idx", type: Gin)
+  // Trigram fallback of search (UL-367): needs the pg_trgm extension, created by its migration.
+  @@index([bodyText(ops: raw("gin_trgm_ops"))], map: "messages_body_text_trgm_idx", type: Gin)
   @@map("messages")
 }

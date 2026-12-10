@@ -24,26 +24,35 @@ export const SearchMessagesParamsSchema = WorkspaceSlugParamsSchema;
 export type SearchMessagesParams = z.infer<typeof SearchMessagesParamsSchema>;
 
 /**
- * The page cursor on the wire: `<rank>~<message id>` of the last hit of the previous page. Clients
- * treat it as opaque and only send back the `nextCursor` they got; the server parses it into the
- * keyset it continues after.
+ * How a page was found: `fts` — full-text search with word forms; `trigram` — the fallback for
+ * typos and parts of identifiers (UL-367), used when full-text search finds nothing.
+ */
+export const SearchMode = z.enum(['fts', 'trigram']);
+
+export type SearchMode = z.infer<typeof SearchMode>;
+
+/**
+ * The page cursor on the wire: `<rank>~<message id>` of the last hit of the previous page, with a
+ * `t:` prefix when the pages come from the trigram fallback. Clients treat it as opaque and only
+ * send back the `nextCursor` they got; the server parses it into the keyset it continues after.
  */
 const SEARCH_CURSOR_PATTERN =
-  /^((?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:e-?[0-9]+)?)~([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+  /^(t:)?((?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:e-?[0-9]+)?)~([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 export const SearchCursor = z
   .string()
   .max(80)
   .regex(SEARCH_CURSOR_PATTERN, 'cursor must be a nextCursor returned by a previous page')
   .transform((value) => {
-    const [, rank = '', id = ''] = SEARCH_CURSOR_PATTERN.exec(value) ?? [];
-    return { rank: Number(rank), id };
+    const [, trigram, rank = '', id = ''] = SEARCH_CURSOR_PATTERN.exec(value) ?? [];
+    const mode: SearchMode = trigram === undefined ? 'fts' : 'trigram';
+    return { mode, rank: Number(rank), id };
   })
   .refine(({ rank }) => Number.isFinite(rank), 'cursor is out of range');
 
 /** Builds the `nextCursor` of a page from its last hit. The inverse of `SearchCursor`. */
-export function encodeSearchCursor(rank: number, id: string): string {
-  return `${String(rank)}~${id.toLowerCase()}`;
+export function encodeSearchCursor(mode: SearchMode, rank: number, id: string): string {
+  return `${mode === 'trigram' ? 't:' : ''}${String(rank)}~${id.toLowerCase()}`;
 }
 
 /**
@@ -122,10 +131,15 @@ export type SearchMessageHit = z.infer<typeof SearchMessageHitSchema>;
 /**
  * One page of hits, best match first (ties: newest first). `nextCursor` is the `cursor` of the
  * next page, or `null` when this page is the last.
+ *
+ * `approximate` is `true` when full-text search found nothing and the hits come from the
+ * similarity fallback (a typo, a part of an identifier, UL-367): the screen can say "showing
+ * similar results". Every page of one search keeps the mode of its first page.
  */
 export const SearchMessagesResponseSchema = z.object({
   items: z.array(SearchMessageHitSchema),
   nextCursor: z.string().nullable(),
+  approximate: z.boolean(),
 });
 
 export type SearchMessagesResponse = z.infer<typeof SearchMessagesResponseSchema>;

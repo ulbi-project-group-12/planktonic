@@ -50,13 +50,43 @@ export class SearchRepository {
   }
 
   /**
+   * The access part of every search query, written once (STACK §6): the channel must be one of
+   * `readableChannelIds` and the message must not be soft-deleted. Every branch — full-text, the
+   * trigram fallback, the filters of UL-364 — starts its `WHERE` with this, so none can forget it.
+   */
+  private accessible(readableChannelIds: string[]): Prisma.Sql {
+    return Prisma.sql`m.channel_id = ANY(${readableChannelIds}::uuid[]) AND m.deleted_at IS NULL`;
+  }
+
+  /**
+   * The hits of one branch, joined with what a result row shows and cut to one keyset page.
+   * `hits` must select `id, seq, channel_id, author_id, body_text, created_at, edited_at, rank`.
+   */
+  private page(hits: Prisma.Sql, after: SearchKeyset | null, take: number) {
+    const afterKeyset =
+      after === null
+        ? Prisma.empty
+        : Prisma.sql`AND (hit.rank, hit.id) < (${after.rank}::real, ${after.id}::uuid)`;
+    return this.prisma.$queryRaw<MessageHitRow[]>`
+      WITH hit AS (${hits})
+      SELECT hit.id, hit.seq, hit.channel_id, c.name AS channel_name, c.type AS channel_type,
+             p.key AS project_key, hit.author_id, u.name AS author_name, hit.body_text,
+             hit.created_at, hit.edited_at, hit.rank
+      FROM hit
+      JOIN channels c ON c.id = hit.channel_id
+      LEFT JOIN projects p ON p.id = c.project_id
+      JOIN users u ON u.id = hit.author_id
+      WHERE TRUE ${afterKeyset}
+      ORDER BY hit.rank DESC, hit.id DESC
+      LIMIT ${take}`;
+  }
+
+  /**
    * Messages matching `text`, best first (`ts_rank_cd`, ties newest first by the UUIDv7 id), at
    * most `take` of them, after the keyset `after`.
    *
-   * The access conditions come first and are not optional: the channel must be one of
-   * `readableChannelIds`, and a soft-deleted message never matches (its `body_text`, and so its
-   * vector, is empty anyway). Only then the text condition and the ranking. The filters of UL-364
-   * narrow the same `WHERE`; the trigram fallback of UL-367 must repeat its first two lines.
+   * The access conditions come first and are not optional (`accessible`); only then the text
+   * condition and the ranking.
    *
    * `websearch_to_tsquery('russian', …)` repeats the configuration of the generated
    * `search_tsv` column (migration 20261210120000_message_search_tsv), so the GIN index serves the
@@ -70,29 +100,49 @@ export class SearchRepository {
     take,
   }: MessageSearch): Promise<MessageHitRow[]> {
     if (readableChannelIds.length === 0) return [];
-    const afterKeyset =
-      after === null
-        ? Prisma.empty
-        : Prisma.sql`AND (hit.rank, hit.id) < (${after.rank}::real, ${after.id}::uuid)`;
-    return this.prisma.$queryRaw<MessageHitRow[]>`
-      WITH query AS (SELECT websearch_to_tsquery('russian', ${text}) AS tsquery),
-      hit AS (
+    return this.page(
+      Prisma.sql`
         SELECT m.id, m.seq, m.channel_id, m.author_id, m.body_text, m.created_at, m.edited_at,
                ts_rank_cd(m.search_tsv, query.tsquery) AS rank
-        FROM messages m, query
-        WHERE m.channel_id = ANY(${readableChannelIds}::uuid[])
-          AND m.deleted_at IS NULL
-          AND m.search_tsv @@ query.tsquery
-      )
-      SELECT hit.id, hit.seq, hit.channel_id, c.name AS channel_name, c.type AS channel_type,
-             p.key AS project_key, hit.author_id, u.name AS author_name, hit.body_text,
-             hit.created_at, hit.edited_at, hit.rank
-      FROM hit
-      JOIN channels c ON c.id = hit.channel_id
-      LEFT JOIN projects p ON p.id = c.project_id
-      JOIN users u ON u.id = hit.author_id
-      WHERE TRUE ${afterKeyset}
-      ORDER BY hit.rank DESC, hit.id DESC
-      LIMIT ${take}`;
+        FROM messages m,
+             (SELECT websearch_to_tsquery('russian', ${text}) AS tsquery) query
+        WHERE ${this.accessible(readableChannelIds)}
+          AND m.search_tsv @@ query.tsquery`,
+      after,
+      take,
+    );
+  }
+
+  /**
+   * The fallback for typos and parts of identifiers (UL-367): messages whose text contains
+   * something similar to `text` — `деплй` finds `деплой`, `ConnectionStore` finds
+   * `useConnectionStore`. Best first by `word_similarity`, ties newest first.
+   *
+   * `text <% body_text` is true when some extent of `body_text` has a `word_similarity` with
+   * `text` of at least `pg_trgm.word_similarity_threshold` (0.6 by default, kept: lower values
+   * pull in noise on short words). Trigrams are case-insensitive. The GIN index
+   * `messages_body_text_trgm_idx` (`gin_trgm_ops`, migration 20261211090000_message_search_trgm)
+   * serves the operator; a text shorter than three characters has no trigrams to look up, so the
+   * caller never sends one here.
+   *
+   * Same access conditions as the full-text branch, first (`accessible`).
+   */
+  async searchMessagesBySimilarity({
+    readableChannelIds,
+    text,
+    after,
+    take,
+  }: MessageSearch): Promise<MessageHitRow[]> {
+    if (readableChannelIds.length === 0) return [];
+    return this.page(
+      Prisma.sql`
+        SELECT m.id, m.seq, m.channel_id, m.author_id, m.body_text, m.created_at, m.edited_at,
+               word_similarity(${text}::text, m.body_text) AS rank
+        FROM messages m
+        WHERE ${this.accessible(readableChannelIds)}
+          AND ${text}::text <% m.body_text`,
+      after,
+      take,
+    );
   }
 }

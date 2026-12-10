@@ -29,6 +29,7 @@ function hitRow(index: number, rank: number): MessageHitRow {
 
 const findWorkspaceBySlug = vi.fn<SearchRepository['findWorkspaceBySlug']>();
 const searchMessages = vi.fn<SearchRepository['searchMessages']>();
+const searchMessagesBySimilarity = vi.fn<SearchRepository['searchMessagesBySimilarity']>();
 const getWorkspaceRole = vi.fn<AccessService['getWorkspaceRole']>();
 const listReadableChannelIds = vi.fn<AccessService['listReadableChannelIds']>();
 
@@ -37,12 +38,16 @@ let service: SearchService;
 beforeEach(async () => {
   findWorkspaceBySlug.mockReset().mockResolvedValue({ id: WORKSPACE });
   searchMessages.mockReset().mockResolvedValue([]);
+  searchMessagesBySimilarity.mockReset().mockResolvedValue([]);
   getWorkspaceRole.mockReset().mockResolvedValue('MEMBER');
   listReadableChannelIds.mockReset().mockResolvedValue([CHANNEL]);
   const moduleRef = await Test.createTestingModule({
     providers: [
       SearchService,
-      { provide: SearchRepository, useValue: { findWorkspaceBySlug, searchMessages } },
+      {
+        provide: SearchRepository,
+        useValue: { findWorkspaceBySlug, searchMessages, searchMessagesBySimilarity },
+      },
       { provide: AccessService, useValue: { getWorkspaceRole, listReadableChannelIds } },
     ],
   }).compile();
@@ -90,6 +95,7 @@ describe('SearchService.searchMessages', () => {
         },
       ],
       nextCursor: null,
+      approximate: false,
     });
   });
 
@@ -97,7 +103,11 @@ describe('SearchService.searchMessages', () => {
     searchMessages.mockResolvedValue([hitRow(1, 0.5), hitRow(2, 0.25), hitRow(3, 0.1)]);
     const page = await service.searchMessages('dev', USER, query({ q: 'deploy', limit: '2' }));
     expect(page.items.map((hit) => hit.seq)).toEqual(['1', '2']);
-    expect(SearchCursor.parse(page.nextCursor)).toEqual({ rank: 0.25, id: hitRow(2, 0.25).id });
+    expect(SearchCursor.parse(page.nextCursor)).toEqual({
+      mode: 'fts',
+      rank: 0.25,
+      id: hitRow(2, 0.25).id,
+    });
   });
 
   it('continues after the cursor it was given', async () => {
@@ -106,5 +116,70 @@ describe('SearchService.searchMessages', () => {
     expect(searchMessages).toHaveBeenCalledWith(
       expect.objectContaining({ after: { rank: 0.25, id: hitRow(2, 0.25).id } }),
     );
+  });
+
+  describe('trigram fallback (UL-367)', () => {
+    it('runs when full-text search finds nothing, with the same readable channels', async () => {
+      searchMessagesBySimilarity.mockResolvedValue([hitRow(1, 0.7)]);
+      const page = await service.searchMessages('dev', USER, query({ q: 'деплй' }));
+      expect(searchMessagesBySimilarity).toHaveBeenCalledWith({
+        readableChannelIds: [CHANNEL],
+        text: 'деплй',
+        after: null,
+        take: 21,
+      });
+      expect(page.approximate).toBe(true);
+      expect(page.items.map((hit) => hit.id)).toEqual([hitRow(1, 0.7).id]);
+    });
+
+    it('does not run when full-text search found something', async () => {
+      searchMessages.mockResolvedValue([hitRow(1, 0.5)]);
+      const page = await service.searchMessages('dev', USER, query({ q: 'deploy' }));
+      expect(searchMessagesBySimilarity).not.toHaveBeenCalled();
+      expect(page.approximate).toBe(false);
+    });
+
+    it.each(['ab', 'a b', '!!!', '"x"'])(
+      'does not run for %j: too short for trigrams',
+      async (q) => {
+        const page = await service.searchMessages('dev', USER, query({ q }));
+        expect(searchMessagesBySimilarity).not.toHaveBeenCalled();
+        expect(page).toEqual({ items: [], nextCursor: null, approximate: false });
+      },
+    );
+
+    it('marks its cursor and stays in the fallback on the next pages', async () => {
+      searchMessagesBySimilarity.mockResolvedValue([
+        hitRow(1, 0.9),
+        hitRow(2, 0.8),
+        hitRow(3, 0.7),
+      ]);
+      const first = await service.searchMessages('dev', USER, query({ q: 'deplo', limit: '2' }));
+      expect(SearchCursor.parse(first.nextCursor)).toEqual({
+        mode: 'trigram',
+        rank: 0.8,
+        id: hitRow(2, 0.8).id,
+      });
+
+      searchMessages.mockClear();
+      searchMessagesBySimilarity.mockResolvedValue([hitRow(3, 0.7)]);
+      const second = await service.searchMessages(
+        'dev',
+        USER,
+        query({ q: 'deplo', limit: '2', cursor: first.nextCursor! }),
+      );
+      expect(searchMessages).not.toHaveBeenCalled();
+      expect(searchMessagesBySimilarity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ after: { rank: 0.8, id: hitRow(2, 0.8).id } }),
+      );
+      expect(second).toMatchObject({ nextCursor: null, approximate: true });
+    });
+
+    it('does not switch to the fallback on a later full-text page', async () => {
+      const cursor = `0.25~${hitRow(2, 0.25).id}`;
+      const page = await service.searchMessages('dev', USER, query({ q: 'deploy', cursor }));
+      expect(searchMessagesBySimilarity).not.toHaveBeenCalled();
+      expect(page.approximate).toBe(false);
+    });
   });
 });

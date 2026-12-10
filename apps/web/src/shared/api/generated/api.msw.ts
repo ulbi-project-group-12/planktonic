@@ -4860,6 +4860,7 @@ export const getSearchMessagesResponseMock = (
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     null,
   ]),
+  approximate: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -4893,6 +4894,7 @@ export const getSearchMessagesResponseMock200 = (
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     null,
   ]),
+  approximate: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
