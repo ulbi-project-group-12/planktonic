@@ -269,6 +269,13 @@ export function ChannelMessages({
     ],
     [t, tTask, editingId, isArchived, canModerate, channelId],
   );
+  // Stable for the memoized rows: the thread line opens the panel of its own message (UL-244).
+  const openThreadOf = useCallback(
+    (messageId: string) => {
+      openThread(channelId, messageId);
+    },
+    [channelId],
+  );
   const editedBadge = useMemo(
     () => (
       <Typography as="span" size="caption" color="text-muted">
@@ -544,6 +551,8 @@ export function ChannelMessages({
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
+          onOpenThread={openThreadOf}
+          authorNames={memberNames}
           timeAccessories={
             message.deletedAt === null && message.editedAt !== null ? editedBadge : null
           }

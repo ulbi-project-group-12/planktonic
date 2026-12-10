@@ -53,6 +53,12 @@
       "tooLarge": "сообщение слишком большое",
       "rejected": "сервер отклонил сообщение",
       "invalidResponse": "сервер прислал неожиданный ответ"
+    },
+    "threadLine": {
+      "replies": "{count, plural, one {# ответ} few {# ответа} many {# ответов} other {# ответа}}",
+      "lastReply": "Последний ответ {ago}",
+      "open": "{replies}, последний ответ {ago}. Открыть ветку",
+      "unknownReplier": "Участник"
     }
   },
   "composer": {
