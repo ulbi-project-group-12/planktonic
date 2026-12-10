@@ -7,6 +7,7 @@ import {
   type AppleAndroidStartRequest,
   type AppleAndroidStartResponse,
   type AppleFormPost,
+  AppleFormPostSchema,
   type AppleNonceResponse,
   type AppleSignInRequest,
   errorMessage,
@@ -280,7 +281,12 @@ export class AppleSignInService {
     const nonce = randomBytes(32).toString('base64url');
     const state = randomBytes(32).toString('base64url');
     await this.connection.run(async (store) => {
-      await store.saveNonce(APPLE_PROVIDER, sha256Hex(nonce), NONCE_TTL_MS);
+      // The nonce outlives the state and the one-time code, which may be spent near their ends.
+      await store.saveNonce(
+        APPLE_PROVIDER,
+        sha256Hex(nonce),
+        ANDROID_FLOW_TTL_MS + ANDROID_EXCHANGE_TTL_MS,
+      );
       await store.saveAppleAndroidState(
         state,
         { codeChallenge: request.codeChallenge },
@@ -308,11 +314,15 @@ export class AppleSignInService {
    * are verified when the app completes, so a forged post only burns a state it cannot know.
    * Null when the Android flow is not configured.
    */
-  async relayAndroid(form: AppleFormPost): Promise<string | null> {
+  async relayAndroid(body: unknown): Promise<string | null> {
     const deepLink = this.androidDeepLink();
     if (!deepLink) return null;
     const back = (params: Record<string, string>) =>
       `${deepLink}?${new URLSearchParams(params).toString()}`;
+    // Parsed here, not by the global pipe: a malformed post still returns the person to the app.
+    const parsed = AppleFormPostSchema.safeParse(body);
+    if (!parsed.success) return back({ error: 'failed' });
+    const form: AppleFormPost = parsed.data;
     const state = form.state && ANDROID_STATE_PATTERN.test(form.state) ? form.state : null;
     if (!state) return back({ error: 'invalid_state' });
     try {
@@ -348,7 +358,8 @@ export class AppleSignInService {
         ),
       );
       return back({ code, state });
-    } catch {
+    } catch (error) {
+      this.logger.warn(`Apple Android relay unavailable: ${describe(error)}`);
       return back({ error: 'unavailable', state });
     }
   }

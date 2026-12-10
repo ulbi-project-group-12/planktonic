@@ -479,7 +479,6 @@ describe('Sign in with Apple on Android (UL-525)', () => {
     );
     expect(h.repository.createUserWithLink).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Ada' }),
-      expect.anything(),
     );
     // The code is spent.
     expect(
@@ -543,6 +542,18 @@ describe('Sign in with Apple on Android (UL-525)', () => {
         'error',
       ),
     ).toBe('failed');
+  });
+
+  it('answers a post that fails the form contract with the deep link, not an error page', async () => {
+    const h = harness(ANDROID);
+    const flow = await started(h);
+    // `state=a&state=b` parses to an array.
+    expect(
+      deepLinkParams(
+        await h.service.relayAndroid({ state: [flow.answer.state, flow.answer.state] }),
+      ).get('error'),
+    ).toBe('failed');
+    expect(deepLinkParams(await h.service.relayAndroid('not a form')).get('error')).toBe('failed');
   });
 });
 

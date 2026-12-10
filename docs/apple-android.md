@@ -19,6 +19,12 @@ URL registered for the Services ID. It never posts to an app scheme. The api the
 Only the one-time code and the state appear in a URL, never the identity token or a session. An app
 that intercepts the deep link has no verifier, so it cannot use the code.
 
+Limit of a custom scheme: any app can register it, start its own flow and receive its own
+deep link (RFC 8252 §8.6). PKCE stops interception of the real app's flow and login CSRF, but not an
+app that impersonates ours end to end. Production should use a verified https App Link as
+`APPLE_SIGNIN_ANDROID_REDIRECT_URI`. Chrome opens a scheme from a redirect only after a user gesture
+(the Continue tap at Apple); check this on a device before release.
+
 ## Setup (for the lead)
 
 - Apple Developer → Identifiers → the **Services ID** → Sign in with Apple → Configure:

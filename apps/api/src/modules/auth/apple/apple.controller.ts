@@ -17,8 +17,6 @@ import {
   AppleAndroidStartRequestSchema,
   type AppleAndroidStartResponse,
   AppleAndroidStartResponseSchema,
-  type AppleFormPost,
-  AppleFormPostSchema,
   type AppleNonceResponse,
   AppleNonceResponseSchema,
   type AppleSignInRequest,
@@ -172,7 +170,8 @@ export class AppleController {
   @Public()
   @ApiExcludeEndpoint()
   async androidCallback(
-    @Body({ schema: AppleFormPostSchema }) form: AppleFormPost,
+    // Validated by the service, which answers a malformed post with the deep link's error.
+    @Body() form: unknown,
     @Res() response: RedirectResponse,
   ): Promise<void> {
     const target = await this.service.relayAndroid(form);
