@@ -1,2 +1,6 @@
 export { GoogleSignIn } from './ui/google-sign-in';
-export { GoogleSignInScope } from './ui/google-sign-in-scope';
+export {
+  type GoogleTwoFactorStep,
+  GoogleSignInScope,
+  type RenderGoogleTwoFactorStep,
+} from './ui/google-sign-in-scope';

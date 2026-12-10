@@ -2,6 +2,7 @@ import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
 import { GoogleSignIn, GoogleSignInScope } from '@/features/google-sign-in';
+import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { routes } from '@/shared/config';
 import { BrandMark } from '@/shared/ui/brand-mark';
 import { buttonClassName } from '@/shared/ui/button';
@@ -29,7 +30,10 @@ export function LoginPage({ next }: { next?: string } = {}) {
           </Typography>
         </div>
         {/* A Google sign-in that needs the second factor swaps every method for the code form. */}
-        <GoogleSignInScope next={next}>
+        <GoogleSignInScope
+          next={next}
+          renderTwoFactor={(step) => <TwoFactorSignInForm {...step} />}
+        >
           <LoginForm next={next} />
           <div aria-hidden className="flex w-full items-center gap-3">
             <div className="h-px flex-1 bg-line" />

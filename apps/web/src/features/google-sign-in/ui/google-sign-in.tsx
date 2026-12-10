@@ -4,11 +4,10 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithGoogle, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Typography } from '@/shared/ui';
-import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { loadGoogleIdentity } from '../model/google-identity';
 import { GOOGLE_NONCE_MAX_AGE_MS, getGoogleNonce, spendGoogleNonce } from '../model/google-nonce';
 import { useFinishSignIn } from '../model/use-finish-sign-in';
-import { useGoogleTwoFactorStep } from './google-sign-in-scope';
+import { type RenderGoogleTwoFactorStep, useGoogleTwoFactorStep } from './google-sign-in-scope';
 
 /** GIS renders a button of a fixed pixel width; the auth cards are 336 px wide inside. */
 const DEFAULT_BUTTON_WIDTH = 336;
@@ -18,14 +17,23 @@ const DEFAULT_BUTTON_WIDTH = 336;
  * single-use nonce and the web client id; GIS renders Google's own button and calls back with an
  * ID token carrying that nonce; the api verifies it and answers like a password sign-in — a
  * session, or the second-factor challenge. Inside a `GoogleSignInScope` the code form replaces
- * the whole card body; without one it replaces this block.
+ * the whole card body; without one `renderTwoFactor` replaces this block.
  *
  * Every attempt spends its nonce, so a failed one fetches a fresh nonce and re-initializes the
  * button; an unused nonce is swapped before the api forgets it. Without Google sign-in on the
  * server (503, no web client id) or with the script blocked, the block renders nothing: the other
  * ways to sign in stay. Any other failure to get a nonce shows an error with a retry.
  */
-export function GoogleSignIn({ next, mode }: { next?: string; mode: 'signin' | 'signup' }) {
+export function GoogleSignIn({
+  next,
+  mode,
+  renderTwoFactor,
+}: {
+  next?: string;
+  mode: 'signin' | 'signup';
+  /** The code form outside a `GoogleSignInScope`; the scope's own is used inside one. */
+  renderTwoFactor?: RenderGoogleTwoFactorStep;
+}) {
   const t = useTranslations('auth');
   const tCommon = useTranslations('common');
   const locale = useLocale();
@@ -152,15 +160,16 @@ export function GoogleSignIn({ next, mode }: { next?: string; mode: 'signin' | '
   }, [attempt, errorText, locale, mode, localTicket]);
 
   if (localTicket) {
+    // Without a scope or `renderTwoFactor` there is no code form to show: a page bug.
     return (
-      <TwoFactorSignInForm
-        ticket={localTicket}
-        onSignedIn={finishSignIn}
-        onBack={() => {
+      renderTwoFactor?.({
+        ticket: localTicket,
+        onSignedIn: finishSignIn,
+        onBack: () => {
           setLocalTicket(undefined);
-        }}
-        backLabel={t('google.back')}
-      />
+        },
+        backLabel: t('google.back'),
+      }) ?? null
     );
   }
   if (!available) return null;

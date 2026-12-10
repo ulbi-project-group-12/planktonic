@@ -8,7 +8,23 @@ import { renderWithApi } from '@/shared/lib/testing';
 import type { GoogleAccountsId, GsiCredentialResponse } from '../model/google-identity';
 import { resetGoogleNonceCache } from '../model/google-nonce';
 import { GoogleSignIn } from './google-sign-in';
-import { GoogleSignInScope } from './google-sign-in-scope';
+import { type GoogleTwoFactorStep, GoogleSignInScope } from './google-sign-in-scope';
+
+/** Stands in for the page's code form: a feature does not import another feature (FSD). */
+function TwoFactorStub({ ticket, onBack, backLabel }: GoogleTwoFactorStep) {
+  return (
+    <form data-ticket={ticket}>
+      <label>
+        Authentication code
+        <input />
+      </label>
+      <button type="button" onClick={onBack}>
+        {backLabel}
+      </button>
+    </form>
+  );
+}
+const renderTwoFactor = (step: GoogleTwoFactorStep) => <TwoFactorStub {...step} />;
 
 const push = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -136,7 +152,9 @@ describe('GoogleSignIn', () => {
 
   it('asks for the second factor in place of the block when used on its own', async () => {
     answerTwoFactorRequired();
-    renderWithApi(<GoogleSignIn mode="signin" />, { locale: 'en' });
+    renderWithApi(<GoogleSignIn mode="signin" renderTwoFactor={renderTwoFactor} />, {
+      locale: 'en',
+    });
 
     await signInWith('id.token.jwt');
 
@@ -149,7 +167,7 @@ describe('GoogleSignIn', () => {
     const user = userEvent.setup();
     answerTwoFactorRequired();
     renderWithApi(
-      <GoogleSignInScope>
+      <GoogleSignInScope renderTwoFactor={renderTwoFactor}>
         <button type="button">Password sign-in</button>
         <GoogleSignIn mode="signin" />
       </GoogleSignInScope>,
