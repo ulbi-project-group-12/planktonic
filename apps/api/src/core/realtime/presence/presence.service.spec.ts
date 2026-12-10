@@ -1,0 +1,182 @@
+import { Logger } from '@nestjs/common';
+import { PRESENCE_CHANGED_EVENT, PRESENCE_OFFLINE_GRACE_MS } from '@app/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RealtimePublisher } from '../realtime-publisher.js';
+import type { PresenceConnection } from './presence.connection.js';
+import type { PresenceRepository } from './presence.repository.js';
+import { PresenceService, type PresenceSocket } from './presence.service.js';
+import type { PresenceStore } from './presence.store.js';
+import { PRESENCE_HEARTBEAT_MS } from './presence.timings.js';
+
+vi.mock('@sentry/nestjs', () => ({
+  withScope: (callback: (scope: { setTag: () => void }) => void) => {
+    callback({ setTag: () => undefined });
+  },
+  captureException: vi.fn(),
+}));
+
+const ADA = '019a8f00-0000-7000-8000-00000000000a';
+const BOB = '019a8f00-0000-7000-8000-00000000000b';
+
+/** `userId: null`: a socket the handshake did not admit (no `socket.data.userId`). */
+function socket(id: string, userId: string | null = ADA, connected = true): PresenceSocket {
+  return { id, connected, data: userId === null ? {} : { userId } };
+}
+
+function setup() {
+  const store = {
+    touch: vi.fn<PresenceStore['touch']>().mockResolvedValue(false),
+    release: vi.fn<PresenceStore['release']>().mockResolvedValue(null),
+    settle: vi.fn<PresenceStore['settle']>().mockResolvedValue(false),
+    online: vi.fn<PresenceStore['online']>().mockResolvedValue([]),
+  };
+  const connection = {
+    run: vi.fn((operation: (store: PresenceStore) => Promise<unknown>) =>
+      operation(store as unknown as PresenceStore),
+    ),
+  };
+  const listAudience = vi.fn<PresenceRepository['listAudience']>().mockResolvedValue([BOB]);
+  const publishToUsers = vi.fn<RealtimePublisher['publishToUsers']>();
+  const service = new PresenceService(
+    connection as unknown as PresenceConnection,
+    { listAudience } as unknown as PresenceRepository,
+    { publishToUsers } as unknown as RealtimePublisher,
+  );
+  return { service, store, connection, listAudience, publishToUsers };
+}
+
+describe('PresenceService', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('announces online to the audience and the user when the first socket opens', async () => {
+    const { service, store, publishToUsers, listAudience } = setup();
+    store.touch.mockResolvedValue(true);
+
+    await service.connected(socket('s1'));
+
+    expect(store.touch).toHaveBeenCalledExactlyOnceWith(ADA, 's1');
+    expect(listAudience).toHaveBeenCalledExactlyOnceWith(ADA);
+    expect(publishToUsers).toHaveBeenCalledExactlyOnceWith([BOB, ADA], PRESENCE_CHANGED_EVENT, {
+      userId: ADA,
+      status: 'online',
+    });
+  });
+
+  it('announces nothing for a socket of a user who is online already', async () => {
+    const { service, publishToUsers } = setup();
+    await service.connected(socket('s2'));
+    expect(publishToUsers).not.toHaveBeenCalled();
+  });
+
+  it('ignores a socket the handshake did not admit', async () => {
+    const { service, connection } = setup();
+    await service.connected(socket('s1', null));
+    await service.disconnected(socket('s1', null));
+    expect(connection.run).not.toHaveBeenCalled();
+  });
+
+  it('settles only after the grace period when the last socket closes', async () => {
+    const { service, store, publishToUsers } = setup();
+    store.release.mockResolvedValue(Date.now() + PRESENCE_OFFLINE_GRACE_MS);
+    store.settle.mockResolvedValue(true);
+
+    await service.disconnected(socket('s1'));
+    await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS - 1);
+    expect(store.settle).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store.settle).toHaveBeenCalledExactlyOnceWith(ADA);
+    expect(publishToUsers).toHaveBeenCalledExactlyOnceWith([BOB, ADA], PRESENCE_CHANGED_EVENT, {
+      userId: ADA,
+      status: 'offline',
+    });
+  });
+
+  it('announces nothing when Redis says a socket came back before the deadline', async () => {
+    const { service, store, publishToUsers } = setup();
+    store.release.mockResolvedValue(Date.now() + PRESENCE_OFFLINE_GRACE_MS);
+
+    await service.disconnected(socket('s1'));
+    await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS);
+
+    expect(store.settle).toHaveBeenCalledOnce();
+    expect(publishToUsers).not.toHaveBeenCalled();
+  });
+
+  it('starts no timer while the user has another live socket', async () => {
+    const { service, store } = setup();
+    await service.disconnected(socket('s1'));
+    await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS * 2);
+    expect(store.settle).not.toHaveBeenCalled();
+  });
+
+  it('keeps one pending check per user: a later close on this replica replaces it', async () => {
+    const { service, store } = setup();
+    store.release.mockResolvedValue(1);
+
+    await service.disconnected(socket('s1'));
+    await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS / 2);
+    await service.disconnected(socket('s2'));
+    await vi.advanceTimersByTimeAsync(PRESENCE_OFFLINE_GRACE_MS);
+
+    expect(store.settle).toHaveBeenCalledOnce();
+  });
+
+  it('refreshes the live sockets of this replica on every heartbeat', async () => {
+    const { service, store } = setup();
+    const sockets = [
+      socket('s1'),
+      socket('s2', BOB),
+      socket('gone', ADA, false),
+      socket('anon', null),
+    ];
+    service.startHeartbeat(() => sockets.values());
+
+    await vi.advanceTimersByTimeAsync(PRESENCE_HEARTBEAT_MS);
+
+    expect(store.touch.mock.calls).toEqual([
+      [ADA, 's1'],
+      [BOB, 's2'],
+    ]);
+  });
+
+  it('clears its timers on shutdown, so a stopped replica announces nothing', async () => {
+    const { service, store } = setup();
+    store.release.mockResolvedValue(1);
+    service.startHeartbeat(() => [socket('s1')].values());
+
+    await service.disconnected(socket('s1'));
+    service.onApplicationShutdown();
+    await vi.advanceTimersByTimeAsync(PRESENCE_HEARTBEAT_MS * 2);
+
+    expect(store.settle).not.toHaveBeenCalled();
+    expect(store.touch).not.toHaveBeenCalled();
+  });
+
+  it('logs a Redis failure instead of throwing into the socket lifecycle', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service, store } = setup();
+    store.touch.mockRejectedValue(new Error('redis down'));
+
+    await expect(service.connected(socket('s1'))).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledWith(
+      `Failed to record socket s1 of user ${ADA}`,
+      expect.stringContaining('redis down'),
+    );
+  });
+
+  it('reads the snapshot through the store and lets a failure reach the caller', async () => {
+    const { service, store } = setup();
+    store.online.mockResolvedValueOnce([ADA]).mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(service.online([ADA, BOB])).resolves.toEqual([ADA]);
+    await expect(service.online([ADA])).rejects.toThrow('redis down');
+  });
+});

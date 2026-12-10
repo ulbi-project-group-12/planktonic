@@ -6,7 +6,7 @@ import { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
-import { sessionRoom } from '../../core/realtime/rooms.js';
+import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
 
 type BroadcastOptions = Parameters<Namespace['adapter']['disconnectSockets']>[0];
@@ -62,6 +62,15 @@ export class RealtimeService extends RealtimePublisher implements SessionSockets
     ...args: Parameters<ServerToClientEvents[E]>
   ): void {
     this.emit([room], event, ...args);
+  }
+
+  publishToUsers<E extends keyof ServerToClientEvents>(
+    userIds: readonly string[],
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): void {
+    if (userIds.length === 0) return;
+    this.emit(userIds.map(userRoom), event, ...args);
   }
 
   private emit<E extends keyof ServerToClientEvents>(

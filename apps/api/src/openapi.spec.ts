@@ -66,6 +66,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/group-conversations Channel_listGroupConversations',
       'get /api/workspaces/{slug}/invites Invite_list',
       'get /api/workspaces/{slug}/members Workspace_listMembers',
+      'get /api/workspaces/{slug}/presence Workspace_getPresence',
       'get /api/workspaces/{slug}/projects Project_list',
       'get /api/workspaces/{slug}/projects/{key} Project_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
