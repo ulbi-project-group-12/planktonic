@@ -170,6 +170,7 @@ export {
 } from './message.js';
 export {
   encodeSearchCursor,
+  SEARCH_CHANNEL_FILTER_MAX,
   SEARCH_PAGE_DEFAULT_LIMIT,
   SEARCH_PAGE_LIMIT,
   SEARCH_QUERY_MAX_LENGTH,

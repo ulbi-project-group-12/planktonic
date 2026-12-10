@@ -482,4 +482,129 @@ describe('GET /workspaces/:slug/search/messages', () => {
       );
     });
   });
+
+  describe('filters (UL-364)', () => {
+    async function at(messageId: string, createdAt: string) {
+      await stand.prisma.message.update({
+        where: { id: messageId },
+        data: { createdAt: new Date(createdAt) },
+      });
+    }
+
+    it('a foreign channel id in the filter gives an empty page, not an error', async () => {
+      const f = await fixture();
+      const outsider = await member(f);
+      const secret = await privateChannel(f);
+      await send(secret, 'filtered secret');
+      await send(f.publicChannelId, 'filtered public');
+
+      const response = await searchRaw(f.slug, { q: 'filtered', channelIds: secret }, outsider);
+      expect(response.status).toBe(200);
+      expect(SearchMessagesResponseSchema.parse(await response.json()).items).toEqual([]);
+      // The same for a channel id that does not exist at all: the answers are indistinguishable.
+      const missing = await searchRaw(
+        f.slug,
+        { q: 'filtered', channelIds: randomUUIDv7() },
+        outsider,
+      );
+      expect(missing.status).toBe(200);
+      expect(SearchMessagesResponseSchema.parse(await missing.json()).items).toEqual([]);
+    });
+
+    it('narrows to the requested channels', async () => {
+      const f = await fixture();
+      const other = await privateChannel(f);
+      const inPublic = await send(f.publicChannelId, 'release checklist');
+      const inOther = await send(other, 'release checklist');
+      const app = stand.apps[0]!;
+      const both = new URLSearchParams([
+        ['q', 'release'],
+        ['channelIds', f.publicChannelId],
+        ['channelIds', other],
+      ]);
+      const response = await fetch(
+        `${await app.getUrl()}/api/workspaces/${f.slug}/search/messages?${both.toString()}`,
+        { headers: { authorization: await authorization(app) } },
+      );
+      const page = SearchMessagesResponseSchema.parse(await response.json());
+      expect(new Set(page.items.map((hit) => hit.id))).toEqual(new Set([inPublic.id, inOther.id]));
+      const one = await search(f.slug, 'release', DEFAULT_AUTHOR_ID, { channelIds: other });
+      expect(one.items.map((hit) => hit.id)).toEqual([inOther.id]);
+    });
+
+    it('narrows to a project', async () => {
+      const f = await fixture();
+      const project = await stand.prisma.project.create({
+        data: {
+          workspaceId: f.workspaceId,
+          key: 'OPS',
+          name: 'ops',
+          members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
+        },
+      });
+      const opsChannel = await stand.prisma.channel.create({
+        data: {
+          type: 'PUBLIC',
+          name: `it-ops-${randomUUID()}`,
+          createdById: DEFAULT_AUTHOR_ID,
+          workspaceId: f.workspaceId,
+          projectId: project.id,
+        },
+      });
+      await send(f.publicChannelId, 'outage report');
+      const ops = await send(opsChannel.id, 'outage report');
+      const page = await search(f.slug, 'outage', DEFAULT_AUTHOR_ID, { projectId: project.id });
+      expect(page.items.map((hit) => hit.id)).toEqual([ops.id]);
+    });
+
+    it('narrows to an author, in the fallback too', async () => {
+      const f = await fixture();
+      const other = await member(f);
+      const mine = await send(f.publicChannelId, 'useAuthorFilter here');
+      const response = await postMessage(
+        stand.apps[0]!,
+        f.publicChannelId,
+        'useAuthorFilter there',
+        undefined,
+        other,
+      );
+      const theirs = MessageResponse.parse(await response.json());
+
+      const exact = await search(f.slug, 'useAuthorFilter', DEFAULT_AUTHOR_ID, { authorId: other });
+      expect(exact.items.map((hit) => hit.id)).toEqual([theirs.id]);
+      const fuzzy = await search(f.slug, 'AuthorFilter', DEFAULT_AUTHOR_ID, {
+        authorId: DEFAULT_AUTHOR_ID,
+      });
+      expect(fuzzy).toMatchObject({ approximate: true });
+      expect(fuzzy.items.map((hit) => hit.id)).toEqual([mine.id]);
+    });
+
+    it('keeps the date interval half-open', async () => {
+      const f = await fixture();
+      const before = await send(f.publicChannelId, 'sprint review');
+      const first = await send(f.publicChannelId, 'sprint review');
+      const last = await send(f.publicChannelId, 'sprint review');
+      const after = await send(f.publicChannelId, 'sprint review');
+      await at(before.id, '2026-02-28T20:59:59.999Z');
+      await at(first.id, '2026-02-28T21:00:00.000Z');
+      await at(last.id, '2026-03-05T20:59:59.999Z');
+      await at(after.id, '2026-03-05T21:00:00.000Z');
+
+      const page = await search(f.slug, 'sprint', DEFAULT_AUTHOR_ID, {
+        from: '2026-03-01T00:00:00+03:00',
+        to: '2026-03-06T00:00:00+03:00',
+      });
+      expect(new Set(page.items.map((hit) => hit.id))).toEqual(new Set([first.id, last.id]));
+    });
+
+    it('rejects a reversed interval with a validation error', async () => {
+      const f = await fixture();
+      const response = await searchRaw(f.slug, {
+        q: 'x',
+        from: '2026-03-06T00:00:00Z',
+        to: '2026-03-01T00:00:00Z',
+      });
+      expect(response.status).toBe(400);
+    });
+  });
 });

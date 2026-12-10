@@ -9,7 +9,7 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
-import { type MessageHitRow, SearchRepository } from './search.repository.js';
+import { type MessageHitRow, type MessageSearch, SearchRepository } from './search.repository.js';
 
 function toHit(row: MessageHitRow): SearchMessageHit {
   return {
@@ -62,14 +62,27 @@ export class SearchService {
     if (!workspace || (await this.access.getWorkspaceRole(user, workspace.id)) === null) {
       throw apiError(404, 'workspace.not_found');
     }
-    const readableChannelIds = await this.access.listReadableChannelIds(user, workspace.id);
+    // The project filter narrows the readable set itself; requested channels are intersected
+    // with it, never trusted (STACK §6): an id the caller cannot read just drops out.
+    let readableChannelIds = await this.access.listReadableChannelIds(
+      user,
+      workspace.id,
+      query.projectId,
+    );
+    if (query.channelIds !== undefined) {
+      const requested = new Set(query.channelIds.map((id) => id.toLowerCase()));
+      readableChannelIds = readableChannelIds.filter((id) => requested.has(id.toLowerCase()));
+    }
     const cursor = query.cursor ?? null;
     // One row more than the page tells whether a next page exists without a count query.
-    const search = {
+    const search: MessageSearch = {
       readableChannelIds,
       text: query.q,
       after: cursor === null ? null : { rank: cursor.rank, id: cursor.id },
       take: query.limit + 1,
+      ...(query.authorId === undefined ? {} : { authorId: query.authorId }),
+      ...(query.from === undefined ? {} : { from: new Date(query.from) }),
+      ...(query.to === undefined ? {} : { to: new Date(query.to) }),
     };
 
     // Every page of one search keeps the mode of its first page, carried in the cursor.

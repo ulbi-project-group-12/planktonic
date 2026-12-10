@@ -21,5 +21,18 @@
   "result": {
     "directMessage": "Личные сообщения",
     "edited": "(изменено)"
+  },
+  "filters": {
+    "label": "Фильтры поиска",
+    "project": "Проект",
+    "anyProject": "Любой проект",
+    "channel": "Канал",
+    "anyChannel": "Любой канал",
+    "chooseProjectFirst": "Сначала выберите проект",
+    "author": "Автор",
+    "anyAuthor": "Кто угодно",
+    "from": "С даты",
+    "to": "По дату",
+    "reset": "Сбросить фильтры"
   }
 }

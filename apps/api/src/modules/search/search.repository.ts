@@ -35,6 +35,12 @@ export interface MessageSearch {
   text: string;
   after: SearchKeyset | null;
   take: number;
+  /** Only messages of this author (UL-364). */
+  authorId?: string;
+  /** Only messages created at or after this moment (UL-364). */
+  from?: Date;
+  /** Only messages created before this moment (UL-364): the interval is half-open. */
+  to?: Date;
 }
 
 /**
@@ -56,6 +62,22 @@ export class SearchRepository {
    */
   private accessible(readableChannelIds: string[]): Prisma.Sql {
     return Prisma.sql`m.channel_id = ANY(${readableChannelIds}::uuid[]) AND m.deleted_at IS NULL`;
+  }
+
+  /**
+   * The user's filters (UL-364) that are not about channels: the author and the date interval.
+   * Channel and project filters are applied before the query, by narrowing `readableChannelIds`,
+   * so they can never widen access. Every branch adds this right after `accessible`.
+   */
+  private filters({ authorId, from, to }: MessageSearch): Prisma.Sql {
+    const conditions = [
+      authorId === undefined ? null : Prisma.sql`m.author_id = ${authorId}::uuid`,
+      from === undefined ? null : Prisma.sql`m.created_at >= ${from}`,
+      to === undefined ? null : Prisma.sql`m.created_at < ${to}`,
+    ].filter((condition) => condition !== null);
+    return conditions.length === 0
+      ? Prisma.empty
+      : Prisma.sql`AND ${Prisma.join(conditions, ' AND ')}`;
   }
 
   /**
@@ -93,12 +115,8 @@ export class SearchRepository {
    * `@@`. A query of stop words only gives an empty tsquery, which matches nothing: an empty page,
    * not an error.
    */
-  async searchMessages({
-    readableChannelIds,
-    text,
-    after,
-    take,
-  }: MessageSearch): Promise<MessageHitRow[]> {
+  async searchMessages(search: MessageSearch): Promise<MessageHitRow[]> {
+    const { readableChannelIds, text, after, take } = search;
     if (readableChannelIds.length === 0) return [];
     return this.page(
       Prisma.sql`
@@ -107,6 +125,7 @@ export class SearchRepository {
         FROM messages m,
              (SELECT websearch_to_tsquery('russian', ${text}) AS tsquery) query
         WHERE ${this.accessible(readableChannelIds)}
+          ${this.filters(search)}
           AND m.search_tsv @@ query.tsquery`,
       after,
       take,
@@ -127,12 +146,8 @@ export class SearchRepository {
    *
    * Same access conditions as the full-text branch, first (`accessible`).
    */
-  async searchMessagesBySimilarity({
-    readableChannelIds,
-    text,
-    after,
-    take,
-  }: MessageSearch): Promise<MessageHitRow[]> {
+  async searchMessagesBySimilarity(search: MessageSearch): Promise<MessageHitRow[]> {
+    const { readableChannelIds, text, after, take } = search;
     if (readableChannelIds.length === 0) return [];
     return this.page(
       Prisma.sql`
@@ -140,6 +155,7 @@ export class SearchRepository {
                word_similarity(${text}::text, m.body_text) AS rank
         FROM messages m
         WHERE ${this.accessible(readableChannelIds)}
+          ${this.filters(search)}
           AND ${text}::text <% m.body_text`,
       after,
       take,

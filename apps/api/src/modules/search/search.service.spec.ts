@@ -59,7 +59,7 @@ const query = (input: Record<string, string>) => SearchMessagesQuerySchema.parse
 describe('SearchService.searchMessages', () => {
   it('searches only the channels the caller may read in the workspace', async () => {
     await service.searchMessages('dev', USER, query({ q: 'deploy' }));
-    expect(listReadableChannelIds).toHaveBeenCalledWith({ id: USER }, WORKSPACE);
+    expect(listReadableChannelIds).toHaveBeenCalledWith({ id: USER }, WORKSPACE, undefined);
     expect(searchMessages).toHaveBeenCalledWith({
       readableChannelIds: [CHANNEL],
       text: 'deploy',
@@ -180,6 +180,57 @@ describe('SearchService.searchMessages', () => {
       const page = await service.searchMessages('dev', USER, query({ q: 'deploy', cursor }));
       expect(searchMessagesBySimilarity).not.toHaveBeenCalled();
       expect(page.approximate).toBe(false);
+    });
+  });
+
+  describe('filters (UL-364)', () => {
+    const OTHER = '00000000-0000-7000-8000-000000000004';
+    const FOREIGN = '00000000-0000-7000-8000-000000000005';
+    const PROJECT = '00000000-0000-7000-8000-000000000006';
+
+    it('narrows the readable channels to the project', async () => {
+      await service.searchMessages('dev', USER, query({ q: 'x', projectId: PROJECT }));
+      expect(listReadableChannelIds).toHaveBeenCalledWith({ id: USER }, WORKSPACE, PROJECT);
+    });
+
+    it('intersects requested channels with the readable ones: a foreign id drops out', async () => {
+      listReadableChannelIds.mockResolvedValue([CHANNEL, OTHER]);
+      await service.searchMessages('dev', USER, {
+        ...query({ q: 'x' }),
+        channelIds: [CHANNEL.toUpperCase(), FOREIGN],
+      });
+      expect(searchMessages).toHaveBeenCalledWith(
+        expect.objectContaining({ readableChannelIds: [CHANNEL] }),
+      );
+    });
+
+    it('answers an empty page, not an error, when only foreign channels are requested', async () => {
+      await expect(
+        service.searchMessages('dev', USER, { ...query({ q: 'x' }), channelIds: [FOREIGN] }),
+      ).resolves.toEqual({ items: [], nextCursor: null, approximate: false });
+      expect(searchMessages).toHaveBeenCalledWith(
+        expect.objectContaining({ readableChannelIds: [] }),
+      );
+    });
+
+    it('passes the author and the date interval to both branches', async () => {
+      await service.searchMessages(
+        'dev',
+        USER,
+        query({
+          q: 'deplo',
+          authorId: OTHER,
+          from: '2026-03-01T00:00:00+03:00',
+          to: '2026-03-06T00:00:00+03:00',
+        }),
+      );
+      const filters = {
+        authorId: OTHER,
+        from: new Date('2026-02-28T21:00:00.000Z'),
+        to: new Date('2026-03-05T21:00:00.000Z'),
+      };
+      expect(searchMessages).toHaveBeenCalledWith(expect.objectContaining(filters));
+      expect(searchMessagesBySimilarity).toHaveBeenCalledWith(expect.objectContaining(filters));
     });
   });
 });

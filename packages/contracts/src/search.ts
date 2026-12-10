@@ -9,6 +9,9 @@ export const SEARCH_QUERY_MAX_LENGTH = 200;
 /** Most hits one search page returns. */
 export const SEARCH_PAGE_LIMIT = 50;
 
+/** Most channels one search may be narrowed to. */
+export const SEARCH_CHANNEL_FILTER_MAX = 50;
+
 /** Page size when the client sends no `limit`. */
 export const SEARCH_PAGE_DEFAULT_LIMIT = 20;
 
@@ -65,28 +68,51 @@ export function encodeSearchCursor(mode: SearchMode, rank: number, id: string): 
  * - `cursor`: the `nextCursor` of the previous page; absent for the first page.
  * - `limit`: page size, `1..SEARCH_PAGE_LIMIT`, default `SEARCH_PAGE_DEFAULT_LIMIT`.
  *
- * Unknown keys are dropped, not rejected, as in the other queries. The filters of UL-364
- * (project, channels, author, dates) join this object as optional keys.
+ * Filters (UL-364), all optional, all narrowing the channels the caller may read — never widening
+ * them:
+ * - `projectId`: only channels of this project;
+ * - `channelIds`: only these channels (`?channelIds=a&channelIds=b`, up to
+ *   `SEARCH_CHANNEL_FILTER_MAX`). An id the caller cannot read simply drops out: no hit, no
+ *   error, nothing that tells the channel exists;
+ * - `authorId`: only messages of this author;
+ * - `from` / `to`: the half-open interval `from <= createdAt < to`, ISO 8601 with an offset. The
+ *   client turns "from March 1 to March 5" into the start of March 1 and the start of March 6 in
+ *   the user's time zone.
+ *
+ * Unknown keys are dropped, not rejected, as in the other queries.
  */
-export const SearchMessagesQuerySchema = z.object({
-  q: z
-    .string()
-    .trim()
-    .min(1)
-    .max(SEARCH_QUERY_MAX_LENGTH)
-    .refine((q) => !q.includes(NUL), {
-      message: 'Must not contain a null character',
-      params: { code: 'validation.null_character' },
-    }),
-  cursor: SearchCursor.optional(),
-  limit: z
-    .string()
-    .regex(/^[1-9][0-9]*$/, 'limit must be a positive integer')
-    .max(3)
-    .transform(Number)
-    .pipe(z.number().max(SEARCH_PAGE_LIMIT))
-    .default(SEARCH_PAGE_DEFAULT_LIMIT),
-});
+export const SearchMessagesQuerySchema = z
+  .object({
+    q: z
+      .string()
+      .trim()
+      .min(1)
+      .max(SEARCH_QUERY_MAX_LENGTH)
+      .refine((q) => !q.includes(NUL), {
+        message: 'Must not contain a null character',
+        params: { code: 'validation.null_character' },
+      }),
+    cursor: SearchCursor.optional(),
+    limit: z
+      .string()
+      .regex(/^[1-9][0-9]*$/, 'limit must be a positive integer')
+      .max(3)
+      .transform(Number)
+      .pipe(z.number().max(SEARCH_PAGE_LIMIT))
+      .default(SEARCH_PAGE_DEFAULT_LIMIT),
+    projectId: z.uuid().optional(),
+    channelIds: z
+      .union([z.uuid(), z.array(z.uuid()).min(1).max(SEARCH_CHANNEL_FILTER_MAX)])
+      .transform((value) => (Array.isArray(value) ? value : [value]))
+      .optional(),
+    authorId: z.uuid().optional(),
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
+  })
+  .refine(
+    ({ from, to }) => from === undefined || to === undefined || Date.parse(from) < Date.parse(to),
+    { message: 'from must be earlier than to', path: ['to'] },
+  );
 
 /** The query as the client writes it (strings), before parsing. */
 export type SearchMessagesQueryInput = z.input<typeof SearchMessagesQuerySchema>;
