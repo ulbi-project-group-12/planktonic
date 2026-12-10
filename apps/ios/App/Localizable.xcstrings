@@ -91,6 +91,16 @@
         }
       }
     },
+    "Code from the letter": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Код из письма"
+          }
+        }
+      }
+    },
     "Confirm": {
       "localizations": {
         "ru": {
@@ -301,6 +311,16 @@
         }
       }
     },
+    "Send the letter": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправить письмо"
+          }
+        }
+      }
+    },
     "Send the letter again": {
       "localizations": {
         "ru": {
@@ -341,12 +361,42 @@
         }
       }
     },
+    "Sign in by email": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход по письму"
+          }
+        }
+      }
+    },
+    "Sign in with a link from email": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти по ссылке из письма"
+          }
+        }
+      }
+    },
     "Sign out": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Выйти"
+          }
+        }
+      }
+    },
+    "Signing in…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Входим…"
           }
         }
       }
@@ -471,6 +521,16 @@
         }
       }
     },
+    "This link or code is invalid or has expired. Request a new letter.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ссылка или код недействительны или устарели. Запросите новое письмо."
+          }
+        }
+      }
+    },
     "This password appeared in a data breach. Choose another one.": {
       "localizations": {
         "ru": {
@@ -561,6 +621,16 @@
         }
       }
     },
+    "Use another email": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Указать другой email"
+          }
+        }
+      }
+    },
     "Use the authenticator code": {
       "localizations": {
         "ru": {
@@ -581,12 +651,32 @@
         }
       }
     },
+    "We sent a letter to %@. Open its link on this device, or enter the code from it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мы отправили письмо на %@. Откройте ссылку из него на этом устройстве или введите код."
+          }
+        }
+      }
+    },
     "We sent a link to %@. Open it, or paste it here.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Мы отправили ссылку на %@. Откройте её или вставьте сюда."
+          }
+        }
+      }
+    },
+    "We will send a link and a code to sign in without a password.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мы пришлём ссылку и код, чтобы войти без пароля."
           }
         }
       }

@@ -4,42 +4,57 @@ import SwiftUI
 /// Minimum password length (PASSWORD_MIN_LENGTH in packages/contracts/src/auth/register.ts).
 let passwordMinLength = 15
 
-/// Signed out (UL-499): the sign-in form, or registration. One request at a time; the last
-/// failure is explained under the form. An account with two-factor authentication continues to
-/// the code step (UL-500), which hands back to the password when its ticket is spent.
+/// Signed out (UL-499): the sign-in form, registration, or sign-in by a letter (UL-501). One
+/// request at a time; the last failure is explained under the form. An account with two-factor
+/// authentication continues to the code step (UL-500), which hands back to the password when its
+/// ticket is spent. A sign-in link that opens the app signs in from whichever screen is shown.
 struct AuthFlowView: View {
     let configuration: AppConfiguration
     let session: SessionStore
-    @State private var registering = false
+    /// Kept per scene: the user leaves for the mail app and iOS may end the process meanwhile.
+    @SceneStorage("auth.screen") private var screen: AuthScreen = .signIn
+    @SceneStorage("auth.email") private var email = ""
     @State private var showsSettings = false
-    @State private var email = ""
     @State private var twoFactorTicket: String?
-    @State private var twoFactorExpired = false
+    /// Shown on the sign-in form: a spent 2FA ticket, or a link that did not sign in.
+    @State private var signInFailure: AuthFailure?
+    @State private var openingLink = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
                     BrandHeader(markSize: 64)
-                    if let twoFactorTicket {
+                    if openingLink {
+                        ProgressView("Signing in…")
+                    } else if let twoFactorTicket {
                         TwoFactorForm(session: session, ticket: twoFactorTicket) { expired in
-                            twoFactorExpired = expired
+                            signInFailure = expired ? .twoFactorExpired : nil
+                            screen = .signIn
                             self.twoFactorTicket = nil
                         }
-                    } else if registering {
-                        RegisterForm(session: session) { registering = false }
                     } else {
-                        SignInForm(
-                            session: session, email: $email,
-                            failure: twoFactorExpired ? .twoFactorExpired : nil,
-                            onTwoFactor: { ticket in
-                                twoFactorExpired = false
-                                twoFactorTicket = ticket
-                            },
-                            onRegister: {
-                                twoFactorExpired = false
-                                registering = true
-                            })
+                        switch screen {
+                        case .register:
+                            RegisterForm(session: session) { screen = .signIn }
+                        case .emailLink:
+                            EmailLinkForm(
+                                session: session, email: $email,
+                                onTwoFactor: { twoFactorTicket = $0 },
+                                onBack: { screen = .signIn })
+                        case .signIn:
+                            SignInForm(
+                                session: session, email: $email, failure: $signInFailure,
+                                onTwoFactor: { twoFactorTicket = $0 },
+                                onEmailLink: {
+                                    signInFailure = nil
+                                    screen = .emailLink
+                                },
+                                onRegister: {
+                                    signInFailure = nil
+                                    screen = .register
+                                })
+                        }
                     }
                     if configuration.environment != .prod {
                         EnvironmentBadge(environment: configuration.environment)
@@ -48,6 +63,25 @@ struct AuthFlowView: View {
                 .padding()
                 .frame(maxWidth: 420)
                 .frame(maxWidth: .infinity)
+            }
+            // Not `.task(id:)`: taking the token changes the id, which would cancel the sign-in.
+            .onChange(of: session.incomingLinkToken, initial: true) {
+                guard let token = session.takeIncomingLinkToken() else { return }
+                openingLink = true
+                Task {
+                    let result = await session.signInWithEmailLink(token: token)
+                    openingLink = false
+                    switch result {
+                    case nil:
+                        break
+                    case .twoFactorRequired(let ticket)?:
+                        twoFactorTicket = ticket
+                    case let failure?:
+                        twoFactorTicket = nil
+                        screen = .signIn
+                        signInFailure = failure
+                    }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
@@ -66,25 +100,19 @@ struct AuthFlowView: View {
     }
 }
 
+enum AuthScreen: String {
+    case signIn, register, emailLink
+}
+
 private struct SignInForm: View {
     let session: SessionStore
     @Binding var email: String
+    @Binding var failure: AuthFailure?
     let onTwoFactor: (String) -> Void
+    let onEmailLink: () -> Void
     let onRegister: () -> Void
     @State private var password = ""
     @State private var busy = false
-    @State private var failure: AuthFailure?
-
-    init(
-        session: SessionStore, email: Binding<String>, failure: AuthFailure?,
-        onTwoFactor: @escaping (String) -> Void, onRegister: @escaping () -> Void
-    ) {
-        self.session = session
-        _email = email
-        _failure = State(initialValue: failure)
-        self.onTwoFactor = onTwoFactor
-        self.onRegister = onRegister
-    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -114,10 +142,111 @@ private struct SignInForm: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(busy || email.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
+            Button("Sign in with a link from email", action: onEmailLink)
+                .disabled(busy)
             Button("No account yet? Register", action: onRegister)
                 .disabled(busy)
         }
         .textFieldStyle(.roundedBorder)
+    }
+}
+
+/// Sign-in by a letter (UL-501): the api mails a link and a 6-digit code. The link opens the app
+/// (a Universal Link, handled by `AuthFlowView`); the code is typed here, against the address the
+/// letter went to.
+private struct EmailLinkForm: View {
+    let session: SessionStore
+    @Binding var email: String
+    let onTwoFactor: (String) -> Void
+    let onBack: () -> Void
+    /// The address of the last letter; empty before one is sent. Kept across process death.
+    @SceneStorage("auth.emailLinkSentTo") private var sentTo = ""
+    @State private var code = ""
+    @State private var busy = false
+    @State private var failure: AuthFailure?
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("Sign in by email").font(.title2.bold())
+            if sentTo.isEmpty {
+                Text("We will send a link and a code to sign in without a password.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                TextField("Email", text: $email)
+                    .textContentType(.username)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit(send)
+                FailureText(failure: failure)
+                Button(action: send) {
+                    Text("Send the letter").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(busy || email.trimmingCharacters(in: .whitespaces).isEmpty)
+            } else {
+                Text("We sent a letter to \(sentTo). Open its link on this device, or enter the code from it.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                TextField(text: $code, prompt: Text(verbatim: "123456")) {
+                    Text("Code from the letter")
+                }
+                .textContentType(.oneTimeCode)
+                .keyboardType(.numberPad)
+                .onChange(of: code) { failure = nil }
+                FailureText(failure: failure)
+                Button(action: signIn) {
+                    Text("Sign in").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(busy || EmailLink.code(code) == nil)
+                Button("Send the letter again", action: send)
+                    .disabled(busy)
+                Button("Use another email") {
+                    sentTo = ""
+                    code = ""
+                    failure = nil
+                }
+                .disabled(busy)
+            }
+            Button("Back to sign-in") {
+                sentTo = ""
+                onBack()
+            }
+            .disabled(busy)
+        }
+        .textFieldStyle(.roundedBorder)
+    }
+
+    private func send() {
+        let address = sentTo.isEmpty ? email.trimmingCharacters(in: .whitespacesAndNewlines) : sentTo
+        guard !busy, !address.isEmpty else { return }
+        busy = true
+        Task {
+            failure = await session.requestEmailLink(email: address)
+            busy = false
+            if failure == nil {
+                sentTo = address
+                code = ""
+            }
+        }
+    }
+
+    private func signIn() {
+        guard !busy, EmailLink.code(code) != nil else { return }
+        busy = true
+        Task {
+            let result = await session.signInWithEmailCode(email: sentTo, code: code)
+            busy = false
+            if case .twoFactorRequired(let ticket) = result {
+                sentTo = ""
+                onTwoFactor(ticket)
+            } else {
+                failure = result
+            }
+        }
     }
 }
 
@@ -307,6 +436,8 @@ struct FailureText: View {
             return "Wrong code. Check it and try again."
         case .twoFactorExpired:
             return "This sign-in attempt has expired. Sign in again."
+        case .emailLinkInvalid:
+            return "This link or code is invalid or has expired. Request a new letter."
         case .rateLimited(let seconds):
             if let seconds { return "Too many attempts. Try again in \(seconds) s." }
             return "Too many attempts. Try again later."

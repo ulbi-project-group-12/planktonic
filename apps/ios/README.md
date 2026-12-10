@@ -78,6 +78,25 @@ each return to the foreground the app reads `GET /api/config/mobile`; below `ios
 only the update screen, with a button to the App Store page when the api has one. A `426` from any
 request does the same. Offline, the app stays usable: the api still refuses an old version.
 
+## Universal Links
+
+The sign-in letter links to `https://<host>/login/link#<token>` (UL-501). The token travels in the
+fragment, so it never reaches a server log. The Staging and Release configurations sign the app
+with `App/App.entitlements`, which sets `applinks:$(APP_LINK_HOST)`: `staging.<APP_DOMAIN>` for
+Staging and `app.<APP_DOMAIN>` for Release. Debug has no entitlement, because the local api serves
+no association file.
+
+- The host serves `/.well-known/apple-app-site-association` (UL-494). That file lists
+  `<TEAM_ID>.<bundle id>`, so the store app needs the lead's Apple Team ID on the server. Staging
+  also needs `MOBILE_LINKS_DEV_APPS=true` so the file lists `.staging` and `.dev`.
+- Signing for a device needs a provisioning profile with the Associated Domains capability.
+- The app takes only `https`, the configured host, the default port, the exact path
+  `/login/link` and a 43-character token (`EmailLink.token`). It ignores anything else. It also
+  ignores the link while someone is signed in, so a letter never replaces the current session.
+- To try it on the Simulator: `xcrun simctl openurl booted "https://staging.<domain>/login/link#<token>"`.
+  Apple's CDN caches the association file, so a fresh change can take a while to reach devices.
+  Developer mode (`applinks:<host>?mode=developer`) skips the CDN, but it is not set here.
+
 ## Theme and language
 
 The theme follows the system unless the user picks Light or Dark in Settings. The brand colour is the

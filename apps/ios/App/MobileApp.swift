@@ -13,6 +13,14 @@ struct MobileApp: App {
         WindowGroup {
             RootView(model: model)
                 .preferredColorScheme(appearance.colorScheme)
+                // Universal Links (UL-501): the sign-in letter's `https://<host>/login/link#<token>`.
+                // The api and the web app share the host, so the link's host is the api's.
+                .onOpenURL { url in
+                    guard case .ready(let configuration, _, let session) = model,
+                        let host = configuration.apiBaseURL.host()
+                    else { return }
+                    session.open(url, host: host)
+                }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // At launch and on every return to the foreground: the minimum can rise meanwhile.

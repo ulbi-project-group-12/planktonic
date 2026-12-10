@@ -41,6 +41,8 @@ public enum AuthFailure: Error, Equatable, Sendable {
     /// A confirmation link already used (409), or expired, superseded or unknown (410).
     case linkUsed
     case linkExpired
+    /// The sign-in letter's link or code is wrong, used, expired or replaced by a newer letter.
+    case emailLinkInvalid
     case offline
     case unavailable
 
@@ -60,6 +62,7 @@ public enum AuthFailure: Error, Equatable, Sendable {
         case (409, "auth.email_taken"?): self = .emailTaken
         case (409, _): self = .linkUsed
         case (410, _): self = .linkExpired
+        case (400, "auth.email_link_invalid"?): self = .emailLinkInvalid
         case (400, _): self = .invalid(code: api.issueCode ?? api.code)
         default: self = .unavailable
         }
@@ -73,6 +76,11 @@ public enum AuthFailure: Error, Equatable, Sendable {
 @Observable
 public final class SessionStore {
     public private(set) var state: SessionState
+    /// Where the last sign-in asked to go (`next` of a letter's sign-in); the screens take it once.
+    public private(set) var destination: AppDestination?
+    /// The token of a sign-in link that opened the app while signed out, until the sign-in
+    /// screen takes it.
+    public private(set) var incomingLinkToken: String?
 
     private let client: Client
     private let tokens: any TokenStore
@@ -105,13 +113,69 @@ public final class SessionStore {
             let answer = try await self.client.authTwoFactorLogin(
                 body: .json(.init(code: TwoFactorCode.normalized(code) ?? code, ticket: ticket))
             ).ok.body.json
-            try await self.startSession(accessToken: answer.accessToken, refreshToken: answer.refreshToken)
+            try await self.startSession(
+                accessToken: answer.accessToken, refreshToken: answer.refreshToken, next: answer.next)
         }
         switch failure {
         // Any other 401 (the account is gone) or a 409 (2FA switched off meanwhile): this ticket
         // can never succeed, so the sign-in starts again from the password.
         case .invalidCredentials?, .linkUsed?: return .twoFactorExpired
         default: return failure
+        }
+    }
+
+    /// A Universal Link opened the app. A sign-in link to [host] is kept for the sign-in screen
+    /// while signed out; returns false for any other URL, or when someone is already signed in
+    /// (the letter's link must not replace the current session).
+    @discardableResult
+    public func open(_ url: URL, host: String) -> Bool {
+        guard let token = EmailLink.token(from: url, expectedHost: host), tokens.tokens == nil else {
+            return false
+        }
+        incomingLinkToken = token
+        return true
+    }
+
+    /// The pending link's token, once.
+    public func takeIncomingLinkToken() -> String? {
+        defer { incomingLinkToken = nil }
+        return incomingLinkToken
+    }
+
+    public func consumeDestination() -> AppDestination? {
+        defer { destination = nil }
+        return destination
+    }
+
+    /// Asks for the sign-in letter (link and code). The api answers 202 whether or not the
+    /// address has an account.
+    public func requestEmailLink(email: String) async -> AuthFailure? {
+        await perform {
+            _ = try await self.client.authRequestEmailLink(
+                body: .json(.init(email: Self.trimmed(email)))
+            ).accepted
+        }
+    }
+
+    /// Signs in with the token of the letter's link. With 2FA on, this answers
+    /// `.twoFactorRequired` like the password does.
+    public func signInWithEmailLink(token: String) async -> AuthFailure? {
+        await verifyEmailLink(.init(value1: .init(token: token)))
+    }
+
+    /// Signs in with the address and the letter's 6-digit code.
+    public func signInWithEmailCode(email: String, code: String) async -> AuthFailure? {
+        await verifyEmailLink(
+            .init(value2: .init(code: EmailLink.code(code) ?? code, email: Self.trimmed(email))))
+    }
+
+    private func verifyEmailLink(
+        _ body: Operations.AuthVerifyEmailLink.Input.Body.JsonPayload
+    ) async -> AuthFailure? {
+        await perform {
+            let answer = try await self.client.authVerifyEmailLink(body: .json(body)).ok.body.json
+            try await self.startSession(
+                accessToken: answer.accessToken, refreshToken: answer.refreshToken, next: answer.next)
         }
     }
 
@@ -176,10 +240,12 @@ public final class SessionStore {
         state = .signedOut
     }
 
-    private func startSession(accessToken: String, refreshToken: String?) async throws {
+    private func startSession(accessToken: String, refreshToken: String?, next: String? = nil) async throws {
         // A native client always gets the refresh token in the body (X-Client, UL-492).
         guard let refreshToken else { throw APIError(status: 502, code: "app.refresh_token_missing") }
         tokens.save(SessionTokens(accessToken: accessToken, refreshToken: refreshToken))
+        incomingLinkToken = nil
+        destination = next.map { AppDestination(next: $0) }
         state = .signedIn(nil)
         await refreshProfile()
     }

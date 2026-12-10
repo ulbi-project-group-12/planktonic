@@ -379,3 +379,99 @@ struct TwoFactorSignInTests {
         }
     }
 }
+
+private let linkToken = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE"
+
+@MainActor
+struct EmailLinkSignInTests {
+    @Test func aLinkThatOpensTheAppSignsInAndKeepsTheDestination() async {
+        let transport = ScriptedTransport { path, authorization, body in
+            switch path {
+            case "/api/auth/email-link/verify":
+                #expect(authorization == nil)
+                #expect(body == #"{"token":"\#(linkToken)"}"#)
+                return (200, #"{"accessToken":"a1","refreshToken":"r1","next":"/invite/abc"}"#)
+            default:
+                return (200, meBody)
+            }
+        }
+        let tokens = InMemoryTokenStore()
+        let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+
+        #expect(store.open(URL(string: "https://app.example.com/login/link#\(linkToken)")!, host: "app.example.com"))
+        #expect(store.incomingLinkToken == linkToken)
+        let taken = store.takeIncomingLinkToken()
+        #expect(taken == linkToken)
+        #expect(store.takeIncomingLinkToken() == nil)
+
+        #expect(await store.signInWithEmailLink(token: linkToken) == nil)
+        #expect(tokens.tokens == SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        #expect(store.consumeDestination() == .invite(token: "abc"))
+        #expect(store.consumeDestination() == nil)
+    }
+
+    @Test func aLinkWhileSignedInOrToAnotherHostIsIgnored() {
+        let tokens = InMemoryTokenStore()
+        let signedOut = SessionStore(client: client(OfflineTransport(), tokens), tokens: tokens)
+        #expect(!signedOut.open(URL(string: "https://evil.example.com/login/link#\(linkToken)")!, host: "app.example.com"))
+        #expect(signedOut.incomingLinkToken == nil)
+
+        let held = InMemoryTokenStore()
+        held.save(SessionTokens(accessToken: "a0", refreshToken: "r0"))
+        let signedIn = SessionStore(client: client(OfflineTransport(), held), tokens: held)
+        #expect(!signedIn.open(URL(string: "https://app.example.com/login/link#\(linkToken)")!, host: "app.example.com"))
+        #expect(signedIn.incomingLinkToken == nil)
+        #expect(held.tokens == SessionTokens(accessToken: "a0", refreshToken: "r0"))
+    }
+
+    @Test func theLettersCodeSignsInWithTheAddress() async {
+        let transport = ScriptedTransport { path, _, body in
+            switch path {
+            case "/api/auth/email-link":
+                #expect(body.contains(#""email":"ada@example.com""#))
+                return (202, #"{"expiresInMinutes":15}"#)
+            case "/api/auth/email-link/verify":
+                #expect(body.contains(#""email":"ada@example.com""#))
+                #expect(body.contains(#""code":"042917""#))
+                return (200, #"{"accessToken":"a1","refreshToken":"r1"}"#)
+            default:
+                return (200, meBody)
+            }
+        }
+        let tokens = InMemoryTokenStore()
+        let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+        #expect(await store.requestEmailLink(email: " ada@example.com ") == nil)
+        #expect(await store.signInWithEmailCode(email: "ada@example.com", code: "042 917") == nil)
+        #expect(tokens.tokens == SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        #expect(store.destination == nil)
+    }
+
+    @Test func failuresOfTheLetterAreExplained() async {
+        let answers: [(Int, String, AuthFailure)] = [
+            (400, #"{"statusCode":400,"code":"auth.email_link_invalid","message":"Invalid link","error":"Bad Request"}"#, .emailLinkInvalid),
+            (401, #"{"statusCode":401,"code":"auth.two_factor_required","message":"Two-factor authentication required","error":"Unauthorized","twoFactorTicket":"tk"}"#, .twoFactorRequired(ticket: "tk")),
+            (429, #"{"statusCode":429,"code":"auth.too_many_email_link_attempts","message":"Too many sign-in attempts","retryAfterSeconds":30}"#, .rateLimited(retryAfterSeconds: 30)),
+        ]
+        for (status, body, expected) in answers {
+            let transport = ScriptedTransport { _, _, _ in (status, body) }
+            let tokens = InMemoryTokenStore()
+            let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+            #expect(await store.signInWithEmailLink(token: linkToken) == expected)
+            #expect(tokens.tokens == nil)
+            #expect(store.state == .signedOut)
+            #expect(await transport.count("/api/auth/refresh") == 0)
+        }
+    }
+
+    @Test func theSecondFactorAfterALinkKeepsTheDestination() async {
+        let transport = ScriptedTransport { path, _, _ in
+            path == "/api/auth/login/two-factor"
+                ? (200, #"{"accessToken":"a1","refreshToken":"r1","next":"/workspaces/team"}"#)
+                : (200, meBody)
+        }
+        let tokens = InMemoryTokenStore()
+        let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+        #expect(await store.completeTwoFactor(ticket: "ticket-0123456789abcdef0123456789abcdef", code: "123456") == nil)
+        #expect(store.destination == .workspace(slug: "team"))
+    }
+}
