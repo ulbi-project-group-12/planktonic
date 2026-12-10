@@ -2,16 +2,21 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
 
+/** The largest value a `bigint` column holds: a mark past it is clamped like any other. */
+const MAX_SEQ = 9_223_372_036_854_775_807n;
+
 /**
  * The upsert behind every read mark (UL-229, ADR-0003 "How seq works" §4): moves the caller's
- * pointer in the channel to `seq`, never back. `GREATEST` makes concurrent marks commutative, so
- * two marks with 50 and 40 leave 50 in either order. `last_read_at` changes only when the pointer
- * moves. `seq` is a SQL expression so callers can clamp it to the channel's `last_seq`.
+ * pointer to the seq the `source` row gives, never back. `source` is a `SELECT` of
+ * `(user_id, channel_id, last_read_seq)`; no row means no write. `GREATEST` makes concurrent marks
+ * commutative, so two marks with 50 and 40 leave 50 in either order. `last_read_at` changes only
+ * when the pointer moves.
  */
-function upsertReadPointer(userId: string, channelId: string, seq: Prisma.Sql) {
+function upsertReadPointer(source: Prisma.Sql) {
   return Prisma.sql`
     INSERT INTO channel_read_states AS rs (user_id, channel_id, last_read_seq, last_read_at)
-    VALUES (${userId}::uuid, ${channelId}::uuid, ${seq}, now())
+    SELECT src.user_id, src.channel_id, src.last_read_seq, now()
+    FROM (${source}) AS src (user_id, channel_id, last_read_seq)
     ON CONFLICT (user_id, channel_id) DO UPDATE SET
       last_read_seq = GREATEST(rs.last_read_seq, EXCLUDED.last_read_seq),
       last_read_at = CASE
@@ -31,7 +36,9 @@ export async function markOwnMessageRead(
   channelId: string,
   seq: bigint,
 ): Promise<void> {
-  await tx.$executeRaw(upsertReadPointer(userId, channelId, Prisma.sql`${seq}::bigint`));
+  await tx.$executeRaw(
+    upsertReadPointer(Prisma.sql`SELECT ${userId}::uuid, ${channelId}::uuid, ${seq}::bigint`),
+  );
 }
 
 /** Prisma access for read marks (STACK §3.1). */
@@ -50,9 +57,13 @@ export class ReadStateRepository {
     channelId: string,
     seq: bigint,
   ): Promise<{ lastReadSeq: bigint; unreadCount: bigint } | undefined> {
-    const clamped = Prisma.sql`LEAST(${seq}::bigint, (SELECT last_seq FROM channels WHERE id = ${channelId}::uuid))`;
+    // The channel row drives the insert: a channel deleted after the access check writes nothing.
+    const source = Prisma.sql`
+      SELECT ${userId}::uuid, c.id, LEAST(${seq > MAX_SEQ ? MAX_SEQ : seq}::bigint, c.last_seq)
+      FROM channels c
+      WHERE c.id = ${channelId}::uuid`;
     const rows = await this.prisma.$queryRaw<{ last_read_seq: bigint; unread_count: bigint }[]>`
-      WITH marked AS (${upsertReadPointer(userId, channelId, clamped)} RETURNING rs.last_read_seq)
+      WITH marked AS (${upsertReadPointer(source)} RETURNING rs.last_read_seq)
       SELECT marked.last_read_seq, GREATEST(c.last_seq - marked.last_read_seq, 0) AS unread_count
       FROM marked, channels c
       WHERE c.id = ${channelId}::uuid`;
