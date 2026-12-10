@@ -174,8 +174,13 @@ describe('pnpm openapi:export', () => {
         content: {
           'application/json': {
             schema: {
-              required: ['clientMsgId', 'body'],
-              properties: { body: { type: 'string', minLength: 1, maxLength: 4000 } },
+              // UL-263: the body may be empty when files are attached (a refine checks one of the
+              // two), so it is optional on the wire and has no minLength.
+              required: ['clientMsgId'],
+              properties: {
+                body: { type: 'string', maxLength: 4000 },
+                attachmentIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+              },
             },
           },
         },
