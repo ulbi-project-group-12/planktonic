@@ -2,8 +2,8 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey, Si
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AppleIdentityTokenVerifier } from './apple-identity-token.verifier.js';
 
-const BUNDLE = 'app.planktonic.ios';
-const SERVICES = 'app.planktonic.web';
+const BUNDLE = 'com.example.ios';
+const SERVICES = 'com.example.web';
 const NONCE_HASH = 'a'.repeat(64);
 
 type KeyPair = Awaited<ReturnType<typeof generateKeyPair>>;

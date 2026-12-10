@@ -33,8 +33,8 @@ describe('Sign in with Apple (UL-522)', () => {
     expect(
       AppleNonceResponseSchema.safeParse({
         nonce: 'n'.repeat(43),
-        webClientId: 'app.planktonic.web',
-        webRedirectUri: 'https://planktonic.app/auth/apple',
+        webClientId: 'com.example.web',
+        webRedirectUri: 'https://example.com/auth/apple',
       }).success,
     ).toBe(true);
     expect(

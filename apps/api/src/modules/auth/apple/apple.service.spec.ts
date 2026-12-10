@@ -14,8 +14,8 @@ import type { AppleCodeExchange } from './apple.client.js';
 
 const NONCE = 'n'.repeat(43);
 const NONCE_KEY = `oauth:apple:nonce:${sha256Hex(NONCE)}`;
-const BUNDLE = 'app.planktonic.ios';
-const SERVICES = 'app.planktonic.web';
+const BUNDLE = 'com.example.ios';
+const SERVICES = 'com.example.web';
 const REDIRECT = 'https://app.example.com/login';
 const MASTER_KEY = Buffer.alloc(32, 3);
 const IDENTITY: AppleIdentity = {
