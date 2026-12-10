@@ -47,6 +47,17 @@ import type {
   AdminSettings200,
   AdminSettings401,
   AdminSettings403,
+  AdminStartImpersonation201,
+  AdminStartImpersonation400,
+  AdminStartImpersonation401,
+  AdminStartImpersonation403,
+  AdminStartImpersonation404,
+  AdminStartImpersonation409,
+  AdminStartImpersonationBody,
+  AdminStopImpersonation200,
+  AdminStopImpersonation401,
+  AdminStopImpersonation403,
+  AdminStopImpersonation404,
   AdminUpdateSetting200,
   AdminUpdateSetting400,
   AdminUpdateSetting401,
@@ -65,12 +76,20 @@ import type {
   AuthConfirmEmailVerification409,
   AuthConfirmEmailVerification410,
   AuthConfirmEmailVerificationBody,
+  AuthExchangeImpersonation200,
+  AuthExchangeImpersonation400,
+  AuthExchangeImpersonation403,
+  AuthExchangeImpersonation404,
+  AuthExchangeImpersonationBody,
   AuthGithubComplete200,
   AuthGithubComplete400,
   AuthGithubComplete401,
   AuthGithubComplete429,
   AuthGithubComplete503,
   AuthGithubCompleteBody,
+  AuthImpersonation200,
+  AuthImpersonation401,
+  AuthImpersonation404,
   AuthListLinkedAccounts200Item,
   AuthListSessions200Item,
   AuthListSessions401,
@@ -114,6 +133,9 @@ import type {
   AuthStartGithubLink400,
   AuthStartGithubLink429,
   AuthStartGithubLink503,
+  AuthStopImpersonation200,
+  AuthStopImpersonation401,
+  AuthStopImpersonation404,
   AuthTwoFactorDisable200,
   AuthTwoFactorDisable400,
   AuthTwoFactorDisable401,
@@ -4002,6 +4024,530 @@ export const useAdminRestoreSetting = <
   TContext
 > => {
   return useMutation(getAdminRestoreSettingMutationOptions(options), queryClient);
+};
+
+export const getAdminStartImpersonationUrl = () => {
+  return `/api/admin/impersonations`;
+};
+
+/**
+ * @summary Sign in as a user for support, read-only (returns a one-time handoff ticket)
+ */
+export const adminStartImpersonation = async (
+  adminStartImpersonationBody: AdminStartImpersonationBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminStartImpersonation201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminStartImpersonation201>(getAdminStartImpersonationUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminStartImpersonationBody),
+  });
+};
+
+export const getAdminStartImpersonationMutationKey = () => ['adminStartImpersonation'] as const;
+
+export const getAdminStartImpersonationMutationOptions = <
+  TError = ErrorType<
+    | AdminStartImpersonation400
+    | AdminStartImpersonation401
+    | AdminStartImpersonation403
+    | AdminStartImpersonation404
+    | AdminStartImpersonation409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminStartImpersonation>>,
+    TError,
+    AdminStartImpersonationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminStartImpersonation>>,
+  TError,
+  AdminStartImpersonationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminStartImpersonationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminStartImpersonation>>,
+    AdminStartImpersonationMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminStartImpersonation(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminStartImpersonationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminStartImpersonation>>
+>;
+export type AdminStartImpersonationMutationBody = AdminStartImpersonationBody;
+export type AdminStartImpersonationMutationError = ErrorType<
+  | AdminStartImpersonation400
+  | AdminStartImpersonation401
+  | AdminStartImpersonation403
+  | AdminStartImpersonation404
+  | AdminStartImpersonation409
+>;
+export type AdminStartImpersonationMutationVariables = { data: AdminStartImpersonationBody };
+
+/** @summary Sign in as a user for support, read-only (returns a one-time handoff ticket) */
+export const useAdminStartImpersonation = <
+  TError = ErrorType<
+    | AdminStartImpersonation400
+    | AdminStartImpersonation401
+    | AdminStartImpersonation403
+    | AdminStartImpersonation404
+    | AdminStartImpersonation409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminStartImpersonation>>,
+      TError,
+      AdminStartImpersonationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminStartImpersonation>>,
+  TError,
+  AdminStartImpersonationMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminStartImpersonationMutationOptions(options), queryClient);
+};
+
+export const getAdminStopImpersonationUrl = (impersonationId: string) => {
+  return `/api/admin/impersonations/${encodeURIComponent(String(impersonationId))}`;
+};
+
+/**
+ * @summary End a sign-in as a user
+ */
+export const adminStopImpersonation = async (
+  impersonationId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminStopImpersonation200> => {
+  return apiFetch<AdminStopImpersonation200>(getAdminStopImpersonationUrl(impersonationId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getAdminStopImpersonationMutationKey = () => ['adminStopImpersonation'] as const;
+
+export const getAdminStopImpersonationMutationOptions = <
+  TError = ErrorType<
+    AdminStopImpersonation401 | AdminStopImpersonation403 | AdminStopImpersonation404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminStopImpersonation>>,
+    TError,
+    AdminStopImpersonationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminStopImpersonation>>,
+  TError,
+  AdminStopImpersonationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminStopImpersonationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminStopImpersonation>>,
+    AdminStopImpersonationMutationVariables
+  > = (props) => {
+    const { impersonationId } = props ?? {};
+
+    return adminStopImpersonation(impersonationId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminStopImpersonationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminStopImpersonation>>
+>;
+
+export type AdminStopImpersonationMutationError = ErrorType<
+  AdminStopImpersonation401 | AdminStopImpersonation403 | AdminStopImpersonation404
+>;
+export type AdminStopImpersonationMutationVariables = { impersonationId: string };
+
+/** @summary End a sign-in as a user */
+export const useAdminStopImpersonation = <
+  TError = ErrorType<
+    AdminStopImpersonation401 | AdminStopImpersonation403 | AdminStopImpersonation404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminStopImpersonation>>,
+      TError,
+      AdminStopImpersonationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminStopImpersonation>>,
+  TError,
+  AdminStopImpersonationMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminStopImpersonationMutationOptions(options), queryClient);
+};
+
+export const getAuthExchangeImpersonationUrl = () => {
+  return `/api/auth/impersonation/exchange`;
+};
+
+/**
+ * @summary Exchange a handoff ticket for the impersonation access token
+ */
+export const authExchangeImpersonation = async (
+  authExchangeImpersonationBody: AuthExchangeImpersonationBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthExchangeImpersonation200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthExchangeImpersonation200>(getAuthExchangeImpersonationUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authExchangeImpersonationBody),
+  });
+};
+
+export const getAuthExchangeImpersonationMutationKey = () => ['authExchangeImpersonation'] as const;
+
+export const getAuthExchangeImpersonationMutationOptions = <
+  TError = ErrorType<
+    AuthExchangeImpersonation400 | AuthExchangeImpersonation403 | AuthExchangeImpersonation404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authExchangeImpersonation>>,
+    TError,
+    AuthExchangeImpersonationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authExchangeImpersonation>>,
+  TError,
+  AuthExchangeImpersonationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthExchangeImpersonationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authExchangeImpersonation>>,
+    AuthExchangeImpersonationMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authExchangeImpersonation(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthExchangeImpersonationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authExchangeImpersonation>>
+>;
+export type AuthExchangeImpersonationMutationBody = AuthExchangeImpersonationBody;
+export type AuthExchangeImpersonationMutationError = ErrorType<
+  AuthExchangeImpersonation400 | AuthExchangeImpersonation403 | AuthExchangeImpersonation404
+>;
+export type AuthExchangeImpersonationMutationVariables = { data: AuthExchangeImpersonationBody };
+
+/** @summary Exchange a handoff ticket for the impersonation access token */
+export const useAuthExchangeImpersonation = <
+  TError = ErrorType<
+    AuthExchangeImpersonation400 | AuthExchangeImpersonation403 | AuthExchangeImpersonation404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authExchangeImpersonation>>,
+      TError,
+      AuthExchangeImpersonationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authExchangeImpersonation>>,
+  TError,
+  AuthExchangeImpersonationMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthExchangeImpersonationMutationOptions(options), queryClient);
+};
+
+export const getAuthImpersonationUrl = () => {
+  return `/api/auth/impersonation`;
+};
+
+/**
+ * @summary The current impersonation session
+ */
+export const authImpersonation = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthImpersonation200> => {
+  return apiFetch<AuthImpersonation200>(getAuthImpersonationUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthImpersonationQueryKey = () => {
+  return [`/api/auth/impersonation`] as const;
+};
+
+export const getAuthImpersonationQueryOptions = <
+  TData = Awaited<ReturnType<typeof authImpersonation>>,
+  TError = ErrorType<AuthImpersonation401 | AuthImpersonation404>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authImpersonation>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthImpersonationQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authImpersonation>>> = ({ signal }) =>
+    authImpersonation({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authImpersonation>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthImpersonationQueryResult = NonNullable<
+  Awaited<ReturnType<typeof authImpersonation>>
+>;
+export type AuthImpersonationQueryError = ErrorType<AuthImpersonation401 | AuthImpersonation404>;
+
+/** @summary The current impersonation session */
+export function useAuthImpersonation<
+  TData = Awaited<ReturnType<typeof authImpersonation>>,
+  TError = ErrorType<AuthImpersonation401 | AuthImpersonation404>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authImpersonation>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authImpersonation>>,
+          TError,
+          Awaited<ReturnType<typeof authImpersonation>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The current impersonation session */
+export function useAuthImpersonation<
+  TData = Awaited<ReturnType<typeof authImpersonation>>,
+  TError = ErrorType<AuthImpersonation401 | AuthImpersonation404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authImpersonation>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authImpersonation>>,
+          TError,
+          Awaited<ReturnType<typeof authImpersonation>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The current impersonation session */
+export function useAuthImpersonation<
+  TData = Awaited<ReturnType<typeof authImpersonation>>,
+  TError = ErrorType<AuthImpersonation401 | AuthImpersonation404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authImpersonation>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The current impersonation session */
+export function useAuthImpersonation<
+  TData = Awaited<ReturnType<typeof authImpersonation>>,
+  TError = ErrorType<AuthImpersonation401 | AuthImpersonation404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authImpersonation>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthImpersonationQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAuthStopImpersonationUrl = () => {
+  return `/api/auth/impersonation/stop`;
+};
+
+/**
+ * @summary End the current impersonation session
+ */
+export const authStopImpersonation = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthStopImpersonation200> => {
+  return apiFetch<AuthStopImpersonation200>(getAuthStopImpersonationUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthStopImpersonationMutationKey = () => ['authStopImpersonation'] as const;
+
+export const getAuthStopImpersonationMutationOptions = <
+  TError = ErrorType<AuthStopImpersonation401 | AuthStopImpersonation404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authStopImpersonation>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authStopImpersonation>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = getAuthStopImpersonationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authStopImpersonation>>,
+    void
+  > = () => {
+    return authStopImpersonation(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthStopImpersonationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authStopImpersonation>>
+>;
+
+export type AuthStopImpersonationMutationError = ErrorType<
+  AuthStopImpersonation401 | AuthStopImpersonation404
+>;
+
+/** @summary End the current impersonation session */
+export const useAuthStopImpersonation = <
+  TError = ErrorType<AuthStopImpersonation401 | AuthStopImpersonation404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authStopImpersonation>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authStopImpersonation>>, TError, void, TContext> => {
+  return useMutation(getAuthStopImpersonationMutationOptions(options), queryClient);
 };
 
 export const getChannelListDirectMessagesUrl = (slug: string) => {

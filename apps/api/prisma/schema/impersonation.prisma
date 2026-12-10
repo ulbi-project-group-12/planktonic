@@ -1,0 +1,49 @@
+// Support sign-in as a user (UL-550, ADR-0007 §7): "support without content". One row per
+// sign-in: who, as whom, why, until when and how it ended. The session itself is a `sessions` row
+// with `impersonator_id`; this row outlives it as the history the user and the admin see.
+
+/// Why an impersonation ended.
+enum ImpersonationEndReason {
+  /// The admin stopped it.
+  STOPPED
+  /// Its 30 minutes, or the admin's Admin Mode, ran out.
+  EXPIRED
+  /// IMPERSONATION_ENABLED or the `impersonation.enabled` setting switched it off.
+  DISABLED
+  /// The admin's own session ended, or the admin lost the role or was deactivated.
+  PARENT_ENDED
+  /// The user ended it from their devices.
+  USER_ENDED
+
+  @@map("impersonation_end_reason")
+}
+
+model Impersonation {
+  id               String                  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  adminUserId      String                  @map("admin_user_id") @db.Uuid
+  targetUserId     String                  @map("target_user_id") @db.Uuid
+  /// The admin's session that started it.
+  parentSessionId  String                  @map("parent_session_id") @db.Uuid
+  /// The impersonation session; NULL once that row is gone (sessions are pruned, history stays).
+  sessionId        String?                 @unique @map("session_id") @db.Uuid
+  reason           String
+  /// The support ticket the sign-in answers.
+  ticketRef        String                  @map("ticket_ref")
+  /// SHA-256 of the one-time ticket that hands the access token over (never sent in a URL);
+  /// NULL once exchanged.
+  handoffHash      String?                 @unique @map("handoff_hash")
+  handoffExpiresAt DateTime?               @map("handoff_expires_at") @db.Timestamptz(3)
+  startedAt        DateTime                @default(now()) @map("started_at") @db.Timestamptz(3)
+  expiresAt        DateTime                @map("expires_at") @db.Timestamptz(3)
+  endedAt          DateTime?               @map("ended_at") @db.Timestamptz(3)
+  endReason        ImpersonationEndReason? @map("end_reason")
+
+  admin         User     @relation("ImpersonationAdmin", fields: [adminUserId], references: [id], onDelete: Cascade)
+  target        User     @relation("ImpersonationTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  parentSession Session  @relation("ImpersonationParentSession", fields: [parentSessionId], references: [id], onDelete: Cascade)
+  session       Session? @relation("ImpersonationSession", fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([targetUserId, startedAt])
+  @@index([endedAt, expiresAt])
+  @@map("impersonations")
+}

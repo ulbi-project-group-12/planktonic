@@ -12,6 +12,16 @@ import {
   platformRoles,
 } from './platform-permissions.js';
 import { apiError } from '../errors/api-error.js';
+import { ActorContext } from './actor-context.js';
+
+/** The permissions an impersonation session keeps (ADR-0007 §7.3, §7.7): reading only. */
+const IMPERSONATION_READS: ReadonlySet<string> = new Set([
+  'workspace.read',
+  'workspace.member.list',
+  'project.read',
+  'project.task.read',
+  'channel.read',
+]);
 
 /**
  * `sessionId`: the session of the request, whose Admin Mode counts. `adminMode: 'optional'` skips
@@ -139,6 +149,9 @@ export class AccessService {
   }
 
   async can(user: { id: string }, permission: string, scope: AccessScope = {}): Promise<boolean> {
+    // ADR-0007 §7.7: an impersonation session inherits no right beyond reading, whatever the
+    // user's role (a WS OWNER's admin actions included), so no GET can expose one either.
+    if (ActorContext.isImpersonating() && !IMPERSONATION_READS.has(permission)) return false;
     if (permission === 'project.read' || permission === 'project.update') {
       const { workspaceId, projectId } = scope;
       if (!workspaceId || !projectId) return false;
@@ -335,6 +348,8 @@ export class AccessService {
     channelRole,
   }: ChannelAccessFacts): boolean {
     if (workspaceRole === null) return false;
+    // ADR-0007 §7.4: an impersonation session never reads PRIVATE, DM or GROUP.
+    if (channel.type !== 'PUBLIC' && ActorContext.isImpersonating()) return false;
     if (channel.type === 'PUBLIC') {
       return channel.projectId !== null && projectRole !== null;
     }
@@ -459,7 +474,12 @@ export class AccessService {
     projectId?: string,
   ): Promise<string[]> {
     if ((await this.getWorkspaceRole(user, workspaceId)) === null) return [];
-    const rows = await this.repository.listReadableChannelIds(user.id, workspaceId, projectId);
+    const rows = await this.repository.listReadableChannelIds(
+      user.id,
+      workspaceId,
+      projectId,
+      ActorContext.isImpersonating(),
+    );
     return rows.map(({ id }) => id);
   }
 
@@ -468,7 +488,10 @@ export class AccessService {
    * deactivated account. Used to tell which channels a removal took away (`channel:removed`).
    */
   async listAllReadableChannelIds(user: { id: string }): Promise<string[]> {
-    const rows = await this.repository.listAllReadableChannelIds(user.id);
+    const rows = await this.repository.listAllReadableChannelIds(
+      user.id,
+      ActorContext.isImpersonating(),
+    );
     return rows.map(({ id }) => id);
   }
 

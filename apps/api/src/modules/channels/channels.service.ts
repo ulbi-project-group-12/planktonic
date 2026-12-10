@@ -30,6 +30,7 @@ import {
   fieldConflictIssue,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import { ActorContext } from '../../core/access/actor-context.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { ChannelsRepository } from './channels.repository.js';
@@ -96,6 +97,8 @@ export class ChannelsService {
     if (!workspace || !(await this.access.getWorkspaceRole({ id: userId }, workspace.id))) {
       throw apiError(404, 'workspace.not_found');
     }
+    // ADR-0007 §7.4: an impersonation session sees no DM, not even that one exists.
+    if (ActorContext.isImpersonating()) return [];
     return ListDirectMessagesResponseSchema.parse(
       await this.repository.listDirectMessages(workspace.id, userId),
     );
@@ -137,6 +140,7 @@ export class ChannelsService {
     if (!workspace || !(await this.access.getWorkspaceRole({ id: userId }, workspace.id))) {
       throw apiError(404, 'workspace.not_found');
     }
+    if (ActorContext.isImpersonating()) return [];
     return ListGroupConversationsResponseSchema.parse(
       await this.repository.listGroupConversations(workspace.id, userId),
     );
@@ -273,6 +277,9 @@ export class ChannelsService {
     channelId: string,
     userId: string,
   ): Promise<ChannelMembersResponse> {
+    // The members query reads membership itself; an impersonation session first passes the
+    // shared channel check, which hides PRIVATE, DM and GROUP (ADR-0007 §7.4).
+    if (ActorContext.isImpersonating()) await this.access.assertCanRead({ id: userId }, channelId);
     const result = await this.repository.listMembers(slug, channelId, userId);
     if (!result) throw apiError(404, 'channel.not_found');
     return result;

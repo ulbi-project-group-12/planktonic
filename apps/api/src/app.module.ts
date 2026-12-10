@@ -10,6 +10,7 @@ import { MaintenanceModule } from './core/settings/maintenance.module.js';
 import { SettingsModule } from './core/settings/settings.module.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
+import { ImpersonationModule } from './modules/impersonation/impersonation.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ChannelsModule } from './modules/channels/channels.module.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -43,6 +44,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     MobileModule,
     AuthModule,
     AdminModule,
+    ImpersonationModule,
     ChannelsModule,
     HealthModule,
     MessagesModule,

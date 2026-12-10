@@ -169,3 +169,62 @@ export const RestoreSystemSettingRequestSchema = z.object({
 });
 
 export type RestoreSystemSettingRequest = z.infer<typeof RestoreSystemSettingRequestSchema>;
+
+/** Impersonation lasts at most this long (ADR-0007 §7.1), and never past the admin's Admin Mode. */
+export const IMPERSONATION_MAX_MINUTES = 30;
+
+/** `POST /api/admin/impersonations` (UL-550, ADR-0007 §7): sign in as a user, read-only. */
+export const StartImpersonationRequestSchema = z.object({
+  userId: z.uuid(),
+  reason: z.string().trim().min(3).max(500).meta({ description: 'Why; kept in the journal.' }),
+  ticketRef: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .meta({ description: 'The support ticket this sign-in answers.' }),
+});
+
+export type StartImpersonationRequest = z.infer<typeof StartImpersonationRequestSchema>;
+
+export const StartImpersonationResponseSchema = z.object({
+  impersonationId: z.uuid(),
+  handoff: z.string().meta({
+    description:
+      'One-time ticket for `POST /api/auth/impersonation/exchange`, valid one minute. Never put it in a URL.',
+  }),
+  expiresAt: z.iso.datetime(),
+});
+
+export type StartImpersonationResponse = z.infer<typeof StartImpersonationResponseSchema>;
+
+export const ImpersonationIdParamsSchema = z.object({ impersonationId: z.uuid() });
+
+export type ImpersonationIdParams = z.infer<typeof ImpersonationIdParamsSchema>;
+
+export const ExchangeImpersonationRequestSchema = z.object({
+  handoff: z.string().min(16).max(256),
+});
+
+export type ExchangeImpersonationRequest = z.infer<typeof ExchangeImpersonationRequestSchema>;
+
+/** The impersonation session's access token: no refresh token exists for it. */
+export const ExchangeImpersonationResponseSchema = z.object({
+  accessToken: z.string(),
+  expiresAt: z.iso.datetime(),
+});
+
+export type ExchangeImpersonationResponse = z.infer<typeof ExchangeImpersonationResponseSchema>;
+
+/** `GET /api/auth/impersonation`: what the impersonation session itself is. */
+export const ImpersonationStatusResponseSchema = z.object({
+  impersonationId: z.uuid(),
+  userId: z.uuid(),
+  adminName: z.string(),
+  reason: z.string(),
+  ticketRef: z.string(),
+  startedAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime(),
+});
+
+export type ImpersonationStatusResponse = z.infer<typeof ImpersonationStatusResponseSchema>;

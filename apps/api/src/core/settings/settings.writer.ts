@@ -41,17 +41,10 @@ const settingStateSchema = {
 
 /**
  * A hook that runs inside the transaction of a write, before the commit (fail-closed with it).
- * `impersonation.enabled` switched off must end every active impersonation session in the same
- * transaction (ADR-0007 §7.9): UL-550 brings those sessions and fills this hook in.
+ * `impersonation.enabled` switched off ends every active impersonation in the same transaction
+ * (ADR-0007 §7.9): ImpersonationModule registers that hook (UL-550).
  */
-type WriteHook = (tx: Prisma.TransactionClient, after: SettingState) => Promise<void>;
-
-const WRITE_HOOKS: Partial<Record<SettingKey, WriteHook>> = {
-  'impersonation.enabled': async () => {
-    // TODO(UL-550): unless `after` is an override set to true (removing the override falls back to
-    // IMPERSONATION_ENABLED), revoke the active impersonation sessions here.
-  },
-};
+export type WriteHook = (tx: Prisma.TransactionClient, after: SettingState) => Promise<void>;
 
 /**
  * Changes system settings from the admin (UL-545): checks, write, audit record and hooks in one
@@ -61,6 +54,14 @@ const WRITE_HOOKS: Partial<Record<SettingKey, WriteHook>> = {
  */
 @Injectable()
 export class SettingsWriter {
+  private readonly hooks = new Map<SettingKey, WriteHook>();
+
+  /** One hook per key, set by the module that owns what the key switches. */
+  registerHook(key: SettingKey, hook: WriteHook): void {
+    if (this.hooks.has(key)) throw new Error(`SettingsWriter: a hook for ${key} is already set`);
+    this.hooks.set(key, hook);
+  }
+
   constructor(
     private readonly repository: SettingsRepository,
     private readonly settings: SettingsService,
@@ -168,7 +169,7 @@ export class SettingsWriter {
         request: actor.request,
         meta,
       });
-      await WRITE_HOOKS[key]?.(tx, next);
+      await this.hooks.get(key)?.(tx, next);
       return written;
     });
     // This process sees its own change at once; the others on the message (or the TTL).

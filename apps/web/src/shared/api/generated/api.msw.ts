@@ -36,6 +36,17 @@ import type {
   AdminSettings200,
   AdminSettings401,
   AdminSettings403,
+  AdminStartImpersonation201,
+  AdminStartImpersonation400,
+  AdminStartImpersonation401,
+  AdminStartImpersonation403,
+  AdminStartImpersonation404,
+  AdminStartImpersonation409,
+  AdminStartImpersonationBody,
+  AdminStopImpersonation200,
+  AdminStopImpersonation401,
+  AdminStopImpersonation403,
+  AdminStopImpersonation404,
   AdminUpdateSetting200,
   AdminUpdateSetting400,
   AdminUpdateSetting401,
@@ -54,12 +65,20 @@ import type {
   AuthConfirmEmailVerification409,
   AuthConfirmEmailVerification410,
   AuthConfirmEmailVerificationBody,
+  AuthExchangeImpersonation200,
+  AuthExchangeImpersonation400,
+  AuthExchangeImpersonation403,
+  AuthExchangeImpersonation404,
+  AuthExchangeImpersonationBody,
   AuthGithubComplete200,
   AuthGithubComplete400,
   AuthGithubComplete401,
   AuthGithubComplete429,
   AuthGithubComplete503,
   AuthGithubCompleteBody,
+  AuthImpersonation200,
+  AuthImpersonation401,
+  AuthImpersonation404,
   AuthListLinkedAccounts200Item,
   AuthListSessions200Item,
   AuthListSessions401,
@@ -103,6 +122,9 @@ import type {
   AuthStartGithubLink400,
   AuthStartGithubLink429,
   AuthStartGithubLink503,
+  AuthStopImpersonation200,
+  AuthStopImpersonation401,
+  AuthStopImpersonation404,
   AuthTwoFactorDisable200,
   AuthTwoFactorDisable400,
   AuthTwoFactorDisable401,
@@ -2690,6 +2712,373 @@ export const getAdminRestoreSettingResponseMock403 = (
 export const getAdminRestoreSettingResponseMock409 = (
   overrideResponse: Partial<Extract<AdminRestoreSetting409, object>> = {},
 ): AdminRestoreSetting409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminStartImpersonationResponseMock = (
+  overrideResponse: Partial<Extract<AdminStartImpersonation201, object>> = {},
+): AdminStartImpersonation201 => ({
+  impersonationId: faker.string.uuid(),
+  handoff: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAdminStartImpersonationResponseMock201 = (
+  overrideResponse: Partial<Extract<AdminStartImpersonation201, object>> = {},
+): AdminStartImpersonation201 => ({
+  impersonationId: faker.string.uuid(),
+  handoff: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAdminStartImpersonationResponseMock400 = (
+  overrideResponse: Partial<Extract<AdminStartImpersonation400, object>> = {},
+): AdminStartImpersonation400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminStartImpersonationResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminStartImpersonation401, object>> = {},
+): AdminStartImpersonation401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAdminStartImpersonationResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminStartImpersonation403, object>> = {},
+): AdminStartImpersonation403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminStartImpersonationResponseMock404 = (
+  overrideResponse: Partial<Extract<AdminStartImpersonation404, object>> = {},
+): AdminStartImpersonation404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminStartImpersonationResponseMock409 = (
+  overrideResponse: Partial<Extract<AdminStartImpersonation409, object>> = {},
+): AdminStartImpersonation409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminStopImpersonationResponseMock = (
+  overrideResponse: Partial<Extract<AdminStopImpersonation200, object>> = {},
+): AdminStopImpersonation200 => ({
+  ended: faker.helpers.arrayElement([true] as const),
+  ...overrideResponse,
+});
+
+export const getAdminStopImpersonationResponseMock200 = (
+  overrideResponse: Partial<Extract<AdminStopImpersonation200, object>> = {},
+): AdminStopImpersonation200 => ({
+  ended: faker.helpers.arrayElement([true] as const),
+  ...overrideResponse,
+});
+
+export const getAdminStopImpersonationResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminStopImpersonation401, object>> = {},
+): AdminStopImpersonation401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAdminStopImpersonationResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminStopImpersonation403, object>> = {},
+): AdminStopImpersonation403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminStopImpersonationResponseMock404 = (
+  overrideResponse: Partial<Extract<AdminStopImpersonation404, object>> = {},
+): AdminStopImpersonation404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthExchangeImpersonationResponseMock = (
+  overrideResponse: Partial<Extract<AuthExchangeImpersonation200, object>> = {},
+): AuthExchangeImpersonation200 => ({
+  accessToken: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAuthExchangeImpersonationResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthExchangeImpersonation200, object>> = {},
+): AuthExchangeImpersonation200 => ({
+  accessToken: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAuthExchangeImpersonationResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthExchangeImpersonation400, object>> = {},
+): AuthExchangeImpersonation400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthExchangeImpersonationResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthExchangeImpersonation403, object>> = {},
+): AuthExchangeImpersonation403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthExchangeImpersonationResponseMock404 = (
+  overrideResponse: Partial<Extract<AuthExchangeImpersonation404, object>> = {},
+): AuthExchangeImpersonation404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthImpersonationResponseMock = (
+  overrideResponse: Partial<Extract<AuthImpersonation200, object>> = {},
+): AuthImpersonation200 => ({
+  impersonationId: faker.string.uuid(),
+  userId: faker.string.uuid(),
+  adminName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  reason: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ticketRef: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  startedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAuthImpersonationResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthImpersonation200, object>> = {},
+): AuthImpersonation200 => ({
+  impersonationId: faker.string.uuid(),
+  userId: faker.string.uuid(),
+  adminName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  reason: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ticketRef: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  startedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAuthImpersonationResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthImpersonation401, object>> = {},
+): AuthImpersonation401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthImpersonationResponseMock404 = (
+  overrideResponse: Partial<Extract<AuthImpersonation404, object>> = {},
+): AuthImpersonation404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthStopImpersonationResponseMock = (
+  overrideResponse: Partial<Extract<AuthStopImpersonation200, object>> = {},
+): AuthStopImpersonation200 => ({
+  ended: faker.helpers.arrayElement([true] as const),
+  ...overrideResponse,
+});
+
+export const getAuthStopImpersonationResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthStopImpersonation200, object>> = {},
+): AuthStopImpersonation200 => ({
+  ended: faker.helpers.arrayElement([true] as const),
+  ...overrideResponse,
+});
+
+export const getAuthStopImpersonationResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthStopImpersonation401, object>> = {},
+): AuthStopImpersonation401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthStopImpersonationResponseMock404 = (
+  overrideResponse: Partial<Extract<AuthStopImpersonation404, object>> = {},
+): AuthStopImpersonation404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -10662,6 +11051,616 @@ export const getAdminRestoreSettingMockHandler409 = (
   );
 };
 
+export const getAdminStartImpersonationMockHandler = (
+  overrideResponse?:
+    | AdminStartImpersonation201
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0],
+      ) => Promise<AdminStartImpersonation201> | AdminStartImpersonation201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminStartImpersonationBody>(
+    '*/api/admin/impersonations',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStartImpersonationResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminStartImpersonationMockHandler201 = (
+  overrideResponse?:
+    | AdminStartImpersonation201
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0],
+      ) => Promise<AdminStartImpersonation201> | AdminStartImpersonation201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminStartImpersonationBody>(
+    '*/api/admin/impersonations',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStartImpersonationResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminStartImpersonationMockHandler400 = (
+  overrideResponse?:
+    | AdminStartImpersonation400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0],
+      ) => Promise<AdminStartImpersonation400> | AdminStartImpersonation400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminStartImpersonationBody>(
+    '*/api/admin/impersonations',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStartImpersonationResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminStartImpersonationMockHandler401 = (
+  overrideResponse?:
+    | AdminStartImpersonation401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0],
+      ) => Promise<AdminStartImpersonation401> | AdminStartImpersonation401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminStartImpersonationBody>(
+    '*/api/admin/impersonations',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStartImpersonationResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminStartImpersonationMockHandler403 = (
+  overrideResponse?:
+    | AdminStartImpersonation403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0],
+      ) => Promise<AdminStartImpersonation403> | AdminStartImpersonation403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminStartImpersonationBody>(
+    '*/api/admin/impersonations',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStartImpersonationResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminStartImpersonationMockHandler404 = (
+  overrideResponse?:
+    | AdminStartImpersonation404
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0],
+      ) => Promise<AdminStartImpersonation404> | AdminStartImpersonation404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminStartImpersonationBody>(
+    '*/api/admin/impersonations',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStartImpersonationResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminStartImpersonationMockHandler409 = (
+  overrideResponse?:
+    | AdminStartImpersonation409
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0],
+      ) => Promise<AdminStartImpersonation409> | AdminStartImpersonation409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminStartImpersonationBody>(
+    '*/api/admin/impersonations',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminStartImpersonationBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStartImpersonationResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminStopImpersonationMockHandler = (
+  overrideResponse?:
+    | AdminStopImpersonation200
+    | ((
+        info: Parameters<HttpResponseResolver<{ impersonationId: string }>>[0],
+      ) => Promise<AdminStopImpersonation200> | AdminStopImpersonation200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ impersonationId: string }>(
+    '*/api/admin/impersonations/:impersonationId',
+    async (info: Parameters<HttpResponseResolver<{ impersonationId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStopImpersonationResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminStopImpersonationMockHandler200 = (
+  overrideResponse?:
+    | AdminStopImpersonation200
+    | ((
+        info: Parameters<HttpResponseResolver<{ impersonationId: string }>>[0],
+      ) => Promise<AdminStopImpersonation200> | AdminStopImpersonation200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ impersonationId: string }>(
+    '*/api/admin/impersonations/:impersonationId',
+    async (info: Parameters<HttpResponseResolver<{ impersonationId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStopImpersonationResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminStopImpersonationMockHandler401 = (
+  overrideResponse?:
+    | AdminStopImpersonation401
+    | ((
+        info: Parameters<HttpResponseResolver<{ impersonationId: string }>>[0],
+      ) => Promise<AdminStopImpersonation401> | AdminStopImpersonation401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ impersonationId: string }>(
+    '*/api/admin/impersonations/:impersonationId',
+    async (info: Parameters<HttpResponseResolver<{ impersonationId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStopImpersonationResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminStopImpersonationMockHandler403 = (
+  overrideResponse?:
+    | AdminStopImpersonation403
+    | ((
+        info: Parameters<HttpResponseResolver<{ impersonationId: string }>>[0],
+      ) => Promise<AdminStopImpersonation403> | AdminStopImpersonation403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ impersonationId: string }>(
+    '*/api/admin/impersonations/:impersonationId',
+    async (info: Parameters<HttpResponseResolver<{ impersonationId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStopImpersonationResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminStopImpersonationMockHandler404 = (
+  overrideResponse?:
+    | AdminStopImpersonation404
+    | ((
+        info: Parameters<HttpResponseResolver<{ impersonationId: string }>>[0],
+      ) => Promise<AdminStopImpersonation404> | AdminStopImpersonation404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ impersonationId: string }>(
+    '*/api/admin/impersonations/:impersonationId',
+    async (info: Parameters<HttpResponseResolver<{ impersonationId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminStopImpersonationResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthExchangeImpersonationMockHandler = (
+  overrideResponse?:
+    | AuthExchangeImpersonation200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthExchangeImpersonationBody>>[0],
+      ) => Promise<AuthExchangeImpersonation200> | AuthExchangeImpersonation200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthExchangeImpersonationBody>(
+    '*/api/auth/impersonation/exchange',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthExchangeImpersonationBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthExchangeImpersonationResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthExchangeImpersonationMockHandler200 = (
+  overrideResponse?:
+    | AuthExchangeImpersonation200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthExchangeImpersonationBody>>[0],
+      ) => Promise<AuthExchangeImpersonation200> | AuthExchangeImpersonation200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthExchangeImpersonationBody>(
+    '*/api/auth/impersonation/exchange',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthExchangeImpersonationBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthExchangeImpersonationResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthExchangeImpersonationMockHandler400 = (
+  overrideResponse?:
+    | AuthExchangeImpersonation400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthExchangeImpersonationBody>>[0],
+      ) => Promise<AuthExchangeImpersonation400> | AuthExchangeImpersonation400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthExchangeImpersonationBody>(
+    '*/api/auth/impersonation/exchange',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthExchangeImpersonationBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthExchangeImpersonationResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthExchangeImpersonationMockHandler403 = (
+  overrideResponse?:
+    | AuthExchangeImpersonation403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthExchangeImpersonationBody>>[0],
+      ) => Promise<AuthExchangeImpersonation403> | AuthExchangeImpersonation403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthExchangeImpersonationBody>(
+    '*/api/auth/impersonation/exchange',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthExchangeImpersonationBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthExchangeImpersonationResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthExchangeImpersonationMockHandler404 = (
+  overrideResponse?:
+    | AuthExchangeImpersonation404
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthExchangeImpersonationBody>>[0],
+      ) => Promise<AuthExchangeImpersonation404> | AuthExchangeImpersonation404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthExchangeImpersonationBody>(
+    '*/api/auth/impersonation/exchange',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthExchangeImpersonationBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthExchangeImpersonationResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthImpersonationMockHandler = (
+  overrideResponse?:
+    | AuthImpersonation200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthImpersonation200> | AuthImpersonation200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/impersonation',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthImpersonationResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthImpersonationMockHandler200 = (
+  overrideResponse?:
+    | AuthImpersonation200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthImpersonation200> | AuthImpersonation200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/impersonation',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthImpersonationResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthImpersonationMockHandler401 = (
+  overrideResponse?:
+    | AuthImpersonation401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthImpersonation401> | AuthImpersonation401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/impersonation',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthImpersonationResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthImpersonationMockHandler404 = (
+  overrideResponse?:
+    | AuthImpersonation404
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthImpersonation404> | AuthImpersonation404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/impersonation',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthImpersonationResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthStopImpersonationMockHandler = (
+  overrideResponse?:
+    | AuthStopImpersonation200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthStopImpersonation200> | AuthStopImpersonation200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/impersonation/stop',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthStopImpersonationResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthStopImpersonationMockHandler200 = (
+  overrideResponse?:
+    | AuthStopImpersonation200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthStopImpersonation200> | AuthStopImpersonation200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/impersonation/stop',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthStopImpersonationResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthStopImpersonationMockHandler401 = (
+  overrideResponse?:
+    | AuthStopImpersonation401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthStopImpersonation401> | AuthStopImpersonation401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/impersonation/stop',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthStopImpersonationResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthStopImpersonationMockHandler404 = (
+  overrideResponse?:
+    | AuthStopImpersonation404
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthStopImpersonation404> | AuthStopImpersonation404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/impersonation/stop',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthStopImpersonationResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getChannelListDirectMessagesMockHandler = (
   overrideResponse?:
     | ChannelListDirectMessages200Item[]
@@ -16758,6 +17757,11 @@ export const getApiMock = () => [
   getAdminSettingsMockHandler(),
   getAdminUpdateSettingMockHandler(),
   getAdminRestoreSettingMockHandler(),
+  getAdminStartImpersonationMockHandler(),
+  getAdminStopImpersonationMockHandler(),
+  getAuthExchangeImpersonationMockHandler(),
+  getAuthImpersonationMockHandler(),
+  getAuthStopImpersonationMockHandler(),
   getChannelListDirectMessagesMockHandler(),
   getChannelOpenDirectMessageMockHandler(),
   getChannelListGroupConversationsMockHandler(),

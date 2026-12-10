@@ -106,6 +106,13 @@ export const ERROR_MESSAGES = {
   'settings.reason_required': 'Give a reason for this change',
   'settings.invalid_value': 'Invalid setting value',
   'settings.not_restorable': 'This journal record cannot be restored',
+  'impersonation.read_only': 'Signed in as the user for support: nothing can be changed',
+  'impersonation.forbidden': 'Not available while signed in as the user for support',
+  'impersonation.target_forbidden':
+    'Support cannot sign in as this account (a platform admin, yourself or a deactivated user)',
+  'impersonation.already_active': 'You are already signed in as a user; stop that first',
+  'impersonation.handoff_invalid': 'This sign-in ticket is unknown, used or expired',
+  'impersonation.not_found': 'No such active sign-in as a user',
   'platform.two_factor_locked':
     'Two-factor authentication cannot be turned off while the account is a platform admin',
 

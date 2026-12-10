@@ -4,6 +4,7 @@ import { WsRole } from '../../generated/prisma/enums.js';
 import type { AccessRepository } from './access.repository.js';
 import { AccessService, type MessageSendFacts, type Permission } from './access.service.js';
 import { platformRoles } from './platform-permissions.js';
+import { ActorContext } from './actor-context.js';
 
 const { OWNER, ADMIN, MEMBER } = WsRole;
 const user = { id: 'actor' };
@@ -655,5 +656,74 @@ describe('AccessService', () => {
       'b',
     ]);
     expect(repository.listReadableChannelIds).toHaveBeenCalledWith(user.id, workspaceId, 'project');
+  });
+
+  describe('an impersonation session (UL-550, ADR-0007 §7.4, §7.7)', () => {
+    const impersonation = { id: 'imp', adminUserId: 'admin', parentSessionId: 'parent' };
+    const channel = { id: 'channel', workspaceId, projectId: 'project' } as const;
+    const asSupport = <T>(work: () => Promise<T>) => ActorContext.run(work, impersonation);
+
+    it('reads a PUBLIC channel as the user does, never PRIVATE, DM or GROUP', async () => {
+      repository.findWorkspaceRole.mockResolvedValue(OWNER);
+      repository.findProjectRole.mockResolvedValue('MEMBER');
+      repository.findChannelRole.mockResolvedValue('ADMIN');
+      await asSupport(async () => {
+        await expect(
+          service.can(user, 'channel.read', { channel: { ...channel, type: 'PUBLIC' } }),
+        ).resolves.toBe(true);
+        for (const type of ['PRIVATE', 'DM', 'GROUP'] as const) {
+          await expect(
+            service.can(user, 'channel.read', { channel: { ...channel, type } }),
+          ).resolves.toBe(false);
+        }
+      });
+      // Outside the impersonation the same OWNER reads the PRIVATE channel.
+      await expect(
+        service.can(user, 'channel.read', { channel: { ...channel, type: 'PRIVATE' } }),
+      ).resolves.toBe(true);
+    });
+
+    it('answers 404 for a PRIVATE channel', async () => {
+      repository.findWorkspaceRole.mockResolvedValue(OWNER);
+      repository.findChannel.mockResolvedValue({
+        ...channel,
+        type: 'PRIVATE',
+        name: 'ops',
+        description: '',
+        archivedAt: null,
+      });
+      await asSupport(async () => {
+        await expect(service.assertCanRead(user, 'channel')).rejects.toBeInstanceOf(
+          NotFoundException,
+        );
+      });
+    });
+
+    it('inherits no right beyond reading, a workspace OWNER included', async () => {
+      repository.findWorkspaceRole.mockResolvedValue(OWNER);
+      await asSupport(async () => {
+        for (const permission of [
+          'workspace.update',
+          'workspace.invite.create',
+          'workspace.member.remove',
+          'project.create',
+          'workspace.create',
+        ] as Permission[]) {
+          await expect(service.can(user, permission, scope)).resolves.toBe(false);
+        }
+        await expect(service.can(user, 'workspace.read', scope)).resolves.toBe(true);
+      });
+    });
+
+    it('lists PUBLIC channels only', async () => {
+      repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+      await asSupport(() => service.listReadableChannelIds(user, workspaceId));
+      expect(repository.listReadableChannelIds).toHaveBeenCalledWith(
+        user.id,
+        workspaceId,
+        undefined,
+        true,
+      );
+    });
   });
 });

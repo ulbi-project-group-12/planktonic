@@ -1,0 +1,62 @@
+import { Injectable } from '@nestjs/common';
+import type { ImpersonationActor } from '../../core/access/actor-context.js';
+import { AuditService } from '../../core/audit/audit.service.js';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+
+export interface ImpersonatedRequest {
+  method: string;
+  /** The route template (`/api/channels/:channelId/messages`), never the concrete URL. */
+  route: string;
+  /** Path parameters only: ids, slugs and keys. No query and no body (ADR-0007 §6). */
+  params: Record<string, string>;
+  requestId?: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
+}
+
+/**
+ * The journal of an impersonation session (UL-550, ADR-0007 §7.10): every successful read and every
+ * refusal is one audit record, written before the response leaves (fail closed: a lost record
+ * fails the request). Records name the route template and the resource ids, never texts.
+ */
+@Injectable()
+export class ImpersonationAuditor {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async record(
+    impersonation: ImpersonationActor,
+    targetUserId: string,
+    outcome: 'request' | 'refused',
+    request: ImpersonatedRequest,
+    refusal?: string,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await this.audit.record(tx, {
+        actor: {
+          kind: 'user',
+          userId: impersonation.adminUserId,
+          sessionId: impersonation.parentSessionId,
+        },
+        action: `impersonation.${outcome}`,
+        target: { type: 'impersonation', id: impersonation.id },
+        subjectUserId: targetUserId,
+        impersonationId: impersonation.id,
+        maskFieldNames: false,
+        request: {
+          requestId: request.requestId ?? null,
+          ip: request.ip ?? null,
+          userAgent: request.userAgent ?? null,
+        },
+        meta: {
+          method: request.method,
+          route: request.route,
+          params: request.params,
+          ...(refusal ? { refusal } : {}),
+        },
+      });
+    });
+  }
+}

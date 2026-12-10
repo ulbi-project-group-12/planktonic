@@ -14,7 +14,9 @@ model Session {
   userId                   String        @map("user_id") @db.Uuid
   browser                  String?
   os                       String?
-  refreshTokenHash         String        @map("refresh_token_hash")
+  /// NULL only for an impersonation session (UL-550, ADR-0007 §7.1): it has no refresh token, so
+  /// it can never be rotated or extended (CHECK sessions_refresh_or_impersonation_check).
+  refreshTokenHash         String?       @map("refresh_token_hash")
   /// The token the last rotation replaced and when (UL-492): a native app may repeat that refresh
   /// for a few seconds if it lost the response (RefreshService, REFRESH_RETRY_GRACE_SECONDS).
   previousRefreshTokenHash String?       @map("previous_refresh_token_hash")
@@ -27,9 +29,20 @@ model Session {
   /// Admin Mode (UL-544, ADR-0007 §4): until when this session may use platform routes. Set by a
   /// fresh TOTP or recovery code, cleared by an explicit exit; the session's own end ends it too.
   adminModeUntil           DateTime?     @map("admin_mode_until") @db.Timestamptz(3)
+  /// The platform admin behind an impersonation session (UL-550, ADR-0007 §7); NULL for a session
+  /// the user started.
+  impersonatorId           String?       @map("impersonator_id") @db.Uuid
+  /// The admin's own session an impersonation session hangs on: it ends with it.
+  parentSessionId          String?       @map("parent_session_id") @db.Uuid
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                  User            @relation("SessionUser", fields: [userId], references: [id], onDelete: Cascade)
+  impersonator          User?           @relation("SessionImpersonator", fields: [impersonatorId], references: [id], onDelete: Cascade)
+  parentSession         Session?        @relation("SessionParent", fields: [parentSessionId], references: [id], onDelete: Cascade)
+  childSessions         Session[]       @relation("SessionParent")
+  impersonation         Impersonation?  @relation("ImpersonationSession")
+  impersonationsStarted Impersonation[] @relation("ImpersonationParentSession")
 
   @@index([userId, revokedAt, expiresAt])
+  @@index([parentSessionId])
   @@map("sessions")
 }

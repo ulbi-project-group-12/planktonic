@@ -39,6 +39,7 @@ describe('pnpm openapi:export', () => {
       ),
     );
     expect(operations.sort()).toEqual([
+      'delete /api/admin/impersonations/{impersonationId} Admin_stopImpersonation',
       'delete /api/admin/mode Admin_exitMode',
       'delete /api/auth/linked-accounts/github Auth_unlinkGithub',
       'delete /api/auth/sessions Auth_revokeOtherSessions',
@@ -52,6 +53,7 @@ describe('pnpm openapi:export', () => {
       'get /api/admin/settings Admin_settings',
       'get /api/auth/github Auth_startGithub',
       'get /api/auth/github/callback Auth_githubCallback',
+      'get /api/auth/impersonation Auth_impersonation',
       'get /api/auth/linked-accounts Auth_listLinkedAccounts',
       'get /api/auth/me Auth_me',
       'get /api/auth/sessions Auth_listSessions',
@@ -82,6 +84,7 @@ describe('pnpm openapi:export', () => {
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',
       'patch /api/workspaces/{slug}/projects/{key} Project_update',
       'patch /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_update',
+      'post /api/admin/impersonations Admin_startImpersonation',
       'post /api/admin/mode Admin_enterMode',
       'post /api/admin/settings/restore Admin_restoreSetting',
       'post /api/auth/email-link Auth_requestEmailLink',
@@ -89,6 +92,8 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/github/complete Auth_githubComplete',
       'post /api/auth/github/link Auth_startGithubLink',
       'post /api/auth/github/link/complete Auth_completeGithubLink',
+      'post /api/auth/impersonation/exchange Auth_exchangeImpersonation',
+      'post /api/auth/impersonation/stop Auth_stopImpersonation',
       'post /api/auth/login Auth_login',
       'post /api/auth/login/two-factor Auth_twoFactorLogin',
       'post /api/auth/logout Auth_logout',

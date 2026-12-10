@@ -47,6 +47,19 @@ export class SessionIssuer {
     return { accessSecret, refreshSecret };
   }
 
+  /**
+   * The access token of an impersonation session (UL-550, ADR-0007 §7.1): it lives exactly as long
+   * as the session (at most 30 minutes) and no refresh token exists for it, so it can never be
+   * extended. The verifier still checks the session, the parent and the switch on every request.
+   */
+  signImpersonationAccess(userId: string, sessionId: string, expiresAt: Date): Promise<string> {
+    const { accessSecret } = this.secrets();
+    return this.jwt.signAsync(
+      { sub: userId, sid: sessionId, exp: Math.floor(expiresAt.getTime() / 1000) },
+      { secret: accessSecret, algorithm: 'HS256' },
+    );
+  }
+
   /** `fillLocale`: saved with the session for an account that has no language yet (UL-451). */
   async issue(userId: string, userAgent?: string, fillLocale?: Locale): Promise<IssuedSession> {
     const { row, ...session } = await this.prepare(userId, userAgent);
