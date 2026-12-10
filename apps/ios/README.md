@@ -1,8 +1,21 @@
 # iOS app
 
-Native iOS client: SwiftUI, Swift 6 with strict concurrency, an XcodeGen project. This directory is
-the skeleton from UL-490 (an empty app that builds) plus the generated API client (UL-491).
-Screens and sign-in arrive with the later phase A tickets.
+Native iOS client: SwiftUI, Swift 6 with strict concurrency, an XcodeGen project, iOS 18 and newer
+(iPhone XS/XR and later). The app skeleton (UL-498) has the three environments, light and dark
+themes, English and Russian, the brand icon and mark, and the "update the app" screen; screens
+behind sign-in arrive with the later phase A tickets.
+
+## Layout
+
+| Path                 | What                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------- |
+| `App/`               | the app target: SwiftUI screens, `Assets.xcassets`, `Localizable.xcstrings`, `Info.plist` |
+| `Packages/AppCore`   | logic without a screen: environments, app version, the update gate, request headers       |
+| `Packages/APIClient` | the generated API client (below)                                                          |
+| `Config/*.xcconfig`  | build settings per environment                                                            |
+| `project.yml`        | the XcodeGen definition                                                                   |
+
+Logic goes into `AppCore`, where `make test` runs it on the Mac without a simulator.
 
 ## Machine requirements
 
@@ -25,10 +38,58 @@ From the repository root:
 pnpm ios:build
 ```
 
-or `make -C apps/ios build`. It writes `Config/Product.xcconfig` (the product name and slug from
+or `make -C apps/ios build`. One command from a clean checkout to the app on a simulator:
+
+```sh
+pnpm ios:run
+```
+
+It builds, boots the simulator that is already running (or the newest iPhone), installs and
+launches the app. Pick one with `make -C apps/ios run IOS_SIMULATOR="iPhone 17"`.
+
+The build writes `Config/Product.xcconfig` (the product name and slug from
 `packages/config/product.ts`), generates the Xcode project and builds the Debug app for the
 simulator. `make -C apps/ios project` only generates the project; `make -C apps/ios clean` removes
 it and the derived data.
+
+## Environments
+
+One Xcode configuration per environment; the settings are in `Config/`.
+
+| Configuration | Environment | Api                        | Bundle id            |
+| ------------- | ----------- | -------------------------- | -------------------- |
+| Debug         | dev         | `http://localhost:3001`    | `app.<slug>.dev`     |
+| Staging       | staging     | `https://staging.<domain>` | `app.<slug>.staging` |
+| Release       | prod        | `https://app.<domain>`     | `app.<slug>`         |
+
+Dev talks to the api from `pnpm dev` on the same Mac, which the simulator reaches at localhost. To
+use another address, pass it at launch: `SIMCTL_CHILD_API_BASE_URL=http://192.168.1.5:3001 make run`
+(dev builds only).
+
+The product domain is not in the repository (docs/server-setup.md), so staging and prod need it at
+build time: `make run CONFIGURATION=Staging APP_DOMAIN=<domain>`, or a git-ignored
+`Config/Local.xcconfig` with the line `APP_DOMAIN = <domain>`. A staging or prod build without it
+starts on a "This build is not configured" screen.
+
+## Minimum app version
+
+Every request carries `X-Client: ios` and `X-App-Version` (`AppHeadersMiddleware`). At launch and on
+each return to the foreground the app reads `GET /api/config/mobile`; below `ios.minVersion` it shows
+only the update screen, with a button to the App Store page when the api has one. A `426` from any
+request does the same. Offline, the app stays usable: the api still refuses an old version.
+
+## Theme and language
+
+The theme follows the system unless the user picks Light or Dark in Settings. The brand colour is the
+`AccentColor` asset, with a lighter shade in dark mode; the mark (`BrandMark`) has a light and a dark
+variant, like the web's.
+
+Strings live in `App/Localizable.xcstrings`: English is the source, Russian the translation. Add a
+string in code as English (`Text("Settings")`), then its Russian in the catalog; Xcode adds new keys
+to the catalog when it builds. The language is the device's; iOS lets the user pick another one for
+this app in the Settings app, which Settings → Change language opens. To try Russian on the simulator:
+`xcrun simctl launch booted app.<slug>.dev -AppleLanguages "(ru)"`. The Cyrillic guard
+(`pnpm check:cyrillic`) allows Russian in `*.xcstrings` only.
 
 ## Where the project is generated
 
@@ -58,7 +119,7 @@ generated code: never edit it by hand.
 ```sh
 pnpm gen:mobile                        # export the document, regenerate the Swift and Kotlin clients
 pnpm check:mobile --platform ios       # regenerate and fail if the committed client changed
-make -C apps/ios test                  # client tests: decode packages/contracts/fixtures
+make -C apps/ios test                  # AppCore tests, then the client tests (decode packages/contracts/fixtures)
 ```
 
 `scripts/gen-mobile.mjs` normalizes the document first (the rules are in that file). The generator
@@ -67,6 +128,7 @@ API change and commit the result: the `ios` CI job runs the check and fails on a
 
 ## CI
 
-The `ios` job in `.github/workflows/ci.yml` runs the client check, `make -C apps/ios test` and `make -C apps/ios build` on a macOS runner. It runs
+The `ios` job in `.github/workflows/ci.yml` runs the client check, `make -C apps/ios test`, and the
+Debug and Release builds on a macOS runner. It runs
 only when a pull request touches `apps/ios/`, the API source, `packages/contracts/`, the product
 name or the workflow (`scripts/mobile-changed.mjs`), and on every push to `main`. It is not a required check.

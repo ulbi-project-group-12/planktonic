@@ -35,6 +35,7 @@
     "db:seed:long-history": "pnpm --filter @app/api db:seed:long-history",
     "e2e": "node scripts/e2e.mjs",
     "ios:build": "make -C apps/ios build",
+    "ios:run": "make -C apps/ios run",
     "android:build": "make -C apps/android build",
     "demo:walk": "node tools/demo-walk/walk.mjs",
     "check:all": "pnpm format:check && pnpm check:pins && pnpm check:cyrillic && pnpm lint:root && pnpm check:api && turbo run lint typecheck test build && pnpm check:name && pnpm test:root && pnpm --filter @app/web lint:fsd && pnpm --filter @app/web build-storybook"

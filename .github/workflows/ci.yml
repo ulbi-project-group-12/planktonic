@@ -297,13 +297,16 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm
             apps/ios/tools/.build
             apps/ios/Packages/APIClient/.build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('apps/ios/tools/Package.resolved', 'apps/ios/Packages/APIClient/Package.resolved') }}
+            apps/ios/Packages/AppCore/.build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('apps/ios/tools/Package.resolved', 'apps/ios/Packages/APIClient/Package.resolved', 'apps/ios/Packages/AppCore/Package.resolved') }}
           restore-keys: |
             swiftpm-${{ runner.os }}-
       # UL-491: fails when the committed Swift client no longer matches the API's OpenAPI document.
       - run: pnpm check:mobile --platform ios
       - run: make -C apps/ios test
       - run: make -C apps/ios build
+      # Staging and Release share the optimized settings: one Release build proves both compile.
+      - run: make -C apps/ios build CONFIGURATION=Release
 
   # Android app (UL-490): generated API client freshness and tests (UL-491), debug and release
   # builds plus Android lint. NOT a required check, for

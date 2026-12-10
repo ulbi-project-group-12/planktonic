@@ -1,0 +1,5 @@
+// Release configuration: the store app, against https://app.<APP_DOMAIN>.
+#include "Base.xcconfig"
+
+APP_ENVIRONMENT = prod
+APP_BUNDLE_ID = app.$(APP_SLUG)

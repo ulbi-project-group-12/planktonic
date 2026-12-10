@@ -1,0 +1,6 @@
+// Staging configuration: an optimized build against https://staging.<APP_DOMAIN>, installed next to
+// the store app under its own bundle id.
+#include "Base.xcconfig"
+
+APP_ENVIRONMENT = staging
+APP_BUNDLE_ID = app.$(APP_SLUG).staging

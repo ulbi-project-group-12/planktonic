@@ -1,27 +1,23 @@
+import AppCore
 import SwiftUI
 
-/// Entry point. The screens arrive with UL-498 (app skeleton); this target only proves the
-/// toolchain builds.
+/// Entry point (UL-498): reads the build's environment, checks the minimum app version, applies the
+/// theme the user picked. Screens behind sign-in arrive with the later phase A tickets.
 @main
 struct MobileApp: App {
+    @State private var model = AppModel.launch()
+    @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(model: model)
+                .preferredColorScheme(appearance.colorScheme)
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            // At launch and on every return to the foreground: the minimum can rise meanwhile.
+            guard phase == .active, case .ready(_, let gate) = model else { return }
+            Task { await gate.check() }
         }
     }
-}
-
-struct RootView: View {
-    /// The display name comes from the build settings (Config/Product.xcconfig), never a literal.
-    private let displayName =
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
-
-    var body: some View {
-        Text(displayName)
-            .font(.largeTitle)
-    }
-}
-
-#Preview {
-    RootView()
 }
