@@ -1,8 +1,8 @@
-import type { StandupSettingsResponse } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getStandupGetSettingsQueryKey,
   hasApiStatus,
+  type StandupGetSettings200,
   useStandupGetSettings,
   useStandupUpdateSettings,
 } from '@/shared/api';
@@ -28,7 +28,7 @@ export function useUpdateStandupSettings(slug: string, key: string) {
   return useStandupUpdateSettings({
     mutation: {
       onSuccess: (saved) => {
-        queryClient.setQueryData<StandupSettingsResponse>(queryKey, saved);
+        queryClient.setQueryData<StandupGetSettings200>(queryKey, saved);
       },
       onError: async (error) => {
         if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) {
