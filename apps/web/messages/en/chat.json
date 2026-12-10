@@ -73,7 +73,13 @@
     "code": "Code",
     "codeTooltip": "Code · Ctrl+E",
     "keyboardHint": "Enter — send · Shift+Enter — new line",
-    "tooLong": "Shorten the message to {max} characters"
+    "tooLong": "Shorten the message to {max} characters",
+    "attach": "Attach a file",
+    "attachTooltip": "Attach a file · up to 25 MB",
+    "attachments": "Attached files",
+    "uploading": "Uploading…",
+    "uploaded": "Uploaded",
+    "removeFile": "Remove {name}"
   },
   "editor": {
     "label": "Edit message",

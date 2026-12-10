@@ -2,10 +2,10 @@
 
 import { useTranslations } from 'next-intl';
 import { type RefObject, useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
-import { LoaderCircle, Lock, Send } from 'lucide-react';
+import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { cn, uuidv7 } from '@/shared/lib';
-import { Button } from '@/shared/ui';
+import { Button, Tooltip } from '@/shared/ui';
 import {
   addPendingChannelSend,
   setChannelDraft,
@@ -13,7 +13,9 @@ import {
   usePendingChannelSends,
 } from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
+import { useFileUploads } from '../model/file-uploads';
 import { useSendMessage } from '../model/messages';
+import { ComposerAttachments } from './composer-attachments';
 import { ComposerToolbar } from './composer-toolbar';
 
 // The counter appears at 80% of the limit (3200 of 4000).
@@ -52,6 +54,8 @@ export function MessageComposer({
   const [focused, setFocused] = useState(false);
   const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
   const textareaId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { uploads, add: addFiles, remove: removeUpload } = useFileUploads(channelId);
 
   const length = draft.length;
   const overLimit = length > MESSAGE_BODY_MAX_LENGTH;
@@ -209,7 +213,35 @@ export function MessageComposer({
             </div>
           ) : null}
         </div>
+        <ComposerAttachments uploads={uploads} onRemove={removeUpload} />
         <div className="flex items-center justify-between gap-2 px-3 py-2">
+          <Tooltip content={t('attachTooltip')}>
+            <Button
+              type="button"
+              size="icon"
+              variant="secondary"
+              disabled={inputDisabled}
+              aria-label={t('attach')}
+              onClick={() => {
+                fileInputRef.current?.click();
+              }}
+            >
+              <Paperclip />
+            </Button>
+          </Tooltip>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            hidden
+            data-testid="composer-file-input"
+            onChange={(event) => {
+              const { files } = event.target;
+              if (files) addFiles(Array.from(files));
+              // The same file can be picked again after a failure.
+              event.target.value = '';
+            }}
+          />
           <span className="hidden text-caption text-fg-muted desktop-s:inline">
             {t('keyboardHint')}
           </span>

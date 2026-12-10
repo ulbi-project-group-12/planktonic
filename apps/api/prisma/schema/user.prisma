@@ -38,6 +38,7 @@ model User {
   channelMemberships     ChannelMember[]
   receivedChannelInvites ChannelInvite[]   @relation("ChannelInviteRecipient")
   createdChannelInvites  ChannelInvite[]   @relation("ChannelInviteCreator")
+  uploadedFiles          File[]            @relation("FileUploader")
   twoFactorBackupCodes     TwoFactorBackupCode[]
   twoFactorLoginChallenges TwoFactorLoginChallenge[]
 

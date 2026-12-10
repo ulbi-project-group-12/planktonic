@@ -6,6 +6,7 @@ import {
   GoneException,
   HttpException,
   NotFoundException,
+  PayloadTooLargeException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -73,6 +74,7 @@ const EXCEPTIONS: Record<number, new (body: object) => HttpException> = {
   404: NotFoundException,
   409: ConflictException,
   410: GoneException,
+  413: PayloadTooLargeException,
   503: ServiceUnavailableException,
 };
 

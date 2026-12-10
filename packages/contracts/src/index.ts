@@ -169,6 +169,18 @@ export {
   UpdateMessageBody,
 } from './message.js';
 export {
+  CreateUploadUrlBody,
+  FILE_MAX_SIZE_BYTES,
+  FILE_NAME_MAX_LENGTH,
+  FILE_UPLOAD_URL_TTL_SECONDS,
+  FileIdParams,
+  FileMime,
+  FileName,
+  FileResponse,
+  FileStatus,
+  UploadUrlResponse,
+} from './file.js';
+export {
   applyCatchUp,
   catchUp,
   type CatchUpPage,

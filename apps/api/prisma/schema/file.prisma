@@ -1,0 +1,42 @@
+// Files uploaded into channels (UL-261, architecture §9 "Files", §5 "Data model")
+
+enum FileStatus {
+  /// `upload-url` created the row and signed the PUT; nothing is known about the object yet.
+  PENDING
+  /// `complete` found the object with the declared size, within the limit.
+  READY
+  /// `complete` found an object of another size, or over the limit: never shown or attached.
+  REJECTED
+
+  @@map("file_status")
+}
+
+model File {
+  id          String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  workspaceId String     @map("workspace_id") @db.Uuid
+  channelId   String     @map("channel_id") @db.Uuid
+  uploaderId  String     @map("uploader_id") @db.Uuid
+  /// Object key in the bucket, made by the server: `ws/{ws}/ch/{ch}/{fileId}/{random}`. The
+  /// user's file name never goes into it.
+  storageKey  String     @unique @map("storage_key")
+  /// The name the user picked, for display and `Content-Disposition` only.
+  name        String
+  /// Bytes: the declared size while PENDING, the stored size once READY or REJECTED. At most
+  /// 25 MiB for READY (FILE_MAX_SIZE_BYTES in contracts), so an Int is enough.
+  size        Int
+  /// The browser's claim until UL-262 checks the bytes.
+  mime        String
+  status      FileStatus @default(PENDING)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt DateTime?  @map("completed_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channel   Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  uploader  User      @relation("FileUploader", fields: [uploaderId], references: [id], onDelete: Restrict)
+
+  @@index([channelId])
+  @@index([uploaderId])
+  // A later cleanup of abandoned uploads reads PENDING rows by age.
+  @@index([status, createdAt])
+  @@map("files")
+}

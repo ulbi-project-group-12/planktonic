@@ -646,4 +646,84 @@ describe('MessageComposer', () => {
 
     expect(textarea).toHaveValue('- first\n- second');
   });
+
+  it('uploads a picked file straight to the store and lists it with its size', async () => {
+    const user = userEvent.setup();
+    const fileId = '00000000-0000-7000-8000-00000000000f';
+    const put = vi.fn();
+    server.use(
+      http.post('*/api/files/upload-url', async ({ request }) => {
+        const body = (await request.json()) as { name: string; size: number; mime: string };
+        expect(body).toMatchObject({ channelId: CHANNEL_A, name: 'notes.txt', mime: 'text/plain' });
+        return HttpResponse.json(
+          {
+            file: {
+              id: fileId,
+              channelId: CHANNEL_A,
+              uploaderId: '00000000-0000-7000-8000-000000000002',
+              name: body.name,
+              size: body.size,
+              mime: body.mime,
+              status: 'PENDING',
+              createdAt: '2026-12-10T10:00:00.000Z',
+            },
+            uploadUrl: 'https://files.example.test/bucket/key?X-Amz-Signature=abc',
+            uploadHeaders: { 'Content-Type': 'text/plain' },
+            expiresAt: '2026-12-10T10:05:00.000Z',
+          },
+          { status: 201 },
+        );
+      }),
+      http.put('https://files.example.test/bucket/key', ({ request }) => {
+        put(request.headers.get('content-type'));
+        return new HttpResponse(null, { status: 200 });
+      }),
+      http.post(`*/api/files/${fileId}/complete`, () =>
+        HttpResponse.json({
+          id: fileId,
+          channelId: CHANNEL_A,
+          uploaderId: '00000000-0000-7000-8000-000000000002',
+          name: 'notes.txt',
+          size: 2048,
+          mime: 'text/plain',
+          status: 'READY',
+          createdAt: '2026-12-10T10:00:00.000Z',
+        }),
+      ),
+    );
+    renderWithApi(view(CHANNEL_A));
+
+    const file = new File(['x'.repeat(2048)], 'notes.txt', { type: 'text/plain' });
+    await user.upload(screen.getByTestId('composer-file-input'), file);
+
+    const list = await screen.findByRole('list', { name: 'Attached files' });
+    expect(list).toHaveTextContent('notes.txt');
+    expect(list).toHaveTextContent('2 kB');
+    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
+    expect(put).toHaveBeenCalledWith('text/plain');
+  });
+
+  it('refuses a file over 25 MB before asking the api', async () => {
+    const user = userEvent.setup();
+    const asked = vi.fn();
+    server.use(
+      http.post('*/api/files/upload-url', () => {
+        asked();
+        return new HttpResponse(null, { status: 500 });
+      }),
+    );
+    renderWithApi(view(CHANNEL_A));
+
+    const file = new File(['x'], 'huge.bin', { type: 'application/octet-stream' });
+    Object.defineProperty(file, 'size', { value: 25 * 1024 * 1024 + 1 });
+    await user.upload(screen.getByTestId('composer-file-input'), file);
+
+    expect(await screen.findByText('The file is larger than 25 MB.')).toBeInTheDocument();
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('disables attaching in an archived channel', () => {
+    renderWithApi(view(CHANNEL_A, true));
+    expect(screen.getByRole('button', { name: 'Attach a file' })).toBeDisabled();
+  });
 });

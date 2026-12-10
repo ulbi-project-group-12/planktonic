@@ -1,0 +1,226 @@
+// FilesService rules with the repository, access and storage mocked (UL-261). The real store and
+// database are exercised by test/integration/files.int-spec.ts.
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  PayloadTooLargeException,
+} from '@nestjs/common';
+import { FILE_MAX_SIZE_BYTES, FILE_UPLOAD_URL_TTL_SECONDS } from '@app/contracts';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AccessService } from '../../core/access/access.service.js';
+import type { StorageService } from '../../core/storage/storage.service.js';
+import type { FileRow, FilesRepository } from './files.repository.js';
+import { FilesService, storageKeyOf } from './files.service.js';
+
+const WS = '00000000-0000-7000-8000-000000000005';
+const CHANNEL = '00000000-0000-7000-8000-000000000001';
+const USER = '00000000-0000-7000-8000-000000000002';
+const OTHER = '00000000-0000-7000-8000-000000000009';
+const FILE = '00000000-0000-7000-8000-00000000000f';
+
+const channel = {
+  id: CHANNEL,
+  type: 'PUBLIC' as const,
+  workspaceId: WS,
+  projectId: '00000000-0000-7000-8000-000000000006',
+  name: 'general',
+  description: '',
+  archivedAt: null,
+};
+
+function fileRow(overrides: Partial<FileRow> = {}): FileRow {
+  return {
+    id: FILE,
+    workspaceId: WS,
+    channelId: CHANNEL,
+    uploaderId: USER,
+    storageKey: `ws/${WS}/ch/${CHANNEL}/${FILE}/random`,
+    name: 'report.pdf',
+    size: 1000,
+    mime: 'application/pdf',
+    status: 'PENDING',
+    createdAt: new Date('2026-12-10T10:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+const repository = {
+  nextId: vi.fn<FilesRepository['nextId']>(),
+  create: vi.fn<FilesRepository['create']>(),
+  findById: vi.fn<FilesRepository['findById']>(),
+  settle: vi.fn<FilesRepository['settle']>(),
+};
+const access = {
+  assertCanRead: vi.fn<AccessService['assertCanRead']>(),
+  can: vi.fn<AccessService['can']>(),
+};
+const storage = {
+  presignPut: vi.fn<StorageService['presignPut']>(),
+  head: vi.fn<StorageService['head']>(),
+};
+
+const service = new FilesService(
+  repository as unknown as FilesRepository,
+  access as unknown as AccessService,
+  storage as unknown as StorageService,
+);
+
+const body = { channelId: CHANNEL, name: 'report.pdf', size: 1000, mime: 'application/pdf' };
+
+beforeEach(() => {
+  for (const mock of [
+    ...Object.values(repository),
+    ...Object.values(access),
+    ...Object.values(storage),
+  ]) {
+    mock.mockReset();
+  }
+  access.assertCanRead.mockResolvedValue(channel);
+  access.can.mockResolvedValue(true);
+  repository.nextId.mockResolvedValue(FILE);
+  repository.create.mockImplementation((file) => Promise.resolve(fileRow(file)));
+  storage.presignPut.mockResolvedValue('https://files.example.test/signed');
+});
+
+describe('storageKeyOf', () => {
+  it('builds ws/{ws}/ch/{ch}/{file}/{random} with a fresh random tail', () => {
+    const first = storageKeyOf(WS, CHANNEL, FILE);
+    const second = storageKeyOf(WS, CHANNEL, FILE);
+    expect(first).toMatch(new RegExp(`^ws/${WS}/ch/${CHANNEL}/${FILE}/[A-Za-z0-9_-]{22}$`));
+    expect(first).not.toBe(second);
+  });
+});
+
+describe('FilesService.createUploadUrl', () => {
+  it('stores a PENDING file under a server-made key and signs a 5-minute PUT', async () => {
+    const result = await service.createUploadUrl(USER, { ...body, name: '../../etc/passwd.pdf' });
+
+    const created = repository.create.mock.calls[0]?.[0];
+    expect(created).toMatchObject({
+      id: FILE,
+      workspaceId: WS,
+      channelId: CHANNEL,
+      uploaderId: USER,
+      size: 1000,
+      mime: 'application/pdf',
+    });
+    expect(created?.storageKey.startsWith(`ws/${WS}/ch/${CHANNEL}/${FILE}/`)).toBe(true);
+    expect(created?.storageKey).not.toContain('passwd');
+    expect(storage.presignPut).toHaveBeenCalledWith({
+      key: created?.storageKey,
+      contentType: 'application/pdf',
+      contentLength: 1000,
+      expiresIn: FILE_UPLOAD_URL_TTL_SECONDS,
+    });
+    expect(result).toMatchObject({
+      file: { id: FILE, status: 'PENDING', size: 1000 },
+      uploadUrl: 'https://files.example.test/signed',
+      uploadHeaders: { 'Content-Type': 'application/pdf' },
+    });
+    expect(result.file).not.toHaveProperty('storageKey');
+  });
+
+  it('answers 404 for a channel the user cannot read, and stores nothing', async () => {
+    access.assertCanRead.mockRejectedValue(new NotFoundException());
+    await expect(service.createUploadUrl(USER, body)).rejects.toBeInstanceOf(NotFoundException);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 file.upload_forbidden without the right to write there', async () => {
+    access.can.mockResolvedValue(false);
+    await expect(service.createUploadUrl(USER, body)).rejects.toMatchObject({
+      response: { statusCode: 403, code: 'file.upload_forbidden' },
+    });
+    expect(access.can).toHaveBeenCalledWith({ id: USER }, 'channel.message.send', { channel });
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('answers 413 file.too_large past 25 MiB, and stores nothing', async () => {
+    await expect(
+      service.createUploadUrl(USER, { ...body, size: FILE_MAX_SIZE_BYTES + 1 }),
+    ).rejects.toBeInstanceOf(PayloadTooLargeException);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('accepts exactly 25 MiB', async () => {
+    await service.createUploadUrl(USER, { ...body, size: FILE_MAX_SIZE_BYTES });
+    expect(repository.create).toHaveBeenCalledOnce();
+  });
+});
+
+describe('FilesService.complete', () => {
+  it('settles READY when the stored object has the declared size', async () => {
+    repository.findById.mockResolvedValue(fileRow());
+    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
+    repository.settle.mockResolvedValue(fileRow({ status: 'READY' }));
+
+    await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
+    expect(repository.settle).toHaveBeenCalledWith(FILE, 'READY', 1000);
+  });
+
+  it.each([
+    ['a missing file', null],
+    ["someone else's file", fileRow({ uploaderId: OTHER })],
+  ])('answers 404 for %s', async (_label, row) => {
+    repository.findById.mockResolvedValue(row);
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
+      response: { statusCode: 404, code: 'file.not_found' },
+    });
+    expect(storage.head).not.toHaveBeenCalled();
+  });
+
+  it('returns a READY file again without touching the store', async () => {
+    repository.findById.mockResolvedValue(fileRow({ status: 'READY' }));
+    await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
+    expect(storage.head).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 file.rejected for a file rejected earlier', async () => {
+    repository.findById.mockResolvedValue(fileRow({ status: 'REJECTED' }));
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
+      response: { statusCode: 409, code: 'file.rejected' },
+    });
+  });
+
+  it('answers 409 file.not_uploaded while the object is missing, and keeps it PENDING', async () => {
+    repository.findById.mockResolvedValue(fileRow());
+    storage.head.mockResolvedValue(null);
+    await expect(service.complete(USER, FILE)).rejects.toBeInstanceOf(ConflictException);
+    expect(repository.settle).not.toHaveBeenCalled();
+  });
+
+  it('rejects an object over 25 MiB by its real size, whatever was declared', async () => {
+    repository.findById.mockResolvedValue(fileRow());
+    storage.head.mockResolvedValue({ size: FILE_MAX_SIZE_BYTES + 1, contentType: undefined });
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
+      response: { statusCode: 413, code: 'file.too_large' },
+    });
+    expect(repository.settle).toHaveBeenCalledWith(FILE, 'REJECTED', FILE_MAX_SIZE_BYTES + 1);
+  });
+
+  it('rejects an object of another size than declared', async () => {
+    repository.findById.mockResolvedValue(fileRow());
+    storage.head.mockResolvedValue({ size: 999, contentType: 'application/pdf' });
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
+      response: { statusCode: 409, code: 'file.size_mismatch' },
+    });
+    expect(repository.settle).toHaveBeenCalledWith(FILE, 'REJECTED', 999);
+  });
+
+  it('answers 403 once the uploader may no longer write to the channel', async () => {
+    repository.findById.mockResolvedValue(fileRow());
+    access.can.mockResolvedValue(false);
+    await expect(service.complete(USER, FILE)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(storage.head).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 file.rejected when a concurrent complete rejected it first', async () => {
+    repository.findById.mockResolvedValue(fileRow());
+    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
+    repository.settle.mockResolvedValue(fileRow({ status: 'REJECTED' }));
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
+      response: { statusCode: 409, code: 'file.rejected' },
+    });
+  });
+});

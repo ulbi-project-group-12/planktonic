@@ -136,6 +136,13 @@ export const ERROR_MESSAGES = {
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
 
+  'file.not_found': 'File not found',
+  'file.too_large': 'Files may be at most {maximum} bytes',
+  'file.upload_forbidden': 'File upload to this channel is forbidden',
+  'file.not_uploaded': 'The file has not been uploaded yet',
+  'file.size_mismatch': 'The uploaded file does not match its declared size',
+  'file.rejected': 'The file was rejected',
+
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',
   'invite.consumed': 'Invite has already been used',

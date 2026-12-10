@@ -10,6 +10,7 @@ import { QueueModule } from './core/queue/queue.module.js';
 import { StorageModule } from './core/storage/storage.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ChannelsModule } from './modules/channels/channels.module.js';
+import { FilesModule } from './modules/files/files.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { MobileModule } from './modules/mobile/mobile.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
@@ -40,6 +41,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     MobileModule,
     AuthModule,
     ChannelsModule,
+    FilesModule,
     HealthModule,
     MessagesModule,
     QueueDebugModule,
