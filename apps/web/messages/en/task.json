@@ -92,7 +92,8 @@
     "changedTo": "changed to",
     "actor": {
       "github": "GitHub",
-      "system": "System"
+      "system": "System",
+      "unknown": "Unknown user"
     },
     "fields": {
       "title": "Title",

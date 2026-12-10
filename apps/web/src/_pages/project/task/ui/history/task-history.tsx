@@ -23,10 +23,11 @@ function GroupHeader({ group }: { group: TaskEventGroup }) {
   const t = useTranslations('task.history');
   const format = useFormatter();
   // Only a person has a name. GitHub and system changes are labelled by their source instead,
-  // whatever else the row carries (UL-329 adds the PR link to the GitHub ones).
+  // whatever else the row carries (UL-329 adds the PR link to the GitHub ones); a person whose
+  // account is gone from the row is «unknown», never «system».
   const who =
-    group.actorType === 'USER' && group.actor !== null
-      ? group.actor.name
+    group.actorType === 'USER'
+      ? (group.actor?.name ?? t('actor.unknown'))
       : group.actorType === 'GITHUB'
         ? t('actor.github')
         : t('actor.system');

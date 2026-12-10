@@ -125,6 +125,32 @@ describe('TaskHistory', () => {
     expect(screen.getByText('Борис')).toBeInTheDocument();
   });
 
+  it('names a user event without a person «unknown» and survives a prototype-named kind', async () => {
+    useHistory({
+      first: {
+        events: [
+          event('2', { actor: null, kind: 'constructor', before: 'a', after: 'b' }),
+          event('1', {
+            kind: 'DUE',
+            before: '2026-12-05T00:00:00.000Z',
+            after: '5',
+            createdAt: '2026-12-01T09:00:00.000Z',
+          }),
+        ],
+        nextCursor: null,
+      },
+    });
+
+    renderWithApi(view());
+
+    expect(await screen.findByText('Unknown user')).toBeInTheDocument();
+    expect(screen.queryByText('System')).not.toBeInTheDocument();
+    expect(screen.getByText('Field constructor:')).toBeInTheDocument();
+    // A due day saved as UTC midnight stays that day in every time zone; loose text stays text.
+    expect(screen.getByText('Dec 5, 2026')).toBeInTheDocument();
+    expect(screen.getByText('5')).toBeInTheDocument();
+  });
+
   it('loads earlier changes by the cursor of the previous page', async () => {
     const requests = useHistory({
       first: { events: [event('9')], nextCursor: '9' },

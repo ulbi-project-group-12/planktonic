@@ -28,18 +28,23 @@ function StatusValue({ value }: { value: string }) {
   return status.success ? <TaskStatusChip status={status.data} /> : value;
 }
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+/** A calendar day, possibly saved as UTC midnight (what a `Date` column serializes to). */
+const DATE_ONLY = /^(\d{4}-\d{2}-\d{2})(?:T00:00:00(?:\.000)?Z)?$/;
+/** A full ISO 8601 timestamp; anything looser (`'5'`) is not reformatted as a date. */
+const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function DueValue({ value }: { value: string }) {
   const format = useFormatter();
-  // A date without a time is a calendar day: read it as UTC midnight and print it in UTC, so a
-  // reader west of Greenwich does not see the day before.
-  if (DATE_ONLY.test(value)) {
-    return format.dateTime(new Date(`${value}T00:00:00Z`), {
+  // A due date is a calendar day: read it as UTC midnight and print it in UTC, so a reader west
+  // of Greenwich does not see the day before.
+  const day = DATE_ONLY.exec(value)?.[1];
+  if (day !== undefined) {
+    return format.dateTime(new Date(`${day}T00:00:00Z`), {
       dateStyle: 'medium',
       timeZone: 'UTC',
     });
   }
+  if (!ISO_DATE_TIME.test(value)) return value;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : format.dateTime(date, 'dateTime');
 }
@@ -80,7 +85,9 @@ interface TaskEventRowProps {
 /** One field change inside a history group: «field: old → new». */
 export function TaskEventRow({ kind: kindName, before, after }: TaskEventRowProps) {
   const t = useTranslations('task.history');
-  const kind = TASK_EVENT_KINDS[kindName];
+  // `kind` is an open server string: `constructor` or `__proto__` must not resolve to a member
+  // of Object.prototype.
+  const kind = Object.hasOwn(TASK_EVENT_KINDS, kindName) ? TASK_EVENT_KINDS[kindName] : undefined;
   const label = kind ? t(`fields.${kind.label}`) : t('fields.unknown', { kind: kindName });
 
   if (kind?.layout === 'block') {
@@ -107,9 +114,10 @@ export function TaskEventRow({ kind: kindName, before, after }: TaskEventRowProp
       <span className="text-fg-secondary">
         <EventValue value={before} kind={kind} />
       </span>
-      <span aria-label={t('changedTo')} className="text-fg-muted">
+      <span aria-hidden className="text-fg-muted">
         →
       </span>
+      <span className="sr-only">{t('changedTo')}</span>
       <span>
         <EventValue value={after} kind={kind} />
       </span>

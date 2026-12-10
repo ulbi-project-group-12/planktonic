@@ -15,5 +15,8 @@ export function useTaskEvents(slug: string, key: string, taskKey: string) {
       }),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
+    // Edits can happen elsewhere (the board, another tab) while the card is closed: reopening it
+    // always revalidates instead of trusting the global 30 s freshness.
+    staleTime: 0,
   });
 }
