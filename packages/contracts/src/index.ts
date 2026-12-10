@@ -381,3 +381,19 @@ export {
   USER_NAME_MIN_LENGTH,
   UserName,
 } from './user.js';
+export {
+  type AdminModeEnterRequest,
+  AdminModeEnterRequestSchema,
+  type AdminModeResponse,
+  AdminModeResponseSchema,
+  AUDIT_LOG_DEFAULT_PAGE_SIZE,
+  AUDIT_LOG_PAGE_LIMIT,
+  AuditActorKind,
+  type AuditLogEntry,
+  AuditLogEntrySchema,
+  type AuditLogPageResponse,
+  AuditLogPageResponseSchema,
+  type AuditLogQuery,
+  type AuditLogQueryInput,
+  AuditLogQuerySchema,
+} from './admin.js';

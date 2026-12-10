@@ -97,6 +97,10 @@ export const ERROR_MESSAGES = {
   'platform.two_factor_required': 'Turn on two-factor authentication to use the platform admin',
   'platform.admin_has_no_workspace_roles':
     'A platform admin account cannot create or join workspaces',
+  'platform.admin_mode_required':
+    'Confirm with your authentication code to open the platform admin',
+  'platform.two_factor_locked':
+    'Two-factor authentication cannot be turned off while the account is a platform admin',
 
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',

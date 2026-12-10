@@ -34,22 +34,78 @@ describe('AccessService', () => {
 
   describe('platformAccess (ADR-0007 §2)', () => {
     const twoFactorOn = new Date('2026-12-01T00:00:00Z');
+    const sessionId = 'session';
+    const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
 
-    it('grants every platform permission to PLATFORM_ADMIN with 2FA on', async () => {
+    it('grants every platform permission to PLATFORM_ADMIN with 2FA on in Admin Mode', async () => {
       repository.findPlatformAccount.mockResolvedValue({
         platformRole: 'PLATFORM_ADMIN',
         totpEnabledAt: twoFactorOn,
+        adminModeUntil: inAnHour(),
       });
       for (const permission of Object.keys(platformRoles)) {
-        await expect(service.platformAccess(user, permission)).resolves.toBe('granted');
+        await expect(service.platformAccess(user, permission, { sessionId })).resolves.toBe(
+          'granted',
+        );
       }
-      expect(repository.findPlatformAccount).toHaveBeenCalledWith(user.id);
+      expect(repository.findPlatformAccount).toHaveBeenCalledWith(user.id, sessionId);
+    });
+
+    it('asks for Admin Mode when the session never opened it (ADR-0007 §4)', async () => {
+      repository.findPlatformAccount.mockResolvedValue({
+        platformRole: 'PLATFORM_ADMIN',
+        totpEnabledAt: twoFactorOn,
+        adminModeUntil: null,
+      });
+      await expect(
+        service.platformAccess(user, 'platform.settings.read', { sessionId }),
+      ).resolves.toBe('admin_mode_required');
+    });
+
+    it('asks for Admin Mode again once the hour is over', async () => {
+      vi.useFakeTimers({ now: new Date('2026-12-10T10:00:00Z') });
+      try {
+        repository.findPlatformAccount.mockResolvedValue({
+          platformRole: 'PLATFORM_ADMIN',
+          totpEnabledAt: twoFactorOn,
+          adminModeUntil: new Date('2026-12-10T11:00:00Z'),
+        });
+        await expect(
+          service.platformAccess(user, 'platform.settings.read', { sessionId }),
+        ).resolves.toBe('granted');
+        vi.setSystemTime(new Date('2026-12-10T11:00:00Z'));
+        await expect(
+          service.platformAccess(user, 'platform.settings.read', { sessionId }),
+        ).resolves.toBe('admin_mode_required');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('lets the mode routes through without Admin Mode, but never without 2FA', async () => {
+      repository.findPlatformAccount.mockResolvedValue({
+        platformRole: 'PLATFORM_ADMIN',
+        totpEnabledAt: twoFactorOn,
+        adminModeUntil: null,
+      });
+      await expect(
+        service.platformAccess(user, 'platform.admin_mode', { sessionId, adminMode: 'optional' }),
+      ).resolves.toBe('granted');
+      repository.findPlatformAccount.mockResolvedValue({
+        platformRole: 'PLATFORM_ADMIN',
+        totpEnabledAt: null,
+        adminModeUntil: null,
+      });
+      await expect(
+        service.platformAccess(user, 'platform.admin_mode', { sessionId, adminMode: 'optional' }),
+      ).resolves.toBe('two_factor_required');
     });
 
     it('hides the route from an ordinary or deactivated account', async () => {
       repository.findPlatformAccount.mockResolvedValue({
         platformRole: null,
         totpEnabledAt: twoFactorOn,
+        adminModeUntil: inAnHour(),
       });
       await expect(service.platformAccess(user, 'platform.settings.read')).resolves.toBe('hidden');
       // The repository answers null for a deactivated account (P-2).
@@ -67,6 +123,7 @@ describe('AccessService', () => {
       repository.findPlatformAccount.mockResolvedValue({
         platformRole: 'PLATFORM_ADMIN',
         totpEnabledAt: null,
+        adminModeUntil: inAnHour(),
       });
       await expect(service.platformAccess(user, 'platform.settings.read')).resolves.toBe(
         'two_factor_required',
@@ -77,6 +134,7 @@ describe('AccessService', () => {
       repository.findPlatformAccount.mockResolvedValue({
         platformRole: 'PLATFORM_ADMIN',
         totpEnabledAt: twoFactorOn,
+        adminModeUntil: inAnHour(),
       });
       await expect(service.can(user, 'workspace.read', scope)).resolves.toBe(false);
       await expect(service.can(user, 'channel.read', { channelId: 'channel' })).resolves.toBe(

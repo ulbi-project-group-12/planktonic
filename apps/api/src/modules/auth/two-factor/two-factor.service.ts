@@ -186,12 +186,27 @@ export class TwoFactorService {
 
   async disable(user: AuthenticatedUser, password: string, code: string): Promise<void> {
     const row = await this.requireEnabledUser(user.id);
+    // Refused before any factor is spent; the repository checks again under the row lock.
+    if (row.platformRole !== null) throw apiError(409, 'platform.two_factor_locked');
     await this.consumeAttemptBudget('two-factor:manage:user', user.id, MANAGE_ATTEMPT_LIMITS);
     await this.requirePassword(row, password);
     await this.requireSecondFactor(row, code);
     // Bound to the verified setting: if it was replaced meanwhile, the new one stays enabled.
-    const disabled = await this.repository.disable(user.id, row.totpSecretEncrypted);
-    if (!disabled) throw apiError(409, 'auth.two_factor_not_enabled');
+    const result = await this.repository.disable(user.id, row.totpSecretEncrypted);
+    if (result === 'platform_admin') throw apiError(409, 'platform.two_factor_locked');
+    if (result === 'changed') throw apiError(409, 'auth.two_factor_not_enabled');
+  }
+
+  /**
+   * Step-up (UL-544, the mechanism UL-484 can reuse): a fresh authenticator code or one recovery
+   * code from a signed-in user, with its own attempt budget. True when the code is right; a used
+   * TOTP step and a used recovery code are spent exactly as at sign-in, so neither replays. 409 when
+   * 2FA is off, 429 once the budget is spent. The caller decides what a wrong code means.
+   */
+  async verifyStepUp(userId: string, code: string): Promise<boolean> {
+    const row = await this.requireEnabledUser(userId);
+    await this.consumeAttemptBudget('two-factor:step-up:user', userId, MANAGE_ATTEMPT_LIMITS);
+    return this.verifySecondFactor(row, code);
   }
 
   async regenerateRecoveryCodes(

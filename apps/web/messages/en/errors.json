@@ -148,7 +148,9 @@
     },
     "platform": {
       "two_factor_required": "Turn on two-factor authentication to open the platform admin.",
-      "admin_has_no_workspace_roles": "A platform admin account cannot create or join workspaces. Use your work account for that."
+      "admin_has_no_workspace_roles": "A platform admin account cannot create or join workspaces. Use your work account for that.",
+      "admin_mode_required": "Enter your authentication code to open the platform admin.",
+      "two_factor_locked": "Two-factor authentication stays on while the account is a platform admin."
     },
     "invite": {
       "not_found": "Invitation not found",

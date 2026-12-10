@@ -7,6 +7,9 @@ import { isUsableDsn } from '../errors/error-reporting.js';
 import { productNameFromFile } from '../mail/product-name.js';
 
 /** `.env.example` documents `NAME=` (empty) as "use the default", so empty means unset. */
+/** Admin Mode lasts one hour unless ADMIN_MODE_TTL_MINUTES says otherwise (ADR-0007 §4). */
+export const DEFAULT_ADMIN_MODE_TTL_MINUTES = 60;
+
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
 
 /**
@@ -160,6 +163,13 @@ export const envSchema = z.object({
       .trim()
       .regex(APP_VERSION_PATTERN, { message: 'must be a version like 1.4.0' })
       .default('0.0.0'),
+  ),
+  // Admin Mode (UL-544, ADR-0007 §4/§5): how long one fresh TOTP opens the platform admin, in
+  // minutes. Env only by decision, never a system setting: a hijacked admin account must not be able
+  // to lengthen its own window. Bounded so a typo cannot open the admin for days.
+  ADMIN_MODE_TTL_MINUTES: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(5).max(240).default(DEFAULT_ADMIN_MODE_TTL_MINUTES),
   ),
   // The apps' store pages, sent with the 426 and by GET /api/config/mobile so an outdated app can
   // open them. Unset until the app is listed: the app then shows its own update text.

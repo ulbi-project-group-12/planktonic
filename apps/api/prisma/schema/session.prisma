@@ -24,6 +24,9 @@ model Session {
   lastUsedAt               DateTime      @default(now()) @map("last_used_at") @db.Timestamptz(3)
   expiresAt                DateTime      @map("expires_at") @db.Timestamptz(3)
   revokedAt                DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  /// Admin Mode (UL-544, ADR-0007 §4): until when this session may use platform routes. Set by a
+  /// fresh TOTP or recovery code, cleared by an explicit exit; the session's own end ends it too.
+  adminModeUntil           DateTime?     @map("admin_mode_until") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

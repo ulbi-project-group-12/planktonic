@@ -23,14 +23,31 @@ export class AccessRepository {
   }
 
   /**
-   * The platform facts of an active account (ADR-0007 §2), read fresh on every check so a revoked
-   * role stops working with the next request. `null` for an unknown or deactivated account.
+   * The platform facts of an active account and of the session making the request (ADR-0007 §2,
+   * §4), read fresh on every check in one statement so a revoked role or a closed Admin Mode stops
+   * working with the next request. `null` for an unknown or deactivated account; `adminModeUntil`
+   * is null unless that very session, still live, has the mode open.
    */
-  findPlatformAccount(userId: string) {
-    return this.prisma.user.findUnique({
+  async findPlatformAccount(userId: string, sessionId: string | undefined) {
+    const account = await this.prisma.user.findUnique({
       where: { id: userId, deactivatedAt: null },
-      select: { platformRole: true, totpEnabledAt: true },
+      select: {
+        platformRole: true,
+        totpEnabledAt: true,
+        sessions: {
+          // An empty id list matches nothing: no session, no Admin Mode.
+          where: { id: { in: sessionId ? [sessionId] : [] }, revokedAt: null },
+          select: { adminModeUntil: true, expiresAt: true },
+        },
+      },
     });
+    if (!account) return null;
+    const session = account.sessions[0];
+    return {
+      platformRole: account.platformRole,
+      totpEnabledAt: account.totpEnabledAt,
+      adminModeUntil: session ? session.adminModeUntil : null,
+    };
   }
 
   async findProjectRole(userId: string, workspaceId: string, projectId: string) {

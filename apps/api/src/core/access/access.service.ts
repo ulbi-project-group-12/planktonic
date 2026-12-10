@@ -13,6 +13,15 @@ import {
 } from './platform-permissions.js';
 import { apiError } from '../errors/api-error.js';
 
+/**
+ * `sessionId`: the session of the request, whose Admin Mode counts. `adminMode: 'optional'` skips
+ * that check, only for the routes that open, show and close the mode itself.
+ */
+export interface PlatformAccessOptions {
+  sessionId?: string;
+  adminMode?: 'required' | 'optional';
+}
+
 const OWNER = 'OWNER' satisfies WsRole;
 const ADMIN = 'ADMIN' satisfies WsRole;
 const MEMBER = 'MEMBER' satisfies WsRole;
@@ -104,12 +113,20 @@ export class AccessService {
    * deactivated account and an account without a platform role are all `hidden`. The role is read
    * from the database, not from the token, so revoking it takes effect on the next request.
    */
-  async platformAccess(user: { id: string }, permission: string): Promise<PlatformAccess> {
+  async platformAccess(
+    user: { id: string },
+    permission: string,
+    { sessionId, adminMode = 'required' }: PlatformAccessOptions = {},
+  ): Promise<PlatformAccess> {
     if (!Object.hasOwn(platformRoles, permission)) return 'hidden';
     const allowed: readonly string[] = platformRoles[permission as PlatformPermission];
-    const account = await this.repository.findPlatformAccount(user.id);
+    const account = await this.repository.findPlatformAccount(user.id, sessionId);
     if (!account?.platformRole || !allowed.includes(account.platformRole)) return 'hidden';
-    return account.totpEnabledAt === null ? 'two_factor_required' : 'granted';
+    if (account.totpEnabledAt === null) return 'two_factor_required';
+    if (adminMode === 'optional') return 'granted';
+    // Admin Mode (ADR-0007 §4): only the session that re-entered its code, and only until then.
+    const until = account.adminModeUntil;
+    return until !== null && until.getTime() > Date.now() ? 'granted' : 'admin_mode_required';
   }
 
   async projectReadScope(
