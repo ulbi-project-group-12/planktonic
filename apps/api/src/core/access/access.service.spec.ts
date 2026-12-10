@@ -655,7 +655,12 @@ describe('AccessService', () => {
       'a',
       'b',
     ]);
-    expect(repository.listReadableChannelIds).toHaveBeenCalledWith(user.id, workspaceId, 'project');
+    expect(repository.listReadableChannelIds).toHaveBeenCalledWith(
+      user.id,
+      workspaceId,
+      'project',
+      false,
+    );
   });
 
   describe('an impersonation session (UL-550, ADR-0007 §7.4, §7.7)', () => {

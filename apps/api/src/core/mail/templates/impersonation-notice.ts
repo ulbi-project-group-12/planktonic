@@ -1,4 +1,7 @@
 import type { MailLocale } from '../mail-locale.js';
+import { impersonationNoticeEn } from '../messages/en/impersonation-notice.js';
+import type { ImpersonationNoticeCopy } from '../messages/impersonation-notice.copy.js';
+import { impersonationNoticeRu } from '../messages/ru/impersonation-notice.js';
 import { escapeHtml, layout } from './html.js';
 
 export interface ImpersonationNoticeLetter {
@@ -10,43 +13,9 @@ export interface ImpersonationNoticeLetter {
   until: string;
 }
 
-interface Copy {
-  endedSubject: string;
-  endedIntro: (at: string) => string;
-  subject: string;
-  intro: string;
-  reasonLabel: string;
-  ticketLabel: string;
-  until: (until: string) => string;
-  readOnly: string;
-  endIt: string;
-}
-
-const COPY = (product: string): Record<MailLocale, Copy> => ({
-  en: {
-    endedSubject: `${product} support signed out of your account`,
-    endedIntro: (at) => `The support sign-in to your account ended at ${at}.`,
-    subject: `${product} support signed in to your account`,
-    intro: `A ${product} support administrator signed in to your account to answer a support request.`,
-    reasonLabel: 'Reason',
-    ticketLabel: 'Ticket',
-    until: (until) => `The sign-in ends by ${until}.`,
-    readOnly:
-      'It is read-only: support sees what you see in public channels, nothing in private channels or direct messages, and cannot write, change or delete anything.',
-    endIt: 'You can end it at any time under Settings → Sessions.',
-  },
-  ru: {
-    endedSubject: `Поддержка ${product} вышла из вашего аккаунта`,
-    endedIntro: (at) => `Вход поддержки в ваш аккаунт завершён в ${at}.`,
-    subject: `Поддержка ${product} вошла в ваш аккаунт`,
-    intro: `Администратор поддержки ${product} вошёл в ваш аккаунт, чтобы разобрать обращение.`,
-    reasonLabel: 'Причина',
-    ticketLabel: 'Обращение',
-    until: (until) => `Вход закончится не позже ${until}.`,
-    readOnly:
-      'Только чтение: поддержка видит то же, что и вы, в открытых каналах, ничего в закрытых каналах и личных сообщениях, и не может ничего писать, менять или удалять.',
-    endIt: 'Завершить вход можно в любой момент: Настройки → Сеансы.',
-  },
+const COPY = (product: string): Record<MailLocale, ImpersonationNoticeCopy> => ({
+  en: impersonationNoticeEn(product),
+  ru: impersonationNoticeRu(product),
 });
 
 /** The letter to a user that support signed in as them (UL-550, ADR-0007 §7.8). */
