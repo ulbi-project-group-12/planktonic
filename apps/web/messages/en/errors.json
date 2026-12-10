@@ -166,6 +166,12 @@
       "write_forbidden": "You cannot create or edit tasks in this project.",
       "version_conflict": "The task was changed elsewhere. Review it and try again.",
       "source_message_forbidden": "You cannot create a task from this message."
+    },
+    "decision": {
+      "not_found": "Decision not found.",
+      "read_forbidden": "You cannot see the decisions of this project.",
+      "write_forbidden": "You cannot save decisions in this project.",
+      "source_message_forbidden": "This message cannot be saved as a decision of the project."
     }
   }
 }

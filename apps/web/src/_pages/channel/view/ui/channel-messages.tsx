@@ -9,12 +9,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, Landmark, ListTodo, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
+import { SaveDecisionDialog } from '@/features/save-decision';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Spinner, Typography } from '@/shared/ui';
@@ -146,6 +147,7 @@ export function ChannelMessages({
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
   const tTask = useTranslations('task');
+  const tDecision = useTranslations('project.decisions');
   const errorText = useApiErrorText();
   const queryClient = useQueryClient();
   const me = useAuthMe();
@@ -170,6 +172,8 @@ export function ChannelMessages({
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
+  // The message the save-decision window is open for (UL-377); null while it is closed.
+  const [decisionSource, setDecisionSource] = useState<MessageResponse | null>(null);
   // The feed is not remounted on a channel switch: a delete or a task draft chosen in the previous
   // channel must not stay open here (the DELETE or the POST would go with the other channel's
   // message id).
@@ -178,6 +182,7 @@ export function ChannelMessages({
     setDeletingIn(channelId);
     setDeletingMessage(null);
     setTaskSource(null);
+    setDecisionSource(null);
   }
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
@@ -245,6 +250,18 @@ export function ChannelMessages({
         },
       },
       {
+        id: 'save-decision',
+        label: tDecision('save.action'),
+        icon: <Landmark className="size-3.5 text-fg-muted" />,
+        // A decision belongs to the project of the discussion: a DM or a group has none.
+        visible: ({ message }) =>
+          channelProjectKey != null && message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          const full = confirmedRef.current.find((item) => item.id === message.id);
+          if (full) setDecisionSource(full);
+        },
+      },
+      {
         id: 'delete',
         label: t('deleteAction'),
         icon: <Trash2 className="size-3.5" />,
@@ -257,7 +274,7 @@ export function ChannelMessages({
         },
       },
     ],
-    [t, tTask, editingId, isArchived, canModerate],
+    [t, tTask, tDecision, editingId, isArchived, canModerate, channelProjectKey],
   );
   const editedBadge = useMemo(
     () => (
@@ -686,6 +703,19 @@ export function ChannelMessages({
           }}
           onCreated={(task) => {
             void appendTaskToMessage(queryClient, channelId, taskSource.id, task);
+          }}
+        />
+      ) : null}
+      {decisionSource && channelProjectKey ? (
+        <SaveDecisionDialog
+          // Keyed per message: a new source message reinitializes the prefilled form.
+          key={decisionSource.id}
+          workspaceSlug={workspaceSlug}
+          projectKey={channelProjectKey}
+          sourceMessage={{ id: decisionSource.id, body: decisionSource.body }}
+          isShown
+          onClose={() => {
+            setDecisionSource(null);
           }}
         />
       ) : null}

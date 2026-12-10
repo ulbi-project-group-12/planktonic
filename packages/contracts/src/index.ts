@@ -1,5 +1,23 @@
 export { TICKET_KEY_PATTERN, TicketKey } from './ticket-key.js';
 export {
+  type CreateDecisionRequest,
+  CreateDecisionRequestSchema,
+  DECISION_BODY_MAX_LENGTH,
+  DECISION_TITLE_MAX_LENGTH,
+  DecisionBodySchema,
+  type DecisionIdParams,
+  DecisionIdParamsSchema,
+  type DecisionResponse,
+  DecisionResponseSchema,
+  type DecisionSourceMessage,
+  DecisionSourceMessageSchema,
+  type DecisionStatus,
+  DecisionStatusSchema,
+  DecisionTitleSchema,
+  type ListDecisionsResponse,
+  ListDecisionsResponseSchema,
+} from './decision.js';
+export {
   CHANNEL_DESCRIPTION_MAX_LENGTH,
   CHANNEL_NAME_MAX_LENGTH,
   type ChannelIdParams,

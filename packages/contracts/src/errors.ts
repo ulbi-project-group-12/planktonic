@@ -119,6 +119,11 @@ export const ERROR_MESSAGES = {
   'task.version_conflict': 'The task has been changed by someone else',
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
 
+  'decision.not_found': 'Decision not found',
+  'decision.read_forbidden': 'Decision read forbidden',
+  'decision.write_forbidden': 'Decision write forbidden',
+  'decision.source_message_forbidden': 'A decision cannot be saved from this message',
+
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
   'channel.not_found': 'Channel not found',

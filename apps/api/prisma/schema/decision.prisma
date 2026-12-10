@@ -1,0 +1,34 @@
+// Team decisions (UL-377): a project's append-only log of what the team agreed on. A decision is
+// never hard-deleted through the API; a change of mind is a new decision that supersedes the old
+// one (UL-379), so `status` already carries the ADR lifecycle even where only ACCEPTED is used.
+enum DecisionStatus {
+  PROPOSED
+  ACCEPTED
+  SUPERSEDED
+  DEPRECATED
+
+  @@map("decision_status")
+}
+
+model Decision {
+  id              String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  projectId       String         @map("project_id") @db.Uuid
+  /// The decision itself, written to be understood without the discussion it came from.
+  title           String
+  /// Context and reasons: the record must survive the deletion of its source message.
+  body            String
+  authorId        String         @map("author_id") @db.Uuid
+  status          DecisionStatus @default(ACCEPTED)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// The message the decision was saved from. Messages are soft-deleted, so the link survives
+  /// a deletion; nullable for decisions that do not come from one message (UL-378, UL-411).
+  sourceMessageId String?        @map("source_message_id") @db.Uuid
+
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author        User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  sourceMessage Message? @relation("DecisionSourceMessage", fields: [sourceMessageId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, createdAt])
+  @@index([sourceMessageId])
+  @@map("decisions")
+}

@@ -69,6 +69,8 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects Project_list',
       'get /api/workspaces/{slug}/projects/{key} Project_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
+      'get /api/workspaces/{slug}/projects/{key}/decisions Decision_list',
+      'get /api/workspaces/{slug}/projects/{key}/decisions/{decisionId} Decision_getById',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
@@ -106,6 +108,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/invites Invite_create',
       'post /api/workspaces/{slug}/projects Project_create',
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
+      'post /api/workspaces/{slug}/projects/{key}/decisions Decision_create',
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
     ]);
   });
