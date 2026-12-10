@@ -180,7 +180,13 @@ describe('task contracts', () => {
       version: 3,
       dueAt: null,
     });
-    for (const dueAt of ['2026-12-20', 'tomorrow', '2026-12-20T18:00:00']) {
+    for (const dueAt of [
+      '2026-12-20',
+      'tomorrow',
+      '2026-12-20T18:00:00',
+      '9999-12-31T23:59:59-23:59',
+      '0000-01-01T00:00:00Z',
+    ]) {
       expect(UpdateTaskRequestSchema.safeParse({ version: 3, dueAt }).success).toBe(false);
     }
     expect(UpdateTaskRequestSchema.safeParse({ version: 3, priority: 'CRITICAL' }).success).toBe(

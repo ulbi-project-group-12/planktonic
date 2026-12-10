@@ -3,6 +3,7 @@
 import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
 import {
+  dueAtTimeZone,
   priorityTranslationKey,
   TaskFieldSaveStatus,
   taskDueAtField,
@@ -60,7 +61,9 @@ export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlan
           fieldName={t('edit.fieldNames.dueAt')}
           state={dueAt.state}
           format={(value) =>
-            value === null ? t('due.none') : format.dateTime(new Date(value), 'dateTime')
+            value === null
+              ? t('due.none')
+              : format.dateTime(new Date(value), 'dateTime', { timeZone: dueAtTimeZone() })
           }
           onRetry={dueAt.retry}
           onDismiss={dueAt.dismiss}

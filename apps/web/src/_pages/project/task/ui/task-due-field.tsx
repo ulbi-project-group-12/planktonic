@@ -29,6 +29,11 @@ export function TaskDueField({ task, disabled, onChange }: TaskDueFieldProps) {
   const commit = () => {
     setDraft(null);
     if (value === stored) return;
+    // An emptied field removes the deadline, like «Remove».
+    if (value === '') {
+      if (task.dueAt !== null) onChange(null);
+      return;
+    }
     const dueAt = localInputToDueAt(value);
     if (dueAt !== undefined && dueAt !== task.dueAt) onChange(dueAt);
   };

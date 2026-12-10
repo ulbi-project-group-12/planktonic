@@ -4,7 +4,7 @@ import { CircleAlert } from 'lucide-react';
 import { useFormatter, useNow, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
 import { cn } from '@/shared/lib';
-import { isTaskOverdue } from '../model/due';
+import { dueAtTimeZone, isTaskOverdue } from '../model/due';
 
 interface TaskDueDateProps {
   task: Pick<TaskResponse, 'dueAt' | 'status'>;
@@ -34,7 +34,9 @@ export function TaskDueDate({ task, className }: TaskDueDateProps) {
       )}
     >
       {overdue ? <CircleAlert aria-hidden className="size-3.5 shrink-0" /> : null}
-      <time dateTime={task.dueAt}>{format.dateTime(new Date(task.dueAt), 'dateTime')}</time>
+      <time dateTime={task.dueAt}>
+        {format.dateTime(new Date(task.dueAt), 'dateTime', { timeZone: dueAtTimeZone() })}
+      </time>
       {overdue ? <span>{t('due.overdue')}</span> : null}
     </span>
   );

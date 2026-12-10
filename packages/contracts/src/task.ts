@@ -39,7 +39,15 @@ export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
  * task is overdue when `dueAt` is in the past — an instant comparison that needs no time zone;
  * the client only formats the instant in the reader's zone.
  */
-export const TaskDueAtSchema = z.iso.datetime({ offset: true });
+export const TaskDueAtSchema = z.iso.datetime({ offset: true }).refine(
+  (value) => {
+    // Bounded in UTC: an edge offset can push year 9999 into 10000, which ISO strings and the
+    // card cannot render, and Postgres rejects year 0.
+    const year = new Date(value).getUTCFullYear();
+    return year >= 1970 && year <= 9999;
+  },
+  { error: 'Due date is out of range', params: { code: 'validation.invalid_value' } },
+);
 
 /**
  * Body of `POST /workspaces/:slug/projects/:key/tasks`. `sourceMessageId` links the task to the
