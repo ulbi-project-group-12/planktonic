@@ -6,6 +6,7 @@ import type { TaskResponse } from '@app/contracts';
 import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
 import { TaskStatusField } from './task-status-field';
+import { TaskTextField } from './task-text-field';
 
 interface TaskCardProps {
   task: TaskResponse;
@@ -15,8 +16,9 @@ interface TaskCardProps {
 
 /**
  * Task card widget (UL-276): key, title, description, author, status and creation date. The
- * status is editable (UL-280). Editing, the checklist, history, files and the branch arrive with their own slices
- * (UL-277+) and take the empty slots of this layout.
+ * title and description are edited in place (UL-277) through the shared field mutation; the
+ * other fields, the checklist, history, files and the branch arrive with their own slices
+ * (UL-278+) and take the empty slots of this layout.
  */
 export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
   const t = useTranslations('task');
@@ -28,10 +30,17 @@ export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
         <Typography size="caption" color="text-secondary" className="font-mono">
           {task.key}
         </Typography>
-        {/* The title is free text: a long word must wrap, not widen the page. */}
-        <Typography as="h1" size="h3" className="wrap-anywhere">
-          {task.title}
-        </Typography>
+        <TaskTextField
+          field="title"
+          task={task}
+          workspaceSlug={workspaceSlug}
+          projectKey={projectKey}
+        >
+          {/* The title is free text: a long word must wrap, not widen the page. */}
+          <Typography as="h1" size="h3" className="wrap-anywhere">
+            {task.title}
+          </Typography>
+        </TaskTextField>
       </header>
 
       <div className="flex flex-wrap gap-x-8 gap-y-3">
@@ -92,13 +101,20 @@ export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
         <Typography as="h2" size="h5" className="pb-2">
           {t('view.description')}
         </Typography>
-        <Typography
-          as="p"
-          color={task.description ? undefined : 'text-secondary'}
-          className="wrap-anywhere whitespace-pre-wrap"
+        <TaskTextField
+          field="description"
+          task={task}
+          workspaceSlug={workspaceSlug}
+          projectKey={projectKey}
         >
-          {task.description || t('view.noDescription')}
-        </Typography>
+          <Typography
+            as="p"
+            color={task.description ? undefined : 'text-secondary'}
+            className="wrap-anywhere whitespace-pre-wrap"
+          >
+            {task.description || t('view.noDescription')}
+          </Typography>
+        </TaskTextField>
       </section>
     </article>
   );

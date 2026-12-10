@@ -1,14 +1,7 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  type BoardColumn,
-  type TaskResponse,
-  TaskVersionConflictResponseSchema,
-} from '@app/contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   getTaskGetByKeyQueryKey,
   getTaskListQueryKey,
-  isApiError,
-  taskUpdate,
   useBoardColumnList,
   useTaskCreate,
   useTaskGetByKey,
@@ -60,46 +53,4 @@ export function useCreateTask(slug: string, key: string) {
 /** The board columns of a project (UL-280): the statuses a task of it can take. */
 export function useBoardColumns(slug: string, key: string) {
   return useBoardColumnList(slug, key);
-}
-
-/** The current task a 409 answer carries, or `undefined` for any other failure. */
-export function conflictTask(error: unknown): TaskResponse | undefined {
-  if (!isApiError(error)) return undefined;
-  const parsed = TaskVersionConflictResponseSchema.safeParse(error.body);
-  return parsed.success ? parsed.data.task : undefined;
-}
-
-/**
- * Moves a task to another column of its project from the card (UL-280). The card shows the
- * new status at once and rolls back when the api refuses; a 409 replaces the card with the
- * task the api sent, so a retry goes out with the version the reader now sees. The project
- * list is invalidated either way: it shows the status too.
- */
-export function useChangeTaskStatus(slug: string, key: string, taskKey: string) {
-  const queryClient = useQueryClient();
-  const detailKey = getTaskGetByKeyQueryKey(slug, key, taskKey);
-  return useMutation({
-    mutationFn: ({ column, version }: { column: BoardColumn; version: number }) =>
-      taskUpdate(slug, key, taskKey, { version, columnId: column.id }),
-    onMutate: async ({ column }) => {
-      await queryClient.cancelQueries({ queryKey: detailKey });
-      const previous = queryClient.getQueryData<TaskResponse>(detailKey);
-      if (previous) {
-        queryClient.setQueryData<TaskResponse>(detailKey, {
-          ...previous,
-          status: column.category,
-          column,
-        });
-      }
-      return { previous };
-    },
-    onError: (error, _variables, context) => {
-      const current = conflictTask(error) ?? context?.previous;
-      if (current) queryClient.setQueryData<TaskResponse>(detailKey, current);
-    },
-    onSuccess: (task) => {
-      queryClient.setQueryData<TaskResponse>(detailKey, task);
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, key) }),
-  });
 }

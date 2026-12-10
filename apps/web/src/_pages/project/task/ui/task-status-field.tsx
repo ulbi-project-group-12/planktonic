@@ -1,11 +1,16 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
-import type { TaskResponse } from '@app/contracts';
-import { columnLabel, useBoardColumns, useChangeTaskStatus } from '@/entities/task';
-import { useApiErrorText } from '@/shared/api';
-import { Button, Select, Typography } from '@/shared/ui';
+import type { BoardColumn, TaskResponse } from '@app/contracts';
+import {
+  columnLabel,
+  TaskFieldSaveStatus,
+  taskStatusField,
+  useBoardColumns,
+  useTaskFieldMutation,
+} from '@/entities/task';
+import { Select, Typography } from '@/shared/ui';
 
 type StatusKey = Parameters<Parameters<typeof columnLabel>[1]>[0];
 
@@ -17,31 +22,38 @@ interface TaskStatusFieldProps {
 
 /**
  * The status of the task card (UL-280): a choice among the board columns of the task's own
- * project. The card shows the chosen column at once; a refused change rolls back and offers a
- * retry, which goes out with the version the card shows now — after a 409 that is the task the
- * api sent back, so the retry re-applies the reader's choice on top of the other edit.
+ * project, saved through the shared field mutation of UL-277 (optimistic card, field-level merge
+ * of a 409, rollback and «Повторить»). A select has no «editing started» moment, so the base of
+ * the change is the task as the card shows it when the reader picks a column.
  */
 export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusFieldProps) {
   const t = useTranslations('task');
-  const tCommon = useTranslations('common');
-  const errorText = useApiErrorText();
   const labelId = useId();
   const columns = useBoardColumns(workspaceSlug, projectKey);
-  const change = useChangeTaskStatus(workspaceSlug, projectKey, task.key);
+  const current = task.column;
+  const known: readonly BoardColumn[] = useMemo(
+    () => columns.data ?? [current],
+    [columns.data, current],
+  );
+  const field = useMemo(() => taskStatusField(known), [known]);
+  const mutation = useTaskFieldMutation({
+    workspaceSlug,
+    projectKey,
+    taskKey: task.key,
+    field,
+  });
   const translate = (key: StatusKey) => t(`status.${key}`);
+  const label = (columnId: string) => {
+    const column = known.find((item) => item.id === columnId);
+    return column ? columnLabel(column, translate) : columnId;
+  };
 
   // Until the columns arrive the field still names the current status, so the card never
   // shows an empty status.
-  const options = (columns.data ?? [task.column]).map((column) => ({
+  const options = known.map((column) => ({
     value: column.id,
     label: columnLabel(column, translate),
   }));
-
-  const choose = (columnId: string | undefined) => {
-    const column = columns.data?.find((item) => item.id === columnId);
-    if (!column || column.id === task.column.id) return;
-    change.mutate({ column, version: task.version });
-  };
 
   return (
     <div className="flex flex-col gap-1">
@@ -53,28 +65,19 @@ export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusF
         aria-labelledby={labelId}
         options={options}
         value={[task.column.id]}
-        disabled={columns.data === undefined || change.isPending}
+        disabled={columns.data === undefined || mutation.state.status === 'saving'}
         onValueChange={([columnId]) => {
-          choose(columnId);
+          if (columnId === undefined || columnId === task.column.id) return;
+          mutation.save(columnId, { version: task.version, value: task.column.id });
         }}
       />
-      {change.isError ? (
-        <div role="alert" className="flex flex-wrap items-center gap-2">
-          <Typography size="caption" color="danger">
-            {t('view.statusFailed')}: {errorText(change.error)}
-          </Typography>
-          <Button
-            type="button"
-            variant="secondary"
-            size="s"
-            onClick={() => {
-              change.mutate({ column: change.variables.column, version: task.version });
-            }}
-          >
-            {tCommon('actions.retry')}
-          </Button>
-        </div>
-      ) : null}
+      <TaskFieldSaveStatus
+        fieldName={t('edit.fieldNames.status')}
+        state={mutation.state}
+        format={label}
+        onRetry={mutation.retry}
+        onDismiss={mutation.dismiss}
+      />
     </div>
   );
 }

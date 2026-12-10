@@ -366,7 +366,7 @@ describe('TaskPage', () => {
       await user.click(statusButton());
       await user.click(screen.getByRole('option', { name: 'Готово' }));
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось сменить статус');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось сохранить статус');
       expect(statusButton()).toHaveTextContent('В работе');
 
       fail = false;
@@ -402,7 +402,9 @@ describe('TaskPage', () => {
       await user.click(statusButton());
       await user.click(screen.getByRole('option', { name: 'Готово' }));
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('Задача изменена в другом месте');
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Задачу успели изменить');
+      expect(alert).toHaveTextContent('«Готово»');
       expect(statusButton()).toHaveTextContent('Сделать');
     });
   });
