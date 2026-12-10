@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -29,6 +30,12 @@ class AuthViewModel @Inject constructor(private val repository: AuthRepository) 
     private val formState = MutableStateFlow(FormState())
     val form: StateFlow<FormState> = formState.asStateFlow()
 
+    private val twoFactorTicket = MutableStateFlow<String?>(null)
+
+    /** True while the sign-in waits for its second factor. The ticket itself never leaves this class. */
+    val twoFactorPending: StateFlow<Boolean> = twoFactorTicket.map { it != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     private val noticeState = MutableStateFlow<Notice?>(null)
     val notice: StateFlow<Notice?> = noticeState.asStateFlow()
 
@@ -37,7 +44,32 @@ class AuthViewModel @Inject constructor(private val repository: AuthRepository) 
         viewModelScope.launch { repository.refreshProfile() }
     }
 
-    fun signIn(email: String, password: String) = submit { repository.signIn(email, password) }
+    fun signIn(email: String, password: String) = submit {
+        when (val result = repository.signIn(email, password)) {
+            is AuthResult.TwoFactorRequired -> {
+                twoFactorTicket.value = result.ticket
+                AuthResult.Success
+            }
+            else -> result
+        }
+    }
+
+    /** The second factor (UL-512). An expired ticket sends the user back to the password form. */
+    fun completeTwoFactor(code: String) {
+        val ticket = twoFactorTicket.value ?: return
+        submit {
+            val result = repository.completeTwoFactor(ticket, code)
+            if (result == AuthResult.Success || result == AuthResult.TwoFactorExpired) twoFactorTicket.value = null
+            result
+        }
+    }
+
+    /** "Back to password": the ticket is dropped, never reused. */
+    fun cancelTwoFactor() {
+        if (formState.value.busy) return
+        twoFactorTicket.value = null
+        formState.value = FormState()
+    }
 
     fun register(name: String, email: String, password: String, confirmPassword: String) =
         submit { repository.register(name, email, password, confirmPassword) }

@@ -10,6 +10,7 @@ import app.mobile.api.apis.MeApi
 import app.mobile.api.apis.MobileConfigApi
 import app.mobile.api.apis.RefreshApi
 import app.mobile.api.apis.RegisterApi
+import app.mobile.api.apis.TwoFactorApi
 import app.mobile.auth.BearerTokenInterceptor
 import app.mobile.auth.EncryptedTokenStore
 import app.mobile.auth.RefreshAuthenticator
@@ -162,6 +163,9 @@ object AppModule {
 
     @Provides
     fun logoutApi(retrofit: Retrofit): LogoutApi = retrofit.create(LogoutApi::class.java)
+
+    @Provides
+    fun twoFactorApi(retrofit: Retrofit): TwoFactorApi = retrofit.create(TwoFactorApi::class.java)
 }
 
 @Module

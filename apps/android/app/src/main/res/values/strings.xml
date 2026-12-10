@@ -41,9 +41,19 @@
     <string name="verify_sent">A new letter is on its way.</string>
     <string name="verify_confirmed">Your email is confirmed.</string>
 
+    <string name="two_factor_title">One more step</string>
+    <string name="two_factor_hint">Enter the 6-digit code from your authenticator app, or a recovery code in the XXXX-XXXX format.</string>
+    <string name="two_factor_code_field">Authentication code</string>
+    <string name="two_factor_recovery_field">Recovery code</string>
+    <string name="two_factor_use_recovery">Enter a recovery code</string>
+    <string name="two_factor_use_app">Use the authenticator code</string>
+    <string name="two_factor_action">Verify and sign in</string>
+    <string name="two_factor_back">Back to password</string>
+    <string name="error_two_factor_invalid">The authentication code is wrong or was already used.</string>
+    <string name="error_two_factor_expired">This sign-in attempt expired. Enter your password again.</string>
+    <string name="error_can_retry">You can try again now.</string>
+
     <string name="error_invalid_credentials">Wrong email or password.</string>
-    <string name="error_two_factor_pending">This account uses two-factor sign-in, which this version cannot do yet. Sign in on the web for now.</string>
-    <string name="error_rate_limited">Too many attempts. Try again later.</string>
     <string name="error_rate_limited_seconds">Too many attempts. Try again in %1$d s.</string>
     <string name="error_email_taken">This email is already registered. Sign in instead.</string>
     <string name="error_password_too_short">The password must be at least %1$d characters long.</string>

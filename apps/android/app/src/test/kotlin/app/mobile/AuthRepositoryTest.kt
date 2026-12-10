@@ -21,7 +21,8 @@ class AuthRepositoryTest {
     private val meApi = FakeMeApi { me() }
     private val verification = FakeEmailVerificationApi()
     private val logout = FakeLogoutApi()
-    private val repository = AuthRepository(store, users, login, register, meApi, verification, logout)
+    private val twoFactor = FakeTwoFactorApi()
+    private val repository = AuthRepository(store, users, login, register, meApi, verification, logout, twoFactor)
 
     @Test
     fun signInStoresThePairAndTheProfile() = runTest {
@@ -125,6 +126,40 @@ class AuthRepositoryTest {
         repository.signOut()
 
         assertNull(store.tokens.value)
+    }
+
+    @Test
+    fun theSecondFactorCompletesTheSignIn() = runTest {
+        login.answer = { throw twoFactorRequired() }
+        assertEquals(AuthResult.TwoFactorRequired(TICKET), repository.signIn("ada@example.com", "pw"))
+        assertNull("no session before the second factor", store.tokens.value)
+
+        assertEquals(AuthResult.Success, repository.completeTwoFactor(TICKET, " 123456 "))
+
+        assertEquals(TICKET, twoFactor.sent.single().ticket)
+        assertEquals("123456", twoFactor.sent.single().code)
+        assertEquals(Tokens("a2fa", "r2fa"), store.tokens.value)
+    }
+
+    @Test
+    fun aWrongCodeAndAnExpiredTicketAreToldApart() = runTest {
+        twoFactor.answer = { throw httpError(401, """{"statusCode":401,"code":"auth.two_factor_invalid"}""") }
+        assertEquals(AuthResult.TwoFactorInvalid, repository.completeTwoFactor(TICKET, "000000"))
+
+        twoFactor.answer = { throw httpError(401, """{"statusCode":401,"code":"auth.two_factor_challenge_invalid"}""") }
+        assertEquals(AuthResult.TwoFactorExpired, repository.completeTwoFactor(TICKET, "000000"))
+
+        twoFactor.answer = { throw httpError(429, """{"statusCode":429,"code":"auth.too_many_login_attempts","retryAfterSeconds":90}""") }
+        assertEquals(AuthResult.RateLimited(90), repository.completeTwoFactor(TICKET, "000000"))
+        assertNull(store.tokens.value)
+    }
+
+    @Test
+    fun twoFactorCodeShapes() {
+        for (code in listOf("123456", " 123456 ", "ABCD-EF23", "abcd-ef23")) assertEquals(code, true, AuthRepository.isTwoFactorCode(code))
+        for (code in listOf("", "12345", "1234567", "ABCD-EF2", "ABCD-EF01", "ABCDEF23", "12 3456")) {
+            assertEquals(code, false, AuthRepository.isTwoFactorCode(code))
+        }
     }
 
     @Test

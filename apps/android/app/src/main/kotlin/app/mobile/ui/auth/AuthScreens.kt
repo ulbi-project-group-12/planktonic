@@ -22,7 +22,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,9 +44,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mobile.R
+import app.mobile.auth.AuthRepository
 import app.mobile.auth.AuthResult
 import app.mobile.auth.Session
 import app.mobile.auth.User
+import kotlinx.coroutines.delay
+import kotlin.math.min
 
 /** Minimum password length (PASSWORD_MIN_LENGTH in packages/contracts/src/auth/register.ts). */
 const val PASSWORD_MIN_LENGTH = 15
@@ -72,7 +78,10 @@ private fun SignedOutFlow(viewModel: AuthViewModel) {
         viewModel.clearResult()
         registering = value
     }
-    if (registering) {
+    val twoFactorPending by viewModel.twoFactorPending.collectAsStateWithLifecycle()
+    if (twoFactorPending) {
+        TwoFactorScreen(form, onSubmit = viewModel::completeTwoFactor, onBack = viewModel::cancelTwoFactor)
+    } else if (registering) {
         RegisterScreen(form, onRegister = viewModel::register, onSignIn = { switch(false) })
     } else {
         SignInScreen(form, onSignIn = viewModel::signIn, onRegister = { switch(true) })
@@ -101,10 +110,11 @@ fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister
         Text(stringResource(R.string.sign_in_title), style = MaterialTheme.typography.headlineMedium)
         EmailField(email) { email = it }
         PasswordField(password, R.string.field_password, ImeAction.Done, ContentType.Password) { password = it }
-        ResultText(form.result)
+        val retryIn = rememberRetryCountdown(form.result)
+        ResultText(form.result, retryIn)
         Button(
             onClick = { onSignIn(email, password) },
-            enabled = !form.busy && email.isNotBlank() && password.isNotEmpty(),
+            enabled = !form.busy && retryIn == 0 && email.isNotBlank() && password.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.sign_in_action)) }
         TextButton(onClick = onRegister, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
@@ -143,10 +153,11 @@ fun RegisterScreen(form: FormState, onRegister: (String, String, String, String)
         PasswordField(confirm, R.string.field_confirm_password, ImeAction.Done, ContentType.NewPassword, isError = mismatch) {
             confirm = it
         }
-        ResultText(form.result)
+        val retryIn = rememberRetryCountdown(form.result)
+        ResultText(form.result, retryIn)
         Button(
             onClick = { onRegister(name, email, password, confirm) },
-            enabled = !form.busy && name.isNotBlank() && email.isNotBlank() && !tooShort && password.isNotEmpty() &&
+            enabled = !form.busy && retryIn == 0 && name.isNotBlank() && email.isNotBlank() && !tooShort && password.isNotEmpty() &&
                 confirm == password,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.register_action)) }
@@ -155,6 +166,75 @@ fun RegisterScreen(form: FormState, onRegister: (String, String, String, String)
         }
     }
 }
+
+/**
+ * The second factor (UL-512): one field for both a 6-digit authenticator code and a `XXXX-XXXX`
+ * recovery code. The keyboard is digits for the authenticator and letters for a recovery code, so
+ * the switch below is needed, not decoration.
+ */
+@Composable
+fun TwoFactorScreen(form: FormState, onSubmit: (String) -> Unit, onBack: () -> Unit) {
+    var code by rememberSaveable { mutableStateOf("") }
+    var recovery by rememberSaveable { mutableStateOf(false) }
+    val retryIn = rememberRetryCountdown(form.result)
+    FormColumn {
+        Text(stringResource(R.string.two_factor_title), style = MaterialTheme.typography.headlineMedium)
+        Text(
+            stringResource(R.string.two_factor_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = code,
+            onValueChange = { code = if (recovery) it.uppercase() else it.filter(Char::isDigit).take(6) },
+            label = { Text(stringResource(if (recovery) R.string.two_factor_recovery_field else R.string.two_factor_code_field)) },
+            placeholder = { Text(if (recovery) "XXXX-XXXX" else "123456") },
+            singleLine = true,
+            isError = form.result == AuthResult.TwoFactorInvalid,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (recovery) KeyboardType.Ascii else KeyboardType.NumberPassword,
+                imeAction = ImeAction.Done,
+            ),
+            modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.SmsOtpCode },
+        )
+        TextButton(
+            onClick = {
+                recovery = !recovery
+                code = ""
+            },
+            enabled = !form.busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(if (recovery) R.string.two_factor_use_app else R.string.two_factor_use_recovery)) }
+        ResultText(form.result, retryIn)
+        Button(
+            onClick = { onSubmit(code) },
+            enabled = !form.busy && retryIn == 0 && AuthRepository.isTwoFactorCode(code),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.two_factor_action)) }
+        TextButton(onClick = onBack, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.two_factor_back))
+        }
+    }
+}
+
+/**
+ * Seconds until a rate-limited form may be sent again, counting down; 0 otherwise. Capped at a
+ * minute, as on the web: the server's figure is an upper bound.
+ */
+@Composable
+private fun rememberRetryCountdown(result: AuthResult?): Int {
+    val start = (result as? AuthResult.RateLimited)?.let { min(MAX_RETRY_WAIT, it.retryAfterSeconds ?: MAX_RETRY_WAIT) } ?: 0
+    var remaining by remember(result) { mutableIntStateOf(start) }
+    LaunchedEffect(result) {
+        while (remaining > 0) {
+            delay(1_000)
+            remaining -= 1
+        }
+    }
+    return remaining
+}
+
+private const val MAX_RETRY_WAIT = 60
 
 /** Home for now: who is signed in, the email confirmation and sign-out. Workspaces are UL-515. */
 @Composable
@@ -210,11 +290,12 @@ private fun ConfirmEmailCard(email: String, form: FormState, onConfirm: (String)
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            ResultText(form.result)
-            Button(onClick = { onConfirm(link) }, enabled = !form.busy && link.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            val retryIn = rememberRetryCountdown(form.result)
+            ResultText(form.result, retryIn)
+            Button(onClick = { onConfirm(link) }, enabled = !form.busy && retryIn == 0 && link.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.verify_action))
             }
-            TextButton(onClick = onResend, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = onResend, enabled = !form.busy && retryIn == 0, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.verify_resend))
             }
         }
@@ -256,14 +337,16 @@ private fun PasswordField(
 
 /** The last failure in the user's language; nothing for success or before the first attempt. */
 @Composable
-private fun ResultText(result: AuthResult?) {
+private fun ResultText(result: AuthResult?, retryIn: Int) {
     val text = when (result) {
         null, AuthResult.Success -> return
         AuthResult.InvalidCredentials -> stringResource(R.string.error_invalid_credentials)
-        is AuthResult.TwoFactorRequired -> stringResource(R.string.error_two_factor_pending)
+        // Handled by the view model (it opens the second step); never shown as an error.
+        is AuthResult.TwoFactorRequired -> return
+        AuthResult.TwoFactorInvalid -> stringResource(R.string.error_two_factor_invalid)
+        AuthResult.TwoFactorExpired -> stringResource(R.string.error_two_factor_expired)
         is AuthResult.RateLimited ->
-            result.retryAfterSeconds?.let { stringResource(R.string.error_rate_limited_seconds, it) }
-                ?: stringResource(R.string.error_rate_limited)
+            if (retryIn > 0) stringResource(R.string.error_rate_limited_seconds, retryIn) else stringResource(R.string.error_can_retry)
         AuthResult.EmailTaken -> stringResource(R.string.error_email_taken)
         is AuthResult.Invalid -> when (result.code) {
             "auth.password_too_short" -> stringResource(R.string.error_password_too_short, PASSWORD_MIN_LENGTH)

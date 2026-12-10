@@ -144,3 +144,38 @@ fun me(verified: Boolean = false) = AuthMe200Response(
     name = "Ada",
     tz = "UTC",
 )
+
+class FakeTwoFactorApi(
+    var answer: (app.mobile.api.models.AuthTwoFactorLoginRequest) -> AuthLogin200Response = {
+        AuthLogin200Response("a2fa", refreshToken = "r2fa")
+    },
+) : app.mobile.api.apis.TwoFactorApi {
+    val sent = mutableListOf<app.mobile.api.models.AuthTwoFactorLoginRequest>()
+
+    override suspend fun authTwoFactorLogin(authTwoFactorLoginRequest: app.mobile.api.models.AuthTwoFactorLoginRequest): AuthLogin200Response {
+        sent += authTwoFactorLoginRequest
+        return answer(authTwoFactorLoginRequest)
+    }
+
+    override suspend fun authTwoFactorDisable(authTwoFactorDisableRequest: app.mobile.api.models.AuthTwoFactorDisableRequest): Any =
+        throw UnsupportedOperationException()
+
+    override suspend fun authTwoFactorRecoveryCodes(
+        authTwoFactorDisableRequest: app.mobile.api.models.AuthTwoFactorDisableRequest,
+    ): app.mobile.api.models.AuthTwoFactorSetupConfirm200Response = throw UnsupportedOperationException()
+
+    override suspend fun authTwoFactorSetupConfirm(
+        authTwoFactorSetupConfirmRequest: app.mobile.api.models.AuthTwoFactorSetupConfirmRequest,
+    ): app.mobile.api.models.AuthTwoFactorSetupConfirm200Response = throw UnsupportedOperationException()
+
+    override suspend fun authTwoFactorSetupStart(): app.mobile.api.models.AuthTwoFactorSetupStart200Response =
+        throw UnsupportedOperationException()
+
+    override suspend fun authTwoFactorStatus(): app.mobile.api.models.AuthTwoFactorStatus200Response =
+        throw UnsupportedOperationException()
+}
+
+val TICKET = "t".repeat(40)
+
+fun twoFactorRequired() =
+    httpError(401, """{"statusCode":401,"code":"auth.two_factor_required","message":"Two-factor authentication required","error":"Unauthorized","twoFactorTicket":"$TICKET"}""")

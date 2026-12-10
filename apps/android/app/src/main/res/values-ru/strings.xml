@@ -39,9 +39,19 @@
     <string name="verify_sent">Новое письмо уже в пути.</string>
     <string name="verify_confirmed">Email подтверждён.</string>
 
+    <string name="two_factor_title">Ещё один шаг</string>
+    <string name="two_factor_hint">Введите 6-значный код из приложения-аутентификатора или резервный код в формате XXXX-XXXX.</string>
+    <string name="two_factor_code_field">Код подтверждения</string>
+    <string name="two_factor_recovery_field">Резервный код</string>
+    <string name="two_factor_use_recovery">Ввести резервный код</string>
+    <string name="two_factor_use_app">Ввести код из приложения</string>
+    <string name="two_factor_action">Проверить и войти</string>
+    <string name="two_factor_back">Назад к паролю</string>
+    <string name="error_two_factor_invalid">Код подтверждения неверный или уже использован.</string>
+    <string name="error_two_factor_expired">Попытка входа истекла. Введите пароль ещё раз.</string>
+    <string name="error_can_retry">Можно попробовать снова.</string>
+
     <string name="error_invalid_credentials">Неверный email или пароль.</string>
-    <string name="error_two_factor_pending">В этом аккаунте включён второй фактор, а эта версия его пока не поддерживает. Пока войдите через веб.</string>
-    <string name="error_rate_limited">Слишком много попыток. Попробуйте позже.</string>
     <string name="error_rate_limited_seconds">Слишком много попыток. Попробуйте через %1$d с.</string>
     <string name="error_email_taken">Этот email уже зарегистрирован. Войдите в аккаунт.</string>
     <string name="error_password_too_short">Пароль должен быть не короче %1$d символов.</string>
