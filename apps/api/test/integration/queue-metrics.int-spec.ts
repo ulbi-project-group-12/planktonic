@@ -39,9 +39,20 @@ describe('bullmq_queue_jobs (worker)', () => {
     const metrics = await workerMetrics();
     const queue = stand.apps[0]!.get<Queue>(getQueueToken(QUEUES.debugPing));
 
-    const before = await metrics.metrics();
-    expect(sample(before, QUEUES.debugPing, 'waiting')).toBe(0);
-    expect(sample(before, QUEUES.debugPing, 'delayed')).toBe(0);
+    // Polled: a scrape whose Redis read fails carries no queue series (QueueMetrics), so one
+    // made while the worker's queue connection is still coming up reads as missing, not 0.
+    const counts = async (): Promise<Record<string, number | undefined>> => {
+      const text = await metrics.metrics();
+      return Object.fromEntries(
+        ['waiting', 'delayed', 'active', 'failed'].map((state) => [
+          state,
+          sample(text, QUEUES.debugPing, state),
+        ]),
+      );
+    };
+    await expect
+      .poll(counts, { timeout: 10_000 })
+      .toEqual({ waiting: 0, delayed: 0, active: 0, failed: 0 });
 
     await queue.add('ping', { requestedBy: 'test', requestedAt: new Date().toISOString() });
     await queue.add(
@@ -50,11 +61,9 @@ describe('bullmq_queue_jobs (worker)', () => {
       { delay: 60_000 },
     );
 
-    const after = await metrics.metrics();
-    expect(sample(after, QUEUES.debugPing, 'waiting')).toBe(1);
-    expect(sample(after, QUEUES.debugPing, 'delayed')).toBe(1);
-    expect(sample(after, QUEUES.debugPing, 'active')).toBe(0);
-    expect(sample(after, QUEUES.debugPing, 'failed')).toBe(0);
+    await expect
+      .poll(counts, { timeout: 10_000 })
+      .toEqual({ waiting: 1, delayed: 1, active: 0, failed: 0 });
   });
 
   it('is not reported by the api', async () => {
