@@ -39,7 +39,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="${oauthScheme}" android:path="/oauth/github" />
+                <!-- Scheme only: Android ignores a path without a host (lint AppLinkUrlError), so
+                     GitHubRedirectActivity checks the path itself. -->
+                <data android:scheme="${oauthScheme}" />
             </intent-filter>
         </activity>
     </application>
