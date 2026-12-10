@@ -60,7 +60,10 @@ export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
               <li key={channelId}>
                 <NavItem href={href} active={pathname === href}>
                   {peer ? (
-                    <Avatar name={peer.name} size="s" presence={presenceOf(peer.userId)} />
+                    // Decorative: the link is named by the text beside it, not by the initials.
+                    <span aria-hidden className="contents">
+                      <Avatar name={peer.name} size="s" presence={presenceOf(peer.userId)} />
+                    </span>
                   ) : null}
                   <span className="truncate" title={title}>
                     {title}

@@ -99,8 +99,9 @@ describe('WorkspaceMembersSection', () => {
     );
     renderWithApi(section(), { locale: 'ru' });
 
-    const row = (name: string) => screen.getByText(name).closest('tr')!;
-    const dot = (name: string) => row(name).querySelector('[data-slot="avatar-presence"]');
+    const row = (name: string) =>
+      screen.getAllByRole('row').find((candidate) => candidate.textContent.includes(name));
+    const dot = (name: string) => row(name)?.querySelector('[data-slot="avatar-presence"]');
     await waitFor(() => {
       expect(dot('Мария Соколова')).toHaveAttribute('title', 'В сети');
     });
