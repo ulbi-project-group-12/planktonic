@@ -28,7 +28,13 @@ const stand = useStand({
   modules: [PlatformProbeModule],
 });
 
-async function createUser(name: string, { platformRole = null, twoFactor = true } = {}) {
+interface UserOptions {
+  platformRole?: PlatformRole | null;
+  twoFactor?: boolean;
+}
+
+async function createUser(name: string, options: UserOptions = {}) {
+  const { platformRole = null, twoFactor = true } = options;
   return stand.prisma.user.create({
     data: {
       name,
