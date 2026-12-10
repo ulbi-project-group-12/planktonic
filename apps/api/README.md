@@ -150,6 +150,9 @@ variable and the rule, never the value, and the process exits 1.
 | `JWT_ACCESS_SECRET`          | at least 32 characters, signs access tokens                    | required                                                 |
 | `JWT_REFRESH_SECRET`         | at least 32 characters, not the access secret                  | required                                                 |
 | `TWO_FACTOR_ENCRYPTION_KEY`  | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key    | required in production; unset elsewhere: 2FA answers 503 |
+| `GITHUB_APP_ID`              | numeric App ID ([GitHub App](#github-app-for-development))     | all three or none; none: GitHub answers 503              |
+| `GITHUB_APP_PRIVATE_KEY`     | the App's PEM RSA key, multi-line or one line with `\n`        | all three or none                                        |
+| `GITHUB_APP_WEBHOOK_SECRET`  | at least 32 characters: `openssl rand -hex 32`                 | all three or none                                        |
 | `REALTIME_DEBUG`             | `true` or `false`: diagnostic room and ping endpoint           | `false`                                                  |
 | `QUEUE_DEBUG`                | `true` or `false`: `POST /api/debug/queue/ping` (worker check) | `false`                                                  |
 | `MOBILE_MIN_VERSION_IOS`     | `major.minor.patch`: lowest iOS app version served, else 426   | `0.0.0` (no minimum)                                     |
@@ -253,6 +256,95 @@ On shutdown `RedisConnectionLifecycle` closes the publishing client within 5 sec
 it after that. It also tracks the adapter's read and sub duplicates and destroys any still open
 once the publisher is done, so shutdown never waits on Redis longer than that deadline, even when a
 duplicate is still connecting to an unreachable Redis.
+
+## GitHub App for development
+
+The GitHub integration (phase 10, architecture §8) talks to GitHub as a **GitHub App**:
+`src/modules/github`, `GithubAppService` on `@octokit/app`. Every developer registers their own
+test App on their own account and installs it on an empty repository: there is no shared App
+secret in the repository or in CI. The production App is the lead's (UL-321).
+
+### Why an App, not an OAuth app or a personal token
+
+- **The installer picks the repositories.** An App is installed on chosen repositories and sees
+  nothing else. OAuth's `repo` scope and a classic personal token open every private repository
+  the user can read.
+- **Fine-grained, read-only permissions** (below), fixed by the App, not by whoever connects it.
+- **It does not belong to a person.** Tokens are minted for the installation, so the integration
+  keeps working when the member who connected the repository leaves the project.
+- **Short-lived credentials.** The api signs a JWT with the App's private key (valid at most
+  10 minutes) and exchanges it for an installation token (1 hour) through
+  `POST /app/installations/{id}/access_tokens`. `@octokit/app` issues, caches and renews those
+  tokens itself: `GithubAppService.getInstallationOctokit(installationId)` returns a ready client,
+  and the api keeps no token cache of its own.
+- **One webhook for every installation**, signed with the App's webhook secret.
+
+### Permissions and events
+
+Repository permissions, **read-only**, nothing else (everything not listed stays "No access"):
+
+| Permission    | Access    | Why                                               |
+| ------------- | --------- | ------------------------------------------------- |
+| Pull requests | Read-only | PR state, title, branch, reviews                  |
+| Checks        | Read-only | CI results of a PR (`check_suite`)                |
+| Actions       | Read-only | workflow runs behind those checks                 |
+| Metadata      | Read-only | mandatory for every App; repository names and ids |
+
+Subscribe to these events (architecture §8 "Events"):
+
+- **Pull request**: opened, reopened, edited, ready_for_review, converted_to_draft, synchronize,
+  review_requested, closed (`merged: true` means merged);
+- **Pull request review**: submitted;
+- **Check suite**: completed.
+
+`installation` and `installation_repositories` (an App is uninstalled or loses a repository) are
+delivered to every App without a checkbox; the integration uses them to disconnect.
+
+### Register your test App
+
+1. Create an empty repository on your own account (private is fine), e.g. `planktonic-gh-sandbox`.
+2. GitHub → **Settings → Developer settings → GitHub Apps → New GitHub App**:
+   - **GitHub App name**: unique on GitHub, e.g. `planktonic-dev-<your-login>`;
+   - **Homepage URL**: `https://github.com/ulbi-project-group-12/planktonic`;
+   - **Callback URL**: empty; **Request user authorization (OAuth) during installation**: off;
+   - **Setup URL**: empty for now (the install return flow comes with UL-313);
+   - **Webhook → Active**: on, with a [smee.io](https://smee.io) channel URL as **Webhook URL**
+     (smee forwards deliveries to your local api once the webhook route exists, UL-317); or off
+     until then;
+   - **Webhook secret**: `openssl rand -hex 32`, and keep the value for `.env`;
+   - **Permissions** and **Subscribe to events**: exactly the tables above;
+   - **Where can this GitHub App be installed?**: Only on this account.
+3. **Create GitHub App**. On its page note the **App ID** (a number; not the Client ID).
+4. **Private keys → Generate a private key**: GitHub downloads a `.pem` file once. Keep it out of
+   the repository (e.g. `~/.config/planktonic/github-app.pem`).
+5. **Install App** → your account → **Only select repositories** → the empty repository. The
+   number at the end of the installation page URL (`…/settings/installations/<id>`) is the
+   installation id the integration stores per project.
+
+### Put it in `.env`
+
+In the repo-root `.env` (git-ignored; `.env.example` lists the names with empty values):
+
+```dotenv
+GITHUB_APP_ID=123456
+GITHUB_APP_WEBHOOK_SECRET=<the value from step 2>
+GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----
+...
+-----END RSA PRIVATE KEY-----"
+```
+
+The key may also sit on one line with `\n` escapes, which is how a CI secret or a single-line
+env file usually carries it:
+
+```bash
+printf 'GITHUB_APP_PRIVATE_KEY="%s"\n' "$(awk '{printf "%s\\n", $0}' ~/.config/planktonic/github-app.pem)" >> .env
+```
+
+The api normalizes both forms. All three variables or none: a partial set, a value that is not an
+RSA private key, a non-numeric App ID or a webhook secret under 32 characters stop the api at
+startup with the variable's name, never its value. With none set the integration is off and its
+endpoints answer 503. The key is never logged: pino redacts `privateKey` and `secret` fields
+([Logs](#logs)), and error reports cut any PEM block ([Errors](#errors)).
 
 ## Background jobs (BullMQ)
 

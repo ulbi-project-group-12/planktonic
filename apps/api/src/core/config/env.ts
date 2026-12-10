@@ -5,6 +5,7 @@ import { APP_VERSION_PATTERN } from '@app/contracts';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
 import { productNameFromFile } from '../mail/product-name.js';
+import { isGithubPrivateKey, normalizeGithubPrivateKey } from './github-private-key.js';
 
 /** `.env.example` documents `NAME=` (empty) as "use the default", so empty means unset. */
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
@@ -95,6 +96,40 @@ export const envSchema = z.object({
   // OAuth app must name exactly `<APP_PUBLIC_URL>/api/auth/github/callback`.
   GITHUB_OAUTH_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   GITHUB_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // GitHub App (UL-312, apps/api/README.md "GitHub App for development"): the integration's own
+  // identity, separate from the OAuth sign-in app above. All three or none (checked below); none
+  // disables the integration, which then answers 503.
+  // The numeric App ID from the App's settings page.
+  GITHUB_APP_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^\d{1,12}$/, { message: 'must be the numeric App ID' })
+      .optional(),
+  ),
+  // The App's private key, PEM, either multi-line or on one line with `\n` escapes; stored
+  // normalized to real line breaks. Never logged, never part of an error message.
+  GITHUB_APP_PRIVATE_KEY: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine(isGithubPrivateKey, {
+        message: 'must be the PEM RSA private key GitHub generated for the App',
+      })
+      .transform(normalizeGithubPrivateKey)
+      .optional(),
+  ),
+  // The secret every webhook delivery is signed with (X-Hub-Signature-256), as entered in the
+  // App's settings. Generate with: openssl rand -hex 32
+  GITHUB_APP_WEBHOOK_SECRET: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .min(32, { message: 'must be at least 32 characters (openssl rand -hex 32)' })
+      .optional(),
+  ),
   // Mail (UL-458, docs/mail.md). The transport that sends letters: `resend` (HTTP API, servers),
   // `smtp` (any SMTP server; Mailpit locally), `log` (writes one line per letter without its body
   // or recipient; development and tests only) or `disabled` (nothing is sent and email sign-in
@@ -305,9 +340,31 @@ const twoFactorKeyed = githubOAuthPaired.refine(
   },
 );
 
+const GITHUB_APP_VARIABLES = [
+  'GITHUB_APP_ID',
+  'GITHUB_APP_PRIVATE_KEY',
+  'GITHUB_APP_WEBHOOK_SECRET',
+] as const;
+
+// The integration needs all three: a partial set would start an api whose webhooks or
+// installation tokens fail on first use, so it is a startup error naming what is missing. None
+// at all is allowed for now, production included: the servers get their App with UL-321, which
+// then makes the set required there (as TWO_FACTOR_ENCRYPTION_KEY is).
+const githubAppConfigured = twoFactorKeyed.superRefine((env, context) => {
+  const missing = GITHUB_APP_VARIABLES.filter((name) => env[name] === undefined);
+  if (missing.length === 0 || missing.length === GITHUB_APP_VARIABLES.length) return;
+  for (const name of missing) {
+    context.addIssue({
+      code: 'custom',
+      path: [name],
+      message: 'is required together with the other GITHUB_APP_* variables',
+    });
+  }
+});
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = twoFactorKeyed.safeParse(raw);
+  const result = githubAppConfigured.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,

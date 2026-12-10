@@ -1,0 +1,225 @@
+// UL-312: the App client against a stand-in GitHub. The key pair is generated here (never a real
+// App key), and every GitHub answer comes from a stubbed `fetch`: @octokit/request looks up
+// `globalThis.fetch` per request, so no network call leaves the test.
+import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+import { HttpException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { type Env, validateEnv } from '../../core/config/env.js';
+import { GithubAppService } from './github-app.service.js';
+
+const APP_ID = '424242';
+const INSTALLATION_ID = 31337;
+const WEBHOOK_SECRET = 'unit-webhook-secret-5e18-0123456789abcdef';
+const INSTALLATION_TOKEN = 'ghs_unitInstallationToken5e18';
+
+// GitHub generates PKCS#1 ("BEGIN RSA PRIVATE KEY"), so the test does too.
+let privateKeyPem: string;
+let publicKeyPem: string;
+
+beforeAll(() => {
+  const pair = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+  });
+  privateKeyPem = pair.privateKey;
+  publicKeyPem = pair.publicKey;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const DATABASE_URL = 'postgresql://u:p@localhost:5432/db';
+const REDIS_URL = 'redis://localhost:6379';
+
+/** The service over a validated env, as ConfigModule would hand it. */
+function serviceFor(raw: Record<string, unknown>): GithubAppService {
+  const env = validateEnv({ DATABASE_URL, REDIS_URL, ...raw });
+  const config = {
+    get: (name: keyof Env) => env[name],
+  } as unknown as ConfigService<Env, true>;
+  return new GithubAppService(config);
+}
+
+function configuredService(privateKey = privateKeyPem): GithubAppService {
+  return serviceFor({
+    GITHUB_APP_ID: APP_ID,
+    GITHUB_APP_PRIVATE_KEY: privateKey,
+    GITHUB_APP_WEBHOOK_SECRET: WEBHOOK_SECRET,
+  });
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+  });
+}
+
+interface SeenRequest {
+  method: string;
+  url: string;
+  authorization: string | null;
+}
+
+/** A stand-in for api.github.com: answers the App endpoints and records every request. */
+function stubGithub(handler?: (request: SeenRequest) => Response | undefined) {
+  const seen: SeenRequest[] = [];
+  const fetchStub = vi.fn((input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const entry = {
+      method: request.method,
+      url: request.url,
+      authorization: request.headers.get('authorization'),
+    };
+    seen.push(entry);
+    const custom = handler?.(entry);
+    if (custom) return Promise.resolve(custom);
+    const path = new URL(request.url).pathname;
+    if (request.method === 'GET' && path === '/app') {
+      return Promise.resolve(
+        json(200, {
+          id: Number(APP_ID),
+          slug: 'planktonic-dev-unit',
+          name: 'planktonic dev (unit)',
+          html_url: 'https://github.com/apps/planktonic-dev-unit',
+          owner: { login: 'unit' },
+          permissions: { pull_requests: 'read', checks: 'read', actions: 'read', metadata: 'read' },
+          events: ['pull_request'],
+        }),
+      );
+    }
+    if (
+      request.method === 'POST' &&
+      path === `/app/installations/${String(INSTALLATION_ID)}/access_tokens`
+    ) {
+      return Promise.resolve(
+        json(201, {
+          token: INSTALLATION_TOKEN,
+          expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+          permissions: { pull_requests: 'read', metadata: 'read' },
+          repository_selection: 'selected',
+        }),
+      );
+    }
+    if (request.method === 'GET' && path === '/installation/repositories') {
+      return Promise.resolve(
+        json(200, { total_count: 1, repositories: [{ id: 1, full_name: 'unit/empty' }] }),
+      );
+    }
+    return Promise.resolve(json(404, { message: 'Not Found' }));
+  });
+  vi.stubGlobal('fetch', fetchStub);
+  return seen;
+}
+
+/** Checks the App JWT GitHub would receive: RS256, signed by our key, issued for our App. */
+function expectAppJwt(authorization: string | null): void {
+  expect(authorization).toMatch(/^bearer /i);
+  const jwt = (authorization ?? '').replace(/^bearer /i, '');
+  const [header = '', payload = '', signature = ''] = jwt.split('.');
+  expect(JSON.parse(Buffer.from(header, 'base64url').toString())).toMatchObject({ alg: 'RS256' });
+  const claims = JSON.parse(Buffer.from(payload, 'base64url').toString()) as Record<string, number>;
+  expect(String(claims.iss)).toBe(APP_ID);
+  // GitHub refuses a JWT that lives longer than 10 minutes.
+  expect((claims.exp ?? 0) - (claims.iat ?? 0)).toBeLessThanOrEqual(10 * 60 + 60);
+  expect(
+    verify(
+      'RSA-SHA256',
+      Buffer.from(`${header}.${payload}`),
+      createPublicKey(publicKeyPem),
+      Buffer.from(signature, 'base64url'),
+    ),
+  ).toBe(true);
+}
+
+describe('GithubAppService', () => {
+  it('reads the App from GitHub with a JWT signed by the configured key', async () => {
+    const seen = stubGithub();
+    const service = configuredService();
+
+    expect(service.enabled).toBe(true);
+    await expect(service.getAppInfo()).resolves.toEqual({
+      id: Number(APP_ID),
+      slug: 'planktonic-dev-unit',
+      name: 'planktonic dev (unit)',
+      htmlUrl: 'https://github.com/apps/planktonic-dev-unit',
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ method: 'GET', url: 'https://api.github.com/app' });
+    expectAppJwt(seen[0]?.authorization ?? null);
+  });
+
+  it('accepts the key on one line with \\n escapes, as an env file carries it', async () => {
+    const seen = stubGithub();
+    const service = configuredService(privateKeyPem.trim().replace(/\n/g, '\\n'));
+
+    await expect(service.getAppInfo()).resolves.toMatchObject({ id: Number(APP_ID) });
+    expectAppJwt(seen[0]?.authorization ?? null);
+  });
+
+  it('authenticates as an installation through its access token, issued once', async () => {
+    const seen = stubGithub();
+    const service = configuredService();
+
+    const octokit = await service.getInstallationOctokit(INSTALLATION_ID);
+    const { data } = await octokit.request('GET /installation/repositories');
+    expect(data.repositories.map((repository) => repository.full_name)).toEqual(['unit/empty']);
+
+    // @octokit/app caches the installation token: a second client issues no new one.
+    const again = await service.getInstallationOctokit(INSTALLATION_ID);
+    await again.request('GET /installation/repositories');
+
+    const tokenRequests = seen.filter((request) => request.url.endsWith('/access_tokens'));
+    expect(tokenRequests).toHaveLength(1);
+    expect(tokenRequests[0]?.url).toBe(
+      `https://api.github.com/app/installations/${String(INSTALLATION_ID)}/access_tokens`,
+    );
+    expectAppJwt(tokenRequests[0]?.authorization ?? null);
+    const repositoryRequests = seen.filter((request) =>
+      request.url.endsWith('/installation/repositories'),
+    );
+    expect(repositoryRequests).toHaveLength(2);
+    for (const request of repositoryRequests) {
+      expect(request.authorization).toBe(`token ${INSTALLATION_TOKEN}`);
+    }
+  });
+
+  it('keeps the private key and the webhook secret out of a GitHub error', async () => {
+    stubGithub(() => json(401, { message: 'A JSON web token could not be decoded' }));
+    const service = configuredService();
+
+    const error: unknown = await service.getAppInfo().then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(Error);
+    const dump = `${String(error)} ${JSON.stringify(error)} ${(error as Error).stack ?? ''}`;
+    const keyBody = privateKeyPem.split('\n')[1] ?? '';
+    expect(keyBody.length).toBeGreaterThan(20);
+    expect(dump).not.toContain(keyBody);
+    expect(dump).not.toContain(WEBHOOK_SECRET);
+  });
+
+  it('answers 503 without the GITHUB_APP_* variables and calls nobody', () => {
+    const seen = stubGithub();
+    const service = serviceFor({});
+
+    expect(service.enabled).toBe(false);
+    let thrown: unknown;
+    try {
+      void service.getInstallationOctokit(INSTALLATION_ID);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(HttpException);
+    expect((thrown as HttpException).getStatus()).toBe(503);
+    expect((thrown as HttpException).getResponse()).toMatchObject({
+      code: 'service.unavailable',
+      message: 'GitHub integration is unavailable',
+    });
+    expect(seen).toHaveLength(0);
+  });
+});
