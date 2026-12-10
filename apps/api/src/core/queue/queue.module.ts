@@ -7,13 +7,16 @@ import { InstanceModule } from '../instance/instance.module.js';
 import { INSTANCE_ID } from '../instance/instance-id.provider.js';
 import type { QueueName } from './queue-names.js';
 import { queueConnection, type QueueRole } from './queue-connection.js';
+import { disconnectWhenCloseFails } from './queue-shutdown.js';
 
 const DAY_S = 24 * 60 * 60;
 
 /**
  * Applied to every job unless its `add()` says otherwise. Finished jobs are trimmed so Redis does
- * not grow with them; failed ones stay 14 days for inspection (STACK §10). Attempts, backoff and
- * priority are per queue and per job: a queue sets its own in its producer.
+ * not grow with them; failed ones stay 14 days for inspection (STACK §10). BullMQ applies these
+ * limits when the next job of the queue finishes with the same status, not on a timer, so an idle
+ * queue keeps older jobs until then. Attempts, backoff and priority are per queue and per job: a
+ * queue sets its own in its producer.
  */
 export const DEFAULT_JOB_OPTIONS: DefaultJobOptions = {
   removeOnComplete: { age: DAY_S, count: 1000 },
@@ -61,12 +64,17 @@ export class QueueModule {
       imports: [BullModule.registerQueue(...names.map((name) => ({ name })))],
       providers: names.map((name) => ({
         // A Queue re-emits its connection errors as 'error'. Without a listener BullMQ prints them
-        // with console.error, outside the JSON logs, on every reconnect attempt.
-        provide: `queue-error-log:${name}`,
+        // with console.error, outside the JSON logs, on every reconnect attempt. Its close must not
+        // fail the app's shutdown when Redis is gone (queue-shutdown.ts).
+        provide: `queue-setup:${name}`,
         inject: [getQueueToken(name)],
         useFactory: (queue: Queue) => {
           queue.on('error', (error: Error) => {
             logger.error(`Queue ${name}: ${error.message}`);
+          });
+          disconnectWhenCloseFails(queue, (error) => {
+            const reason = error instanceof Error ? error.message : String(error);
+            logger.warn(`Queue ${name}: close failed (${reason}), disconnected instead`);
           });
           return queue;
         },

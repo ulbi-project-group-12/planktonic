@@ -4,15 +4,18 @@
 import { getQueueToken } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
-import type { Queue } from 'bullmq';
+import { Queue } from 'bullmq';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
+import { queueConnection } from '../../src/core/queue/queue-connection.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
+import { disconnectWhenCloseFails } from '../../src/core/queue/queue-shutdown.js';
 import type {
   DebugPingQueued,
   DebugPingResult,
 } from '../../src/modules/queue-debug/queue-debug.service.js';
 import { WorkerModule } from '../../src/worker.module.js';
+import { openLink } from './support/network.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1'] });
@@ -81,5 +84,57 @@ describe('worker queue (debug.ping)', () => {
 
     await expect.poll(() => queue.getJobState(jobId), { timeout: 5_000 }).toBe('completed');
     expect((await queue.getJob(jobId))?.returnvalue).toEqual({ processedBy: 'test-worker-2' });
+  });
+});
+
+describe('api queue shutdown after Redis is lost', () => {
+  const redisUrl = (): URL => new URL(process.env.REDIS_URL!);
+
+  /** An api-side queue (offline queue off) that reaches Redis through a link the test cuts. */
+  async function queueBehindLink(name: string) {
+    const link = await openLink(`http://${redisUrl().host}`);
+    const queue = new Queue(name, {
+      connection: queueConnection(
+        `redis://${new URL(link.url).host}${redisUrl().pathname}`,
+        'producer',
+        'api:test:bullmq',
+      ),
+    });
+    queue.on('error', () => {});
+    await queue.add('x', {});
+    const client = await queue.getBackend().client;
+    link.drop();
+    await expect.poll(() => client.status, { timeout: 5_000 }).not.toBe('ready');
+    return { link, queue, client };
+  }
+
+  it('fails to close in plain BullMQ: QUIT cannot be written and is not queued', async () => {
+    const { link, queue, client } = await queueBehindLink('test.shutdown-plain');
+    try {
+      await expect(queue.close()).rejects.toThrow(/enableOfflineQueue/);
+    } finally {
+      client.disconnect();
+      await link.close();
+    }
+  });
+
+  it('closes without an error and stops reconnecting', async () => {
+    const { link, queue, client } = await queueBehindLink('test.shutdown');
+    const failures: unknown[] = [];
+    disconnectWhenCloseFails(queue, (error) => failures.push(error));
+    try {
+      await expect(queue.close()).resolves.toBeUndefined();
+      expect(failures).toHaveLength(1);
+
+      // Redis is reachable again, yet the closed client never comes back: no retry is left.
+      let attempts = 0;
+      client.on('reconnecting', () => (attempts += 1));
+      link.restore();
+      await sleep(2_500);
+      expect(attempts).toBe(0);
+      expect(client.status).not.toBe('ready');
+    } finally {
+      await link.close();
+    }
   });
 });

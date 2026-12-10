@@ -272,11 +272,18 @@ the worker are two entry points of one Nest codebase:
 
 **Redis.** Queues live in the database of `REDIS_URL`, under BullMQ's `bull:` prefix
 (`core/queue/queue-connection.ts`). The api's connection has the offline queue off, so once it has
-connected, `add()` fails at once while Redis is unreachable instead of holding the request. The
-worker keeps BullMQ's defaults (offline queue on, `maxRetriesPerRequest: null`): an outage pauses
-it, and it resumes after the reconnect. Every job keeps BullMQ's defaults (one attempt) unless its
-`add()` says otherwise; completed jobs are trimmed after a day (at most 1000 kept), failed ones
-after 14 days (`DEFAULT_JOB_OPTIONS`).
+connected, `add()` fails at once while Redis is unreachable instead of holding the request. With
+the offline queue off, a QUIT to a lost Redis fails too, so on shutdown such a queue drops its
+socket instead (`core/queue/queue-shutdown.ts`) and `app.close()` still succeeds. The worker keeps
+BullMQ's defaults (offline queue on, `maxRetriesPerRequest: null`): an outage pauses it, and it
+resumes after the reconnect. Every job keeps BullMQ's defaults (one attempt) unless its `add()`
+says otherwise.
+
+Finished jobs are trimmed by `DEFAULT_JOB_OPTIONS`: at most 1000 completed ones, none older than a
+day; failed ones no older than 14 days. BullMQ has no timer for this: it applies the limits when
+the next job of the same queue finishes with the same status. So on an idle queue (or one where
+nothing fails any more) old jobs stay in Redis past those ages until the next completion or
+failure.
 
 **No worker running.** A job stays `waiting` in Redis and runs once a worker starts
 (`test/integration/queue.int-spec.ts` checks both).
@@ -304,7 +311,11 @@ Processors are never sandboxed (forked): a forked processor has no Nest DI.
 While it is off the route answers 404.
 
 ```sh
+# pnpm dev (host api on API_PORT, default 3001)
 curl -X POST http://127.0.0.1:3001/api/debug/queue/ping
+# compose profile realtime: the api publishes no port, Traefik does (TRAEFIK_PORT, default 58080)
+curl -X POST http://127.0.0.1:58080/api/debug/queue/ping
+docker compose --profile realtime logs worker
 ```
 
 ## Prisma 7
