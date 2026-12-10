@@ -108,7 +108,7 @@ Times are estimates; the total target is 20–25 minutes with questions afterwar
   it appears in window B.
 - **Audience sees:** messages arrive in the other window at once, in the same order on both
   sides; edits and deletes follow live. The two windows are served by two api replicas, so the
-  message crossed between them through Redis ([architecture](architecture.md#the-path-of-a-message)).
+  message crossed between them through Redis ([ADR-0006](adr/0006-channel-event-delivery.md)).
 - **Show reliability (optional, 30 s):** in window B, DevTools → Network → **Offline**, send a
   message: it fails fast and offers **Retry**; back **Online**, **Retry** sends it once. Messages
   written in A meanwhile appear in B after the reconnect, without duplicates.
