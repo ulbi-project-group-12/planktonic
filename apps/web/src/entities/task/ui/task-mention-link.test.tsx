@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
+import { taskMentionKeys } from '../api/task-mentions';
 import { TaskMentionLink } from './task-mention-link';
 
 const SLUG = 'mentions';
@@ -84,6 +85,21 @@ describe('TaskMentionLink', () => {
     expect([...requests[0]!].sort()).toEqual(['WEB-1', 'WEB-2', 'WEB-9']);
   });
 
+  it('does not ask for a key too long to be a task number', async () => {
+    useMentionsApi();
+
+    renderWithApi(
+      <>
+        <Mention taskKey={`WEB-1${'0'.repeat(20)}`} />
+        <Mention taskKey="WEB-1" />
+      </>,
+      { locale: 'ru' },
+    );
+
+    expect(await screen.findByText('В работе')).toBeInTheDocument();
+    expect(requests).toEqual([['WEB-1']]);
+  });
+
   it('leaves a key that names no task as plain text', async () => {
     useMentionsApi();
 
@@ -121,12 +137,16 @@ describe('TaskMentionLink', () => {
       ),
     );
 
-    renderWithApi(<Mention taskKey="WEB-1" />, { locale: 'ru' });
+    const { queryClient } = renderWithApi(<Mention taskKey="WEB-1" />, { locale: 'ru' });
 
     const link = screen.getByRole('link', { name: 'WEB-1' });
     expect(link).toHaveAttribute('data-task-key', 'WEB-1');
     // After the failed read the link stays, without a status.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => {
+      expect(queryClient.getQueryState(taskMentionKeys.one(SLUG, KEY, 'WEB-1'))?.status).toBe(
+        'error',
+      );
+    });
     expect(screen.getByRole('link', { name: 'WEB-1' })).toBeInTheDocument();
     expect(screen.queryByText('В работе')).not.toBeInTheDocument();
   });

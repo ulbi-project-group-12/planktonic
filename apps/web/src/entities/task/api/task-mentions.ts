@@ -20,6 +20,14 @@ interface Waiter {
   reject: (error: unknown) => void;
 }
 
+/**
+ * The longest number part a real task key can have: task numbers are Postgres int4. A longer
+ * key names no task, and asking for it would only lengthen the shared request's URL — a few
+ * thousand-digit "keys" in a channel could push it past the server's limit and cost every other
+ * mention on the screen its status.
+ */
+const MAX_NUMBER_DIGITS = 10;
+
 /** The keys asked for one project since the last request left, with who waits for each. */
 const pending = new Map<string, Map<string, Waiter[]>>();
 
@@ -62,6 +70,9 @@ export function loadTaskMention(
   projectKey: string,
   taskKey: string,
 ): Promise<TaskMention | null> {
+  if (taskKey.length - taskKey.indexOf('-') - 1 > MAX_NUMBER_DIGITS) {
+    return Promise.resolve(null);
+  }
   return new Promise((resolve, reject) => {
     const batchId = `${workspaceSlug}/${projectKey}`;
     let waiters = pending.get(batchId);
