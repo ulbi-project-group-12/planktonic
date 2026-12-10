@@ -7,6 +7,8 @@ import {
   MESSAGE_UPDATED_EVENT,
   type MessageResponse,
   type MessageTask,
+  THREAD_RECENT_REPLIERS_LIMIT,
+  type ThreadReplyResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
@@ -15,10 +17,10 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 
-function toResponse(row: MessageRow): MessageResponse {
+/** The fields a channel message and a thread reply share (UL-242). */
+function toFields(row: MessageRow) {
   return {
     id: row.id,
-    seq: row.seq.toString(),
     channelId: row.channelId,
     authorId: row.authorId,
     clientMsgId: row.clientMsgId,
@@ -32,6 +34,25 @@ function toResponse(row: MessageRow): MessageResponse {
     deletedByModerator:
       row.deletedAt !== null && row.deletedById !== null && row.deletedById !== row.authorId,
   };
+}
+
+/**
+ * A channel message on the wire. The channel routes read roots only (`seq` set, `parent_id` null),
+ * and the `messages_thread_shape` CHECK keeps the two together, so a null here is a broken invariant.
+ */
+export function toResponse(row: MessageRow): MessageResponse {
+  if (row.seq === null) {
+    throw new Error(`Message ${row.id} is a thread reply, not a channel message`);
+  }
+  return { ...toFields(row), seq: row.seq.toString() };
+}
+
+/** A thread reply on the wire (UL-242): `parentId` and `threadSeq` instead of a channel `seq`. */
+export function toReplyResponse(row: MessageRow): ThreadReplyResponse {
+  if (row.parentId === null || row.threadSeq === null) {
+    throw new Error(`Message ${row.id} is a channel message, not a thread reply`);
+  }
+  return { ...toFields(row), parentId: row.parentId, threadSeq: row.threadSeq };
 }
 
 /**
@@ -116,7 +137,8 @@ export class MessagesService {
    * Postgres returns lowercase: compare lowercased. A retry publishes nothing: the first did.
    */
   private retried(row: MessageRow, channelId: string): CreateMessageResult {
-    if (row.channelId !== channelId.toLowerCase()) {
+    // A thread reply under this key (UL-242) is another message too, not this send's retry.
+    if (row.channelId !== channelId.toLowerCase() || row.parentId !== null) {
       throw apiError(409, 'message.client_msg_id_reused');
     }
     return { message: toResponse(row), created: false };
@@ -151,7 +173,39 @@ export class MessagesService {
       rows = await this.repository.findAfter(channelId, BigInt(afterSeq), take);
       page = rows.length > limit ? rows.slice(0, limit) : rows;
     }
-    return { messages: await this.withTasks(page, user), hasMore: rows.length > limit };
+    return { messages: await this.present(page, user), hasMore: rows.length > limit };
+  }
+
+  /**
+   * Channel messages as the reader sees them: with their task plaques (UL-284) and, on roots with
+   * replies, the thread summary (UL-242). Also the root of the thread `GET`.
+   */
+  async present(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
+    const messages = await this.withTasks(rows, user, toResponse);
+    const roots = rows.filter((row) => row.replyCount > 0);
+    if (roots.length === 0) return messages;
+    const repliers = await this.repository.findRecentRepliers(
+      roots.map((row) => row.id),
+      THREAD_RECENT_REPLIERS_LIMIT,
+    );
+    const repliersByRoot = new Map<string, string[]>();
+    for (const { parent_id, author_id } of repliers) {
+      const ids = repliersByRoot.get(parent_id) ?? [];
+      ids.push(author_id);
+      repliersByRoot.set(parent_id, ids);
+    }
+    return messages.map((message, index) => {
+      const row = rows[index];
+      if (row === undefined || row.replyCount === 0 || row.lastReplyAt === null) return message;
+      return {
+        ...message,
+        thread: {
+          replyCount: row.replyCount,
+          lastReplyAt: row.lastReplyAt.toISOString(),
+          recentReplierIds: repliersByRoot.get(row.id) ?? [],
+        },
+      };
+    });
   }
 
   /**
@@ -160,10 +214,15 @@ export class MessagesService {
    * access filter: a task whose project the reader cannot read is dropped entirely, key and
    * title alike, exactly as hidden as the project itself. The projects of one page are few
    * (usually one), so the per-project `project.task.read` checks stay a handful of queries in
-   * the worst case and typically one.
+   * the worst case and typically one. `present` turns a row into its wire shape: a channel
+   * message, or a thread reply for the thread `GET` (UL-242).
    */
-  private async withTasks(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
-    const messages = rows.map(toResponse);
+  async withTasks<T extends { id: string; tasks?: MessageTask[] }>(
+    rows: MessageRow[],
+    user: { id: string },
+    present: (row: MessageRow) => T,
+  ): Promise<T[]> {
+    const messages = rows.map(present);
     const tasks = await this.tasks.findBySourceMessages(rows.map((row) => row.id));
     if (tasks.length === 0) return messages;
     const readableProjects = new Map<string, boolean>();

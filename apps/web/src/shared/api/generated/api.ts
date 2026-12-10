@@ -302,6 +302,16 @@ import type {
   TaskUpdate404,
   TaskUpdate409,
   TaskUpdateBody,
+  ThreadsCreate201,
+  ThreadsCreate400,
+  ThreadsCreate403,
+  ThreadsCreate404,
+  ThreadsCreate409,
+  ThreadsCreateBody,
+  ThreadsList200,
+  ThreadsList400,
+  ThreadsList404,
+  ThreadsListParams,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -6612,6 +6622,271 @@ export const useStandupUpdateSettings = <
 > => {
   return useMutation(getStandupUpdateSettingsMutationOptions(options), queryClient);
 };
+
+export const getThreadsCreateUrl = (channelId: string, messageId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/replies`;
+};
+
+export const threadsCreate = async (
+  channelId: string,
+  messageId: string,
+  threadsCreateBody: ThreadsCreateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ThreadsCreate201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ThreadsCreate201>(getThreadsCreateUrl(channelId, messageId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(threadsCreateBody),
+  });
+};
+
+export const getThreadsCreateMutationKey = () => ['threadsCreate'] as const;
+
+export const getThreadsCreateMutationOptions = <
+  TError = ErrorType<ThreadsCreate400 | ThreadsCreate403 | ThreadsCreate404 | ThreadsCreate409>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof threadsCreate>>,
+    TError,
+    ThreadsCreateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof threadsCreate>>,
+  TError,
+  ThreadsCreateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getThreadsCreateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof threadsCreate>>,
+    ThreadsCreateMutationVariables
+  > = (props) => {
+    const { channelId, messageId, data } = props ?? {};
+
+    return threadsCreate(channelId, messageId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ThreadsCreateMutationResult = NonNullable<Awaited<ReturnType<typeof threadsCreate>>>;
+export type ThreadsCreateMutationBody = ThreadsCreateBody;
+export type ThreadsCreateMutationError = ErrorType<
+  ThreadsCreate400 | ThreadsCreate403 | ThreadsCreate404 | ThreadsCreate409
+>;
+export type ThreadsCreateMutationVariables = {
+  channelId: string;
+  messageId: string;
+  data: ThreadsCreateBody;
+};
+
+export const useThreadsCreate = <
+  TError = ErrorType<ThreadsCreate400 | ThreadsCreate403 | ThreadsCreate404 | ThreadsCreate409>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof threadsCreate>>,
+      TError,
+      ThreadsCreateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof threadsCreate>>,
+  TError,
+  ThreadsCreateMutationVariables,
+  TContext
+> => {
+  return useMutation(getThreadsCreateMutationOptions(options), queryClient);
+};
+
+export const getThreadsListUrl = (
+  channelId: string,
+  messageId: string,
+  params?: ThreadsListParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/replies?${stringifiedParams}`
+    : `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/replies`;
+};
+
+export const threadsList = async (
+  channelId: string,
+  messageId: string,
+  params?: ThreadsListParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ThreadsList200> => {
+  return apiFetch<ThreadsList200>(getThreadsListUrl(channelId, messageId, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getThreadsListQueryKey = (
+  channelId: string,
+  messageId: string,
+  params?: ThreadsListParams,
+) => {
+  return [
+    `/api/channels/${channelId}/messages/${messageId}/replies`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getThreadsListQueryOptions = <
+  TData = Awaited<ReturnType<typeof threadsList>>,
+  TError = ErrorType<ThreadsList400 | ThreadsList404>,
+>(
+  channelId: string,
+  messageId: string,
+  params?: ThreadsListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof threadsList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getThreadsListQueryKey(channelId, messageId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof threadsList>>> = ({ signal }) =>
+    threadsList(channelId, messageId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      channelId !== null &&
+      channelId !== undefined &&
+      messageId !== null &&
+      messageId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof threadsList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ThreadsListQueryResult = NonNullable<Awaited<ReturnType<typeof threadsList>>>;
+export type ThreadsListQueryError = ErrorType<ThreadsList400 | ThreadsList404>;
+
+export function useThreadsList<
+  TData = Awaited<ReturnType<typeof threadsList>>,
+  TError = ErrorType<ThreadsList400 | ThreadsList404>,
+>(
+  channelId: string,
+  messageId: string,
+  params: undefined | ThreadsListParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof threadsList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof threadsList>>,
+          TError,
+          Awaited<ReturnType<typeof threadsList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useThreadsList<
+  TData = Awaited<ReturnType<typeof threadsList>>,
+  TError = ErrorType<ThreadsList400 | ThreadsList404>,
+>(
+  channelId: string,
+  messageId: string,
+  params?: ThreadsListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof threadsList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof threadsList>>,
+          TError,
+          Awaited<ReturnType<typeof threadsList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useThreadsList<
+  TData = Awaited<ReturnType<typeof threadsList>>,
+  TError = ErrorType<ThreadsList400 | ThreadsList404>,
+>(
+  channelId: string,
+  messageId: string,
+  params?: ThreadsListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof threadsList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useThreadsList<
+  TData = Awaited<ReturnType<typeof threadsList>>,
+  TError = ErrorType<ThreadsList400 | ThreadsList404>,
+>(
+  channelId: string,
+  messageId: string,
+  params?: ThreadsListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof threadsList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getThreadsListQueryOptions(channelId, messageId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getUsersUpdateMeUrl = () => {
   return `/api/users/me`;

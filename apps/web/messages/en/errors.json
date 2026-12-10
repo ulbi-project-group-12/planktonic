@@ -152,6 +152,9 @@
       "delete_forbidden": "You cannot delete this message.",
       "version_conflict": "The message was edited elsewhere. Review it and try again."
     },
+    "thread": {
+      "nested_reply": "Replies go to the thread of the original message, not to a reply."
+    },
     "platform": {
       "two_factor_required": "Turn on two-factor authentication to open the platform admin.",
       "admin_has_no_workspace_roles": "A platform admin account cannot create or join workspaces. Use your work account for that."

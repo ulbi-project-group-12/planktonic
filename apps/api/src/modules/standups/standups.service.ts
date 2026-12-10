@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   fieldConflictIssue,
   StandupQuestionSchema,
@@ -9,6 +9,7 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { StandupSchedulerService } from './standup-scheduler.service.js';
 import { StandupsRepository, type StandupConfigRow } from './standups.repository.js';
 
 function toConfig(row: StandupConfigRow) {
@@ -26,9 +27,12 @@ function toConfig(row: StandupConfigRow) {
 /** Standup settings of a project (UL-370): who may read and change them, and what is stored. */
 @Injectable()
 export class StandupsService {
+  private readonly logger = new Logger(StandupsService.name);
+
   constructor(
     private readonly repository: StandupsRepository,
     private readonly access: AccessService,
+    private readonly scheduler: StandupSchedulerService,
   ) {}
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
@@ -87,10 +91,24 @@ export class StandupsService {
         throw new BadRequestException(body);
       }
       case 'saved':
+        await this.syncScheduler(result.config);
         return StandupSettingsResponseSchema.parse({
           config: toConfig(result.config),
           canManage: true,
         });
+    }
+  }
+
+  /**
+   * After the commit: the database is the source of truth, so a Redis failure does not undo or
+   * fail the save. The next save repairs the scheduler (UL-371).
+   */
+  private async syncScheduler(config: StandupConfigRow): Promise<void> {
+    try {
+      await this.scheduler.sync(config);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Standup scheduler of config ${config.id} not updated: ${reason}`);
     }
   }
 }
