@@ -81,7 +81,8 @@
     "uploadingPercent": "Uploading {percent}%",
     "uploadProgress": "Upload of {name}",
     "uploaded": "Uploaded",
-    "removeFile": "Remove {name}"
+    "removeFile": "Remove {name}",
+    "dropFiles": "Drop files to attach them"
   },
   "editor": {
     "label": "Edit message",

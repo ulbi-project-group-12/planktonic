@@ -81,7 +81,8 @@
     "uploadingPercent": "Загрузка {percent}%",
     "uploadProgress": "Загрузка {name}",
     "uploaded": "Загружен",
-    "removeFile": "Убрать {name}"
+    "removeFile": "Убрать {name}",
+    "dropFiles": "Отпустите файлы, чтобы прикрепить их"
   },
   "editor": {
     "label": "Редактировать сообщение",

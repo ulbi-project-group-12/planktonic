@@ -647,6 +647,31 @@ describe('MessageComposer', () => {
     expect(textarea).toHaveValue('- first\n- second');
   });
 
+  it('takes files handed over through addFilesRef into the same queue (UL-271)', async () => {
+    server.use(
+      http.post('*/api/files/upload-url', () =>
+        HttpResponse.json({ code: 'file.upload_forbidden' }, { status: 403 }),
+      ),
+    );
+    const addFilesRef: { current: ((files: Iterable<File>) => void) | null } = { current: null };
+    renderWithApi(
+      <MessageComposer
+        channelId={CHANNEL_A}
+        channelName="general"
+        isArchived={false}
+        addFilesRef={addFilesRef}
+      />,
+    );
+    expect(addFilesRef.current).toBeTypeOf('function');
+
+    act(() => {
+      addFilesRef.current?.([new File(['x'], 'dropped.png', { type: 'image/png' })]);
+    });
+
+    const list = await screen.findByRole('list', { name: 'Attached files' });
+    expect(list).toHaveTextContent('dropped.png');
+  });
+
   it('uploads a picked file straight to the store and lists it with its size', async () => {
     const user = userEvent.setup();
     const fileId = '00000000-0000-7000-8000-00000000000f';
