@@ -64,9 +64,13 @@ function clip(value: string | null | undefined, max: number): string | null {
   return value.length > max ? value.slice(0, max) : value;
 }
 
-/** A malformed address (a spoofed header, a proxy quirk) is dropped, never a failed change. */
+/**
+ * A malformed address (a spoofed header, a proxy quirk) is dropped, never a failed change. So is
+ * a zoned IPv6 address (`fe80::1%eth0`): isIP accepts it, but the inet column does not.
+ */
 function ipOrNull(value: string | null | undefined): string | null {
-  return value !== null && value !== undefined && isIP(value) !== 0 ? value : null;
+  if (value === null || value === undefined || value.includes('%')) return null;
+  return isIP(value) !== 0 ? value : null;
 }
 
 export class AuditOutsideTransactionError extends Error {

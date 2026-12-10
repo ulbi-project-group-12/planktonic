@@ -172,7 +172,16 @@ function walk(
       const secrecy = nameSecrecy(key, extra);
       const masked =
         secrecy === 'none' ? walk(item, extra, depth + 1, path) : maskSecret(item, secrecy);
-      if (masked !== undefined) out[key] = masked;
+      // defineProperty, not assignment: `out.__proto__ = …` would call the inherited setter and
+      // drop a legitimate "__proto__" field of a JSON snapshot.
+      if (masked !== undefined) {
+        Object.defineProperty(out, key, {
+          value: masked,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
     }
     return out;
   } finally {

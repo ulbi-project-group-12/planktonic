@@ -113,6 +113,31 @@ describe('AuditService.record', () => {
     expect(insert.mock.calls[0]![1].userAgent).toHaveLength(512);
   });
 
+  it.each(['fe80::1%eth0', 'fe80::1%25eth0'])(
+    'drops a zoned IPv6 address %s: the inet column refuses it',
+    async (ip) => {
+      const { service, insert, tx } = setup();
+      await service.record(tx, {
+        actor: { kind: 'system', name: 'x' },
+        action: 'a.b',
+        request: { ip },
+      });
+      expect(insert.mock.calls[0]![1].ip).toBeNull();
+    },
+  );
+
+  it('keeps a valid IPv4 and IPv6 address', async () => {
+    const { service, insert, tx } = setup();
+    for (const ip of ['203.0.113.7', '2001:db8::1']) {
+      await service.record(tx, {
+        actor: { kind: 'system', name: 'x' },
+        action: 'a.b',
+        request: { ip },
+      });
+    }
+    expect(insert.mock.calls.map(([, row]) => row.ip)).toEqual(['203.0.113.7', '2001:db8::1']);
+  });
+
   it('refuses the root client: the record must share the transaction of the change', async () => {
     const { service, insert } = setup();
     const root = {

@@ -148,6 +148,12 @@ describe('maskAuditValue', () => {
     expect(JSON.stringify(maskAuditValue(deep))).toContain('[depth]');
   });
 
+  it('keeps an own "__proto__" field of a JSON snapshot', () => {
+    const masked = maskAuditValue(JSON.parse('{"__proto__":"visible","ordinary":"visible"}'));
+    expect(JSON.stringify(masked)).toBe('{"__proto__":"visible","ordinary":"visible"}');
+    expect(Object.getPrototypeOf(masked)).toBe(Object.prototype);
+  });
+
   it('lets the same object appear twice without calling it a cycle', () => {
     const shared = { a: 1 };
     expect(maskAuditValue({ x: shared, y: shared })).toEqual({ x: { a: 1 }, y: { a: 1 } });
