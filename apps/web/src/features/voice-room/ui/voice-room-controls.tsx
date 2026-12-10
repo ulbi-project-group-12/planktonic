@@ -135,11 +135,9 @@ export function VoiceRoomControls({
           {t('leaveOther')}
         </Button>
       ) : null}
+      {/* One live region for the call: its state, then whether we are presenting. */}
       <span className="sr-only" role="status">
-        {statusText}
-      </span>
-      <span className="sr-only" role="status">
-        {here && screenSharing ? t('screen.youArePresenting') : ''}
+        {here && screenSharing ? `${statusText}. ${t('screen.youArePresenting')}` : statusText}
       </span>
       {here && (status === 'connecting' || status === 'reconnecting') ? (
         <Typography

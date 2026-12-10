@@ -232,16 +232,16 @@ describe('VoiceRoomControls', () => {
     expect(screen.getByRole('button', { name: 'Share screen' })).not.toHaveAttribute(
       'aria-disabled',
     );
-    expect(screen.getAllByRole('status').some((el) => el.textContent === '')).toBe(true);
+    expect(screen.getByRole('status')).not.toHaveTextContent('You are sharing your screen');
   });
 
   it('announces that the user is presenting', () => {
     const { store } = fakeStore(inCall('c1', { screenSharing: true }));
     renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
 
-    expect(
-      screen.getAllByRole('status').some((el) => el.textContent === 'You are sharing your screen'),
-    ).toBe(true);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'In the voice room. You are sharing your screen',
+    );
   });
 
   it('offers screen sharing only in the call of this channel', () => {
