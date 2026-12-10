@@ -119,6 +119,7 @@ export const ErrorCode = {
   messageedit_forbidden: 'message.edit_forbidden',
   messagedelete_forbidden: 'message.delete_forbidden',
   messageversion_conflict: 'message.version_conflict',
+  messagereact_forbidden: 'message.react_forbidden',
   invitenot_found: 'invite.not_found',
   inviteexpired: 'invite.expired',
   inviteconsumed: 'invite.consumed',

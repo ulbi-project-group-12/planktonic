@@ -12,6 +12,7 @@ import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { ReactionsRepository } from '../reactions/reactions.repository.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 
@@ -55,6 +56,7 @@ export class MessagesService {
     private readonly access: AccessService,
     private readonly metrics: MetricsService,
     private readonly tasks: TasksRepository,
+    private readonly reactions: ReactionsRepository,
   ) {}
 
   /**
@@ -151,7 +153,28 @@ export class MessagesService {
       rows = await this.repository.findAfter(channelId, BigInt(afterSeq), take);
       page = rows.length > limit ? rows.slice(0, limit) : rows;
     }
-    return { messages: await this.withTasks(page, user), hasMore: rows.length > limit };
+    const messages = await this.withReactions(await this.withTasks(page, user), userId);
+    return { messages, hasMore: rows.length > limit };
+  }
+
+  /**
+   * The page with its reaction chips (UL-246), summarised for the reader in one grouped query for
+   * the whole page. A tombstone shows no chips: what was reacted to is gone.
+   */
+  private async withReactions(
+    messages: MessageResponse[],
+    userId: string,
+  ): Promise<MessageResponse[]> {
+    const active = messages.filter((message) => message.deletedAt === null);
+    const byMessage = await this.reactions.summarize(
+      active.map((message) => message.id),
+      userId,
+    );
+    if (byMessage.size === 0) return messages;
+    return messages.map((message) => {
+      const reactions = message.deletedAt === null ? byMessage.get(message.id) : undefined;
+      return reactions === undefined ? message : { ...message, reactions };
+    });
   }
 
   /**

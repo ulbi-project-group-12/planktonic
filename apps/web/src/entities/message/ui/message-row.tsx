@@ -4,6 +4,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { MoreHorizontal } from 'lucide-react';
 import type { MessageResponse } from '@app/contracts';
 import { cn } from '@/shared/lib';
+import { MessageReactions } from './message-reactions';
 import { MessageTasks } from './message-tasks';
 import {
   Avatar,
@@ -22,6 +23,8 @@ type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
   deletedByModerator?: MessageResponse['deletedByModerator'];
   /** Plaques of the tasks created from this message (UL-284); only the history carries them. */
   tasks?: MessageResponse['tasks'];
+  /** Reaction chips (UL-246); only the history and the reaction routes carry them. */
+  reactions?: MessageResponse['reactions'];
 };
 
 interface MessageActionContext {
@@ -49,6 +52,13 @@ interface MessageRowProps {
   isOwnMessage?: boolean;
   permissions?: Readonly<Record<string, unknown>>;
   actions?: readonly MessageRowAction[];
+  /**
+   * A click on a reaction chip (UL-246). Keyed by the message id so one stable callback serves
+   * every memoized row. Without it the chips are read-only.
+   */
+  onToggleReaction?: (messageId: string, emoji: string, on: boolean) => void;
+  /** The chips' trailing "add" button, keyed by the message id like `onToggleReaction`. */
+  onAddReaction?: (messageId: string) => void;
   timeAccessories?: ReactNode;
   children?: ReactNode;
   className?: string;
@@ -74,6 +84,8 @@ const MessageRow = memo(function MessageRow({
   isOwnMessage = false,
   permissions = {},
   actions = [],
+  onToggleReaction,
+  onAddReaction,
   timeAccessories,
   children,
   className,
@@ -122,6 +134,25 @@ const MessageRow = memo(function MessageRow({
         )}
         {message.tasks !== undefined && workspaceSlug !== undefined ? (
           <MessageTasks workspaceSlug={workspaceSlug} tasks={message.tasks} />
+        ) : null}
+        {message.reactions !== undefined && !isDeleted ? (
+          <MessageReactions
+            reactions={message.reactions}
+            onToggle={
+              onToggleReaction
+                ? (emoji, on) => {
+                    onToggleReaction(message.id, emoji, on);
+                  }
+                : undefined
+            }
+            onAdd={
+              onAddReaction
+                ? () => {
+                    onAddReaction(message.id);
+                  }
+                : undefined
+            }
+          />
         ) : null}
         {children ? <div className="mt-1 flex flex-col gap-1">{children}</div> : null}
       </div>

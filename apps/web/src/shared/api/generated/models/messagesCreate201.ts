@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { MessagesCreate201ReactionsItem } from './messagesCreate201ReactionsItem';
 import type { MessagesCreate201TasksItem } from './messagesCreate201TasksItem';
 
 export type MessagesCreate201 = {
@@ -37,4 +38,5 @@ export type MessagesCreate201 = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: MessagesCreate201TasksItem[];
+  reactions?: MessagesCreate201ReactionsItem[];
 };

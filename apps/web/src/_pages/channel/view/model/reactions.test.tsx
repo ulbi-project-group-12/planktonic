@@ -1,0 +1,225 @@
+import { type InfiniteData, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { HttpResponse, delay, http } from 'msw';
+import type { ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import type { GetMessagesResponse, MessageReaction, MessageResponse } from '@app/contracts';
+import { createQueryClient } from '@/shared/api';
+import { server } from '@/shared/api-mocks-node';
+import { messagesQueryKey } from './messages';
+import { updateMessageReactions, useToggleReaction } from './reactions';
+
+const CHANNEL = '00000000-0000-7000-8000-0000000000c1';
+const ROUTE = '*/api/channels/:channelId/messages/:messageId/reactions/:emoji';
+
+function msg(n: number, reactions?: MessageReaction[]): MessageResponse {
+  return {
+    id: `00000000-0000-7000-8000-00000000010${String(n)}`,
+    seq: String(n),
+    channelId: CHANNEL,
+    authorId: '00000000-0000-7000-8000-0000000000a1',
+    clientMsgId: `00000000-0000-7000-8000-00000000020${String(n)}`,
+    body: `message ${String(n)}`,
+    createdAt: '2026-12-10T10:00:00.000Z',
+    version: 1,
+    editedAt: null,
+    deletedAt: null,
+    deletedByModerator: false,
+    ...(reactions === undefined ? {} : { reactions }),
+  };
+}
+
+type Feed = InfiniteData<GetMessagesResponse>;
+
+function seed(messages: MessageResponse[]) {
+  const queryClient = createQueryClient({ retry: false });
+  queryClient.setQueryData<Feed>(messagesQueryKey(CHANNEL), {
+    pages: [{ messages, hasMore: false }],
+    pageParams: [null],
+  });
+  return queryClient;
+}
+
+function chipsOf(queryClient: ReturnType<typeof seed>, id: string) {
+  return queryClient
+    .getQueryData<Feed>(messagesQueryKey(CHANNEL))
+    ?.pages.flatMap((page) => page.messages)
+    .find((message) => message.id === id)?.reactions;
+}
+
+function renderToggle(queryClient: ReturnType<typeof seed>, onError = vi.fn()) {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+  return renderHook(() => useToggleReaction(CHANNEL, { onError }), { wrapper });
+}
+
+describe('updateMessageReactions', () => {
+  it('rewrites only the row it names and keeps the other pages and rows as they are', () => {
+    const other = msg(2);
+    const queryClient = createQueryClient({ retry: false });
+    const older = { messages: [msg(1)], hasMore: true };
+    queryClient.setQueryData<Feed>(messagesQueryKey(CHANNEL), {
+      pages: [{ messages: [other], hasMore: true }, older],
+      pageParams: [null, { beforeSeq: '2' }],
+    });
+
+    updateMessageReactions(queryClient, CHANNEL, msg(1).id, () => [
+      { emoji: '👍', count: 1, mine: true },
+    ]);
+
+    const data = queryClient.getQueryData<Feed>(messagesQueryKey(CHANNEL));
+    expect(data?.pages[0]?.messages[0]).toBe(other);
+    expect(data?.pages[1]?.messages[0]?.reactions).toEqual([{ emoji: '👍', count: 1, mine: true }]);
+    expect(data?.pageParams).toEqual([null, { beforeSeq: '2' }]);
+  });
+});
+
+describe('useToggleReaction (UL-246)', () => {
+  it('shows the chip at once, then takes the server summary', async () => {
+    const message = msg(1, [{ emoji: '👍', count: 1, mine: false }]);
+    const queryClient = seed([message]);
+    let requested: { method: string; emoji: string } | undefined;
+    const { promise: answer, resolve: release } = Promise.withResolvers<undefined>();
+    server.use(
+      http.put(ROUTE, async ({ request, params }) => {
+        requested = { method: request.method, emoji: String(params.emoji) };
+        await answer;
+        return HttpResponse.json({
+          messageId: message.id,
+          reactions: [{ emoji: '👍', count: 3, mine: true }],
+        });
+      }),
+    );
+    const { result } = renderToggle(queryClient);
+
+    act(() => {
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: true });
+    });
+
+    await waitFor(() => {
+      expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 2, mine: true }]);
+    });
+    release(undefined);
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    expect(requested).toEqual({ method: 'PUT', emoji: '👍' });
+    expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 3, mine: true }]);
+  });
+
+  it('takes the reader’s reaction back with DELETE', async () => {
+    const message = msg(1, [{ emoji: '🎉', count: 1, mine: true }]);
+    const queryClient = seed([message]);
+    const deleted = vi.fn();
+    server.use(
+      http.delete(ROUTE, ({ params }) => {
+        deleted(params.emoji);
+        return HttpResponse.json({ messageId: message.id, reactions: [] });
+      }),
+    );
+    const { result } = renderToggle(queryClient);
+
+    act(() => {
+      result.current.mutate({ messageId: message.id, emoji: '🎉', on: false });
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    expect(deleted).toHaveBeenCalledWith('🎉');
+    expect(chipsOf(queryClient, message.id)).toEqual([]);
+  });
+
+  it('puts the chip back as it was when the server fails, and reports the error', async () => {
+    const before = [{ emoji: '👍', count: 1, mine: false }];
+    const message = msg(1, before);
+    const queryClient = seed([message]);
+    // The answer waits for the test, so the optimistic chip is seen before the rollback.
+    const { promise: answer, resolve: release } = Promise.withResolvers<undefined>();
+    server.use(
+      http.put(ROUTE, async () => {
+        await answer;
+        return HttpResponse.json(
+          { statusCode: 500, code: 'internal', message: 'boom' },
+          { status: 500 },
+        );
+      }),
+    );
+    const onError = vi.fn();
+    const { result } = renderToggle(queryClient, onError);
+
+    act(() => {
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: true });
+    });
+    await waitFor(() => {
+      expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 2, mine: true }]);
+    });
+
+    release(undefined);
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+    expect(chipsOf(queryClient, message.id)).toEqual(before);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back only the failed chip, keeping another one toggled meanwhile', async () => {
+    const message = msg(1);
+    const queryClient = seed([message]);
+    server.use(
+      http.put(ROUTE, ({ params }) =>
+        params.emoji === '👍'
+          ? HttpResponse.json({ statusCode: 500, code: 'internal', message: 'x' }, { status: 500 })
+          : HttpResponse.json({
+              messageId: message.id,
+              reactions: [{ emoji: '🚀', count: 1, mine: true }],
+            }),
+      ),
+    );
+    const { result } = renderToggle(queryClient);
+
+    act(() => {
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: true });
+      result.current.mutate({ messageId: message.id, emoji: '🚀', on: true });
+    });
+
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '🚀', count: 1, mine: true }]);
+  });
+
+  it('sends a quick put and take-back in that order, ending where the chip shows', async () => {
+    const message = msg(1);
+    const queryClient = seed([message]);
+    const order: string[] = [];
+    server.use(
+      http.put(ROUTE, async () => {
+        order.push('PUT');
+        // A slow first request: without the queue the DELETE would overtake it.
+        await delay(40);
+        return HttpResponse.json({
+          messageId: message.id,
+          reactions: [{ emoji: '👍', count: 1, mine: true }],
+        });
+      }),
+      http.delete(ROUTE, () => {
+        order.push('DELETE');
+        return HttpResponse.json({ messageId: message.id, reactions: [] });
+      }),
+    );
+    const { result } = renderToggle(queryClient);
+
+    act(() => {
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: true });
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: false });
+    });
+
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    expect(order).toEqual(['PUT', 'DELETE']);
+    expect(chipsOf(queryClient, message.id)).toEqual([]);
+  });
+});

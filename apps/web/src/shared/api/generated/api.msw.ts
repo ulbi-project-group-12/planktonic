@@ -258,6 +258,14 @@ import type {
   ProjectUpdate403,
   ProjectUpdate404,
   ProjectUpdateBody,
+  ReactionsAdd200,
+  ReactionsAdd400,
+  ReactionsAdd403,
+  ReactionsAdd404,
+  ReactionsRemove200,
+  ReactionsRemove400,
+  ReactionsRemove403,
+  ReactionsRemove404,
   TaskCreate201,
   TaskCreate400,
   TaskCreate401,
@@ -3709,6 +3717,14 @@ export const getMessagesCreateResponseMock = (
     })),
     undefined,
   ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -3732,6 +3748,14 @@ export const getMessagesCreateResponseMock201 = (
       projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
     })),
     undefined,
   ]),
@@ -3859,6 +3883,14 @@ export const getMessagesListResponseMock = (
         })),
         undefined,
       ]),
+      reactions: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+          count: faker.number.int({ min: 1, max: 9007199254740991 }),
+          mine: faker.datatype.boolean(),
+        })),
+        undefined,
+      ]),
     }),
   ),
   hasMore: faker.datatype.boolean(),
@@ -3893,6 +3925,14 @@ export const getMessagesListResponseMock200 = (
           projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
           title: faker.string.alpha({ length: { min: 10, max: 20 } }),
           status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+        })),
+        undefined,
+      ]),
+      reactions: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+          count: faker.number.int({ min: 1, max: 9007199254740991 }),
+          mine: faker.datatype.boolean(),
         })),
         undefined,
       ]),
@@ -3973,6 +4013,14 @@ export const getMessagesUpdateResponseMock = (
     })),
     undefined,
   ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -3996,6 +4044,14 @@ export const getMessagesUpdateResponseMock200 = (
       projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
     })),
     undefined,
   ]),
@@ -4115,6 +4171,14 @@ export const getMessagesDeleteResponseMock = (
     })),
     undefined,
   ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -4138,6 +4202,14 @@ export const getMessagesDeleteResponseMock200 = (
       projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
     })),
     undefined,
   ]),
@@ -4195,6 +4267,200 @@ export const getMessagesDeleteResponseMock403 = (
 export const getMessagesDeleteResponseMock404 = (
   overrideResponse: Partial<Extract<MessagesDelete404, object>> = {},
 ): MessagesDelete404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock = (
+  overrideResponse: Partial<Extract<ReactionsAdd200, object>> = {},
+): ReactionsAdd200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock200 = (
+  overrideResponse: Partial<Extract<ReactionsAdd200, object>> = {},
+): ReactionsAdd200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock400 = (
+  overrideResponse: Partial<Extract<ReactionsAdd400, object>> = {},
+): ReactionsAdd400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock403 = (
+  overrideResponse: Partial<Extract<ReactionsAdd403, object>> = {},
+): ReactionsAdd403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock404 = (
+  overrideResponse: Partial<Extract<ReactionsAdd404, object>> = {},
+): ReactionsAdd404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock = (
+  overrideResponse: Partial<Extract<ReactionsRemove200, object>> = {},
+): ReactionsRemove200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock200 = (
+  overrideResponse: Partial<Extract<ReactionsRemove200, object>> = {},
+): ReactionsRemove200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock400 = (
+  overrideResponse: Partial<Extract<ReactionsRemove400, object>> = {},
+): ReactionsRemove400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock403 = (
+  overrideResponse: Partial<Extract<ReactionsRemove403, object>> = {},
+): ReactionsRemove403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock404 = (
+  overrideResponse: Partial<Extract<ReactionsRemove404, object>> = {},
+): ReactionsRemove404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -12233,6 +12499,306 @@ export const getMessagesDeleteMockHandler404 = (
   );
 };
 
+export const getReactionsAddMockHandler = (
+  overrideResponse?:
+    | ReactionsAdd200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd200> | ReactionsAdd200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler200 = (
+  overrideResponse?:
+    | ReactionsAdd200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd200> | ReactionsAdd200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler400 = (
+  overrideResponse?:
+    | ReactionsAdd400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd400> | ReactionsAdd400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler403 = (
+  overrideResponse?:
+    | ReactionsAdd403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd403> | ReactionsAdd403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler404 = (
+  overrideResponse?:
+    | ReactionsAdd404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd404> | ReactionsAdd404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler = (
+  overrideResponse?:
+    | ReactionsRemove200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove200> | ReactionsRemove200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler200 = (
+  overrideResponse?:
+    | ReactionsRemove200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove200> | ReactionsRemove200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler400 = (
+  overrideResponse?:
+    | ReactionsRemove400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove400> | ReactionsRemove400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler403 = (
+  overrideResponse?:
+    | ReactionsRemove403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove403> | ReactionsRemove403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler404 = (
+  overrideResponse?:
+    | ReactionsRemove404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove404> | ReactionsRemove404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getTaskCreateMockHandler = (
   overrideResponse?:
     | TaskCreate201
@@ -15119,6 +15685,8 @@ export const getApiMock = () => [
   getMessagesListMockHandler(),
   getMessagesUpdateMockHandler(),
   getMessagesDeleteMockHandler(),
+  getReactionsAddMockHandler(),
+  getReactionsRemoveMockHandler(),
   getTaskCreateMockHandler(),
   getTaskListMockHandler(),
   getTaskUpdateMockHandler(),

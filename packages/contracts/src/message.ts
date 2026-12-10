@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MessageReactionSchema } from './reaction.js';
 import { TaskStatusSchema } from './task.js';
 
 /** Upper bound for a message body, in characters. */
@@ -93,6 +94,12 @@ export const MessageResponse = z.object({
    * its key and title are as hidden as the project itself.
    */
   tasks: z.array(MessageTaskSchema).optional(),
+  /**
+   * Reaction chips under the message (UL-246), in display order, each with its count and whether
+   * the reader put it. Only the history `GET` fills the array, and only when there is at least one
+   * reaction; a tombstone shows none. The reaction routes answer with the new summary themselves.
+   */
+  reactions: z.array(MessageReactionSchema).optional(),
 });
 
 export type MessageResponse = z.infer<typeof MessageResponse>;

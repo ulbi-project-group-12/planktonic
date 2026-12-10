@@ -169,6 +169,14 @@ export {
   UpdateMessageBody,
 } from './message.js';
 export {
+  MessageReactionParams,
+  MessageReactionSchema,
+  type MessageReaction,
+  MessageReactionsResponse,
+  REACTION_EMOJI_MAX_LENGTH,
+  ReactionEmoji,
+} from './reaction.js';
+export {
   applyCatchUp,
   catchUp,
   type CatchUpPage,

@@ -9,15 +9,17 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, ListTodo, Pencil, SmilePlus, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
+import { ReactionPicker } from '@/features/react';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
-import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
+import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { Button, Spinner, Typography } from '@/shared/ui';
+import { toast } from '@/shared/ui/toast';
 import { getNewMessagesStore } from '../model/new-messages';
 import { useMessageEditing } from '../model/message-editing';
 import {
@@ -38,6 +40,7 @@ import {
   type OutgoingHistory,
 } from '../model/outgoing-messages';
 import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
+import { useToggleReaction } from '../model/reactions';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
 
@@ -170,6 +173,24 @@ export function ChannelMessages({
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
+  // The message the reaction picker is open for (UL-246); null while it is closed.
+  const [reactingTo, setReactingTo] = useState<string | null>(null);
+  const tReactions = useTranslations('chat.reactions');
+  const toggleReaction = useToggleReaction(channelId, {
+    onError: (error) => {
+      // A coded refusal (403 `message.react_forbidden`, …) says why; anything else is "try again".
+      toast({
+        palette: 'danger',
+        title: getApiErrorCode(error) ? errorText(error) : tReactions('failed'),
+      });
+    },
+  });
+  // Stable for the memoized rows: `mutate` is read through a ref at click time.
+  const toggleReactionRef = useRef(toggleReaction.mutate);
+  toggleReactionRef.current = toggleReaction.mutate;
+  const handleToggleReaction = useCallback((messageId: string, emoji: string, on: boolean) => {
+    toggleReactionRef.current({ messageId, emoji, on });
+  }, []);
   // The feed is not remounted on a channel switch: a delete or a task draft chosen in the previous
   // channel must not stay open here (the DELETE or the POST would go with the other channel's
   // message id).
@@ -178,6 +199,7 @@ export function ChannelMessages({
     setDeletingIn(channelId);
     setDeletingMessage(null);
     setTaskSource(null);
+    setReactingTo(null);
   }
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
@@ -232,6 +254,15 @@ export function ChannelMessages({
         onSelect: ({ message }) => {
           const full = confirmedRef.current.find((item) => item.id === message.id);
           if (full) startEditRef.current(full);
+        },
+      },
+      {
+        id: 'react',
+        label: t('reactAction'),
+        icon: <SmilePlus className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) => message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          setReactingTo(message.id);
         },
       },
       {
@@ -534,6 +565,8 @@ export function ChannelMessages({
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
+          onToggleReaction={isArchived ? undefined : handleToggleReaction}
+          onAddReaction={isArchived ? undefined : setReactingTo}
           timeAccessories={
             message.deletedAt === null && message.editedAt !== null ? editedBadge : null
           }
@@ -671,6 +704,21 @@ export function ChannelMessages({
           if (editingId === deleted.id) {
             editing.close();
           }
+        }}
+      />
+      <ReactionPicker
+        isShown={reactingTo !== null}
+        mine={
+          confirmed
+            .find((message) => message.id === reactingTo)
+            ?.reactions?.filter((chip) => chip.mine)
+            .map((chip) => chip.emoji) ?? []
+        }
+        onPick={(emoji, on) => {
+          if (reactingTo !== null) handleToggleReaction(reactingTo, emoji, on);
+        }}
+        onClose={() => {
+          setReactingTo(null);
         }}
       />
       {taskSource ? (

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { ReactionsRepository } from '../reactions/reactions.repository.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 import { MessagesService } from './messages.service.js';
@@ -34,6 +35,7 @@ const canSendMessageFacts = vi.fn<AccessService['canSendMessageFacts']>();
 const canReadChannelFacts = vi.fn<AccessService['canReadChannelFacts']>();
 const canModerateMessageFacts = vi.fn<AccessService['canModerateMessageFacts']>();
 const canDeleteMessageFacts = vi.fn<AccessService['canDeleteMessageFacts']>();
+const summarize = vi.fn<ReactionsRepository['summarize']>();
 
 const readableChannel = {
   id: CHANNEL,
@@ -53,6 +55,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
   canReadChannelFacts.mockReset().mockReturnValue(true);
   canModerateMessageFacts.mockReset().mockReturnValue(false);
   canDeleteMessageFacts.mockReset().mockReturnValue(true);
+  summarize.mockReset().mockResolvedValue(new Map());
   const moduleRef = await Test.createTestingModule({
     providers: [
       MessagesService,
@@ -67,6 +70,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         provide: TasksRepository,
         useValue: { findBySourceMessages: vi.fn().mockResolvedValue([]) },
       },
+      { provide: ReactionsRepository, useValue: { summarize } },
       {
         provide: AccessService,
         useValue: {
@@ -319,6 +323,33 @@ describe('MessagesService', () => {
     expect(findLatest).toHaveBeenCalledWith(CHANNEL, 101);
     expect(result.messages.map((m) => m.seq)).toEqual(['7']);
     expect(result.hasMore).toBe(false);
+  });
+
+  it("attaches the reader's reaction chips from one summary query, none to a tombstone", async () => {
+    const tombstone = {
+      ...row,
+      id: '00000000-0000-7000-8000-00000000000a',
+      seq: 8n,
+      deletedAt: new Date('2026-11-16T11:00:00.000Z'),
+      deletedById: AUTHOR,
+    };
+    const plain = { ...row, id: '00000000-0000-7000-8000-00000000000b', seq: 9n };
+    const findLatest = vi.fn().mockResolvedValue([row, tombstone, plain]);
+    const service = await setup({ findLatest });
+    summarize.mockResolvedValue(
+      new Map([
+        [row.id, [{ emoji: '👍', count: 2, mine: true }]],
+        [tombstone.id, [{ emoji: '🎉', count: 1, mine: false }]],
+      ]),
+    );
+
+    const { messages } = await service.list(CHANNEL, AUTHOR, { limit: 100 });
+
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(summarize).toHaveBeenCalledWith([row.id, plain.id], AUTHOR);
+    expect(messages[0]?.reactions).toEqual([{ emoji: '👍', count: 2, mine: true }]);
+    expect(messages[1]).not.toHaveProperty('reactions');
+    expect(messages[2]).not.toHaveProperty('reactions');
   });
 
   it('newest page: one row past the limit means older ones exist and is not returned', async () => {

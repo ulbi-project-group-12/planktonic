@@ -52,7 +52,8 @@
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
-    }
+    },
+    "reactAction": "Add reaction"
   },
   "composer": {
     "form": "Send a message",
@@ -157,5 +158,14 @@
     "failed": "Couldn't load API status.",
     "status": "Status",
     "instance": "Instance"
+  },
+  "reactions": {
+    "label": "Reactions",
+    "chip": "{emoji} {count, plural, one {# reaction} other {# reactions}}. React too",
+    "chipMine": "{emoji} {count, plural, one {# reaction} other {# reactions}}, including yours. Remove yours",
+    "add": "Add reaction",
+    "pickerTitle": "Add reaction",
+    "pick": "React with {emoji}",
+    "failed": "The reaction was not saved. Try again."
   }
 }

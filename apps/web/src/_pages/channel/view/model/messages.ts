@@ -1056,6 +1056,18 @@ export interface EditMessageCallbacks {
   onError?: (error: unknown, variables: MessagesUpdateMutationVariables) => void;
 }
 
+function keepHistoryExtras(cached: MessageResponse, message: MessageResponse): MessageResponse {
+  const tasks = message.tasks ?? cached.tasks;
+  const reactions =
+    message.deletedAt === null ? (message.reactions ?? cached.reactions) : message.reactions;
+  if (tasks === message.tasks && reactions === message.reactions) return message;
+  return {
+    ...message,
+    ...(tasks === undefined ? {} : { tasks }),
+    ...(reactions === undefined ? {} : { reactions }),
+  };
+}
+
 /**
  * Replaces one cached message with the server's copy of it, in whichever page holds it. A cached
  * copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`. If the
@@ -1070,15 +1082,12 @@ function applyMessageChange(
     if (cached === undefined || isStaleCopy(cached, message)) return page;
     return {
       ...page,
-      // `tasks` rides only on history reads (UL-284): a mutation answer never carries it, so a
-      // wholesale replacement would drop the plaques on every edit or delete. The cached list
-      // survives the replacement; a stale one is re-read with the next history page anyway.
+      // `tasks` and `reactions` ride only on history reads (UL-284, UL-246): a mutation answer
+      // never carries them, so a wholesale replacement would drop the plaques and chips on every
+      // edit. The cached lists survive the replacement; stale ones are re-read with the next
+      // history page anyway. A tombstone shows no chips, so they are not carried onto one.
       messages: page.messages.map((item) =>
-        item.id === message.id
-          ? message.tasks === undefined && item.tasks !== undefined
-            ? { ...message, tasks: item.tasks }
-            : message
-          : item,
+        item.id === message.id ? keepHistoryExtras(item, message) : item,
       ),
     };
   });
