@@ -106,7 +106,7 @@ public struct MessageMarkdown: Equatable, Sendable {
             if line.trimmingCharacters(in: .whitespaces).isEmpty { return false }
             let trimmed = line.drop { $0 == " " }
             if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ")
-                || trimmed.prefixMatch(of: /[0-9]{1,9}[.)] /) != nil
+                || trimmed.prefixMatch(of: #/[0-9]{1,9}[.)] /#) != nil
             {
                 return true
             }

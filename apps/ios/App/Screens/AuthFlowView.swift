@@ -224,10 +224,10 @@ private struct SignInForm: View {
 private struct EmailLinkForm: View {
     let session: SessionStore
     @Binding var email: String
-    let onTwoFactor: (String) -> Void
-    let onBack: () -> Void
     /// The address of the last letter; empty before one is sent. Kept across process death.
     @Binding var sentTo: String
+    let onTwoFactor: (String) -> Void
+    let onBack: () -> Void
     @State private var code = ""
     @State private var busy = false
     @State private var failure: AuthFailure?
