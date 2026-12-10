@@ -99,7 +99,8 @@ groups:
           description: >-
             {{ printf "%.1f" .Values.A.Value }}% of api responses were 5xx over the last 5 minutes
             (health probes excluded, threshold 2%). Check the api logs and the database.
-          runbook_url: https://github.com/ulbi-project-group-12/planktonic/blob/main/docs/prod-compose.md#alerts
+          # Path in the repository; a full URL would carry the product name (scripts/check-product-name.mjs).
+          runbook_url: docs/prod-compose.md#alerts
           # Links the alert to the panel "5xx share per instance" of the dashboard "App by
           # instance" (infra/grafana/dashboards/app.json): the message carries its URL.
           __dashboardUid__: app-by-instance

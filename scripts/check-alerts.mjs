@@ -20,6 +20,7 @@
 // reports anything it cannot read as an error (fail closed). Tests: scripts/check-alerts.test.mjs.
 import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   globSync,
@@ -246,6 +247,9 @@ function main() {
     );
     const tests = rules.map((rule) => `${rule.uid}.test.yml`);
     for (const test of tests) copyFileSync(join(TESTS_DIR, test), join(work, test));
+    // promtool runs as `nobody` in the image: mkdtemp makes a 0700 directory, files follow umask.
+    chmodSync(work, 0o755);
+    for (const file of ['rules.yml', ...tests]) chmodSync(join(work, file), 0o644);
     const result = spawnSync(
       'docker',
       [
