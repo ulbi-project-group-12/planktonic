@@ -170,3 +170,40 @@ export async function getThread(
     },
   );
 }
+
+/** `PATCH /api/channels/:id/messages/:rootId/replies/:replyId` (UL-242) as `userId`. */
+export async function patchReply(
+  app: INestApplication,
+  channelId: string,
+  rootId: string,
+  replyId: string,
+  body: string,
+  version: number,
+  userId = DEFAULT_AUTHOR_ID,
+): Promise<Response> {
+  return fetch(
+    `${await app.getUrl()}/api/channels/${channelId}/messages/${rootId}/replies/${replyId}`,
+    {
+      method: 'PATCH',
+      headers: {
+        'content-type': 'application/json',
+        authorization: await authorization(app, userId),
+      },
+      body: JSON.stringify({ body, version }),
+    },
+  );
+}
+
+/** `DELETE /api/channels/:id/messages/:rootId/replies/:replyId` (UL-242) as `userId`. */
+export async function deleteReply(
+  app: INestApplication,
+  channelId: string,
+  rootId: string,
+  replyId: string,
+  userId = DEFAULT_AUTHOR_ID,
+): Promise<Response> {
+  return fetch(
+    `${await app.getUrl()}/api/channels/${channelId}/messages/${rootId}/replies/${replyId}`,
+    { method: 'DELETE', headers: { authorization: await authorization(app, userId) } },
+  );
+}

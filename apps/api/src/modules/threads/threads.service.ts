@@ -16,7 +16,8 @@ export interface CreateReplyResult {
 /**
  * Thread replies (UL-242). A reply lives in the root's channel, so every access decision is the
  * channel's, through `AccessService`: reading a thread is `channel.read`, replying is
- * `channel.message.send`. No socket events yet: the live thread is UL-245.
+ * `channel.message.send`; editing and deleting a reply follow the channel message rules. No socket
+ * events yet: the live thread is UL-245.
  */
 @Injectable()
 export class ThreadsService {
@@ -84,6 +85,76 @@ export class ThreadsService {
    * `404 channel.not_found`; a root that is not a channel message of this channel (missing, in
    * another channel, or a reply) is `404 message.not_found`.
    */
+  /**
+   * Edits one of the caller's own replies under `rootId`, atomically on `version`, with the same
+   * access rules and answers as a channel message edit (`MessagesService.update`): `404` for an
+   * unreadable channel or a reply that is not under this root, `403 message.edit_forbidden`, `409`
+   * on a stale version.
+   */
+  async update(
+    channelId: string,
+    rootId: string,
+    replyId: string,
+    userId: string,
+    body: string,
+    version: number,
+  ): Promise<ThreadReplyResponse> {
+    const user = { id: userId };
+    const channel = await this.access.assertCanRead(user, channelId);
+    if (!(await this.access.can(user, 'channel.message.send', { channel }))) {
+      if (!(await this.access.can(user, 'channel.read', { channel }))) {
+        throw apiError(404, 'message.not_found');
+      }
+      throw apiError(403, 'message.edit_forbidden');
+    }
+    const result = await this.messages.update(
+      channelId,
+      replyId,
+      userId,
+      body,
+      version,
+      {
+        canRead: (facts) => this.access.canReadChannelFacts(facts),
+        canSend: (facts) => this.access.canSendMessageFacts(facts),
+      },
+      rootId,
+    );
+    if (result === 'not_found') throw apiError(404, 'message.not_found');
+    if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');
+    if (result === 'conflict') throw apiError(409, 'message.version_conflict');
+    return toReplyResponse(result);
+  }
+
+  /**
+   * Soft-deletes a reply under `rootId`: the caller's own, or anyone's for a moderator, with the
+   * rules of a channel message delete (`MessagesService.delete`, UL-196/UL-478). The tombstone keeps
+   * its `threadSeq`, and the root's `replyCount` does not go down: it counts issued numbers.
+   */
+  async delete(
+    channelId: string,
+    rootId: string,
+    replyId: string,
+    userId: string,
+  ): Promise<ThreadReplyResponse> {
+    const user = { id: userId };
+    const channel = await this.access.assertCanRead(user, channelId);
+    if (channel.archivedAt !== null) throw apiError(403, 'message.delete_forbidden');
+    const result = await this.messages.delete(
+      channelId,
+      replyId,
+      userId,
+      {
+        canRead: (facts) => this.access.canReadChannelFacts(facts),
+        canDelete: (facts) => this.access.canDeleteMessageFacts(facts),
+        canModerate: (facts) => this.access.canModerateMessageFacts(facts),
+      },
+      rootId,
+    );
+    if (result === 'not_found') throw apiError(404, 'message.not_found');
+    if (result === 'forbidden') throw apiError(403, 'message.delete_forbidden');
+    return toReplyResponse(result);
+  }
+
   async list(channelId: string, rootId: string, userId: string, query: GetThreadQuery) {
     const user = { id: userId };
     await this.access.assertCanRead(user, channelId);

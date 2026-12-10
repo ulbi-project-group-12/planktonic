@@ -16,9 +16,11 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import {
   createChannel,
   deleteMessage,
+  deleteReply,
   getMessages,
   getThread,
   patchMessage,
+  patchReply,
   postMessage,
   postReply,
 } from './support/http.js';
@@ -247,6 +249,37 @@ describe('thread replies against Postgres', () => {
 
     expect((await patchMessage(app(), channelId, created.id, 'edited', 1)).status).toBe(404);
     expect((await deleteMessage(app(), channelId, created.id)).status).toBe(404);
+  });
+
+  it('the reply routes edit and delete a reply; the count stays and the tombstone keeps its number', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const first = await root(channelId);
+    const other = await root(channelId, 'other root');
+    const created = await reply(channelId, first.id, 'reply');
+
+    // Under another root the reply is not found.
+    expect((await patchReply(app(), channelId, other.id, created.id, 'x', 1)).status).toBe(404);
+    const edited = await patchReply(app(), channelId, first.id, created.id, 'edited', 1);
+    expect(edited.status).toBe(200);
+    expect(ThreadReplyResponse.parse(await edited.json())).toMatchObject({
+      body: 'edited',
+      version: 2,
+      threadSeq: 1,
+    });
+    const stale = await patchReply(app(), channelId, first.id, created.id, 'again', 1);
+    expect(stale.status).toBe(409);
+    // A reply is not reachable as a root through the reply routes either.
+    expect((await deleteReply(app(), channelId, created.id, created.id)).status).toBe(404);
+
+    const deleted = await deleteReply(app(), channelId, first.id, created.id);
+    expect(deleted.status).toBe(200);
+    const page = await thread(channelId, first.id);
+    expect(page.replies).toHaveLength(1);
+    expect(page.replies[0]).toMatchObject({ threadSeq: 1, body: '' });
+    // The count is of issued numbers: it does not go down, and the next reply gets 2.
+    expect(page.root.thread?.replyCount).toBe(1);
+    expect(page.root.thread?.recentReplierIds).toEqual([]);
+    expect((await reply(channelId, first.id, 'next')).threadSeq).toBe(2);
   });
 
   it('a deleted root keeps its thread: replies stay readable and the thread stays open', async () => {

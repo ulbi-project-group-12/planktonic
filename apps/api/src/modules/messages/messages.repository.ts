@@ -352,6 +352,7 @@ export class MessagesRepository {
     body: string,
     version: number,
     access: UpdateMessageAccess,
+    parentId: string | null = null,
   ): Promise<UpdateMessageRepositoryResult> {
     return this.prisma.$transaction(async (tx) => {
       const facts = await this.readSendFacts(tx, channelId, authorId);
@@ -365,8 +366,9 @@ export class MessagesRepository {
         where: {
           id: messageId,
           channelId,
-          // The channel routes edit channel messages only; a thread reply is not found here (UL-242).
-          parentId: null,
+          // The channel routes edit channel messages only (`parentId` null); the thread routes
+          // edit replies of their root only (UL-242). Anything else is not found.
+          parentId,
           authorId: authorId.toLowerCase(),
           version,
           deletedAt: null,
@@ -388,7 +390,7 @@ export class MessagesRepository {
       const current = await tx.message.findUnique({ where: { id: messageId } });
       if (
         current?.channelId !== channelId.toLowerCase() ||
-        current.parentId !== null ||
+        current.parentId !== (parentId?.toLowerCase() ?? null) ||
         current.deletedAt !== null
       )
         return 'not_found';
@@ -409,6 +411,7 @@ export class MessagesRepository {
     messageId: string,
     userId: string,
     access: DeleteMessageAccess,
+    parentId: string | null = null,
   ): Promise<DeleteMessageRepositoryResult> {
     return this.prisma.$transaction(async (tx) => {
       const facts = await this.readSendFacts(tx, channelId, userId);
@@ -424,7 +427,8 @@ export class MessagesRepository {
         where: {
           id: messageId,
           channelId,
-          parentId: null,
+          // Channel routes: channel messages only; thread routes: replies of their root (UL-242).
+          parentId,
           // A moderator may delete any message of the channel; anyone else only their own.
           ...(moderator ? {} : { authorId: caller }),
           deletedAt: null,
@@ -447,7 +451,10 @@ export class MessagesRepository {
         return row;
       }
       const current = await tx.message.findUnique({ where: { id: messageId } });
-      if (current?.channelId !== channelId.toLowerCase() || current.parentId !== null)
+      if (
+        current?.channelId !== channelId.toLowerCase() ||
+        current.parentId !== (parentId?.toLowerCase() ?? null)
+      )
         return 'not_found';
       if (!moderator && current.authorId !== caller) return 'forbidden';
       return current;
