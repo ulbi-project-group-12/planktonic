@@ -322,6 +322,16 @@ The `outbox.relay` job (a job scheduler, every 2 s) moves waiting rows to their 
 workers never relay the same row. One row gives one job; the job itself can still run twice
 (UL-255), so its processor deduplicates on `job.id`.
 
+**Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
+`RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
+`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
+`user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
+`@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
+(`server.local`), so each client gets it once. A channel event is resolved to the readers'
+sessions on each replica. Delivery is at most once, like every realtime event: a replica that is
+restarting misses it, and the client heals the gap.
+
 **Diagnostic queue.** With `QUEUE_DEBUG=true` (always under `NODE_ENV=test`; the compose profile
 `realtime` sets it), `POST /api/debug/queue/ping` enqueues a `debug.ping` job and answers 202
 `{ jobId, requestedBy }`; the worker logs `Processed debug.ping job <id> from <api> on <worker>`.

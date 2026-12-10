@@ -14,6 +14,7 @@ import {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  SERVER_TO_CLIENT_EVENT_SCHEMAS,
   SOCKET_CONNECT_ERROR_CODES,
   SOCKET_PATH,
   SocketConnectErrorData,
@@ -196,5 +197,30 @@ describe('ChannelUpdatedEvent', () => {
     expect(
       ChannelUpdatedEvent.safeParse({ workspaceSlug: 'team', channelId: 'nope' }).success,
     ).toBe(false);
+  });
+});
+
+describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
+  it('has a schema for every server → client event and nothing else', () => {
+    expect(Object.keys(SERVER_TO_CLIENT_EVENT_SCHEMAS).sort()).toEqual(
+      [
+        MESSAGE_NEW_EVENT,
+        MESSAGE_UPDATED_EVENT,
+        MESSAGE_DELETED_EVENT,
+        'channel:removed',
+        DIRECT_MESSAGES_CHANGED_EVENT,
+        CHANNEL_CHANGED_EVENT,
+        CHANNEL_UPDATED_EVENT,
+      ].sort(),
+    );
+  });
+
+  it('parses an event with its own schema', () => {
+    const event = {
+      workspaceSlug: 'acme',
+      channelId: '00000000-0000-7000-8000-000000000001',
+    };
+    expect(SERVER_TO_CLIENT_EVENT_SCHEMAS[CHANNEL_UPDATED_EVENT].parse(event)).toEqual(event);
+    expect(SERVER_TO_CLIENT_EVENT_SCHEMAS[CHANNEL_UPDATED_EVENT].safeParse({}).success).toBe(false);
   });
 });
