@@ -118,6 +118,8 @@ export const ERROR_MESSAGES = {
   'task.write_forbidden': 'Task write forbidden',
   'task.version_conflict': 'The task has been changed by someone else',
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
+  'task.checklist_item_not_found': 'Checklist item not found',
+  'task.checklist_full': 'The checklist has reached its item limit',
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 

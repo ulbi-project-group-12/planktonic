@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { TaskUpdate409TaskAuthor } from './taskUpdate409TaskAuthor';
+import type { TaskUpdate409TaskChecklistItem } from './taskUpdate409TaskChecklistItem';
 import type { TaskUpdate409TaskSourceMessage } from './taskUpdate409TaskSourceMessage';
 import type { TaskUpdate409TaskStatus } from './taskUpdate409TaskStatus';
 
@@ -31,4 +32,5 @@ export type TaskUpdate409Task = {
   createdAt: string;
   /** @nullable */
   sourceMessage?: TaskUpdate409TaskSourceMessage;
+  checklist?: TaskUpdate409TaskChecklistItem[];
 };

@@ -1,4 +1,5 @@
 src/main/kotlin/app/mobile/api/apis/ChannelsApi.kt
+src/main/kotlin/app/mobile/api/apis/ChecklistApi.kt
 src/main/kotlin/app/mobile/api/apis/EmailLinkApi.kt
 src/main/kotlin/app/mobile/api/apis/EmailVerificationApi.kt
 src/main/kotlin/app/mobile/api/apis/GithubApi.kt
@@ -137,8 +138,11 @@ src/main/kotlin/app/mobile/api/models/ProjectCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/ProjectGetByKey200Response.kt
 src/main/kotlin/app/mobile/api/models/ProjectList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ProjectUpdateRequest.kt
+src/main/kotlin/app/mobile/api/models/TaskChecklistAddRequest.kt
+src/main/kotlin/app/mobile/api/models/TaskChecklistUpdateRequest.kt
 src/main/kotlin/app/mobile/api/models/TaskCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInner.kt
+src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerChecklistInner.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerSourceMessage.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdate409Response.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdateRequest.kt

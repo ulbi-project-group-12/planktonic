@@ -1,0 +1,169 @@
+import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { ChecklistItem, TaskResponse } from '@app/contracts';
+import { taskKeys } from '@/entities/task';
+import {
+  hasApiStatus,
+  taskChecklistAdd,
+  taskChecklistDelete,
+  taskChecklistUpdate,
+} from '@/shared/api';
+
+/**
+ * One checklist change. `add` carries a client id for its optimistic row: the row is on the card
+ * before the server answers and is swapped for the server's item afterwards.
+ */
+export type ChecklistAction =
+  | { kind: 'add'; clientId: string; text: string }
+  | { kind: 'mark'; item: ChecklistItem; done: boolean }
+  | { kind: 'delete'; item: ChecklistItem };
+
+/**
+ * The last failed change, kept for the banner: its card change is already rolled back and the
+ * task is being read again. `retryable` is false for answers a repeat cannot change (400, 403,
+ * 404), the same rule as the task field edits (UL-277).
+ */
+export interface ChecklistFailure {
+  action: ChecklistAction;
+  error: unknown;
+  retryable: boolean;
+}
+
+function isRetryable(error: unknown): boolean {
+  return ![400, 403, 404].some((status) => hasApiStatus(error, status));
+}
+
+function newClientId(): string {
+  return `client-${crypto.randomUUID()}`;
+}
+
+/** The checklist of a cached task, with an empty list for an answer cached before UL-281. */
+function itemsOf(task: TaskResponse): ChecklistItem[] {
+  return task.checklist ?? [];
+}
+
+interface UseTaskChecklistOptions {
+  workspaceSlug: string;
+  projectKey: string;
+  taskKey: string;
+}
+
+/**
+ * The checklist block's changes (UL-281), following the task field edits of UL-277: every change
+ * shows on the card at once (an optimistic update of the task detail cache), a failure rolls
+ * exactly that change back, reads the task again and waits in `failure` for «Retry» or a dismiss.
+ * Changes never touch the task's `version`, so they run alongside a field edit without a 409.
+ */
+export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTaskChecklistOptions) {
+  const queryClient = useQueryClient();
+  const detailKey = taskKeys.detail(workspaceSlug, projectKey, taskKey);
+  const [failure, setFailure] = useState<ChecklistFailure | null>(null);
+
+  const updateItems = (update: (items: ChecklistItem[]) => ChecklistItem[]) => {
+    queryClient.setQueryData<TaskResponse>(
+      detailKey,
+      (task) => task && { ...task, checklist: update(itemsOf(task)) },
+    );
+  };
+
+  const send = async (action: ChecklistAction): Promise<ChecklistItem | null> => {
+    switch (action.kind) {
+      case 'add':
+        return taskChecklistAdd(workspaceSlug, projectKey, taskKey, { text: action.text });
+      case 'mark':
+        return taskChecklistUpdate(workspaceSlug, projectKey, taskKey, action.item.id, {
+          done: action.done,
+        });
+      case 'delete':
+        try {
+          await taskChecklistDelete(workspaceSlug, projectKey, taskKey, action.item.id);
+        } catch (error) {
+          // Already gone (another tab, or the answer of an earlier attempt was lost): the card
+          // shows what the user wanted.
+          if (!hasApiStatus(error, 404)) throw error;
+        }
+        return null;
+    }
+  };
+
+  const mutation = useMutation({
+    mutationFn: send,
+    onMutate: async (action) => {
+      // A refetch in flight would land after the optimistic change and wipe it from the card.
+      await queryClient.cancelQueries({ queryKey: detailKey });
+      if (action.kind === 'add') {
+        updateItems((items) => [
+          ...items,
+          { id: action.clientId, text: action.text, done: false, position: '' },
+        ]);
+      } else if (action.kind === 'mark') {
+        updateItems((items) =>
+          items.map((item) => (item.id === action.item.id ? { ...item, done: action.done } : item)),
+        );
+      } else {
+        updateItems((items) => items.filter((item) => item.id !== action.item.id));
+      }
+    },
+    onSuccess: (item, action) => {
+      if (action.kind === 'add' && item) {
+        updateItems((items) => items.map((row) => (row.id === action.clientId ? item : row)));
+      } else if (action.kind === 'mark' && item) {
+        updateItems((items) => items.map((row) => (row.id === item.id ? item : row)));
+      }
+    },
+    onError: (error, action) => {
+      // Undo only this change, and only where the cache still shows it.
+      if (action.kind === 'add') {
+        updateItems((items) => items.filter((item) => item.id !== action.clientId));
+      } else if (action.kind === 'mark') {
+        updateItems((items) =>
+          items.map((item) =>
+            item.id === action.item.id && item.done === action.done
+              ? { ...item, done: !action.done }
+              : item,
+          ),
+        );
+      } else {
+        updateItems((items) =>
+          items.some((item) => item.id === action.item.id)
+            ? items
+            : [...items, action.item].sort((a, b) =>
+                a.position < b.position ? -1 : a.position > b.position ? 1 : 0,
+              ),
+        );
+      }
+      setFailure({ action, error, retryable: isRetryable(error) });
+      void queryClient.invalidateQueries({ queryKey: detailKey });
+    },
+  });
+
+  const { mutate } = mutation;
+
+  return {
+    failure,
+    add: (text: string) => {
+      mutate({ kind: 'add', clientId: newClientId(), text });
+    },
+    mark: (item: ChecklistItem, done: boolean) => {
+      mutate({ kind: 'mark', item, done });
+    },
+    remove: (item: ChecklistItem) => {
+      mutate({ kind: 'delete', item });
+    },
+    /** Repeats the failed change; an add gets a fresh row, the old one is already gone. */
+    retry: () => {
+      if (!failure) return;
+      const { action } = failure;
+      setFailure(null);
+      mutate(action.kind === 'add' ? { ...action, clientId: newClientId() } : action);
+    },
+    dismiss: () => {
+      setFailure(null);
+    },
+  };
+}
+
+/** Whether a row is still the optimistic copy of an add in flight. */
+export function isPendingItem(item: ChecklistItem): boolean {
+  return item.id.startsWith('client-');
+}

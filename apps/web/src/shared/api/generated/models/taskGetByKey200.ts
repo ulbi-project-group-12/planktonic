@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { TaskGetByKey200Author } from './taskGetByKey200Author';
+import type { TaskGetByKey200ChecklistItem } from './taskGetByKey200ChecklistItem';
 import type { TaskGetByKey200SourceMessage } from './taskGetByKey200SourceMessage';
 import type { TaskGetByKey200Status } from './taskGetByKey200Status';
 
@@ -31,4 +32,5 @@ export type TaskGetByKey200 = {
   createdAt: string;
   /** @nullable */
   sourceMessage?: TaskGetByKey200SourceMessage;
+  checklist?: TaskGetByKey200ChecklistItem[];
 };

@@ -24,6 +24,7 @@
 package app.mobile.api.models
 
 import app.mobile.api.models.InviteList200ResponseInnerCreatedBy
+import app.mobile.api.models.TaskList200ResponseInnerChecklistInner
 import app.mobile.api.models.TaskList200ResponseInnerSourceMessage
 
 import kotlinx.serialization.Serializable
@@ -44,6 +45,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param status
  * @param title
  * @param version
+ * @param checklist
  * @param sourceMessage
  */
 @Serializable
@@ -76,6 +78,9 @@ data class TaskList200ResponseInner (
 
     @SerialName(value = "version")
     val version: kotlin.Int,
+
+    @SerialName(value = "checklist")
+    val checklist: kotlin.collections.List<TaskList200ResponseInnerChecklistInner>? = null,
 
     @SerialName(value = "sourceMessage")
     val sourceMessage: TaskList200ResponseInnerSourceMessage? = null

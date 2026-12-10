@@ -11,6 +11,7 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError, errorBody } from '../../core/errors/api-error.js';
+import { ChecklistRepository } from './checklist.repository.js';
 import { TasksRepository, type TaskRow } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
@@ -37,6 +38,7 @@ export class TasksService {
   constructor(
     private readonly repository: TasksRepository,
     private readonly access: AccessService,
+    private readonly checklist: ChecklistRepository,
   ) {}
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
@@ -73,14 +75,15 @@ export class TasksService {
   /**
    * The canonical task-detail representation: unlike the list and create responses, it always
    * resolves the source-message block (`null` when there is no linked message) for the requesting
-   * user. PATCH answers reuse it because clients replace their canonical card state with them.
+   * user and carries the checklist (UL-281). PATCH answers reuse it because clients replace their canonical card state with them.
    */
   private async toDetailedResponse(task: TaskRow, user: { id: string }): Promise<TaskResponse> {
     const sourceMessage =
       task.sourceMessageId === null
         ? null
         : await this.resolveSourceMessage(task.sourceMessageId, user);
-    return { ...toResponse(task), sourceMessage };
+    const checklist = await this.checklist.listForTask(task.id);
+    return { ...toResponse(task), sourceMessage, checklist };
   }
 
   async listTasks(slug: string, key: string, userId: string): Promise<ListTasksResponse> {

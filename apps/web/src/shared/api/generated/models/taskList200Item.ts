@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { TaskList200ItemAuthor } from './taskList200ItemAuthor';
+import type { TaskList200ItemChecklistItem } from './taskList200ItemChecklistItem';
 import type { TaskList200ItemSourceMessage } from './taskList200ItemSourceMessage';
 import type { TaskList200ItemStatus } from './taskList200ItemStatus';
 
@@ -31,4 +32,5 @@ export type TaskList200Item = {
   createdAt: string;
   /** @nullable */
   sourceMessage?: TaskList200ItemSourceMessage;
+  checklist?: TaskList200ItemChecklistItem[];
 };

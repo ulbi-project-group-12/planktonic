@@ -269,6 +269,23 @@ import type {
   ProjectUpdate403,
   ProjectUpdate404,
   ProjectUpdateBody,
+  TaskChecklistAdd201,
+  TaskChecklistAdd400,
+  TaskChecklistAdd401,
+  TaskChecklistAdd403,
+  TaskChecklistAdd404,
+  TaskChecklistAdd409,
+  TaskChecklistAddBody,
+  TaskChecklistDelete400,
+  TaskChecklistDelete401,
+  TaskChecklistDelete403,
+  TaskChecklistDelete404,
+  TaskChecklistUpdate200,
+  TaskChecklistUpdate400,
+  TaskChecklistUpdate401,
+  TaskChecklistUpdate403,
+  TaskChecklistUpdate404,
+  TaskChecklistUpdateBody,
   TaskCreate201,
   TaskCreate400,
   TaskCreate401,
@@ -6338,6 +6355,384 @@ export function useTaskGetByKey<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getTaskChecklistAddUrl = (slug: string, key: string, taskKey: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/checklist`;
+};
+
+/**
+ * @summary Append an item to the checklist of a task
+ */
+export const taskChecklistAdd = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  taskChecklistAddBody: TaskChecklistAddBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskChecklistAdd201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<TaskChecklistAdd201>(getTaskChecklistAddUrl(slug, key, taskKey), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(taskChecklistAddBody),
+  });
+};
+
+export const getTaskChecklistAddMutationKey = () => ['taskChecklistAdd'] as const;
+
+export const getTaskChecklistAddMutationOptions = <
+  TError = ErrorType<
+    | TaskChecklistAdd400
+    | TaskChecklistAdd401
+    | TaskChecklistAdd403
+    | TaskChecklistAdd404
+    | TaskChecklistAdd409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof taskChecklistAdd>>,
+    TError,
+    TaskChecklistAddMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof taskChecklistAdd>>,
+  TError,
+  TaskChecklistAddMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTaskChecklistAddMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof taskChecklistAdd>>,
+    TaskChecklistAddMutationVariables
+  > = (props) => {
+    const { slug, key, taskKey, data } = props ?? {};
+
+    return taskChecklistAdd(slug, key, taskKey, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TaskChecklistAddMutationResult = NonNullable<
+  Awaited<ReturnType<typeof taskChecklistAdd>>
+>;
+export type TaskChecklistAddMutationBody = TaskChecklistAddBody;
+export type TaskChecklistAddMutationError = ErrorType<
+  | TaskChecklistAdd400
+  | TaskChecklistAdd401
+  | TaskChecklistAdd403
+  | TaskChecklistAdd404
+  | TaskChecklistAdd409
+>;
+export type TaskChecklistAddMutationVariables = {
+  slug: string;
+  key: string;
+  taskKey: string;
+  data: TaskChecklistAddBody;
+};
+
+/** @summary Append an item to the checklist of a task */
+export const useTaskChecklistAdd = <
+  TError = ErrorType<
+    | TaskChecklistAdd400
+    | TaskChecklistAdd401
+    | TaskChecklistAdd403
+    | TaskChecklistAdd404
+    | TaskChecklistAdd409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof taskChecklistAdd>>,
+      TError,
+      TaskChecklistAddMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof taskChecklistAdd>>,
+  TError,
+  TaskChecklistAddMutationVariables,
+  TContext
+> => {
+  return useMutation(getTaskChecklistAddMutationOptions(options), queryClient);
+};
+
+export const getTaskChecklistUpdateUrl = (
+  slug: string,
+  key: string,
+  taskKey: string,
+  itemId: string,
+) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/checklist/${encodeURIComponent(String(itemId))}`;
+};
+
+/**
+ * @summary Mark or unmark a checklist item
+ */
+export const taskChecklistUpdate = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  itemId: string,
+  taskChecklistUpdateBody: TaskChecklistUpdateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskChecklistUpdate200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<TaskChecklistUpdate200>(getTaskChecklistUpdateUrl(slug, key, taskKey, itemId), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(taskChecklistUpdateBody),
+  });
+};
+
+export const getTaskChecklistUpdateMutationKey = () => ['taskChecklistUpdate'] as const;
+
+export const getTaskChecklistUpdateMutationOptions = <
+  TError = ErrorType<
+    | TaskChecklistUpdate400
+    | TaskChecklistUpdate401
+    | TaskChecklistUpdate403
+    | TaskChecklistUpdate404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof taskChecklistUpdate>>,
+    TError,
+    TaskChecklistUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof taskChecklistUpdate>>,
+  TError,
+  TaskChecklistUpdateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTaskChecklistUpdateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof taskChecklistUpdate>>,
+    TaskChecklistUpdateMutationVariables
+  > = (props) => {
+    const { slug, key, taskKey, itemId, data } = props ?? {};
+
+    return taskChecklistUpdate(slug, key, taskKey, itemId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TaskChecklistUpdateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof taskChecklistUpdate>>
+>;
+export type TaskChecklistUpdateMutationBody = TaskChecklistUpdateBody;
+export type TaskChecklistUpdateMutationError = ErrorType<
+  TaskChecklistUpdate400 | TaskChecklistUpdate401 | TaskChecklistUpdate403 | TaskChecklistUpdate404
+>;
+export type TaskChecklistUpdateMutationVariables = {
+  slug: string;
+  key: string;
+  taskKey: string;
+  itemId: string;
+  data: TaskChecklistUpdateBody;
+};
+
+/** @summary Mark or unmark a checklist item */
+export const useTaskChecklistUpdate = <
+  TError = ErrorType<
+    | TaskChecklistUpdate400
+    | TaskChecklistUpdate401
+    | TaskChecklistUpdate403
+    | TaskChecklistUpdate404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof taskChecklistUpdate>>,
+      TError,
+      TaskChecklistUpdateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof taskChecklistUpdate>>,
+  TError,
+  TaskChecklistUpdateMutationVariables,
+  TContext
+> => {
+  return useMutation(getTaskChecklistUpdateMutationOptions(options), queryClient);
+};
+
+export const getTaskChecklistDeleteUrl = (
+  slug: string,
+  key: string,
+  taskKey: string,
+  itemId: string,
+) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/checklist/${encodeURIComponent(String(itemId))}`;
+};
+
+/**
+ * @summary Delete a checklist item
+ */
+export const taskChecklistDelete = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  itemId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getTaskChecklistDeleteUrl(slug, key, taskKey, itemId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getTaskChecklistDeleteMutationKey = () => ['taskChecklistDelete'] as const;
+
+export const getTaskChecklistDeleteMutationOptions = <
+  TError = ErrorType<
+    | TaskChecklistDelete400
+    | TaskChecklistDelete401
+    | TaskChecklistDelete403
+    | TaskChecklistDelete404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof taskChecklistDelete>>,
+    TError,
+    TaskChecklistDeleteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof taskChecklistDelete>>,
+  TError,
+  TaskChecklistDeleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTaskChecklistDeleteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof taskChecklistDelete>>,
+    TaskChecklistDeleteMutationVariables
+  > = (props) => {
+    const { slug, key, taskKey, itemId } = props ?? {};
+
+    return taskChecklistDelete(slug, key, taskKey, itemId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TaskChecklistDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof taskChecklistDelete>>
+>;
+
+export type TaskChecklistDeleteMutationError = ErrorType<
+  TaskChecklistDelete400 | TaskChecklistDelete401 | TaskChecklistDelete403 | TaskChecklistDelete404
+>;
+export type TaskChecklistDeleteMutationVariables = {
+  slug: string;
+  key: string;
+  taskKey: string;
+  itemId: string;
+};
+
+/** @summary Delete a checklist item */
+export const useTaskChecklistDelete = <
+  TError = ErrorType<
+    | TaskChecklistDelete400
+    | TaskChecklistDelete401
+    | TaskChecklistDelete403
+    | TaskChecklistDelete404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof taskChecklistDelete>>,
+      TError,
+      TaskChecklistDeleteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof taskChecklistDelete>>,
+  TError,
+  TaskChecklistDeleteMutationVariables,
+  TContext
+> => {
+  return useMutation(getTaskChecklistDeleteMutationOptions(options), queryClient);
+};
 
 export const getUsersUpdateMeUrl = () => {
   return `/api/users/me`;

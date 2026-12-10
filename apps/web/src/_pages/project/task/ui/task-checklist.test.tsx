@@ -1,0 +1,235 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { server } from '@/shared/api-mocks-node';
+import { sessionStore } from '@/shared/api';
+import { renderWithApi } from '@/shared/lib/testing';
+import { TaskView } from './task-view';
+
+vi.mock('next/navigation', () => ({ notFound: vi.fn() }));
+
+const SLUG = 'task-checklist';
+const KEY = 'WEB';
+const TASK_PATH = `/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`;
+const CHECKLIST_PATH = `${TASK_PATH}/checklist`;
+
+const ITEM_A = {
+  id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1',
+  text: 'Написать миграцию',
+  done: true,
+  position: 'a0',
+};
+const ITEM_B = {
+  id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea2',
+  text: 'Добавить эндпоинты',
+  done: false,
+  position: 'a1',
+};
+const NEW_ITEM_ID = '0198e99f-5b4d-7b3f-b58f-0e675c876ea3';
+
+const taskBody = {
+  id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
+  key: 'WEB-12',
+  number: 12,
+  title: 'Чеклист задачи',
+  description: '',
+  status: 'TODO',
+  author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Анна' },
+  version: 1,
+  createdAt: '2026-11-30T14:05:00.000Z',
+  sourceMessage: null,
+};
+
+/** A tiny server: GET answers the current list, so a refetch after a failure shows the truth. */
+function useChecklistApi(initial = [ITEM_A, ITEM_B]) {
+  let items = initial.map((item) => ({ ...item }));
+  server.use(http.get(TASK_PATH, () => HttpResponse.json({ ...taskBody, checklist: items })));
+  return {
+    get items() {
+      return items;
+    },
+    set items(next) {
+      items = next;
+    },
+  };
+}
+
+const view = () => <TaskView workspaceSlug={SLUG} projectKey={KEY} taskKey="WEB-12" />;
+
+async function findChecklist() {
+  return within(await screen.findByRole('region', { name: 'Чеклист' }, { timeout: 5000 }));
+}
+
+describe('TaskChecklist', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  it('renders the items in order with the done / total counter', async () => {
+    useChecklistApi();
+    renderWithApi(view(), { locale: 'ru' });
+
+    const checklist = await findChecklist();
+    const boxes = checklist.getAllByRole('checkbox');
+    expect(boxes.map((box) => box.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+    expect(checklist.getByText('Написать миграцию')).toBeInTheDocument();
+    expect(checklist.getByText('1 / 2')).toBeInTheDocument();
+    expect(checklist.getByRole('progressbar', { name: 'Выполнено 1 из 2' })).toBeInTheDocument();
+  });
+
+  it('shows an empty state without a counter', async () => {
+    useChecklistApi([]);
+    renderWithApi(view(), { locale: 'ru' });
+
+    const checklist = await findChecklist();
+    expect(checklist.getByText('Пунктов пока нет')).toBeInTheDocument();
+    expect(checklist.queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  /** Handlers that change the GET's list the way the api would. */
+  function useWritableChecklistApi() {
+    const api = useChecklistApi();
+    const add = vi.fn();
+    const patch = vi.fn();
+    const remove = vi.fn();
+    server.use(
+      http.post(CHECKLIST_PATH, async ({ request }) => {
+        const body = (await request.json()) as { text: string };
+        add(body);
+        const item = { id: NEW_ITEM_ID, text: body.text, done: false, position: 'a2' };
+        api.items = [...api.items, item];
+        return HttpResponse.json(item, { status: 201 });
+      }),
+      http.patch(`${CHECKLIST_PATH}/:itemId`, async ({ params, request }) => {
+        const body = (await request.json()) as { done: boolean };
+        patch(params.itemId, body);
+        const item = { ...api.items.find(({ id }) => id === params.itemId)!, ...body };
+        api.items = api.items.map((row) => (row.id === item.id ? item : row));
+        return HttpResponse.json(item);
+      }),
+      http.delete(`${CHECKLIST_PATH}/:itemId`, ({ params }) => {
+        remove(params.itemId);
+        api.items = api.items.filter(({ id }) => id !== params.itemId);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    return { add, patch, remove };
+  }
+
+  it('adds an item at the end and clears the field', async () => {
+    const { add } = useWritableChecklistApi();
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const checklist = await findChecklist();
+
+    const field = checklist.getByRole('textbox', { name: 'Новый пункт чеклиста' });
+    await user.click(field);
+    await user.paste('  Тесты  ');
+    await user.keyboard('{Enter}');
+    expect(add).toHaveBeenCalledWith({ text: 'Тесты' });
+    await waitFor(() => {
+      expect(checklist.getAllByRole('checkbox')).toHaveLength(3);
+    });
+    expect(checklist.getAllByRole('listitem').at(-1)).toHaveTextContent('Тесты');
+    expect(checklist.getByText('1 / 3')).toBeInTheDocument();
+    expect(field).toHaveValue('');
+  });
+
+  it('marks, unmarks and deletes items', async () => {
+    const { patch, remove } = useWritableChecklistApi();
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const checklist = await findChecklist();
+
+    await user.click(checklist.getAllByRole('checkbox')[1]!);
+    expect(patch).toHaveBeenCalledWith(ITEM_B.id, { done: true });
+    expect(await checklist.findByText('2 / 2')).toBeInTheDocument();
+
+    await user.click(checklist.getAllByRole('checkbox')[0]!);
+    expect(patch).toHaveBeenCalledWith(ITEM_A.id, { done: false });
+    expect(await checklist.findByText('1 / 2')).toBeInTheDocument();
+
+    await user.click(checklist.getByRole('button', { name: 'Удалить пункт «Добавить эндпоинты»' }));
+    expect(remove).toHaveBeenCalledWith(ITEM_B.id);
+    await waitFor(() => {
+      expect(checklist.queryByText('Добавить эндпоинты')).not.toBeInTheDocument();
+    });
+  });
+
+  it('rolls a failed mark back and offers «Повторить», which repeats it', async () => {
+    useChecklistApi();
+    let fail = true;
+    const patch = vi.fn();
+    server.use(
+      http.patch(`${CHECKLIST_PATH}/:itemId`, async ({ request }) => {
+        const body = (await request.json()) as { done: boolean };
+        patch(body);
+        if (fail) {
+          return HttpResponse.json(
+            { statusCode: 500, code: 'server.internal', message: 'boom', error: 'boom' },
+            { status: 500 },
+          );
+        }
+        return HttpResponse.json({ ...ITEM_B, ...body });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const checklist = await findChecklist();
+
+    await user.click(checklist.getAllByRole('checkbox')[1]!);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Не удалось отметить «Добавить эндпоинты»');
+    expect(checklist.getAllByRole('checkbox')[1]).toHaveAttribute('aria-checked', 'false');
+
+    fail = false;
+    await user.click(within(alert).getByRole('button', { name: 'Повторить' }));
+    expect(patch).toHaveBeenCalledTimes(2);
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  it('removes a failed add, and offers no retry for 403', async () => {
+    useChecklistApi([]);
+    server.use(
+      http.post(CHECKLIST_PATH, () =>
+        HttpResponse.json(
+          {
+            statusCode: 403,
+            code: 'task.write_forbidden',
+            message: 'Task write forbidden',
+            error: 'Forbidden',
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const checklist = await findChecklist();
+
+    await user.click(checklist.getByRole('textbox', { name: 'Новый пункт чеклиста' }));
+    await user.paste('Пункт');
+    await user.click(checklist.getByRole('button', { name: 'Добавить' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Не удалось добавить «Пункт»');
+    expect(alert).toHaveTextContent('Вы не можете создавать и редактировать задачи этого проекта.');
+    expect(within(alert).queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
+    expect(checklist.getByText('Пунктов пока нет')).toBeInTheDocument();
+  });
+
+  it('refuses an item longer than the limit', async () => {
+    useChecklistApi([]);
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const checklist = await findChecklist();
+
+    await user.click(checklist.getByRole('textbox', { name: 'Новый пункт чеклиста' }));
+    await user.paste('x'.repeat(301));
+    expect(checklist.getByRole('button', { name: 'Добавить' })).toBeDisabled();
+    expect(checklist.getByText('Пункт должен быть не длиннее 300 символов')).toBeInTheDocument();
+  });
+});

@@ -6,6 +6,7 @@ import type { TaskResponse } from '@app/contracts';
 import { TaskStatusChip } from '@/entities/task';
 import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
+import { TaskChecklist } from './task-checklist';
 
 interface TaskCardProps {
   task: TaskResponse;
@@ -106,6 +107,12 @@ export function TaskCard({ task, workspaceSlug }: TaskCardProps) {
           {task.description || t('view.noDescription')}
         </Typography>
       </section>
+
+      <TaskChecklist
+        task={task}
+        workspaceSlug={workspaceSlug}
+        projectKey={task.key.slice(0, task.key.lastIndexOf('-'))}
+      />
     </article>
   );
 }

@@ -75,5 +75,21 @@
     "open": "Open in channel",
     "deleted": "The message was deleted.",
     "noAccess": "You can’t read the channel of this message."
+  },
+  "checklist": {
+    "title": "Checklist",
+    "progress": "{done} of {total} done",
+    "empty": "No items yet",
+    "newItem": "New checklist item",
+    "newItemPlaceholder": "Add an item",
+    "add": "Add",
+    "delete": "Delete item “{text}”",
+    "tooLong": "Item must be {max} characters or fewer",
+    "failed": {
+      "add": "Couldn’t add “{text}”",
+      "mark": "Couldn’t mark “{text}” done",
+      "unmark": "Couldn’t unmark “{text}”",
+      "delete": "Couldn’t delete “{text}”"
+    }
   }
 }

@@ -45,6 +45,7 @@
     "@socket.io/redis-streams-adapter": "catalog:",
     "argon2": "catalog:",
     "bullmq": "catalog:",
+    "fractional-indexing": "catalog:",
     "ioredis": "catalog:",
     "nestjs-pino": "catalog:",
     "nodemailer": "catalog:",
