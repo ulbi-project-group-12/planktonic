@@ -50,6 +50,11 @@ export interface VoiceRoomState {
   error: VoiceError | null;
   /** The channel the error belongs to, so another channel's page does not show it. */
   errorChannelId: string | null;
+  /**
+   * The connected LiveKit room, for hooks that read participants and speakers straight from it
+   * (UL-444): the store keeps only what the room does not know. Null unless connected.
+   */
+  room: Room | null;
 }
 
 export interface VoiceRoomActions {
@@ -83,6 +88,7 @@ const idleState: VoiceRoomState = {
   audioBlocked: false,
   error: null,
   errorChannelId: null,
+  room: null,
 };
 
 function tokenError(error: unknown): VoiceError {
@@ -232,7 +238,7 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
       await next.disconnect(true);
       return;
     }
-    store.setState({ status: 'connected', audioBlocked: !next.canPlaybackAudio });
+    store.setState({ status: 'connected', audioBlocked: !next.canPlaybackAudio, room: next });
     await publishMic(next, own, channelId);
   }
 

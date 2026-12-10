@@ -23,6 +23,7 @@ function fakeStore(state: Partial<VoiceRoomState> = {}) {
     audioBlocked: false,
     error: null,
     errorChannelId: null,
+    room: null,
     ...state,
     ...actions,
   }));

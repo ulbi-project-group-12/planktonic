@@ -156,6 +156,13 @@
       "connectFailed": "Could not connect to the voice server. Try again.",
       "micUnavailable": "Microphone unavailable: allow access in the browser. You can still listen.",
       "dropped": "The call ended: the connection was lost."
+    },
+    "participants": {
+      "label": "In the voice room",
+      "count": "{count, plural, one {# person in the room} other {# people in the room}}",
+      "you": "(you)",
+      "muted": "Microphone off",
+      "speaking": "speaking"
     }
   }
 }

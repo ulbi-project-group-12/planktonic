@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
-import { VoiceRoomControls } from '@/features/voice-room';
+import { VoiceParticipants, VoiceRoomControls } from '@/features/voice-room';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
@@ -172,6 +172,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           </Typography>
         ) : null}
       </header>
+      <VoiceParticipants channelId={channelId} />
       <ChannelMessages
         workspaceSlug={workspaceSlug}
         channelId={channelId}
