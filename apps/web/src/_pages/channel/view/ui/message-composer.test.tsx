@@ -14,6 +14,38 @@ import { MessageComposer } from './message-composer';
 const CHANNEL_A = '00000000-0000-7000-8000-000000000001';
 const CHANNEL_B = '00000000-0000-7000-8000-000000000002';
 
+/**
+ * The test S3 answers CORS like the real one (UL-274, `-s3.allowedOrigins`): the PUT goes
+ * through XMLHttpRequest (UL-270), and jsdom's XHR sends a preflight to the other origin first
+ * and drops an answer without `Access-Control-Allow-Origin` as a network error.
+ */
+const S3_CORS = { 'Access-Control-Allow-Origin': '*' };
+
+function s3Response(
+  status: number,
+  body: string | null = null,
+  headers: Record<string, string> = {},
+) {
+  return new HttpResponse(body, { status, headers: { ...S3_CORS, ...headers } });
+}
+
+beforeEach(() => {
+  server.use(
+    http.options(
+      'https://files.example.test/*',
+      () =>
+        new HttpResponse(null, {
+          status: 204,
+          headers: {
+            ...S3_CORS,
+            'Access-Control-Allow-Methods': 'PUT',
+            'Access-Control-Allow-Headers': 'Content-Type',
+          },
+        }),
+    ),
+  );
+});
+
 function view(channelId: string, isArchived = false, onSend?: () => void, channelName = 'general') {
   return (
     <MessageComposer
@@ -701,7 +733,7 @@ describe('MessageComposer', () => {
       }),
       http.put('https://files.example.test/bucket/key', ({ request }) => {
         put(request.headers.get('content-type'));
-        return new HttpResponse(null, { status: 200 });
+        return s3Response(200);
       }),
       http.post(`*/api/files/${fileId}/complete`, () =>
         HttpResponse.json({
@@ -778,10 +810,7 @@ describe('MessageComposer', () => {
           { status: 201 },
         ),
       ),
-      http.put(
-        'https://files.example.test/bucket/key2',
-        () => new HttpResponse(null, { status: 200 }),
-      ),
+      http.put('https://files.example.test/bucket/key2', () => s3Response(200)),
       http.post(`*/api/files/${fileId}/complete`, () => HttpResponse.json(file)),
       http.post(`*/api/channels/${CHANNEL_A}/messages`, async ({ request }) => {
         const body = (await request.json()) as Record<string, unknown>;
