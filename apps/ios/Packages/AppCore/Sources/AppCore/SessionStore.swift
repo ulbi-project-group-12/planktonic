@@ -160,7 +160,7 @@ public final class SessionStore {
         await refreshProfile()
     }
 
-    private func perform(_ action: () async throws -> Void) async -> AuthFailure? {
+    private func perform(_ action: @MainActor () async throws -> Void) async -> AuthFailure? {
         do {
             try await action()
             return nil

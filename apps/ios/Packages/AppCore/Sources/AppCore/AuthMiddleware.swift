@@ -45,6 +45,8 @@ actor TokenRefresher {
     private func perform(_ refreshToken: String) async -> SessionTokens? {
         do {
             let fresh = try await refresh(refreshToken)
+            // Signed out (or signed in again) while the refresh was out: never bring that pair back.
+            guard tokens.tokens?.refreshToken == refreshToken else { return nil }
             // Stored before anyone retries: the old refresh token is dead from now on.
             tokens.save(fresh)
             return fresh

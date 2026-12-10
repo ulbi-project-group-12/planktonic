@@ -32,6 +32,8 @@ private actor ScriptedTransport: ClientTransport {
         if let body { text = String(decoding: try await Data(collecting: body, upTo: 1 << 20), as: UTF8.self) }
         let path = request.path ?? ""
         let authorization = request.headerFields[.authorization]
+        // The client pretty-prints JSON (the runtime's default): compare bodies without whitespace.
+        text = text.filter { !$0.isWhitespace }
         sent.append(Sent(path: path, authorization: authorization, body: text))
         let (status, answer) = await handler(path, authorization, text)
         var response = HTTPResponse(status: .init(code: status))
