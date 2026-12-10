@@ -51,7 +51,7 @@
 
 ## Refresh-токен нативных приложений (UL-492)
 
-Подробности и отвергнутые варианты — в [ADR-0007](adr/0007-native-refresh-tokens.md).
+Подробности и отвергнутые варианты — в [ADR-0008](adr/0008-native-refresh-tokens.md).
 
 - С `X-Client: ios|android` входы по паролю, второму фактору и ссылке из письма возвращают `refreshToken` в теле и не ставят cookie. Веб без изменений: токен только в httpOnly cookie, в теле лишь `accessToken`.
 - `POST /api/auth/refresh` и `POST /api/auth/logout` нативный клиент вызывает с телом `{ "refreshToken": "…" }`. Тело в OpenAPI обязательное (поля опциональны), чтобы нативные клиенты не слали `null`; сервер принимает запрос и без тела, так делает веб. Ответ refresh нативному клиенту — `{ accessToken, refreshToken }`. Каждый refresh заменяет токен; хранить нужно только последний.

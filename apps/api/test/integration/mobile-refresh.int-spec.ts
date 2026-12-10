@@ -1,4 +1,4 @@
-// Refresh tokens of the native apps (UL-492, docs/adr/0007) on real Postgres: with `X-Client` the
+// Refresh tokens of the native apps (UL-492, docs/adr/0008) on real Postgres: with `X-Client` the
 // token travels in the body and never as a cookie, rotation and reuse detection hold per session,
 // a lost response may be repeated inside the retry window, and the web path does not change.
 import { LoginResponseSchema, RefreshResponseSchema, RegisterResponseSchema } from '@app/contracts';

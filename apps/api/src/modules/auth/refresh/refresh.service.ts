@@ -12,7 +12,7 @@ import { apiError } from '../../../core/errors/api-error.js';
 const REFRESH_TTL_DAYS = 7;
 
 /**
- * How long a native app may repeat the refresh whose response it lost (UL-492, docs/adr/0007).
+ * How long a native app may repeat the refresh whose response it lost (UL-492, docs/adr/0008).
  * Long enough for a mobile retry after a dropped connection, short enough that a token copied off
  * the device is of little use once the app has moved on. Web sessions get no window.
  */
