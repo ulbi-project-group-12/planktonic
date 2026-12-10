@@ -62,13 +62,19 @@ export class FilesRepository {
   }
 
   /**
-   * Moves a PENDING file to its final status with the stored size. Conditional on PENDING, so two
+   * Moves a PENDING file to its final status with the stored size and, when READY, the type the
+   * server detected (UL-262). Conditional on PENDING, so two
    * concurrent `complete` calls settle the row once; the loser reads the winner's result.
    */
-  async settle(id: string, status: 'READY' | 'REJECTED', size: number): Promise<FileRow | null> {
+  async settle(
+    id: string,
+    status: 'READY' | 'REJECTED',
+    size: number,
+    mime?: string,
+  ): Promise<FileRow | null> {
     await this.prisma.file.updateMany({
       where: { id, status: 'PENDING' },
-      data: { status, size, completedAt: new Date() },
+      data: { status, size, completedAt: new Date(), ...(mime === undefined ? {} : { mime }) },
     });
     return this.findById(id);
   }

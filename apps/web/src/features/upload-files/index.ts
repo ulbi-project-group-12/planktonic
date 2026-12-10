@@ -1,6 +1,8 @@
 export {
   type ComposerUpload,
   FileTooLargeError,
+  FileTypeNotAllowedError,
+  fileTypeOf,
   putWithProgress,
   StorageUploadError,
   UploadAbortedError,

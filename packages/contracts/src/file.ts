@@ -93,3 +93,42 @@ export type UploadUrlResponse = z.infer<typeof UploadUrlResponse>;
 export const FileIdParams = z.object({ fileId: z.uuid() });
 
 export type FileIdParams = z.infer<typeof FileIdParams>;
+
+/**
+ * Text formats: `file-type` cannot tell them by magic bytes, so the api accepts them when the
+ * content reads as UTF-8 text without NUL bytes (UL-262). SVG is not among them: it is markup that
+ * can carry scripts, so it is refused rather than sanitized.
+ */
+export const TEXT_FILE_TYPES = ['text/plain', 'text/markdown', 'text/csv'] as const;
+
+/** Office Open XML documents: ZIP containers, which a short read may only see as `application/zip`. */
+export const OOXML_FILE_TYPES = [
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+] as const;
+
+/** Images the preview worker (UL-266) processes. */
+export const IMAGE_FILE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
+
+/**
+ * Every type a file may have (UL-262). `upload-url` refuses any other declared type (415
+ * `file.type_not_allowed`); `complete` reads the start of the object and refuses content of
+ * another type than declared (415 `file.type_mismatch`).
+ */
+export const ALLOWED_FILE_TYPES = [
+  ...IMAGE_FILE_TYPES,
+  'application/pdf',
+  'application/zip',
+  ...OOXML_FILE_TYPES,
+  'video/mp4',
+  'audio/mpeg',
+  ...TEXT_FILE_TYPES,
+] as const;
+
+export type AllowedFileType = (typeof ALLOWED_FILE_TYPES)[number];
+
+/** Whether `mime` (lowercase, without parameters) is one of `ALLOWED_FILE_TYPES`. */
+export function isAllowedFileType(mime: string): mime is AllowedFileType {
+  return (ALLOWED_FILE_TYPES as readonly string[]).includes(mime);
+}
