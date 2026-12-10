@@ -39,6 +39,7 @@ model Channel {
   members   ChannelMember[]
   messages  Message[]
   invites   ChannelInvite[]
+  standupConfigs StandupConfig[]
 
   @@index([workspaceId])
   @@index([projectId])

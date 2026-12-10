@@ -124,6 +124,12 @@
     "ticket": {
       "key_invalid": "Expected a ticket key like UL-12."
     },
+    "standup": {
+      "manage_forbidden": "Only project and workspace admins can change the standup settings.",
+      "channel_invalid": "Pick an active public channel of this project.",
+      "local_time_invalid": "Enter a time like 09:30.",
+      "days_duplicate": "Days must not repeat."
+    },
     "channel": {
       "dm_self": "You cannot open a direct message with yourself.",
       "not_found": "Channel not found.",

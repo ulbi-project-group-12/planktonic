@@ -1,0 +1,402 @@
+'use client';
+
+import { zodResolver } from '@hookform/resolvers/zod';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { useMemo, useState } from 'react';
+import { Controller, useFieldArray, useForm, type FieldError } from 'react-hook-form';
+import {
+  isDaylightSavingRiskTime,
+  STANDUP_QUESTION_MAX_LENGTH,
+  STANDUP_QUESTIONS_MAX,
+  STANDUP_WEEKDAYS,
+  type StandupSettingsResponse,
+} from '@app/contracts';
+import { useChannels } from '@/entities/channel';
+import { useStandupSettings, useUpdateStandupSettings } from '@/entities/standup';
+import { getApiIssues, hasApiStatus, useApiErrorText } from '@/shared/api';
+import { routes } from '@/shared/config';
+import { getBrowserTimeZone, TIMEZONE_OPTIONS } from '@/shared/lib';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Field,
+  Input,
+  Select,
+  Spinner,
+  Switch,
+  Typography,
+} from '@/shared/ui';
+import {
+  type StandupFormValues,
+  standupFormSchema,
+  type StandupValidationKey,
+  toFormValues,
+  toRequest,
+} from '../model/form-schema';
+
+interface StandupSettingsProps {
+  workspaceSlug: string;
+  projectKey: string;
+}
+
+const columnClass = 'mx-auto flex w-full max-w-2xl flex-col gap-6 p-8';
+
+/**
+ * Standup page of a project (UL-370): schedule, time zone, channel and questions. Everybody in
+ * the project sees the settings; only project and workspace admins change them (ADR-0002 §3).
+ */
+export function StandupSettings({ workspaceSlug, projectKey }: StandupSettingsProps) {
+  const t = useTranslations('project.standups');
+  const settings = useStandupSettings(workspaceSlug, projectKey);
+  // Kept here, not in the form: the form remounts on every saved state.
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const back = routes.project(workspaceSlug, projectKey);
+
+  if (settings.isPending) {
+    return (
+      <main className={columnClass} role="status" aria-label={t('loading')}>
+        <Spinner size="m" />
+      </main>
+    );
+  }
+
+  if (settings.isError) {
+    return (
+      <main className={columnClass}>
+        <Alert
+          palette="danger"
+          title={hasApiStatus(settings.error, 404) ? t('notFound') : t('loadFailed')}
+        />
+        <Link href={back}>{t('backToProject')}</Link>
+      </main>
+    );
+  }
+
+  return (
+    <main className={columnClass}>
+      <div className="flex flex-col gap-2">
+        <Typography as="h1" size="h3">
+          {t('title')}
+        </Typography>
+        <Typography color="text-secondary">{t('description')}</Typography>
+      </div>
+      {!settings.data.canManage && <Alert palette="info" title={t('readOnly')} />}
+      {savedAt !== null && savedAt === settings.data.config?.updatedAt && (
+        <Alert palette="success" title={t('saved')} role="status" />
+      )}
+      {/* Remounted on a new server state, so the form starts from what was saved. */}
+      <StandupForm
+        key={settings.data.config?.updatedAt ?? 'new'}
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        settings={settings.data}
+        onSaved={setSavedAt}
+      />
+    </main>
+  );
+}
+
+function StandupForm({
+  workspaceSlug,
+  projectKey,
+  settings,
+  onSaved,
+}: StandupSettingsProps & {
+  settings: StandupSettingsResponse;
+  onSaved: (updatedAt: string | null) => void;
+}) {
+  const t = useTranslations('project.standups');
+  const tCommon = useTranslations('common');
+  const errorText = useApiErrorText();
+  const channels = useChannels(workspaceSlug, projectKey);
+  const update = useUpdateStandupSettings(workspaceSlug, projectKey);
+  const readOnly = !settings.canManage;
+
+  // Only an active public channel is readable by the whole project, so only it can hold the
+  // day's thread; the api refuses any other one too.
+  const channelOptions = useMemo(
+    () =>
+      (channels.data ?? [])
+        .filter((channel) => channel.type === 'PUBLIC' && channel.archivedAt === null)
+        .map((channel) => ({ value: channel.id, label: `# ${channel.name}` })),
+    [channels.data],
+  );
+
+  // Read once per mount: the form is remounted on every saved state.
+  const [defaultValues] = useState(() =>
+    toFormValues(settings.config, {
+      questions: [
+        t('defaultQuestions.done'),
+        t('defaultQuestions.plan'),
+        t('defaultQuestions.blockers'),
+      ],
+      tz: getBrowserTimeZone(),
+      channelId: '',
+    }),
+  );
+
+  const {
+    control,
+    register,
+    handleSubmit,
+    watch,
+    setError,
+    formState: { errors },
+  } = useForm<StandupFormValues>({
+    resolver: zodResolver(standupFormSchema),
+    defaultValues,
+  });
+  const questions = useFieldArray({ control, name: 'questions' });
+  const localTime = watch('localTime');
+
+  const fieldError = (error: FieldError | undefined) => {
+    if (!error?.message) return undefined;
+    const key = error.message as StandupValidationKey;
+    if (key === 'questionTooLong') {
+      return t('validation.questionTooLong', { max: STANDUP_QUESTION_MAX_LENGTH });
+    }
+    if (key === 'questionsTooMany') {
+      return t('validation.questionsTooMany', { max: STANDUP_QUESTIONS_MAX });
+    }
+    return t(`validation.${key}`);
+  };
+
+  const onChange = () => {
+    onSaved(null);
+    if (update.isError) update.reset();
+  };
+
+  if (hasApiStatus(update.error, 403)) {
+    return <Alert palette="danger" title={errorText({ code: 'standup.manage_forbidden' })} />;
+  }
+
+  const channelIssue = getApiIssues(update.error).find((issue) => issue.path === 'channelId');
+  const saveFailed = update.isError && !channelIssue;
+
+  return (
+    <form
+      className="flex w-full flex-col gap-6"
+      noValidate
+      onChange={onChange}
+      onSubmit={handleSubmit((values) => {
+        if (update.isPending || readOnly) return;
+        update.mutate(
+          { slug: workspaceSlug, key: projectKey, data: toRequest(values) },
+          {
+            onSuccess: (response) => {
+              onSaved(response.config?.updatedAt ?? null);
+            },
+            onError: (error) => {
+              const issue = getApiIssues(error).find((item) => item.path === 'channelId');
+              if (issue) setError('channelId', { type: 'server', message: errorText(issue) });
+            },
+          },
+        );
+      })}
+    >
+      {saveFailed && <Alert palette="danger" title={t('saveFailed')} />}
+
+      <Controller
+        name="enabled"
+        control={control}
+        render={({ field }) => (
+          <Switch
+            label={t('enabled')}
+            checked={field.value}
+            disabled={readOnly}
+            onCheckedChange={(checked) => {
+              field.onChange(checked);
+              onChange();
+            }}
+          />
+        )}
+      />
+
+      <Controller
+        name="channelId"
+        control={control}
+        render={({ field }) => (
+          <Field
+            label={t('channel')}
+            hint={
+              channelOptions.length === 0 && !channels.isPending
+                ? t('noChannels')
+                : t('channelHint')
+            }
+            error={
+              errors.channelId?.type === 'server'
+                ? errors.channelId.message
+                : fieldError(errors.channelId)
+            }
+          >
+            <Select
+              options={channelOptions}
+              aria-label={t('channel')}
+              placeholder={t('channelPlaceholder')}
+              disabled={readOnly}
+              value={field.value ? [field.value] : []}
+              onValueChange={(values) => {
+                field.onChange(values[0] ?? '');
+                onChange();
+              }}
+            />
+          </Field>
+        )}
+      />
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-caption font-medium">{t('days')}</legend>
+        <Controller
+          name="days"
+          control={control}
+          render={({ field }) => (
+            <div className="flex flex-wrap gap-4">
+              {STANDUP_WEEKDAYS.map((day) => (
+                <Checkbox
+                  key={day}
+                  label={t(`weekdays.${String(day)}` as 'weekdays.1')}
+                  checked={field.value.includes(day)}
+                  disabled={readOnly}
+                  onCheckedChange={(checked) => {
+                    field.onChange(
+                      checked
+                        ? [...field.value, day].sort((a, b) => a - b)
+                        : field.value.filter((value) => value !== day),
+                    );
+                    onChange();
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        />
+        {errors.days && (
+          <Typography size="caption" color="danger" role="alert">
+            {fieldError(errors.days as FieldError)}
+          </Typography>
+        )}
+      </fieldset>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[160px_1fr]">
+        <Field
+          label={t('time')}
+          hint={isDaylightSavingRiskTime(localTime) ? t('timeDaylightSaving') : undefined}
+          error={fieldError(errors.localTime)}
+        >
+          <Input type="time" step={60} disabled={readOnly} {...register('localTime')} />
+        </Field>
+        <Controller
+          name="tz"
+          control={control}
+          render={({ field }) => (
+            <Field label={t('timeZone')} hint={t('timeZoneHint')} error={fieldError(errors.tz)}>
+              <Select
+                searchable
+                options={TIMEZONE_OPTIONS}
+                aria-label={t('timeZone')}
+                disabled={readOnly}
+                value={field.value ? [field.value] : []}
+                onValueChange={(values) => {
+                  field.onChange(values[0] ?? '');
+                  onChange();
+                }}
+              />
+            </Field>
+          )}
+        />
+      </div>
+
+      <fieldset className="flex flex-col gap-3">
+        <legend className="mb-2 text-caption font-medium">{t('questions')}</legend>
+        {questions.fields.map((question, index) => (
+          <div key={question.id} className="flex items-start gap-2">
+            <Field
+              className="flex-1"
+              label={<span className="sr-only">{t('questionLabel', { n: index + 1 })}</span>}
+              error={fieldError(errors.questions?.[index]?.text)}
+            >
+              <Input
+                disabled={readOnly}
+                {...register(`questions.${String(index)}.text` as `questions.${number}.text`)}
+              />
+            </Field>
+            {!readOnly && (
+              <div className="flex gap-1">
+                <Button
+                  type="button"
+                  variant="subtle"
+                  size="icon"
+                  aria-label={t('moveUp', { n: index + 1 })}
+                  disabled={index === 0}
+                  onClick={() => {
+                    questions.move(index, index - 1);
+                    onChange();
+                  }}
+                >
+                  <ArrowUp aria-hidden size={16} />
+                </Button>
+                <Button
+                  type="button"
+                  variant="subtle"
+                  size="icon"
+                  aria-label={t('moveDown', { n: index + 1 })}
+                  disabled={index === questions.fields.length - 1}
+                  onClick={() => {
+                    questions.move(index, index + 1);
+                    onChange();
+                  }}
+                >
+                  <ArrowDown aria-hidden size={16} />
+                </Button>
+                <Button
+                  type="button"
+                  variant="subtle"
+                  size="icon"
+                  aria-label={t('remove', { n: index + 1 })}
+                  disabled={questions.fields.length === 1}
+                  onClick={() => {
+                    questions.remove(index);
+                    onChange();
+                  }}
+                >
+                  <Trash2 aria-hidden size={16} />
+                </Button>
+              </div>
+            )}
+          </div>
+        ))}
+        {errors.questions?.root && (
+          <Typography size="caption" color="danger" role="alert">
+            {fieldError(errors.questions.root)}
+          </Typography>
+        )}
+        {!readOnly && (
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-fit"
+            disabled={questions.fields.length >= STANDUP_QUESTIONS_MAX}
+            onClick={() => {
+              questions.append({ text: '' });
+              onChange();
+            }}
+          >
+            <Plus aria-hidden size={16} />
+            {t('addQuestion')}
+          </Button>
+        )}
+      </fieldset>
+
+      {!readOnly && (
+        <div className="flex justify-end">
+          <Button type="submit" loading={update.isPending} disabled={update.isPending}>
+            {tCommon('actions.save')}
+          </Button>
+        </div>
+      )}
+    </form>
+  );
+}

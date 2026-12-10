@@ -258,6 +258,16 @@ import type {
   ProjectUpdate403,
   ProjectUpdate404,
   ProjectUpdateBody,
+  StandupGetSettings200,
+  StandupGetSettings400,
+  StandupGetSettings401,
+  StandupGetSettings404,
+  StandupUpdateSettings200,
+  StandupUpdateSettings400,
+  StandupUpdateSettings401,
+  StandupUpdateSettings403,
+  StandupUpdateSettings404,
+  StandupUpdateSettingsBody,
   TaskCreate201,
   TaskCreate400,
   TaskCreate401,
@@ -4808,6 +4818,245 @@ export const getTaskGetByKeyResponseMock403 = (
 export const getTaskGetByKeyResponseMock404 = (
   overrideResponse: Partial<Extract<TaskGetByKey404, object>> = {},
 ): TaskGetByKey404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupGetSettingsResponseMock = (
+  overrideResponse: Partial<Extract<StandupGetSettings200, object>> = {},
+): StandupGetSettings200 => ({
+  config: faker.helpers.arrayElement([
+    {
+      channelId: faker.string.uuid(),
+      questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+      localTime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      days: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      ),
+      tz: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      enabled: faker.datatype.boolean(),
+      updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    null,
+  ]),
+  canManage: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getStandupGetSettingsResponseMock200 = (
+  overrideResponse: Partial<Extract<StandupGetSettings200, object>> = {},
+): StandupGetSettings200 => ({
+  config: faker.helpers.arrayElement([
+    {
+      channelId: faker.string.uuid(),
+      questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+      localTime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      days: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      ),
+      tz: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      enabled: faker.datatype.boolean(),
+      updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    null,
+  ]),
+  canManage: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getStandupGetSettingsResponseMock400 = (
+  overrideResponse: Partial<Extract<StandupGetSettings400, object>> = {},
+): StandupGetSettings400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getStandupGetSettingsResponseMock401 = (
+  overrideResponse: Partial<Extract<StandupGetSettings401, object>> = {},
+): StandupGetSettings401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupGetSettingsResponseMock404 = (
+  overrideResponse: Partial<Extract<StandupGetSettings404, object>> = {},
+): StandupGetSettings404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings200, object>> = {},
+): StandupUpdateSettings200 => ({
+  config: faker.helpers.arrayElement([
+    {
+      channelId: faker.string.uuid(),
+      questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+      localTime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      days: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      ),
+      tz: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      enabled: faker.datatype.boolean(),
+      updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    null,
+  ]),
+  canManage: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock200 = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings200, object>> = {},
+): StandupUpdateSettings200 => ({
+  config: faker.helpers.arrayElement([
+    {
+      channelId: faker.string.uuid(),
+      questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+      localTime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      days: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      ),
+      tz: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      enabled: faker.datatype.boolean(),
+      updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    null,
+  ]),
+  canManage: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock400 = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings400, object>> = {},
+): StandupUpdateSettings400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock401 = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings401, object>> = {},
+): StandupUpdateSettings401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock403 = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings403, object>> = {},
+): StandupUpdateSettings403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock404 = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings404, object>> = {},
+): StandupUpdateSettings404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -12899,6 +13148,306 @@ export const getTaskGetByKeyMockHandler404 = (
   );
 };
 
+export const getStandupGetSettingsMockHandler = (
+  overrideResponse?:
+    | StandupGetSettings200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupGetSettings200> | StandupGetSettings200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetSettingsMockHandler200 = (
+  overrideResponse?:
+    | StandupGetSettings200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupGetSettings200> | StandupGetSettings200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetSettingsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetSettingsMockHandler400 = (
+  overrideResponse?:
+    | StandupGetSettings400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupGetSettings400> | StandupGetSettings400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetSettingsResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetSettingsMockHandler401 = (
+  overrideResponse?:
+    | StandupGetSettings401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupGetSettings401> | StandupGetSettings401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetSettingsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetSettingsMockHandler404 = (
+  overrideResponse?:
+    | StandupGetSettings404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupGetSettings404> | StandupGetSettings404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetSettingsResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler = (
+  overrideResponse?:
+    | StandupUpdateSettings200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings200> | StandupUpdateSettings200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler200 = (
+  overrideResponse?:
+    | StandupUpdateSettings200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings200> | StandupUpdateSettings200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler400 = (
+  overrideResponse?:
+    | StandupUpdateSettings400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings400> | StandupUpdateSettings400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler401 = (
+  overrideResponse?:
+    | StandupUpdateSettings401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings401> | StandupUpdateSettings401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler403 = (
+  overrideResponse?:
+    | StandupUpdateSettings403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings403> | StandupUpdateSettings403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler404 = (
+  overrideResponse?:
+    | StandupUpdateSettings404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings404> | StandupUpdateSettings404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUsersUpdateMeMockHandler = (
   overrideResponse?:
     | UsersUpdateMe200
@@ -15123,6 +15672,8 @@ export const getApiMock = () => [
   getTaskListMockHandler(),
   getTaskUpdateMockHandler(),
   getTaskGetByKeyMockHandler(),
+  getStandupGetSettingsMockHandler(),
+  getStandupUpdateSettingsMockHandler(),
   getUsersUpdateMeMockHandler(),
   getWorkspaceListMockHandler(),
   getWorkspaceCreateMockHandler(),

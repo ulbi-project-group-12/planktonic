@@ -39,6 +39,58 @@
     "meta": "In workspace {workspace} · Key {key}",
     "noDescription": "No description",
     "edit": "Edit",
-    "tasks": "Tasks"
+    "tasks": "Tasks",
+    "standups": "Standup"
+  },
+  "standups": {
+    "loading": "Loading the standup settings",
+    "notFound": "Project not found",
+    "loadFailed": "Couldn’t load the standup settings",
+    "backToProject": "Back to project",
+    "title": "Standup",
+    "description": "On each chosen day the bot opens a thread in the channel and asks the project members the questions.",
+    "readOnly": "Only project and workspace admins can change the standup settings.",
+    "enabled": "Standup is on",
+    "channel": "Channel",
+    "channelHint": "A public channel of the project: the day’s thread goes there.",
+    "channelPlaceholder": "Choose a channel",
+    "noChannels": "The project has no public channels yet: create one first.",
+    "days": "Days of the week",
+    "weekdays": {
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat",
+      "7": "Sun"
+    },
+    "time": "Time",
+    "timeDaylightSaving": "Clocks change between 01:00 and 03:00: on that night the standup may be skipped or run twice. Better pick another time.",
+    "timeZone": "Time zone",
+    "timeZoneHint": "One zone for the whole team: the standup time is counted in it.",
+    "questions": "Questions",
+    "questionLabel": "Question {n}",
+    "moveUp": "Move question {n} up",
+    "moveDown": "Move question {n} down",
+    "remove": "Remove question {n}",
+    "addQuestion": "Add question",
+    "defaultQuestions": {
+      "done": "What did you do?",
+      "plan": "What are you planning?",
+      "blockers": "What’s blocking you?"
+    },
+    "saved": "Standup settings saved",
+    "saveFailed": "Couldn’t save the standup settings",
+    "validation": {
+      "channelRequired": "Choose a channel",
+      "timeInvalid": "Enter a time like 09:30",
+      "daysRequired": "Choose at least one day",
+      "timeZoneRequired": "Choose a time zone",
+      "questionRequired": "Enter a question",
+      "questionTooLong": "A question can be at most {max} characters",
+      "questionsRequired": "Add at least one question",
+      "questionsTooMany": "At most {max} questions"
+    }
   }
 }

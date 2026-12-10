@@ -20,6 +20,7 @@ model Project {
   channels     Channel[]
   boardColumns BoardColumn[]
   tasks        Task[]
+  standupConfig StandupConfig?
 
   @@unique([workspaceId, key])
   @@map("projects")

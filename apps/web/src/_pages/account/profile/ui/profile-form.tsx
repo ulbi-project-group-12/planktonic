@@ -11,7 +11,7 @@ import { DEFAULT_LOCALE, isLocale, localeName, LOCALES } from '@/shared/i18n';
 import { Alert, Avatar, Button, Field, Input, Select } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useUpdateProfile, type ProfileMe } from '../api/profile';
-import { TIMEZONE_OPTIONS, getBrowserTimeZone } from '../model/timezones';
+import { TIMEZONE_OPTIONS, getBrowserTimeZone } from '@/shared/lib';
 
 type ValidationKey = 'nameRequired' | 'nameLength' | 'nameTooLong' | 'timeZoneRequired';
 
