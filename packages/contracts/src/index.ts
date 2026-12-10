@@ -342,6 +342,13 @@ export {
   ExternalTokenInvalidResponseSchema,
 } from './auth/external.js';
 export {
+  APPLE_AUTHORIZATION_CODE_PATTERN,
+  type AppleNonceResponse,
+  AppleNonceResponseSchema,
+  type AppleSignInRequest,
+  AppleSignInRequestSchema,
+} from './auth/apple.js';
+export {
   GITHUB_OAUTH_ERROR_CODES,
   GITHUB_OAUTH_TICKET_PATTERN,
   type GithubAccountNotLinkedResponse,

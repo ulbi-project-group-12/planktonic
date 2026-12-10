@@ -20,6 +20,7 @@ import { GithubClient, type GithubEmailRow } from '../../src/modules/auth/github
 import { GithubOAuthConnection } from '../../src/modules/auth/github/github.connection.js';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
 import { GoogleAccountRepository } from '../../src/modules/auth/google/google.repository.js';
+import { AppleAccountRepository } from '../../src/modules/auth/apple/apple.repository.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { GithubOAuthStore } from '../../src/modules/auth/github/github.store.js';
 import { LoginAttemptsConnection } from '../../src/modules/auth/login/login-attempts.connection.js';
@@ -113,6 +114,8 @@ beforeAll(async () => {
     .overrideProvider(GithubOAuthRepository)
     .useValue(repository)
     .overrideProvider(GoogleAccountRepository)
+    .useValue({})
+    .overrideProvider(AppleAccountRepository)
     .useValue({})
     .overrideProvider(TwoFactorRepository)
     .useValue({})
