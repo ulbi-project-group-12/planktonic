@@ -20,6 +20,7 @@ export interface TaskRow {
   sourceMessageId: string | null;
   threadRootId: string | null;
   threadRoot: { channelId: string } | null;
+  sourceMessage: { id: string; parentId: string | null; channelId: string } | null;
   project: { key: string };
   author: { id: string; name: string };
   column: { category: ColumnCategory };
@@ -30,6 +31,8 @@ const taskInclude = {
   author: { select: { id: true, name: true } },
   column: { select: { category: true } },
   threadRoot: { select: { channelId: true } },
+  // The thread root of a task created before its root was stored (UL-288, rolling deploys).
+  sourceMessage: { select: { id: true, parentId: true, channelId: true } },
 } as const;
 
 export type UpdateTaskRepositoryResult =

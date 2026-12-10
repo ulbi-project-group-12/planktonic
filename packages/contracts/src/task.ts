@@ -98,8 +98,9 @@ export type TaskSourceMessage = z.infer<typeof TaskSourceMessageSchema>;
 
 /**
  * The discussion thread of a task (UL-288), as the requesting user may see it. A thread lives in
- * a channel, so it follows the channel's read rule: without it the card learns only that a thread
- * exists (`readable: false`), never its root or channel, and offers neither reading nor replying.
+ * a channel, so it follows the channel's read rule: without it the card gets only `readable: false`
+ * and offers neither reading nor replying. The ids are not secrets (the source block names the
+ * message and channel since UL-283); the thread api's own channel check is what keeps it closed.
  */
 export const TaskThreadSchema = z.discriminatedUnion('readable', [
   z.object({ readable: z.literal(true), rootId: z.uuidv7(), channelId: z.uuidv7() }),

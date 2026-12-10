@@ -86,14 +86,26 @@ export class TasksService {
 
   /**
    * The task's discussion thread (UL-288) for the requesting user. The thread lives in a channel
-   * and keeps that channel's read rule: a reader of the task without the channel learns only that
-   * a thread exists, never its root or channel, so the card can neither show nor answer it.
+   * and keeps that channel's read rule: a reader of the task without the channel gets only
+   * `readable: false`, and the thread api refuses them on its own as well.
+   *
+   * A task created from a message by an API instance that still ran the previous release during a
+   * rolling deploy has no stored root: the root is then derived from the source message the same
+   * way the create path picks it, so the card never loses the thread.
    */
   private async resolveThread(task: TaskRow, user: { id: string }): Promise<TaskThread | null> {
-    if (task.threadRootId === null || task.threadRoot === null) return null;
-    const { channelId } = task.threadRoot;
-    const readable = await this.access.can(user, 'channel.read', { channelId });
-    return readable ? { readable, rootId: task.threadRootId, channelId } : { readable: false };
+    let root: { id: string; channelId: string } | null = null;
+    if (task.threadRootId !== null && task.threadRoot !== null) {
+      root = { id: task.threadRootId, channelId: task.threadRoot.channelId };
+    } else if (task.sourceMessage !== null) {
+      const { id, parentId, channelId } = task.sourceMessage;
+      root = { id: parentId ?? id, channelId };
+    }
+    if (root === null) return null;
+    const readable = await this.access.can(user, 'channel.read', { channelId: root.channelId });
+    return readable
+      ? { readable, rootId: root.id, channelId: root.channelId }
+      : { readable: false };
   }
 
   async listTasks(slug: string, key: string, userId: string): Promise<ListTasksResponse> {

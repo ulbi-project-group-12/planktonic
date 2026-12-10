@@ -1152,12 +1152,45 @@ describe('task discussion thread (UL-288)', () => {
     // Only that a thread exists: no root, no channel.
     expect(TaskResponseSchema.parse(await card.json()).thread).toEqual({ readable: false });
 
-    // Even with the ids in hand, the thread api neither reads nor accepts a reply.
+    // The edit answers resolve the thread for the editor too: a success and a stale-version 409.
+    const edited = await patchTask(
+      workspace.slug,
+      task.key,
+      { version: 1, title: 'Edited' },
+      member.id,
+    );
+    expect(edited.status).toBe(200);
+    expect(TaskResponseSchema.parse(await edited.json()).thread).toEqual({ readable: false });
+    const stale = await patchTask(
+      workspace.slug,
+      task.key,
+      { version: 1, title: 'Stale' },
+      member.id,
+    );
+    expect(stale.status).toBe(409);
+    const conflict = TaskVersionConflictResponseSchema.parse(await stale.json());
+    expect(conflict.task.thread).toEqual({ readable: false });
+
+    // Even with the ids in hand, the thread api neither reads nor accepts a reply: the channel is
+    // as invisible to them as a missing one.
     const app = stand.apps[0]!;
-    const read = await getThread(app, channel.id, message.id, {}, member.id);
-    expect([403, 404]).toContain(read.status);
-    const write = await postReply(app, channel.id, message.id, 'sneaky', undefined, member.id);
-    expect([403, 404]).toContain(write.status);
+    expect((await getThread(app, channel.id, message.id, {}, member.id)).status).toBe(404);
+    expect(
+      (await postReply(app, channel.id, message.id, 'sneaky', undefined, member.id)).status,
+    ).toBe(404);
+  });
+
+  it('derives the root from the source when a task was stored without one', async () => {
+    const { workspace, project } = await fixture();
+    const { channel, message } = await publicSource(workspace.id, project.id);
+    const task = TaskResponseSchema.parse(
+      await (await createTaskFrom(workspace.slug, 'Rolling deploy', message.id)).json(),
+    );
+    // As if an instance of the previous release had created it after the migration ran.
+    await stand.prisma.task.update({ where: { id: task.id }, data: { threadRootId: null } });
+
+    const card = TaskResponseSchema.parse(await (await getTask(workspace.slug, task.key)).json());
+    expect(card.thread).toEqual({ readable: true, rootId: message.id, channelId: channel.id });
   });
 
   it('has no thread for a task created on its own', async () => {
