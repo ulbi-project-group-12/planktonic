@@ -46,6 +46,7 @@
     "argon2": "catalog:",
     "bullmq": "catalog:",
     "ioredis": "catalog:",
+    "livekit-server-sdk": "catalog:",
     "nestjs-pino": "catalog:",
     "nodemailer": "catalog:",
     "pg": "catalog:",

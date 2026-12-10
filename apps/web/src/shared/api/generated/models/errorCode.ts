@@ -125,4 +125,6 @@ export const ErrorCode = {
   invitelist_forbidden: 'invite.list_forbidden',
   inviterevoke_forbidden: 'invite.revoke_forbidden',
   inviteaccept_forbidden: 'invite.accept_forbidden',
+  voiceunavailable: 'voice.unavailable',
+  voicechannel_archived: 'voice.channel_archived',
 } as const;

@@ -144,6 +144,9 @@ export const ERROR_MESSAGES = {
   'invite.list_forbidden': 'Invitation list forbidden',
   'invite.revoke_forbidden': 'Invitation revocation forbidden',
   'invite.accept_forbidden': 'Invitation acceptance forbidden',
+
+  'voice.unavailable': 'Voice rooms are unavailable',
+  'voice.channel_archived': 'The channel is archived: its voice room is closed',
 } as const satisfies Record<string, string>;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;

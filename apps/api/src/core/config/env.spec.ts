@@ -560,3 +560,47 @@ describe('native app settings (UL-493)', () => {
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
   });
 });
+
+describe('voice room settings (UL-441)', () => {
+  // Dummy values: a LiveKit secret must be at least 32 characters.
+  const livekit = {
+    LIVEKIT_URL: 'wss://voice.example.com',
+    LIVEKIT_API_KEY: 'test-key',
+    LIVEKIT_API_SECRET: 'test-only-livekit-secret-of-32-chars',
+  };
+
+  it('accepts all three unset (voice off) and all three set', () => {
+    expect(validateEnv({ DATABASE_URL, REDIS_URL }).LIVEKIT_URL).toBeUndefined();
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...livekit })).toMatchObject(livekit);
+  });
+
+  it('treats empty values as unset', () => {
+    const empty = { LIVEKIT_URL: '', LIVEKIT_API_KEY: '', LIVEKIT_API_SECRET: '' };
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...empty }).LIVEKIT_API_KEY).toBeUndefined();
+  });
+
+  it.each(['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET'] as const)(
+    'refuses a partial set without %s, naming it and never a value',
+    (missing) => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, ...livekit, [missing]: undefined });
+      expect(message).toContain(`${missing}: is required together with`);
+      expect(message).not.toContain(livekit.LIVEKIT_API_SECRET);
+    },
+  );
+
+  it('accepts ws:// for a local server and refuses an http address', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_URL: 'ws://localhost:7880' })
+        .LIVEKIT_URL,
+    ).toBe('ws://localhost:7880');
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_URL: 'https://voice.example.com' }),
+    ).toContain('LIVEKIT_URL');
+  });
+
+  it('refuses a secret shorter than LiveKit accepts', () => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_API_SECRET: 'short' });
+    expect(message).toContain('LIVEKIT_API_SECRET');
+    expect(message).not.toContain('short');
+  });
+});

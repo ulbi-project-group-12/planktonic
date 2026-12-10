@@ -162,6 +162,10 @@
       "write_forbidden": "You cannot create or edit tasks in this project.",
       "version_conflict": "The task was changed elsewhere. Review it and try again.",
       "source_message_forbidden": "You cannot create a task from this message."
+    },
+    "voice": {
+      "unavailable": "Voice rooms are not available on this server.",
+      "channel_archived": "This channel is archived, so its voice room is closed."
     }
   }
 }

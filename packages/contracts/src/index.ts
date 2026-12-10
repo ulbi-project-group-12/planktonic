@@ -381,3 +381,12 @@ export {
   USER_NAME_MIN_LENGTH,
   UserName,
 } from './user.js';
+export {
+  VOICE_ROOM_PREFIX,
+  VOICE_TOKEN_TTL_SECONDS,
+  type VoiceTokenParams,
+  VoiceTokenParamsSchema,
+  type VoiceTokenResponse,
+  VoiceTokenResponseSchema,
+  voiceRoomName,
+} from './voice.js';

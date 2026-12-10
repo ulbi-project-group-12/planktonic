@@ -165,6 +165,13 @@ export const envSchema = z.object({
   // open them. Unset until the app is listed: the app then shows its own update text.
   MOBILE_STORE_URL_IOS: storeUrl(),
   MOBILE_STORE_URL_ANDROID: storeUrl(),
+  // Voice rooms (UL-441, phase 15): the LiveKit server the clients connect to (`wss://…`, `ws://…`
+  // locally) and the API key pair that signs their join tokens. All three or none (checked below);
+  // unset turns voice off and POST …/voice/token answers 503. The secret never leaves the api.
+  LIVEKIT_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^wss?$/ }).optional()),
+  LIVEKIT_API_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // LiveKit refuses secrets shorter than 32 characters, so a shorter one fails here, at startup.
+  LIVEKIT_API_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(
@@ -305,9 +312,26 @@ const twoFactorKeyed = githubOAuthPaired.refine(
   },
 );
 
+// Voice needs the server address and both halves of the key pair: a partial set would turn voice
+// off silently (or sign tokens for no server), so it is a startup error instead.
+const LIVEKIT_VARIABLES = ['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET'] as const;
+const livekitComplete = twoFactorKeyed.superRefine((env, context) => {
+  const set = LIVEKIT_VARIABLES.filter((name) => env[name] !== undefined);
+  if (set.length === 0 || set.length === LIVEKIT_VARIABLES.length) return;
+  for (const name of LIVEKIT_VARIABLES) {
+    if (env[name] === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: [name],
+        message: `is required together with ${set.join(', ')}`,
+      });
+    }
+  }
+});
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = twoFactorKeyed.safeParse(raw);
+  const result = livekitComplete.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,
