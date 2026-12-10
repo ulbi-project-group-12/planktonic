@@ -206,7 +206,7 @@ groups:
       #
       # - `ws_connections` is a gauge per api replica. A dead replica fails its scrape and its
       #   series goes stale: `up == 1` keeps it out, that is a job for a target-down alert.
-      # - `+ on () group_left sum(...) >= 10`: the value is the connections on all instances;
+      # - `+ on () group_left () (sum(...) >= 10)`: the value is the connections on all instances;
       #   the empty one adds 0, so it is what the others hold. Traefik's sticky cookie keeps all
       #   tabs of one browser on one replica, so with a few people online one replica holding
       #   them all is normal (with k browsers on 2 replicas, a chance of 1 in 2^(k-1)). At 10
@@ -239,7 +239,7 @@ groups:
                   and on (instance) (max by (instance) (up{job="api"}) == 1)
                   and on (instance) (max by (instance) (time() - process_start_time_seconds{job="api"}) > 900)
                 )
-                + on () group_left
+                + on () group_left ()
                 (sum(ws_connections{job="api"}) >= 10)
           - refId: C
             relativeTimeRange:
