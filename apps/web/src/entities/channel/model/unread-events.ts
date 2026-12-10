@@ -8,7 +8,12 @@ import {
   ReadUpdatedEvent,
 } from '@app/contracts';
 import { type AppSocket, getAuthMeQueryKey, getSocket, sessionStore } from '@/shared/api';
-import { applyChannelMessage, applyChannelRead, isChannelOpen } from './unread-cache';
+import {
+  applyChannelMessage,
+  applyChannelRead,
+  isChannelOpen,
+  refetchLoadingUnreadLists,
+} from './unread-cache';
 
 /**
  * The live sidebar counters (UL-230), one subscription per app:
@@ -24,18 +29,27 @@ export function subscribeToUnread(
 ): () => void {
   const onReadUpdated = (payload: unknown) => {
     const parsed = ReadUpdatedEvent.safeParse(payload);
-    if (parsed.success) applyChannelRead(queryClient, parsed.data);
+    if (!parsed.success) return;
+    applyChannelRead(queryClient, parsed.data);
+    refetchLoadingUnreadLists(queryClient);
   };
   const onMessageNew = (payload: unknown) => {
     const parsed = MessageNewEvent.safeParse(payload);
     if (!parsed.success) return;
     const { channelId, seq, authorId } = parsed.data.message;
     const me = queryClient.getQueryData<{ id: string }>(getAuthMeQueryKey())?.id;
-    if (me?.toLowerCase() === authorId.toLowerCase()) {
-      applyChannelRead(queryClient, { channelId, lastReadSeq: seq, unreadCount: 0 });
+    // Until the user is known, a message cannot be told apart from their own: leave it to the
+    // next list load rather than count the user's own message as unread.
+    if (me === undefined) return;
+    if (me.toLowerCase() === authorId.toLowerCase()) {
+      // No server count: a newer message from someone else may have arrived first.
+      applyChannelRead(queryClient, { channelId, lastReadSeq: seq });
     } else if (!isChannelOpen(channelId)) {
       applyChannelMessage(queryClient, { channelId, seq });
+    } else {
+      return;
     }
+    refetchLoadingUnreadLists(queryClient);
   };
   socket.on(READ_UPDATED_EVENT, onReadUpdated);
   socket.on(MESSAGE_NEW_EVENT, onMessageNew);

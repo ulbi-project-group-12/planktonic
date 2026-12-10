@@ -12,7 +12,7 @@ import {
   getChannelListDirectMessagesQueryKey,
   getChannelListQueryKey,
 } from '@/shared/api';
-import { registerOpenChannel } from './unread-cache';
+import { applyChannelRead, registerOpenChannel } from './unread-cache';
 import { subscribeToUnread } from './unread-events';
 
 const ME = '019a8f00-0000-7000-8000-000000000001';
@@ -85,7 +85,7 @@ function setup() {
   );
   const list = () => queryClient.getQueryData<ListChannelsResponse>(listKey);
   const dms = () => queryClient.getQueryData<ListDirectMessagesResponse>(dmKey);
-  return { socket, unsubscribe, list, dms };
+  return { socket, unsubscribe, list, dms, queryClient };
 }
 
 describe('subscribeToUnread (UL-230)', () => {
@@ -125,6 +125,30 @@ describe('subscribeToUnread (UL-230)', () => {
     const { socket, list } = setup();
     socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16', ME));
     expect(list()?.[0]).toMatchObject({ lastReadSeq: '16', unreadCount: 0 });
+  });
+
+  it("keeps a newer message from someone else when the user's own older one arrives after it", () => {
+    const { socket, list } = setup();
+    // The cache knows seq 15; a peer's 17 overtakes the user's own 16 on the way.
+    socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '17'));
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '10', unreadCount: 7 });
+    socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16', ME));
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '16', unreadCount: 1 });
+  });
+
+  it('keeps a message that arrived after the server counted a mark', () => {
+    const { socket, list, queryClient } = setup();
+    socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '17'));
+    // The reply to a mark of 16, computed before 17 existed, says nothing is unread.
+    applyChannelRead(queryClient, { channelId: GENERAL, lastReadSeq: '16', unreadCount: 0 });
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '16', unreadCount: 1 });
+  });
+
+  it('counts nothing until it knows who the user is', () => {
+    const { socket, list, queryClient } = setup();
+    queryClient.removeQueries({ queryKey: getAuthMeQueryKey() });
+    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '4', ME));
+    expect(list()?.[1]).toMatchObject({ lastReadSeq: '3', unreadCount: 0 });
   });
 
   it('ignores malformed payloads and stops listening on unsubscribe', () => {

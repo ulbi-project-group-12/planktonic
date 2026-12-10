@@ -1,7 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { channelMarkRead } from '@/shared/api';
-import { applyChannelRead, isUnreadListKey, registerOpenChannel } from '../model/unread-cache';
+import {
+  applyChannelRead,
+  refetchLoadingUnreadLists,
+  registerOpenChannel,
+} from '../model/unread-cache';
 
 /**
  * Marks the open channel read up to `latestSeq`, the newest message the feed shows (UL-229). The
@@ -15,7 +19,10 @@ export function useMarkChannelRead(channelId: string, latestSeq: string | undefi
   const queryClient = useQueryClient();
   const sentRef = useRef<{ channelId: string; seq: bigint } | undefined>(undefined);
 
-  useEffect(() => registerOpenChannel(channelId), [channelId]);
+  // The channel counts as open only while the feed marks it: a window pinned in older history
+  // sends no marks, so its new messages must still raise the counter.
+  const marking = latestSeq !== undefined;
+  useEffect(() => (marking ? registerOpenChannel(channelId) : undefined), [channelId, marking]);
 
   // A plain request, not a mutation: its state is of no interest to the feed, and subscribing to
   // it would re-render the whole feed on every mark.
@@ -28,12 +35,7 @@ export function useMarkChannelRead(channelId: string, latestSeq: string | undefi
     channelMarkRead(channelId, { seq: latestSeq }).then(
       (state) => {
         applyChannelRead(queryClient, state);
-        // A list still loading was computed before this mark and would bring the badge back:
-        // drop that answer and load the list again.
-        void queryClient.invalidateQueries({
-          predicate: (query) =>
-            isUnreadListKey(query.queryKey) && query.state.fetchStatus === 'fetching',
-        });
+        refetchLoadingUnreadLists(queryClient);
       },
       () => undefined,
     );
