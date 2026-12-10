@@ -21,7 +21,11 @@ afterAll(() => {
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 const jwt = new JwtService();
 const password = 'example-passphrase';
-const native = { 'x-client': 'ios', 'x-app-version': '1.0.0' };
+/** A device can only be registered from a native session of its own platform. */
+const native = (platform: 'ios' | 'android') => ({
+  'x-client': platform,
+  'x-app-version': '1.0.0',
+});
 const payload = { title: 'Ada', body: 'hi', threadId: 'c', data: {} };
 
 async function url(path: string): Promise<string> {
@@ -42,7 +46,7 @@ async function registerUser(email: string): Promise<void> {
 async function phone(email: string, platform: 'ios' | 'android', token: string) {
   const login = await fetch(await url('/auth/login'), {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...native },
+    headers: { 'content-type': 'application/json', ...native(platform) },
     body: JSON.stringify({ email, password }),
   });
   expect(login.status).toBe(200);
@@ -53,7 +57,7 @@ async function phone(email: string, platform: 'ios' | 'android', token: string) 
     headers: {
       'content-type': 'application/json',
       authorization: `Bearer ${accessToken}`,
-      ...native,
+      ...native(platform),
     },
     body: JSON.stringify({ platform, token, appVersion: '1.0.0' }),
   });
