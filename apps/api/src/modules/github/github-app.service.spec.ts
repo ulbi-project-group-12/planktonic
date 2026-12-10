@@ -82,9 +82,9 @@ function stubGithub(handler?: (request: SeenRequest) => Response | undefined) {
       return Promise.resolve(
         json(200, {
           id: Number(APP_ID),
-          slug: 'planktonic-dev-unit',
-          name: 'planktonic dev (unit)',
-          html_url: 'https://github.com/apps/planktonic-dev-unit',
+          slug: 'unit-dev-app',
+          name: 'Unit dev App',
+          html_url: 'https://github.com/apps/unit-dev-app',
           owner: { login: 'unit' },
           permissions: { pull_requests: 'read', checks: 'read', actions: 'read', metadata: 'read' },
           events: ['pull_request'],
@@ -143,9 +143,9 @@ describe('GithubAppService', () => {
     expect(service.enabled).toBe(true);
     await expect(service.getAppInfo()).resolves.toEqual({
       id: Number(APP_ID),
-      slug: 'planktonic-dev-unit',
-      name: 'planktonic dev (unit)',
-      htmlUrl: 'https://github.com/apps/planktonic-dev-unit',
+      slug: 'unit-dev-app',
+      name: 'Unit dev App',
+      htmlUrl: 'https://github.com/apps/unit-dev-app',
     });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ method: 'GET', url: 'https://api.github.com/app' });
