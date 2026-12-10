@@ -50,7 +50,7 @@ export class ThreadsRepository {
 
   /**
    * Inserts a reply and issues its `threadSeq` in one transaction, the way a channel send issues
-   * `seq` (ADR-0003 "Как работает `seq`"):
+   * `seq` (ADR-0003, the section on how `seq` works):
    *
    * 1. The send facts are read under row locks (`MessagesRepository.readSendFacts`): the channel row
    *    first, as in every send and edit, so replies and channel sends share one lock order.
