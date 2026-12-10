@@ -331,6 +331,13 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /api/workspaces/{slug}/projects/{key}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/patch(Project_update)`.
     func projectUpdate(_ input: Operations.ProjectUpdate.Input) async throws -> Operations.ProjectUpdate.Output
+    /// List the people a task of the project may be assigned to
+    ///
+    /// Active project members, ordered by name.
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/assignees`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/assignees/get(Task_listAssignees)`.
+    func taskListAssignees(_ input: Operations.TaskListAssignees.Input) async throws -> Operations.TaskListAssignees.Output
     /// List the project channels the user may read
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/channels`.
@@ -1115,6 +1122,21 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// List the people a task of the project may be assigned to
+    ///
+    /// Active project members, ordered by name.
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/assignees`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/assignees/get(Task_listAssignees)`.
+    public func taskListAssignees(
+        path: Operations.TaskListAssignees.Input.Path,
+        headers: Operations.TaskListAssignees.Input.Headers = .init()
+    ) async throws -> Operations.TaskListAssignees.Output {
+        try await taskListAssignees(Operations.TaskListAssignees.Input(
+            path: path,
+            headers: headers
         ))
     }
     /// List the project channels the user may read

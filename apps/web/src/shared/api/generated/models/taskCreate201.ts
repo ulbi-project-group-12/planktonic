@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { TaskCreate201Assignee } from './taskCreate201Assignee';
 import type { TaskCreate201Author } from './taskCreate201Author';
 import type { TaskCreate201SourceMessage } from './taskCreate201SourceMessage';
 import type { TaskCreate201Status } from './taskCreate201Status';
@@ -22,6 +23,8 @@ export type TaskCreate201 = {
   description: string;
   status: TaskCreate201Status;
   author: TaskCreate201Author;
+  /** @nullable */
+  assignee: TaskCreate201Assignee;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0

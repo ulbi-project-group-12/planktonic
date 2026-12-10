@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  ListTaskAssigneesResponseSchema,
   ListTasksResponseSchema,
   TaskResponseSchema,
   TaskVersionConflictResponseSchema,
@@ -1058,5 +1059,241 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
       expect(await response.json()).toMatchObject({ code: 'task.not_found' });
     }
     expect(await stand.prisma.taskEvent.count()).toBe(0);
+  });
+});
+
+describe('task assignee (UL-278)', () => {
+  async function addProjectMember(
+    workspaceId: string,
+    projectId: string,
+    name: string,
+    email: string,
+  ) {
+    const user = await createUser(name, email);
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId, userId: user.id, role: 'MEMBER' },
+    });
+    await stand.prisma.projectMember.create({
+      data: { projectId, userId: user.id, role: 'MEMBER' },
+    });
+    return user;
+  }
+
+  async function listAssignees(slug: string, userId = DEFAULT_AUTHOR_ID) {
+    const app = stand.apps[0]!;
+    return fetch(`${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/assignees`, {
+      headers: { authorization: await authorization(app, userId) },
+    });
+  }
+
+  it('assigns a project member, shows them in the card and the list, and records id and name', async () => {
+    const { workspace, project } = await fixture();
+    const bob = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Bob',
+      `assignee-bob-${workspace.slug}@users.invalid`,
+    );
+    await createTask(workspace.slug, 'Assign me');
+
+    const response = await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id });
+    expect(response.status).toBe(200);
+    expect(TaskResponseSchema.parse(await response.json())).toMatchObject({
+      assignee: { id: bob.id, name: 'Bob' },
+      version: 2,
+    });
+
+    const card = TaskResponseSchema.parse(await (await getTask(workspace.slug, 'WEB-1')).json());
+    expect(card.assignee).toEqual({ id: bob.id, name: 'Bob' });
+    const list = ListTasksResponseSchema.parse(await (await listTasks(workspace.slug)).json());
+    expect(list[0]?.assignee).toEqual({ id: bob.id, name: 'Bob' });
+
+    const events = await stand.prisma.taskEvent.findMany();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'ASSIGNEE',
+      actorType: 'USER',
+      actorId: DEFAULT_AUTHOR_ID,
+      before: null,
+      after: { id: bob.id, name: 'Bob' },
+    });
+  });
+
+  it('reassigns and unassigns, keeping the name of the time in the history', async () => {
+    const { workspace, project } = await fixture();
+    const bob = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Bob',
+      `reassign-bob-${workspace.slug}@users.invalid`,
+    );
+    const carol = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Carol',
+      `reassign-carol-${workspace.slug}@users.invalid`,
+    );
+    await createTask(workspace.slug, 'Pass it on');
+
+    expect(
+      (await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id })).status,
+    ).toBe(200);
+    // A rename after the change must not rewrite the history.
+    await stand.prisma.user.update({ where: { id: bob.id }, data: { name: 'Robert' } });
+    expect(
+      (await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: carol.id })).status,
+    ).toBe(200);
+    const cleared = await patchTask(workspace.slug, 'WEB-1', { version: 3, assigneeId: null });
+    expect(cleared.status).toBe(200);
+    expect(TaskResponseSchema.parse(await cleared.json())).toMatchObject({
+      assignee: null,
+      version: 4,
+    });
+
+    const events = await stand.prisma.taskEvent.findMany({ orderBy: { id: 'asc' } });
+    expect(events.map(({ kind, before, after }) => ({ kind, before, after }))).toEqual([
+      { kind: 'ASSIGNEE', before: null, after: { id: bob.id, name: 'Bob' } },
+      {
+        kind: 'ASSIGNEE',
+        before: { id: bob.id, name: 'Robert' },
+        after: { id: carol.id, name: 'Carol' },
+      },
+      { kind: 'ASSIGNEE', before: { id: carol.id, name: 'Carol' }, after: null },
+    ]);
+  });
+
+  it('treats the same assignee as a no-op without an event or a version bump', async () => {
+    const { workspace, project } = await fixture();
+    const bob = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Bob',
+      `same-bob-${workspace.slug}@users.invalid`,
+    );
+    await createTask(workspace.slug, 'Same person');
+    expect(
+      (await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id })).status,
+    ).toBe(200);
+
+    // The same id in upper case names the same person.
+    const again = await patchTask(workspace.slug, 'WEB-1', {
+      version: 2,
+      assigneeId: bob.id.toUpperCase(),
+    });
+    expect(again.status).toBe(200);
+    expect(TaskResponseSchema.parse(await again.json()).version).toBe(2);
+    const unassigned = await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: null });
+    expect(TaskResponseSchema.parse(await unassigned.json()).version).toBe(3);
+    const stillNobody = await patchTask(workspace.slug, 'WEB-1', { version: 3, assigneeId: null });
+    expect(TaskResponseSchema.parse(await stillNobody.json()).version).toBe(3);
+    expect(await stand.prisma.taskEvent.count()).toBe(2);
+  });
+
+  it('refuses a person outside the project, a deactivated member and an unknown id', async () => {
+    const { workspace, project } = await fixture();
+    await createTask(workspace.slug, 'Only for members');
+
+    const workspaceOnly = await createUser(
+      'Workspace only',
+      `assignee-ws-${workspace.slug}@users.invalid`,
+    );
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: workspaceOnly.id, role: 'MEMBER' },
+    });
+    const stranger = await createUser('Stranger', `assignee-out-${workspace.slug}@users.invalid`);
+    const deactivated = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Gone',
+      `assignee-gone-${workspace.slug}@users.invalid`,
+    );
+    await stand.prisma.user.update({
+      where: { id: deactivated.id },
+      data: { deactivatedAt: new Date() },
+    });
+
+    for (const assigneeId of [workspaceOnly.id, stranger.id, deactivated.id, randomUUID()]) {
+      const response = await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'task.assignee_not_member' });
+    }
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    expect(task).toMatchObject({ assigneeId: null, version: 1 });
+    expect(await stand.prisma.taskEvent.count()).toBe(0);
+  });
+
+  it('answers 409 for a stale version before checking the assignee', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Raced');
+    expect(
+      (await patchTask(workspace.slug, 'WEB-1', { version: 1, title: 'Moved on' })).status,
+    ).toBe(200);
+    const stale = await patchTask(workspace.slug, 'WEB-1', {
+      version: 1,
+      assigneeId: randomUUID(),
+    });
+    expect(stale.status).toBe(409);
+  });
+
+  it('keeps an assignment after the person leaves the project', async () => {
+    const { workspace, project } = await fixture();
+    const bob = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Bob',
+      `leaver-bob-${workspace.slug}@users.invalid`,
+    );
+    await createTask(workspace.slug, 'Left behind');
+    await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id });
+    await stand.prisma.projectMember.delete({
+      where: { projectId_userId: { projectId: project.id, userId: bob.id } },
+    });
+
+    const card = TaskResponseSchema.parse(await (await getTask(workspace.slug, 'WEB-1')).json());
+    expect(card.assignee).toEqual({ id: bob.id, name: 'Bob' });
+    // The former member is no longer offered, and cannot be assigned again.
+    const assignees = ListTaskAssigneesResponseSchema.parse(
+      await (await listAssignees(workspace.slug)).json(),
+    );
+    expect(assignees.map(({ id }) => id)).not.toContain(bob.id);
+    const cleared = await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: null });
+    expect(cleared.status).toBe(200);
+  });
+
+  it('lists active project members by name and hides the list from outsiders', async () => {
+    const { workspace, project } = await fixture();
+    const zed = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Zed',
+      `list-zed-${workspace.slug}@users.invalid`,
+    );
+    const amy = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Amy',
+      `list-amy-${workspace.slug}@users.invalid`,
+    );
+    const gone = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Gone',
+      `list-gone-${workspace.slug}@users.invalid`,
+    );
+    await stand.prisma.user.update({ where: { id: gone.id }, data: { deactivatedAt: new Date() } });
+
+    const response = await listAssignees(workspace.slug);
+    expect(response.status).toBe(200);
+    const names = ListTaskAssigneesResponseSchema.parse(await response.json()).map(
+      ({ name }) => name,
+    );
+    expect(names).toContain('Amy');
+    expect(names).toContain('Zed');
+    expect(names).not.toContain('Gone');
+    expect(names.indexOf('Amy')).toBeLessThan(names.indexOf('Zed'));
+    expect(zed.id).not.toBe(amy.id);
+
+    const outsider = await createUser('Outsider', `list-out-${workspace.slug}@users.invalid`);
+    expect((await listAssignees(workspace.slug, outsider.id)).status).toBe(404);
   });
 });

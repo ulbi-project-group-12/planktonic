@@ -35,6 +35,7 @@ function useTasksApi(tasks: unknown[]) {
         description: body.description,
         status: 'TODO',
         author: { id: AUTHOR_ID, name: 'Ann' },
+        assignee: null,
         version: 1,
       };
       tasks.push(task);
@@ -69,6 +70,18 @@ describe('ProjectTasks', () => {
         description: '',
         status: 'TODO',
         author: { id: AUTHOR_ID, name: 'Анна' },
+        assignee: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Борис Петров' },
+        version: 1,
+      },
+      {
+        id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec4',
+        key: 'WEB-13',
+        number: 13,
+        title: 'Без исполнителя',
+        description: '',
+        status: 'TODO',
+        author: { id: AUTHOR_ID, name: 'Анна' },
+        assignee: null,
         version: 1,
       },
     ]);
@@ -81,8 +94,12 @@ describe('ProjectTasks', () => {
       `/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`,
     );
     expect(screen.getByText('Сделать список задач')).toBeInTheDocument();
-    expect(screen.getByText('Сделать')).toBeInTheDocument();
-    expect(screen.getByText('Анна')).toBeInTheDocument();
+    expect(screen.getAllByText('Сделать')).toHaveLength(2);
+    expect(screen.getAllByText('Анна')).toHaveLength(2);
+    // UL-278: the assignee column — avatar initials and name, or «Не назначен».
+    expect(screen.getByText('Борис Петров')).toBeInTheDocument();
+    expect(screen.getByText('БП')).toBeInTheDocument();
+    expect(screen.getByText('Не назначен')).toBeInTheDocument();
   });
 
   it('validates the title, creates a task in the modal and refreshes the list', async () => {

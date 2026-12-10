@@ -43,13 +43,15 @@
     "author": "Author",
     "created": "Created",
     "description": "Description",
-    "noDescription": "No description"
+    "noDescription": "No description",
+    "assignee": "Assignee"
   },
   "columns": {
     "key": "Key",
     "title": "Title",
     "status": "Status",
-    "author": "Author"
+    "author": "Author",
+    "assignee": "Assignee"
   },
   "status": {
     "todo": "To do",
@@ -75,5 +77,11 @@
     "open": "Open in channel",
     "deleted": "The message was deleted.",
     "noAccess": "You can’t read the channel of this message."
+  },
+  "assignee": {
+    "none": "Unassigned",
+    "choose": "Choose an assignee",
+    "membersFailed": "Couldn’t load the project members",
+    "conflict": "The task was changed elsewhere. It now shows the current state — try again."
   }
 }
