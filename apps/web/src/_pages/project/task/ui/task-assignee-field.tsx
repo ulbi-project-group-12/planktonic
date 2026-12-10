@@ -18,9 +18,9 @@ const NOBODY = '';
 
 /**
  * The assignee of the card (UL-278): the avatar and a picker of the project's active members,
- * with «Не назначен» to clear it. Saving goes through the shared field mutation (UL-277): the card
+ * with "Unassigned" to clear it. Saving goes through the shared field mutation (UL-277): the card
  * shows the new person at once, a refused change rolls back, and a conflict keeps the choice for
- * «Повторить». A person who has left the project stays shown until someone picks another one, but
+ * "Retry". A person who has left the project stays shown until someone picks another one, but
  * is no longer offered.
  */
 export function TaskAssigneeField({ task, workspaceSlug, projectKey }: TaskAssigneeFieldProps) {

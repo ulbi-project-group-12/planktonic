@@ -47,7 +47,7 @@ interface Draft {
 /**
  * Inline edit of the task title or description (UL-277). The view shows the cached task — the
  * optimistic value while saving, the server state after a failure — and the save status under it
- * keeps the user's text with «Повторить». «Изменить» opens the editor on the current value, or on
+ * keeps the user's text with "Retry". "Edit" opens the editor on the current value, or on
  * the kept text after a failure, and the base for the optimistic version is taken at that moment.
  */
 export function TaskTextField({

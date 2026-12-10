@@ -23,7 +23,7 @@ export interface TaskFieldBase<V> {
  * - `idle` — nothing pending, the card shows the cached task;
  * - `saving` — `value` is on the card optimistically and the request is in flight;
  * - `conflict` — someone else changed this field: the card already shows their state (the 409
- *   carries it), `value` is the user's text kept for «Повторить» (save over it) or editing again;
+ *   carries it), `value` is the user's text kept for "Retry" (save over it) or editing again;
  * - `error` — network failure or another error: the field was rolled back and the task is read
  *   again; `value` is kept, `retryable` is false for answers a repeat cannot change (400, 403,
  *   404), `error` is for the message text.
@@ -49,7 +49,7 @@ export function conflictTask(error: unknown): TaskResponse | undefined {
   return parsed.success ? parsed.data.task : undefined;
 }
 
-/** Failures a second identical request cannot fix: the screen offers no «Повторить» for them. */
+/** Failures a second identical request cannot fix: the screen offers no "Retry" for them. */
 function isRetryable(error: unknown): boolean {
   return ![400, 403, 404].some((status) => hasApiStatus(error, status));
 }

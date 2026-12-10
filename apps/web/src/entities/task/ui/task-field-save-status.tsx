@@ -26,7 +26,7 @@ function quote(text: string): string {
 /**
  * The save outcome next to one task card field (UL-277), shared by every editable field: a polite
  * «saving» line while the request is in flight; after a failure a banner that quotes the user's
- * value — kept by the mutation, while the field itself shows the actual state — with «Повторить»
+ * value — kept by the mutation, while the field itself shows the actual state — with "Retry"
  * and a cross that forgets the value. A conflict is a warning (nothing is broken, someone was
  * faster); other failures are errors with the api's text, and no retry when it cannot help.
  */
