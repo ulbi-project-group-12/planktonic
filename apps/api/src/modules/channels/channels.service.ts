@@ -300,7 +300,7 @@ export class ChannelsService {
     });
     // Also committed: a call the user is in ends now, not when they hang up (UL-442). A new join
     // token is refused by the read check, so they cannot come back.
-    await this.voiceRooms.removeFromRooms([channelId.toLowerCase()], targetId);
+    void this.voiceRooms.removeFromRooms([channelId.toLowerCase()], targetId);
   }
 
   async updateMemberRole(
@@ -336,7 +336,7 @@ export class ChannelsService {
       channelIds: [channelId.toLowerCase()],
     });
     // Leaving the channel leaves its call too (UL-442), from every tab and device.
-    await this.voiceRooms.removeFromRooms([channelId.toLowerCase()], userId);
+    void this.voiceRooms.removeFromRooms([channelId.toLowerCase()], userId);
     // A group's remaining participants refetch their group list and the open group, so its
     // participants and title drop the leaver (UL-475). Read after the commit, the readers no
     // longer include the leaver, who got `channel:removed` above.

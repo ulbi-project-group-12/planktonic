@@ -150,7 +150,7 @@ export class WorkspaceService {
       });
     }
     if (readableBefore) await this.announceLostChannels(workspaceId, userId, readableBefore);
-    await this.leaveVoiceRooms(workspaceId, userId, readableBefore);
+    void this.leaveVoiceRooms(workspaceId, userId, readableBefore);
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);
     await this.announceConversationsChanged(workspaceId, workspace.slug, userId);
   }

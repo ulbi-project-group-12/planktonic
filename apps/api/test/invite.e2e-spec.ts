@@ -10,6 +10,7 @@ import { InviteController } from '../src/modules/workspace/invite.controller.js'
 import { WorkspaceController } from '../src/modules/workspace/workspace.controller.js';
 import { WorkspaceRepository } from '../src/modules/workspace/workspace.repository.js';
 import { WorkspaceService } from '../src/modules/workspace/workspace.service.js';
+import { VoiceRoomsService } from '../src/modules/voice/voice-rooms.service.js';
 
 it('rejects member creation and lets an owner create a link that can be previewed twice', async () => {
   const user = { id: 'user-id' };
@@ -25,6 +26,7 @@ it('rejects member creation and lets an owner create a link that can be previewe
       AccessService,
       WorkspaceService,
       { provide: RealtimePublisher, useValue: { publish: vi.fn(), publishToChannel: vi.fn() } },
+      { provide: VoiceRoomsService, useValue: { removeFromRooms: vi.fn() } },
       { provide: AccessRepository, useValue: { findWorkspaceRole } },
       {
         provide: WorkspaceRepository,

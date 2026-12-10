@@ -26,11 +26,19 @@ describe('VoiceRoomsService.removeFromRooms (UL-442)', () => {
   it('removes the user, by the identity of their join token, from the room of each channel', async () => {
     const { client, removeParticipant } = fakeClient();
 
-    await new VoiceRoomsService(client).removeFromRooms([CHANNEL_A, CHANNEL_B], USER_ID);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-10T12:00:00.000Z'));
+    try {
+      await new VoiceRoomsService(client).removeFromRooms([CHANNEL_A, CHANNEL_B], USER_ID);
+    } finally {
+      vi.useRealTimers();
+    }
 
+    // Tokens issued before the kick (nbf earlier) stop opening the room: no rejoin with them.
+    const revokeTokenTs = BigInt(Date.parse('2026-12-10T12:00:00.000Z') / 1000);
     expect(removeParticipant.mock.calls).toEqual([
-      [`ch_${CHANNEL_A.toLowerCase()}`, USER_ID.toLowerCase()],
-      [`ch_${CHANNEL_B}`, USER_ID.toLowerCase()],
+      [`ch_${CHANNEL_A.toLowerCase()}`, USER_ID.toLowerCase(), { revokeTokenTs }],
+      [`ch_${CHANNEL_B}`, USER_ID.toLowerCase(), { revokeTokenTs }],
     ]);
   });
 
@@ -56,6 +64,16 @@ describe('VoiceRoomsService.removeFromRooms (UL-442)', () => {
       new VoiceRoomsService(client).removeFromRooms([CHANNEL_A], USER_ID),
     ).resolves.toBeUndefined();
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('logs a 404 that is not LiveKit saying the user is not in the room (a wrong URL)', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { client, removeParticipant } = fakeClient();
+    removeParticipant.mockRejectedValue(new ServerError('unknown', 'Not Found', 404));
+
+    await new VoiceRoomsService(client).removeFromRooms([CHANNEL_A], USER_ID);
+
+    expect(warn).toHaveBeenCalledOnce();
   });
 
   it('never throws when LiveKit fails, logs it and still tries the other rooms', async () => {

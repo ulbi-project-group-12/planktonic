@@ -6,8 +6,15 @@ import type { Env } from '../../core/config/env.js';
 
 /** The part of LiveKit's `RoomServiceClient` this service uses; tests replace it. */
 export interface VoiceRoomClient {
-  removeParticipant(room: string, identity: string): Promise<void>;
+  removeParticipant(
+    room: string,
+    identity: string,
+    options?: { revokeTokenTs?: bigint },
+  ): Promise<void>;
 }
+
+/** Seconds a LiveKit call may take: a removal must not hang on an unreachable server. */
+const LIVEKIT_REQUEST_TIMEOUT_SECONDS = 3;
 
 /** DI token of the LiveKit room client: `null` when voice is off (no LIVEKIT_* settings). */
 export const VOICE_ROOM_CLIENT = Symbol('VOICE_ROOM_CLIENT');
@@ -19,7 +26,9 @@ export function voiceRoomClientFactory(config: ConfigService<Env>): VoiceRoomCli
   const apiSecret = config.get('LIVEKIT_API_SECRET', { infer: true })?.trim();
   if (!url || !apiKey || !apiSecret) return null;
   // The SDK turns ws:// and wss:// into http:// and https:// for its API calls.
-  return new RoomServiceClient(url, apiKey, apiSecret);
+  return new RoomServiceClient(url, apiKey, apiSecret, {
+    requestTimeout: LIVEKIT_REQUEST_TIMEOUT_SECONDS,
+  });
 }
 
 /**
@@ -35,20 +44,27 @@ export class VoiceRoomsService {
   constructor(@Inject(VOICE_ROOM_CLIENT) private readonly client: VoiceRoomClient | null) {}
 
   /**
-   * Removes `userId` from the rooms of `channelIds`. Never throws: the removal from the channel is
-   * already committed and must not fail because of LiveKit. A user who is not in a room (LiveKit
+   * Removes `userId` from the rooms of `channelIds`. Never throws, and callers do not await it:
+   * the removal from the channel is already committed and must neither fail nor wait on LiveKit. A user who is not in a room (LiveKit
    * answers 404) is the usual case and is not logged; any other failure is logged as a warning.
    */
   async removeFromRooms(channelIds: readonly string[], userId: string): Promise<void> {
     if (!this.client || channelIds.length === 0) return;
     const identity = userId.toLowerCase();
+    // Revokes the tokens issued before now (their `nbf` is earlier): the user's current join token,
+    // valid for up to 10 minutes, and any refreshed one the server pushed to their client, would
+    // otherwise let them rejoin at once. A new token needs read access again (UL-441).
+    const revokeTokenTs = BigInt(Math.floor(Date.now() / 1000));
     await Promise.all(
       channelIds.map(async (channelId) => {
         const room = voiceRoomName(channelId);
         try {
-          await this.client?.removeParticipant(room, identity);
+          await this.client?.removeParticipant(room, identity, { revokeTokenTs });
         } catch (error) {
-          if (error instanceof ServerError && error.status === 404) return;
+          // Only LiveKit's own "not in this room" answer: a 404 from a wrong URL or proxy is logged.
+          if (error instanceof ServerError && error.status === 404 && error.code === 'not_found') {
+            return;
+          }
           this.logger.warn(
             `Failed to remove user:${identity} from voice room ${room}: ${
               error instanceof Error ? error.message : String(error)

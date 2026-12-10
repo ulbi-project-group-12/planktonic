@@ -321,8 +321,10 @@ describe('WorkspaceService.removeMember', () => {
     await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
 
     expect(setupResult.publish).not.toHaveBeenCalled();
-    // The before-set and the voice-room fallback (UL-442) both fail to read the channels.
-    expect(logError).toHaveBeenCalledTimes(2);
+    // The before-set and the voice-room fallback (UL-442, not awaited) both fail to read them.
+    await vi.waitFor(() => {
+      expect(logError).toHaveBeenCalledTimes(2);
+    });
     expect(setupResult.removeFromRooms).not.toHaveBeenCalled();
     logError.mockRestore();
   });
@@ -363,10 +365,13 @@ describe('WorkspaceService.removeMember', () => {
 
     await service.removeMember(input.slug, userId, targetId);
 
-    expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
-      ['channel-a', 'channel-b'],
-      targetId,
-    );
+    // Not awaited by the removal: the fallback list is read afterwards.
+    await vi.waitFor(() => {
+      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
+        ['channel-a', 'channel-b'],
+        targetId,
+      );
+    });
     logError.mockRestore();
   });
 
