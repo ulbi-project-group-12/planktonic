@@ -78,6 +78,9 @@ describe('SearchCursor', () => {
     `0.1~${id}~x`,
     `0.1~${id.toUpperCase()}`,
     `1e999~${id}`,
+    `4e38~${id}`,
+    `1e-60~${id}`,
+    `${'9'.repeat(40)}~${id}`,
   ])('rejects %s', (cursor) => {
     expect(SearchCursor.safeParse(cursor).success).toBe(false);
   });
