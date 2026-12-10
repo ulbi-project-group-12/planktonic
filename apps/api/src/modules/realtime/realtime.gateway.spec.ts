@@ -515,3 +515,83 @@ describe('RealtimeService as RealtimePublisher', () => {
     }
   });
 });
+
+describe('RealtimeService.publishToTaskReaders (UL-285)', () => {
+  const PROJECT = '00000000-0000-7000-8000-0000000000a1';
+  const BOTH = '00000000-0000-7000-8000-0000000000b1';
+  const TASK_ONLY = '00000000-0000-7000-8000-0000000000b2';
+  const CHANNEL_ONLY = '00000000-0000-7000-8000-0000000000b3';
+  const task = { key: 'WEB-1', projectKey: 'WEB', title: 'Fix login', status: 'DONE' as const };
+
+  async function publisher() {
+    const listProjectTaskReaderSessionIds = vi.fn(() => Promise.resolve([BOTH, TASK_ONLY]));
+    const listReaderSessionIds = vi.fn(() => Promise.resolve([BOTH, CHANNEL_ONLY]));
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        RealtimeService,
+        {
+          provide: AccessService,
+          useValue: { listProjectTaskReaderSessionIds, listReaderSessionIds },
+        },
+        { provide: INSTANCE_ID, useValue: 'test-api-1' },
+        { provide: ConfigService, useValue: { get: () => undefined } },
+      ],
+    }).compile();
+    const emit = vi.fn();
+    const to = vi.fn(() => ({ emit }));
+    const realtime = moduleRef.get(RealtimeService);
+    realtime.bindServer({ to } as unknown as Server);
+    return { moduleRef, realtime, to, emit, listProjectTaskReaderSessionIds, listReaderSessionIds };
+  }
+
+  it('sends task:updated to the live sessions of the project task readers', async () => {
+    const { moduleRef, realtime, to, emit, listReaderSessionIds } = await publisher();
+    try {
+      await realtime.publishToTaskReaders({ projectId: PROJECT }, 'task:updated', {
+        workspaceSlug: 'acme',
+        task,
+      });
+      expect(listReaderSessionIds).not.toHaveBeenCalled();
+      expect(to).toHaveBeenCalledExactlyOnceWith([`session:${BOTH}`, `session:${TASK_ONLY}`]);
+      expect(emit).toHaveBeenCalledExactlyOnceWith('task:updated', { workspaceSlug: 'acme', task });
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('sends task:created only to sessions that read both the channel and the tasks', async () => {
+    const { moduleRef, realtime, to } = await publisher();
+    try {
+      await realtime.publishToTaskReaders(
+        { projectId: PROJECT, channelId: CHANNEL_A },
+        'task:created',
+        {
+          workspaceSlug: 'acme',
+          channelId: CHANNEL_A,
+          messageId: '00000000-0000-7000-8000-0000000000c1',
+          task,
+        },
+      );
+      expect(to).toHaveBeenCalledExactlyOnceWith([`session:${BOTH}`]);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('drops the event without throwing when the readers cannot be read', async () => {
+    const { moduleRef, realtime, to, listProjectTaskReaderSessionIds } = await publisher();
+    try {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      listProjectTaskReaderSessionIds.mockRejectedValueOnce(new Error('db down'));
+      await expect(
+        realtime.publishToTaskReaders({ projectId: PROJECT }, 'task:updated', {
+          workspaceSlug: 'acme',
+          task,
+        }),
+      ).resolves.toBeUndefined();
+      expect(to).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+});

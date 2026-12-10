@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
-import { MessageResponse } from './message.js';
+import { MessageResponse, MessageTaskSchema } from './message.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -107,6 +107,8 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const TASK_CREATED_EVENT = 'task:created';
+export const TASK_UPDATED_EVENT = 'task:updated';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -210,6 +212,38 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `task:created`: a task was created from a message (UL-285), so the message gets its plaque. Sent
+ * after the commit to the live sessions of the users who may read BOTH the message's channel and
+ * the tasks of the task's project (ADR-0006: recipients read at emit time, no project rooms): a
+ * channel reader outside the project sees no plaque, as in the history (UL-284), and a project
+ * member outside the channel learns nothing about the message. The client adds the plaque to the
+ * cached feed of `channelId`. At most once: the next read of the feed carries the plaque anyway.
+ */
+export const TaskCreatedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+  task: MessageTaskSchema,
+});
+
+export type TaskCreatedEvent = z.infer<typeof TaskCreatedEvent>;
+
+/**
+ * `task:updated`: what a plaque shows of a task — its title or status — changed and committed
+ * (UL-285). Sent after the commit to the live sessions of the users who may read the tasks of the
+ * project at that moment (ADR-0006), never to a former member. It names no channel or message:
+ * the client updates every plaque of `task.key` in the cached feeds of channels of
+ * `workspaceSlug` (task keys are unique per workspace only). At most once: a feed read again
+ * after a lost event shows the current status.
+ */
+export const TaskUpdatedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  task: MessageTaskSchema,
+});
+
+export type TaskUpdatedEvent = z.infer<typeof TaskUpdatedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -221,6 +255,8 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [TASK_CREATED_EVENT]: (event: TaskCreatedEvent) => void;
+  [TASK_UPDATED_EVENT]: (event: TaskUpdatedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

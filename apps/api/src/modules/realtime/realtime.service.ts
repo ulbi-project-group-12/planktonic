@@ -114,6 +114,35 @@ export class RealtimeService extends RealtimePublisher implements SessionSockets
     this.emit(sessions.map(sessionRoom), event, ...args);
   }
 
+  async publishToTaskReaders<E extends keyof ServerToClientEvents>(
+    scope: { projectId: string; channelId?: string },
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): Promise<void> {
+    let sessions: string[];
+    try {
+      // After the caller's commit, like publishToChannel: a membership change committed before
+      // these reads counts on every replica. Both reads use the same live-session filter, so the
+      // intersection is the sessions that may read the task and the message alike.
+      const [taskReaders, channelReaders] = await Promise.all([
+        this.access.listProjectTaskReaderSessionIds(scope.projectId),
+        scope.channelId === undefined
+          ? Promise.resolve(undefined)
+          : this.access.listReaderSessionIds(scope.channelId),
+      ]);
+      const inChannel = channelReaders && new Set(channelReaders);
+      sessions = inChannel ? taskReaders.filter((id) => inChannel.has(id)) : taskReaders;
+    } catch (error) {
+      this.logger.error(
+        `Dropped ${event} for project ${scope.projectId}: could not read its task readers`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return;
+    }
+    if (sessions.length === 0) return;
+    this.emit(sessions.map(sessionRoom), event, ...args);
+  }
+
   /**
    * Disconnects the session's sockets: on this replica at once (no Redis needed), on the others
    * through the adapter, without waiting for it (a Redis outage must not hold the request). This
