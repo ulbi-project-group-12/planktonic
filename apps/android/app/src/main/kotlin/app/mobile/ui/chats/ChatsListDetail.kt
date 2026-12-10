@@ -84,7 +84,7 @@ fun ChatsListDetail(
     NavDisplay(
         backStack = backStack,
         onBack = { backStack.removeLastOrNull() },
-        sceneStrategy = strategy,
+        sceneStrategies = listOf(strategy),
         entryProvider = entryProvider {
             entry<ChannelListKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoChannelSelected() })) {
                 ChannelListPane(channels, selectedId, onOpen = backStack::openChannel, title = title)
