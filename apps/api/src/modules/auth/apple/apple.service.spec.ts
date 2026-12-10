@@ -393,11 +393,11 @@ describe('appleDisplayName', () => {
 });
 
 describe('Sign in with Apple on Android (UL-525)', () => {
-  const DEEP_LINK = 'app.planktonic:/oauth/apple';
+  const DEEP_LINK = 'app.example:/oauth/apple';
   const VERIFIER = 'v'.repeat(64);
   const CHALLENGE = createHash('sha256').update(VERIFIER).digest('base64url');
   const ANDROID = {
-    APP_PUBLIC_URL: 'https://planktonic.app',
+    APP_PUBLIC_URL: 'https://example.com',
     APPLE_SIGNIN_ANDROID_REDIRECT_URI: DEEP_LINK,
   };
   const webIdentity: AppleIdentity = { ...IDENTITY, audience: SERVICES, nonce: NONCE };
@@ -420,7 +420,7 @@ describe('Sign in with Apple on Android (UL-525)', () => {
     expect(`${url.origin}${url.pathname}`).toBe('https://appleid.apple.com/auth/authorize');
     expect(Object.fromEntries(url.searchParams)).toMatchObject({
       client_id: SERVICES,
-      redirect_uri: 'https://planktonic.app/api/auth/apple/android-callback',
+      redirect_uri: 'https://example.com/api/auth/apple/android-callback',
       response_type: 'code id_token',
       response_mode: 'form_post',
       scope: 'name email',
@@ -475,7 +475,7 @@ describe('Sign in with Apple on Android (UL-525)', () => {
     expect(h.client.exchangeCode).toHaveBeenCalledWith(
       'apple-code',
       SERVICES,
-      'https://planktonic.app/api/auth/apple/android-callback',
+      'https://example.com/api/auth/apple/android-callback',
     );
     expect(h.repository.createUserWithLink).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Ada' }),

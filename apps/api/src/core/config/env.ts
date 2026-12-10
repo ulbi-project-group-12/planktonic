@@ -169,7 +169,7 @@ export const envSchema = z.object({
   APPLE_SIGNIN_SERVICES_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   APPLE_SIGNIN_WEB_REDIRECT_URI: storeUrl(),
   // Sign in with Apple on Android (UL-525): the app's deep link the api's form_post relay sends
-  // the person back to, e.g. `app.planktonic:/oauth/apple` (or an https app link). Apple itself
+  // the person back to, e.g. `app.example:/oauth/apple` (or an https app link). Apple itself
   // returns to `<APP_PUBLIC_URL>/api/auth/apple/android-callback`, a second return URL of the
   // Services ID. Unset disables `/api/auth/apple/android/*` (503).
   APPLE_SIGNIN_ANDROID_REDIRECT_URI: z.preprocess(

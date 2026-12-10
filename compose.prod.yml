@@ -186,7 +186,7 @@ services:
       APPLE_SIGNIN_SERVICES_ID: ${APPLE_SIGNIN_SERVICES_ID:-}
       APPLE_SIGNIN_WEB_REDIRECT_URI: ${APPLE_SIGNIN_WEB_REDIRECT_URI:-}
       # Android (UL-525): the app deep link the form_post relay returns to, e.g.
-      # app.planktonic:/oauth/apple. Apple posts to <APP_PUBLIC_URL>/api/auth/apple/android-callback.
+      # app.<slug>:/oauth/apple. Apple posts to <APP_PUBLIC_URL>/api/auth/apple/android-callback.
       APPLE_SIGNIN_ANDROID_REDIRECT_URI: ${APPLE_SIGNIN_ANDROID_REDIRECT_URI:-}
       APPLE_SIGNIN_TEAM_ID: ${APPLE_SIGNIN_TEAM_ID:-}
       APPLE_SIGNIN_KEY_ID: ${APPLE_SIGNIN_KEY_ID:-}

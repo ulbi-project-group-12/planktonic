@@ -28,8 +28,8 @@ app that impersonates ours end to end. Production should use a verified https Ap
 ## Setup (for the lead)
 
 - Apple Developer → Identifiers → the **Services ID** → Sign in with Apple → Configure:
-  add the return URL `https://planktonic.app/api/auth/apple/android-callback`.
+  add the return URL `https://<domain>/api/auth/apple/android-callback`.
   It must equal `<APP_PUBLIC_URL>/api/auth/apple/android-callback` exactly, next to the web return URL.
-- `APPLE_SIGNIN_ANDROID_REDIRECT_URI=app.planktonic:/oauth/apple`: the scheme of the Android app's
+- `APPLE_SIGNIN_ANDROID_REDIRECT_URI=app.<slug>:/oauth/apple`: the scheme of the Android app's
   intent filter, or an https App Link.
 - `APPLE_SIGNIN_SERVICES_ID` and the Sign in with Apple key, as for the web (UL-522).
