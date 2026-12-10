@@ -71,13 +71,14 @@ describe('buildAppleAppSiteAssociation', () => {
     expect(result.value.webcredentials).toEqual({ apps: [appId] });
   });
 
-  it('adds the debug build when MOBILE_LINKS_DEV_APPS is on', () => {
+  it('adds the staging and debug builds when MOBILE_LINKS_DEV_APPS is on', () => {
     const result = buildAppleAppSiteAssociation({
       APPLE_TEAM_ID: TEAM_ID,
       MOBILE_LINKS_DEV_APPS: 'TRUE',
     });
     expect(result.ok && result.value.webcredentials.apps).toEqual([
       `${TEAM_ID}.${IOS_BUNDLE_ID}`,
+      `${TEAM_ID}.${IOS_BUNDLE_ID}.staging`,
       `${TEAM_ID}.${IOS_BUNDLE_ID}.dev`,
     ]);
     const off = buildAppleAppSiteAssociation({
@@ -129,13 +130,14 @@ describe('buildAssetLinks', () => {
     });
   });
 
-  it('adds the debug build when MOBILE_LINKS_DEV_APPS is on', () => {
+  it('adds the staging and debug builds when MOBILE_LINKS_DEV_APPS is on', () => {
     const result = buildAssetLinks({
       ANDROID_CERT_SHA256: FINGERPRINT_A,
       MOBILE_LINKS_DEV_APPS: '1',
     });
     expect(result.ok && result.value.map((s) => s.target.package_name)).toEqual([
       ANDROID_PACKAGE_NAME,
+      `${ANDROID_PACKAGE_NAME}.staging`,
       `${ANDROID_PACKAGE_NAME}.dev`,
     ]);
   });
@@ -157,6 +159,7 @@ describe('the .well-known routes', () => {
 
   it('serve the AASA as JSON with 200, no redirect and no extension needed', async () => {
     vi.stubEnv('APPLE_TEAM_ID', TEAM_ID);
+    vi.stubEnv('MOBILE_LINKS_DEV_APPS', '');
     const response = appleAppSiteAssociationRoute();
     expect(response.status).toBe(200);
     expect(response.redirected).toBe(false);
@@ -172,6 +175,7 @@ describe('the .well-known routes', () => {
 
   it('serve assetlinks.json as JSON with 200 and no redirect', async () => {
     vi.stubEnv('ANDROID_CERT_SHA256', FINGERPRINT_A);
+    vi.stubEnv('MOBILE_LINKS_DEV_APPS', '');
     const response = assetLinksRoute();
     expect(response.status).toBe(200);
     expect(response.headers.get('location')).toBeNull();

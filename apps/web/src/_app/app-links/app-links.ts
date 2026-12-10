@@ -11,7 +11,9 @@ import { PRODUCT_SLUG } from '@app/config/product';
  * - `ANDROID_CERT_SHA256`: comma-separated SHA-256 fingerprints of the signing certificates,
  *   `AB:CD:…` (32 bytes). Production needs both the upload key and the Play App Signing key from
  *   Play Console. Unset: assetlinks.json answers 404.
- * - `MOBILE_LINKS_DEV_APPS`: `true`/`1` also lists the debug builds (`<id>.dev`), for staging.
+ * - `MOBILE_LINKS_DEV_APPS`: `true`/`1` also lists the non-store builds (`<id>.staging`, `<id>.dev`),
+ *   for staging. Android's staging build type is `.staging` and its debug `.dev` (UL-510); iOS has
+ *   `.dev` today. An id with no installed app is harmless.
  *
  * A malformed value counts as unset, so a typo never publishes a wrong association; the route
  * logs which variable was rejected, never its value.
@@ -36,8 +38,8 @@ export const IOS_BUNDLE_ID = `app.${PRODUCT_SLUG}`;
  */
 export const ANDROID_PACKAGE_NAME = `app.${PRODUCT_SLUG.replaceAll('-', '_')}`;
 
-/** Suffix of the debug builds on both platforms. */
-const DEV_SUFFIX = '.dev';
+/** Suffixes of the non-store builds: staging, then debug (apps/android build types, apps/ios configs). */
+const DEV_SUFFIXES = ['.staging', '.dev'] as const;
 
 const TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/;
 const FINGERPRINT_PATTERN = /^[0-9A-F]{2}(?::[0-9A-F]{2}){31}$/;
@@ -58,7 +60,7 @@ function withDevApps(env: Env): boolean {
 }
 
 function ids(base: string, env: Env): string[] {
-  return withDevApps(env) ? [base, `${base}${DEV_SUFFIX}`] : [base];
+  return withDevApps(env) ? [base, ...DEV_SUFFIXES.map((suffix) => `${base}${suffix}`)] : [base];
 }
 
 export interface AppleAppSiteAssociation {
