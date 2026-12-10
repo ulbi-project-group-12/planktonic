@@ -1,5 +1,6 @@
 import { SessionClient } from '../session/session-client.js';
-import { HttpException, Injectable, Optional } from '@nestjs/common';
+import { randomUUIDv7 } from 'node:crypto';
+import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DEFAULT_LOCALE,
@@ -12,9 +13,13 @@ import {
   type TwoFactorStatusResponse,
 } from '@app/contracts';
 import { verify } from 'argon2';
-import { decodeTwoFactorKey, type Env } from '../../../core/config/env.js';
+import { appPublicUrl, decodeTwoFactorKey, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
+import { letterLocale } from '../../../core/mail/mail-locale.js';
+import { MailService } from '../../../core/mail/mail.service.js';
 import { productName } from '../../../core/mail/product-name.js';
+import { twoFactorNoticeLetter } from '../../../core/mail/templates/two-factor-notice.js';
+import type { TwoFactorNoticeEvent } from '../../../core/mail/messages/two-factor-notice.copy.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
@@ -85,12 +90,15 @@ function tooManyTwoFactorAttempts(retryAfterMs: number): HttpException {
 
 @Injectable()
 export class TwoFactorService {
+  private readonly logger = new Logger(TwoFactorService.name);
+
   constructor(
     private readonly repository: TwoFactorRepository,
     private readonly sessions: SessionIssuer,
     private readonly attempts: LoginAttemptsConnection,
     private readonly limiter: RateLimiter,
     private readonly config: ConfigService<Env, true>,
+    private readonly mail: MailService,
     // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
     @Optional() private readonly sockets?: SessionSockets,
   ) {}
@@ -147,6 +155,7 @@ export class TwoFactorService {
     user: AuthenticatedUser,
     code: string,
     currentSessionId: string,
+    acceptLanguage?: string,
   ): Promise<TwoFactorSetupConfirmResponse> {
     const encryptionKey = this.encryptionKey();
     const row = await this.requireUser(user.id);
@@ -181,10 +190,17 @@ export class TwoFactorService {
       );
     }
     for (const sessionId of revokedSessionIds) this.sockets?.disconnectSession(sessionId);
+    this.notify('enabled', user.id, currentSessionId, acceptLanguage);
     return { recoveryCodes };
   }
 
-  async disable(user: AuthenticatedUser, password: string, code: string): Promise<void> {
+  async disable(
+    user: AuthenticatedUser,
+    password: string,
+    code: string,
+    currentSessionId: string,
+    acceptLanguage?: string,
+  ): Promise<void> {
     const row = await this.requireEnabledUser(user.id);
     await this.consumeAttemptBudget('two-factor:manage:user', user.id, MANAGE_ATTEMPT_LIMITS);
     await this.requirePassword(row, password);
@@ -192,12 +208,15 @@ export class TwoFactorService {
     // Bound to the verified setting: if it was replaced meanwhile, the new one stays enabled.
     const disabled = await this.repository.disable(user.id, row.totpSecretEncrypted);
     if (!disabled) throw apiError(409, 'auth.two_factor_not_enabled');
+    this.notify('disabled', user.id, currentSessionId, acceptLanguage);
   }
 
   async regenerateRecoveryCodes(
     user: AuthenticatedUser,
     password: string,
     code: string,
+    currentSessionId: string,
+    acceptLanguage?: string,
   ): Promise<TwoFactorSetupConfirmResponse> {
     const encryptionKey = this.encryptionKey();
     const row = await this.requireEnabledUser(user.id);
@@ -211,7 +230,65 @@ export class TwoFactorService {
       recoveryCodes.map((recoveryCode) => backupCodeHash(user.id, recoveryCode, encryptionKey)),
     );
     if (!replaced) throw apiError(409, 'auth.two_factor_not_enabled');
+    this.notify('recovery-codes-reissued', user.id, currentSessionId, acceptLanguage);
     return { recoveryCodes };
+  }
+
+  /**
+   * The "your second factor changed" letter (UL-485), after the answer and never in it: mail
+   * latency must not hold the operation, and a lost letter is only noise — the change itself
+   * has already committed. OWASP wants factor changes reported out-of-band, so the owner learns
+   * of a hijack before losing access.
+   */
+  private notify(
+    event: TwoFactorNoticeEvent,
+    userId: string,
+    sessionId: string,
+    acceptLanguage: string | undefined,
+  ): void {
+    void this.sendNotice(event, userId, sessionId, acceptLanguage).catch(() => {
+      this.logger.warn(`Two-factor notice (${event}) of user=${userId} could not be sent`);
+    });
+  }
+
+  private async sendNotice(
+    event: TwoFactorNoticeEvent,
+    userId: string,
+    sessionId: string,
+    acceptLanguage: string | undefined,
+  ): Promise<void> {
+    // Without a real transport there is nowhere to notify through; the change stands regardless.
+    if (!this.mail.enabled) return;
+    const [row, session] = await Promise.all([
+      this.repository.findUser(userId),
+      this.repository.findSessionDevice(sessionId),
+    ]);
+    if (!row) return;
+    const deviceParts = [session?.browser, session?.os].filter((part) => part);
+    const origin = appPublicUrl({
+      APP_PUBLIC_URL: this.config.get('APP_PUBLIC_URL', { infer: true }),
+    });
+    const when = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    // users_locale_check constrains the column, so the string the verifier read is a Locale.
+    const rendered = twoFactorNoticeLetter(
+      letterLocale(row.locale as Locale | null, acceptLanguage),
+      {
+        event,
+        when,
+        device: deviceParts.length > 0 ? deviceParts.join(', ') : null,
+        securityUrl: `${origin}/settings/security`,
+        logoUrl: `${origin}/brand/logo-light-640.png`,
+        productName: await productName(this.config.get('PRODUCT_NAME', { infer: true })),
+      },
+    );
+    const kind = `two-factor-${event}`;
+    await this.mail.send(kind, {
+      to: row.email,
+      ...rendered,
+      // No natural entity id exists for these one-off operations; a fresh key per letter only
+      // deduplicates the transport's own retries of this very send.
+      idempotencyKey: `${kind}/${randomUUIDv7()}`,
+    });
   }
 
   /** Creates the half-authenticated ticket after a password login has verified the password. */

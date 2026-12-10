@@ -116,6 +116,7 @@ export class EmailVerificationService {
     });
     const rendered = emailVerificationLetter(letterLocale(user.locale, acceptLanguage), {
       url: `${origin}/verify-email#${prepared.token}`,
+      logoUrl: `${origin}/brand/logo-light-640.png`,
       ttlHours: EMAIL_VERIFICATION_TTL_HOURS,
       productName: await productName(this.config.get('PRODUCT_NAME', { infer: true })),
     });

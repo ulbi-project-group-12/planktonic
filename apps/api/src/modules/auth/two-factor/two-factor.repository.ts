@@ -7,6 +7,8 @@ import type { LoginChallengeInsert } from './login-challenge.js';
 export interface TwoFactorUser {
   id: string;
   email: string;
+  /** 'en' | 'ru' as a string (users_locale_check); null before the first sign-in after UL-451. */
+  locale: string | null;
   passwordHash: string;
   totpSecretEncrypted: string | null;
   totpEnabledAt: Date | null;
@@ -80,6 +82,7 @@ export class TwoFactorRepository {
       select: {
         id: true,
         email: true,
+        locale: true,
         passwordHash: true,
         totpSecretEncrypted: true,
         totpEnabledAt: true,
@@ -98,6 +101,16 @@ export class TwoFactorRepository {
       enabled: user?.totpEnabledAt !== null && user?.totpEnabledAt !== undefined,
       recoveryCodesRemaining,
     };
+  }
+
+  /** Browser and OS of one session, for the "which device" line of a notice letter. */
+  findSessionDevice(
+    sessionId: string,
+  ): Promise<{ browser: string | null; os: string | null } | null> {
+    return this.prisma.session.findUnique({
+      where: { id: sessionId },
+      select: { browser: true, os: true },
+    });
   }
 
   /**

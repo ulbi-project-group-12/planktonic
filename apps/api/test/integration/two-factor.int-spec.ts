@@ -5,7 +5,9 @@ import {
   TwoFactorSetupStartResponseSchema,
   TwoFactorStatusResponseSchema,
 } from '@app/contracts';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LogMailTransport } from '../../src/core/mail/log.transport.js';
+import type { MailMessage } from '../../src/core/mail/mail.types.js';
 import { claimEmailOwnership } from '../../src/modules/auth/email-ownership.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
@@ -18,6 +20,22 @@ const passwordBreach = vi
   .mockResolvedValue(false);
 afterAll(() => {
   passwordBreach.mockRestore();
+});
+
+// Every letter the api sends, in order (UL-485 notices and the registration letters alike;
+// tests pick theirs by recipient).
+const letters: MailMessage[] = [];
+const send = vi.spyOn(LogMailTransport.prototype, 'send');
+function captureLetters(message: MailMessage): Promise<void> {
+  letters.push(message);
+  return Promise.resolve();
+}
+afterAll(() => {
+  send.mockRestore();
+});
+beforeEach(() => {
+  letters.length = 0;
+  send.mockImplementation(captureLetters);
 });
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
@@ -502,5 +520,136 @@ describe('two-factor authentication API', () => {
     const after = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
     expect(after.totpEnabledAt).toBeNull();
     expect(after.totpSecretEncrypted).toBeNull();
+  });
+
+  /** The notice letter of one kind sent to the address (it is mailed after the answer). */
+  async function noticeLetter(email: string, kind: string): Promise<MailMessage> {
+    let found: MailMessage | undefined;
+    await vi.waitFor(() => {
+      found = letters.find(
+        (letter) => letter.to === email && letter.idempotencyKey?.startsWith(`two-factor-${kind}/`),
+      );
+      expect(found).toBeDefined();
+    });
+    return found!;
+  }
+
+  async function loginWithUserAgent(email: string, userAgent: string): Promise<string> {
+    const login = await api('/api/auth/login', {
+      method: 'POST',
+      headers: { 'user-agent': userAgent },
+      body: JSON.stringify({ email, password }),
+    });
+    expect(login.status).toBe(200);
+    return LoginResponseSchema.parse(await login.json()).accessToken;
+  }
+
+  it('mails the owner after enabling, reissuing recovery codes and disabling (UL-485)', async () => {
+    const email = `two-factor-notice-${crypto.randomUUID()}@example.com`;
+    await registerAndConfirm(email);
+    // The session the operations run from, with a browser the letter can name.
+    const accessToken = await loginWithUserAgent(
+      email,
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+        'Chrome/120.0.0.0 Safari/537.36',
+    );
+
+    const setup = TwoFactorSetupStartResponseSchema.parse(
+      await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
+    );
+    const confirm = await post(
+      '/api/auth/two-factor/confirm',
+      { code: currentTotp(setup.secret) },
+      accessToken,
+    );
+    expect(confirm.status).toBe(200);
+    const confirmed = TwoFactorSetupConfirmResponseSchema.parse(await confirm.json());
+
+    const enabledLetter = await noticeLetter(email, 'enabled');
+    expect(enabledLetter.subject).toContain('Two-factor authentication enabled');
+    expect(enabledLetter.text).toContain('Chrome 120, Windows 10.0');
+    expect(enabledLetter.text).toContain('UTC');
+    expect(enabledLetter.text).toContain('/settings/security');
+    // Notices carry no secrets: neither the TOTP secret nor any recovery code.
+    expect(enabledLetter.text).not.toContain(setup.secret);
+    for (const code of confirmed.recoveryCodes) {
+      expect(enabledLetter.text).not.toContain(code);
+      expect(enabledLetter.html).not.toContain(code);
+    }
+
+    const reissued = await post(
+      '/api/auth/two-factor/recovery-codes',
+      { password, code: confirmed.recoveryCodes[0] },
+      accessToken,
+    );
+    expect(reissued.status).toBe(200);
+    const regenerated = TwoFactorSetupConfirmResponseSchema.parse(await reissued.json());
+
+    const reissuedLetter = await noticeLetter(email, 'recovery-codes-reissued');
+    expect(reissuedLetter.subject).toContain('Recovery codes reissued');
+    expect(reissuedLetter.text).toContain('/settings/security');
+    for (const code of regenerated.recoveryCodes) {
+      expect(reissuedLetter.text).not.toContain(code);
+    }
+
+    const disabled = await post(
+      '/api/auth/two-factor/disable',
+      { password, code: regenerated.recoveryCodes[0] },
+      accessToken,
+    );
+    expect(disabled.status).toBe(200);
+
+    const disabledLetter = await noticeLetter(email, 'disabled');
+    expect(disabledLetter.subject).toContain('Two-factor authentication disabled');
+    expect(disabledLetter.text).toContain('Chrome 120, Windows 10.0');
+    expect(disabledLetter.html).toContain('/settings/security');
+  });
+
+  it('writes the notice in the account language (UL-485)', async () => {
+    const email = `two-factor-notice-ru-${crypto.randomUUID()}@example.com`;
+    const { id, accessToken } = await registerAndConfirm(email);
+    await stand.prisma.user.update({ where: { id }, data: { locale: 'ru' } });
+
+    const setup = TwoFactorSetupStartResponseSchema.parse(
+      await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
+    );
+    expect(
+      (await post('/api/auth/two-factor/confirm', { code: currentTotp(setup.secret) }, accessToken))
+        .status,
+    ).toBe(200);
+
+    const letter = await noticeLetter(email, 'enabled');
+    expect(letter.subject).toContain('Двухфакторная аутентификация включена');
+    expect(letter.html).toContain('lang="ru"');
+  });
+
+  it('still answers 200 when the notice letter cannot be sent (UL-485)', async () => {
+    const email = `two-factor-notice-down-${crypto.randomUUID()}@example.com`;
+    const { accessToken } = await registerAndConfirm(email);
+    const { recoveryCodes } = await enableTwoFactor(accessToken);
+
+    // The transport is down for everything from now on (beforeEach restores captureLetters).
+    send.mockImplementation(() => Promise.reject(new Error('transport down')));
+
+    const disabled = await post(
+      '/api/auth/two-factor/disable',
+      { password, code: recoveryCodes[0] },
+      accessToken,
+    );
+    expect(disabled.status).toBe(200);
+    expect(
+      TwoFactorStatusResponseSchema.parse(
+        await (await api('/api/auth/two-factor', {}, accessToken)).json(),
+      ),
+    ).toEqual({ enabled: false, recoveryCodesRemaining: 0 });
+
+    // Nothing reached the transport, so no disabled notice is in the outbox even after a wait.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(
+      letters.filter(
+        (letter) =>
+          letter.to === email && letter.idempotencyKey?.startsWith('two-factor-disabled/'),
+      ),
+    ).toHaveLength(0);
   });
 });
