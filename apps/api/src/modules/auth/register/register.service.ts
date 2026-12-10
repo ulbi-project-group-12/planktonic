@@ -37,7 +37,8 @@ export class RegisterService {
   ): Promise<RegisterResponse> {
     // The contract checks the code floor; `security.password_min_length` may only raise it (UL-545).
     const minimum = this.settings.get('security.password_min_length');
-    if (password.length < minimum) {
+    // Code points, as the contract counts them.
+    if (Array.from(password).length < minimum) {
       const response: ValidationErrorResponse = {
         statusCode: 400,
         code: 'validation.failed',
@@ -45,8 +46,8 @@ export class RegisterService {
         issues: [
           {
             path: 'password',
-            code: 'validation.too_short',
-            message: errorMessage('validation.too_short', { minimum }),
+            code: 'auth.password_too_short',
+            message: errorMessage('auth.password_too_short', { minimum }),
             params: { minimum },
           },
         ],

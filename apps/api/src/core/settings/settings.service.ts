@@ -22,6 +22,8 @@ import {
 /** The raw environment the env locks are read from; `process.env` unless a test overrides it. */
 export const SETTINGS_ENVIRONMENT = Symbol('SETTINGS_ENVIRONMENT');
 
+const FIRST_LOAD_RETRY_MS = 1_000;
+
 type ChangeListener = (keys: ReadonlySet<SettingKey>) => void;
 
 /**
@@ -39,6 +41,8 @@ export class SettingsService implements OnModuleInit, OnApplicationShutdown {
   private overrides = new Map<string, SettingOverride>();
   private resolved = new Map<SettingKey, ResolvedSetting>();
   private timer?: NodeJS.Timeout;
+  private retry?: NodeJS.Timeout;
+  private loadedOnce = false;
   private reloading?: Promise<void>;
   private reloadAgain = false;
   private readonly listeners = new Set<ChangeListener>();
@@ -62,17 +66,48 @@ export class SettingsService implements OnModuleInit, OnApplicationShutdown {
     this.rebuild(new Map());
     await this.reload();
     // Not awaited: an unreachable Redis must not hold the boot; the snapshot TTL covers until then.
-    void this.bus.listen({
-      changed: () => void this.reload(),
-      reconnected: () => void this.reload(),
-    });
+    void this.bus.listen(this.busListener);
     const maxAgeMs = this.config.get('SETTINGS_SNAPSHOT_MAX_AGE_SECONDS', { infer: true }) * 1000;
-    this.timer = setInterval(() => void this.reload(), maxAgeMs);
+    this.timer = setInterval(() => {
+      void this.bus.listen(this.busListener);
+      void this.reload();
+    }, maxAgeMs);
     this.timer.unref();
+    if (!this.loaded) {
+      this.logger.error(
+        'System settings could not be read at start; serving defaults until they are',
+      );
+      this.retryFirstLoad();
+    }
   }
 
   onApplicationShutdown(): void {
     clearInterval(this.timer);
+    clearTimeout(this.retry);
+  }
+
+  private readonly busListener = {
+    changed: () => void this.reload(),
+    reconnected: () => void this.reload(),
+  };
+
+  /**
+   * Until the first snapshot is read this process serves registry defaults, which may be looser
+   * than what the admin stored (maintenance, limits). So it retries every second, not every TTL.
+   */
+  private retryFirstLoad(): void {
+    this.retry = setTimeout(() => {
+      void this.reload().then(() => {
+        if (this.loaded) this.logger.log('System settings read; the defaults are replaced');
+        else this.retryFirstLoad();
+      });
+    }, FIRST_LOAD_RETRY_MS);
+    this.retry.unref();
+  }
+
+  /** Whether a snapshot of system_settings has been read at least once. */
+  get loaded(): boolean {
+    return this.loadedOnce;
   }
 
   /** The current value of a key, from the snapshot. */
@@ -106,6 +141,7 @@ export class SettingsService implements OnModuleInit, OnApplicationShutdown {
         this.reloadAgain = false;
         do {
           this.rebuild(await this.repository.listOverrides());
+          this.loadedOnce = true;
         } while (this.takeReloadAgain());
       } catch (error) {
         // Keep serving the last snapshot: a database blip must not reset settings to defaults.

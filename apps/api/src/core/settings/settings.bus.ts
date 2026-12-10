@@ -6,6 +6,9 @@ import type { Env } from '../config/env.js';
 /** Redis pub/sub channel of settings changes (ADR-0007 §5). */
 export const SETTINGS_CHANNEL = 'settings:changed';
 
+/** The longest a publish may hold the admin's request after the commit. */
+const PUBLISH_TIMEOUT_MS = 1_000;
+
 export interface SettingsChanged {
   key: string;
   version: number | null;
@@ -34,11 +37,18 @@ export class SettingsBus implements OnApplicationShutdown {
 
   constructor(private readonly config: ConfigService<Env, true>) {}
 
-  private client(name: string): RedisClientType {
+  /**
+   * The subscriber reconnects by itself (node-redis restores the subscription). The publisher
+   * does not and queues nothing offline: a publish fails fast, the next one opens a new client.
+   */
+  private client(name: string, publisher = false): RedisClientType {
     const client: RedisClientType = createClient({
       url: this.config.get('REDIS_URL', { infer: true }),
       name,
-      socket: { connectTimeout: 2_000 },
+      disableOfflineQueue: publisher,
+      socket: publisher
+        ? { connectTimeout: PUBLISH_TIMEOUT_MS, reconnectStrategy: false }
+        : { connectTimeout: 2_000 },
     });
     client.on('error', (error: Error) => {
       this.logger.warn(`Settings ${name} Redis connection: ${error.message}`);
@@ -46,7 +56,10 @@ export class SettingsBus implements OnApplicationShutdown {
     return client;
   }
 
-  /** Starts listening; resolves once subscribed, or at once if Redis is not reachable yet. */
+  /**
+   * Starts listening; resolves once subscribed, or when that failed. A failed start is forgotten,
+   * so the next call (SettingsService calls on every snapshot refresh) tries again.
+   */
   async listen(listener: SettingsBusListener): Promise<void> {
     if (this.subscriber) return;
     const subscriber = this.client('settings-sub');
@@ -69,19 +82,57 @@ export class SettingsBus implements OnApplicationShutdown {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Settings subscription is not up yet (${reason}); the snapshot TTL covers`);
+      if (this.subscriber === subscriber) this.subscriber = undefined;
+      try {
+        subscriber.destroy();
+      } catch {
+        // Never opened.
+      }
     }
   }
 
-  /** After the commit. A failure is logged, never thrown: the change is already committed. */
+  /**
+   * After the commit. Never throws and never takes longer than PUBLISH_TIMEOUT_MS: the change is
+   * already committed, and a Redis outage must not hold the admin's request.
+   */
   async publish(message: SettingsChanged): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`no answer in ${String(PUBLISH_TIMEOUT_MS)} ms`));
+      }, PUBLISH_TIMEOUT_MS);
+    });
     try {
-      const publisher = (this.publisher ??= this.client('settings-pub'));
-      this.publisherReady ??= publisher.connect();
-      await this.publisherReady;
-      await publisher.publish(SETTINGS_CHANNEL, JSON.stringify(message));
+      await Promise.race([this.send(message), timeout]);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.warn(`settings:changed was not published (${reason}); readers catch up by TTL`);
+      this.dropPublisher();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async send(message: SettingsChanged): Promise<void> {
+    let publisher = this.publisher;
+    if (!publisher?.isReady) {
+      this.dropPublisher();
+      publisher = this.client('settings-pub', true);
+      this.publisher = publisher;
+      this.publisherReady = publisher.connect();
+    }
+    await this.publisherReady;
+    await publisher.publish(SETTINGS_CHANNEL, JSON.stringify(message));
+  }
+
+  private dropPublisher(): void {
+    const publisher = this.publisher;
+    this.publisher = undefined;
+    this.publisherReady = undefined;
+    try {
+      publisher?.destroy();
+    } catch {
+      // Already closed.
     }
   }
 

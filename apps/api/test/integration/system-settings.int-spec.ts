@@ -6,13 +6,14 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import { SystemSettingSchema, SystemSettingsResponseSchema } from '@app/contracts';
 import type { INestApplication } from '@nestjs/common';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuditService } from '../../src/core/audit/audit.service.js';
 import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
 import { SettingsBus, SETTINGS_CHANNEL } from '../../src/core/settings/settings.bus.js';
 import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { PlatformRole } from '../../src/generated/prisma/client.js';
 import { QueueDebugProcessor } from '../../src/modules/queue-debug/queue-debug.processor.js';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { authorization, openAdminMode } from './support/http.js';
 import { useStand } from './support/stand.js';
@@ -26,7 +27,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
   for (const worker of workers.splice(0)) await worker.close();
   delete process.env.SETTING_ACCESS__INVITE_TTL_HOURS;
-  // resetData empties system_settings; every process drops what the previous test stored.
+});
+
+// Registered after useStand, so it runs after the stand's resetData has emptied system_settings:
+// every process drops what the previous test stored before this test starts.
+beforeEach(async () => {
   await reloadAll();
 });
 
@@ -155,19 +160,22 @@ describe('system settings across processes', () => {
   it('serves the database value to a service: a new invite link lives as long as the setting says', async () => {
     const auth = await admin();
     expect((await put(auth, 'access.invite_ttl_hours', { value: 2 })).status).toBe(200);
-    const owner = await stand.prisma.user.findFirstOrThrow({ where: { name: 'settings-admin' } });
-    const workspace = await call(stand.apps[0]!, 'POST', '/workspaces', auth, {
+    // A platform admin holds no workspace roles (ADR-0007 §1.2): an ordinary user invites.
+    const member = await authorization(stand.apps[0]!, DEFAULT_AUTHOR_ID);
+    const workspace = await call(stand.apps[0]!, 'POST', '/workspaces', member, {
       name: 'Settings',
       slug: `settings-${crypto.randomUUID().slice(0, 8)}`,
     });
     expect(workspace.status).toBe(201);
     const { slug } = (await workspace.json()) as { slug: string };
     const started = Date.now();
-    const invite = await call(stand.apps[0]!, 'POST', `/workspaces/${slug}/invites`, auth, {
+    const invite = await call(stand.apps[0]!, 'POST', `/workspaces/${slug}/invites`, member, {
       role: 'MEMBER',
     });
     expect(invite.status).toBe(201);
-    const row = await stand.prisma.invite.findFirstOrThrow({ where: { createdById: owner.id } });
+    const row = await stand.prisma.invite.findFirstOrThrow({
+      where: { createdById: DEFAULT_AUTHOR_ID },
+    });
     expect(row.expiresAt.getTime()).toBeGreaterThanOrEqual(started + 2 * 60 * 60 * 1000 - 1000);
     expect(row.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 2 * 60 * 60 * 1000 + 1000);
   });
@@ -278,6 +286,29 @@ describe('journal and rollback', () => {
     expect(restore.meta).toMatchObject({ fromAuditId: records[0]!.id });
   });
 
+  it('journals a settings flag named like a secret as it is, so it can be restored', async () => {
+    const auth = await admin();
+    const methods = { password: false, emailLink: true, github: true };
+    expect((await put(auth, 'access.login_methods', { value: methods })).status).toBe(200);
+    const record = await stand.prisma.auditLog.findFirstOrThrow({
+      where: { action: 'settings.update', targetId: 'access.login_methods' },
+    });
+    expect(record.after).toEqual({ overridden: true, value: methods });
+    expect(
+      (await put(auth, 'access.login_methods', { value: { ...methods, password: true } })).status,
+    ).toBe(200);
+    const restored = await call(stand.apps[0]!, 'POST', '/admin/settings/restore', auth, {
+      auditId: (
+        await stand.prisma.auditLog.findFirstOrThrow({
+          where: { action: 'settings.update', targetId: 'access.login_methods' },
+          orderBy: { id: 'desc' },
+        })
+      ).id,
+    });
+    expect(restored.status).toBe(200);
+    expect(SystemSettingSchema.parse(await restored.json()).value).toEqual(methods);
+  });
+
   it('rolls the change back when the audit record cannot be written (fail-closed)', async () => {
     const auth = await admin();
     vi.spyOn(stand.apps[0]!.get(AuditService), 'record').mockRejectedValueOnce(
@@ -303,10 +334,11 @@ describe('maintenance mode', () => {
       .poll(() => second.get(SettingsService).get('maintenance.enabled'), { timeout: 2_000 })
       .toBe(true);
 
-    const write = await call(second, 'POST', '/workspaces', auth, { name: 'No', slug: 'no-way' });
+    const member = await authorization(second, DEFAULT_AUTHOR_ID);
+    const write = await call(second, 'POST', '/workspaces', member, { name: 'No', slug: 'no-way' });
     expect(write.status).toBe(503);
     await expect(write.json()).resolves.toMatchObject({ code: 'service.maintenance' });
-    expect((await call(second, 'GET', '/workspaces', auth)).status).toBe(200);
+    expect((await call(second, 'GET', '/workspaces', member)).status).toBe(200);
     await expect.poll(() => processor.worker.isPaused(), { timeout: 2_000 }).toBe(true);
 
     const off = await put(auth, 'maintenance.enabled', { value: false, reason: 'done' }, second);

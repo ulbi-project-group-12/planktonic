@@ -34,8 +34,9 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { ChannelsRepository } from './channels.repository.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { SettingsService } from '../../core/settings/settings.service.js';
 
-const CHANNEL_INVITE_TTL_MS = 24 * 60 * 60 * 1_000;
+const HOUR_MS = 60 * 60 * 1_000;
 
 interface ChannelRow {
   id: string;
@@ -61,6 +62,7 @@ export class ChannelsService {
     private readonly repository: ChannelsRepository,
     private readonly access: AccessService,
     private readonly realtime: RealtimePublisher,
+    private readonly settings: SettingsService,
   ) {}
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
@@ -222,7 +224,7 @@ export class ChannelsService {
       channelId,
       userId,
       recipientId.toLowerCase(),
-      CHANNEL_INVITE_TTL_MS,
+      this.settings.get('access.invite_ttl_hours') * HOUR_MS,
     );
     switch (invite) {
       case 'channel_not_found':

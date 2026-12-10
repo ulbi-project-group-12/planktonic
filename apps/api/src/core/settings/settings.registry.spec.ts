@@ -52,7 +52,7 @@ describe('settings registry', () => {
   it('names the env lock of a database key after the key, or its existing variable', () => {
     expect(envNameOf('access.registration_mode')).toBe('SETTING_ACCESS__REGISTRATION_MODE');
     expect(envNameOf('maintenance.enabled')).toBe('MAINTENANCE_MODE');
-    expect(envNameOf('product.name')).toBe('PRODUCT_NAME');
+    expect(envNameOf('product.name')).toBe('SETTING_PRODUCT__NAME');
   });
 
   it('never lets the password minimum go below the code floor', () => {

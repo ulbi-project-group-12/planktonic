@@ -161,6 +161,9 @@ export class SettingsWriter {
         target: { type: 'setting', id: key },
         before,
         after: next,
+        // Registry values have schemas and no secrets (secrets are ENV keys and never written
+        // here): `access.login_methods.password` is a flag, and restore needs it as it was.
+        maskFieldNames: false,
         reason: reason ?? null,
         request: actor.request,
         meta,

@@ -108,6 +108,9 @@ const optionalUrl = z.url({ protocol: /^https$/ }).nullable();
 const optionalEmail = z.email().nullable();
 
 /** Code floor of the password length (NIST SP 800-63B and the contract schema): never lower. */
+/** The default when neither PRODUCT_NAME nor the image file names the product (development). */
+export const PRODUCT_NAME_FALLBACK = 'planktonic';
+
 export const PASSWORD_MIN_LENGTH_FLOOR = PASSWORD_MIN_LENGTH;
 export const PASSWORD_MIN_LENGTH_CEILING = 64;
 
@@ -181,7 +184,7 @@ export const SETTINGS = {
   'access.invite_ttl_hours': db({
     category: 'A',
     storage: 'DB+ENV',
-    description: 'How long a workspace invitation link works, in hours.',
+    description: 'How long a workspace or channel invitation works, in hours.',
     readers: API,
     schema: z
       .number()
@@ -237,11 +240,11 @@ export const SETTINGS = {
   'product.name': db({
     category: 'B',
     storage: 'DB+ENV',
-    description: 'Product display name in letters and pages.',
+    description:
+      'Product display name in letters and pages. PRODUCT_NAME (the image build arg) is its default, not a lock.',
     readers: BOTH,
-    env: 'PRODUCT_NAME',
     schema: z.string().trim().min(1).max(80),
-    default: () => productNameFromFile() ?? 'planktonic',
+    default: (env) => env.PRODUCT_NAME ?? productNameFromFile() ?? PRODUCT_NAME_FALLBACK,
   }),
   'mail.reply_to': db({
     category: 'B',
@@ -616,7 +619,8 @@ export const SETTINGS = {
   }),
   'retention.audit_log_days': envOnly({
     category: 'K',
-    description: 'Audit journal retention in days; empty keeps it forever. Env only.',
+    description:
+      'Audit journal retention in days; empty keeps it forever. Env only. Not applied yet: the retention job comes with its own ticket.',
     readers: ['worker'],
     env: 'AUDIT_LOG_RETENTION_DAYS',
   }),
@@ -689,7 +693,8 @@ export const SETTINGS = {
   }),
   'security.admin_ip_allowlist': envOnly({
     category: 'N',
-    description: 'IPs or CIDRs that may reach /admin. Env only.',
+    description:
+      'IPs or CIDRs that may reach /admin. Env only. Not enforced yet: the admin guard comes with its own ticket.',
     readers: API,
     env: 'ADMIN_IP_ALLOWLIST',
   }),
