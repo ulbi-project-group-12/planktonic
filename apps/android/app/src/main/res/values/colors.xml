@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The window behind Compose, so the first frame matches AppTheme (--bg-app on the web). -->
+    <!-- The window behind Compose, so the first frame matches AppTheme (the web bg-app token). -->
     <color name="window_background">#F7F8FA</color>
     <!-- Launcher icon gradient, from the brand kit's app icon. -->
     <color name="icon_background_start">#32118E</color>
