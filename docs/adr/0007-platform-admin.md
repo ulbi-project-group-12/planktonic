@@ -43,7 +43,7 @@
 | Условие                                                | Ответ                              |
 | ------------------------------------------------------ | ---------------------------------- |
 | Нет `platform_role` или нет нужного права              | 404                                |
-| Роль есть, 2FA не включена (`totp_enabled_at IS NULL`) | 403 `platform.2fa_required`        |
+| Роль есть, 2FA не включена (`totp_enabled_at IS NULL`) | 403 `platform.two_factor_required` |
 | 2FA есть, Admin Mode не открыт или истёк               | 403 `platform.admin_mode_required` |
 | Всё выполнено                                          | обработка запроса                  |
 
