@@ -147,15 +147,21 @@
     "status": {
       "connecting": "Connecting to the voice room…",
       "connected": "In the voice room",
-      "reconnecting": "Reconnecting to the voice room…"
+      "reconnecting": "Connection lost. Reconnecting, the call will continue by itself…"
     },
     "error": {
       "noAccess": "You cannot join this channel's voice room.",
       "notConfigured": "Voice rooms are not set up on this server.",
       "tokenFailed": "Could not join the voice room. Try again.",
-      "connectFailed": "Could not connect to the voice server. Try again.",
-      "micUnavailable": "Microphone unavailable: allow access in the browser. You can still listen.",
-      "dropped": "The call ended: the connection was lost."
+      "connectFailed": "Could not connect to the voice server.",
+      "micDenied": "Microphone access is blocked. Allow it for this site (the icon left of the address bar, then Microphone), then press Try again. Until then you can listen.",
+      "micNotFound": "No microphone found. Connect one and press Try again. Until then you can listen.",
+      "micInUse": "The microphone is busy in another app. Close it there and press Try again. Until then you can listen.",
+      "micUnavailable": "The microphone could not be turned on. Press Try again. Until then you can listen.",
+      "removed": "Disconnected: you were removed from this voice room, for example because you left the channel.",
+      "roomClosed": "Disconnected: the voice room was closed.",
+      "duplicate": "Disconnected: you joined this call from another tab or device.",
+      "dropped": "Disconnected: the connection was lost and could not be restored."
     },
     "participants": {
       "label": "In the voice room",
@@ -163,6 +169,8 @@
       "you": "(you)",
       "muted": "Microphone off",
       "speaking": "speaking"
-    }
+    },
+    "retryMic": "Try again",
+    "joinAgain": "Join again"
   }
 }

@@ -2,10 +2,15 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Headphones, Mic, MicOff, PhoneOff, Volume2 } from 'lucide-react';
+import { Headphones, Mic, MicOff, PhoneOff, RotateCcw, Volume2 } from 'lucide-react';
 import { useStore } from 'zustand';
 import { Button, Typography } from '@/shared/ui';
-import { getVoiceRoomStore, type VoiceRoomStore } from '../model/voice-room-store';
+import {
+  getVoiceRoomStore,
+  MIC_ERRORS,
+  type VoiceError,
+  type VoiceRoomStore,
+} from '../model/voice-room-store';
 
 interface VoiceRoomControlsProps {
   workspaceSlug: string;
@@ -39,7 +44,7 @@ export function VoiceRoomControls({
   const audioBlocked = useStore(voiceStore, (s) => s.audioBlocked);
   const error = useStore(voiceStore, (s) => s.error);
   const errorChannelId = useStore(voiceStore, (s) => s.errorChannelId);
-  const { join, leave, toggleMic, startAudio } = voiceStore.getState();
+  const { join, leave, toggleMic, retryMic, startAudio } = voiceStore.getState();
 
   const inCall = status !== 'idle';
   const here = inCall && callChannelId === channelId;
@@ -99,14 +104,66 @@ export function VoiceRoomControls({
         {statusText}
       </span>
       {here && (status === 'connecting' || status === 'reconnecting') ? (
-        <Typography size="caption" color="text-secondary" aria-hidden>
+        <Typography
+          size="caption"
+          color={status === 'reconnecting' ? 'warning' : 'text-secondary'}
+          aria-hidden
+        >
           {statusText}
         </Typography>
       ) : null}
       {error && errorChannelId === channelId ? (
-        <Typography size="caption" color="danger" role="alert">
-          {t(`error.${error}`)}
-        </Typography>
+        <VoiceErrorNotice
+          error={error}
+          onRetryMic={() => void retryMic()}
+          onJoinAgain={() => void join(workspaceSlug, channelId)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Errors after which the call is over and the user can start it again. */
+const REJOIN_ERRORS: readonly VoiceError[] = [
+  'removed',
+  'roomClosed',
+  'duplicate',
+  'dropped',
+  'connectFailed',
+  'tokenFailed',
+];
+
+interface VoiceErrorNoticeProps {
+  error: VoiceError;
+  onRetryMic: () => void;
+  onJoinAgain: () => void;
+}
+
+/**
+ * What went wrong and what the user can do (UL-445). A microphone error keeps the user in the
+ * room as a listener and offers Try again with a hint where to allow access; a call that ended
+ * says why and offers Join again. Each case has its own text.
+ */
+function VoiceErrorNotice({ error, onRetryMic, onJoinAgain }: VoiceErrorNoticeProps) {
+  const t = useTranslations('channel.voice');
+  const isMic = MIC_ERRORS.includes(error);
+  const canRejoin = REJOIN_ERRORS.includes(error);
+  return (
+    <div role="alert" className="flex basis-full flex-wrap items-center gap-2">
+      <Typography size="caption" color="danger">
+        {t(`error.${error}`)}
+      </Typography>
+      {isMic ? (
+        <Button type="button" variant="subtle" size="s" onClick={onRetryMic}>
+          <RotateCcw aria-hidden />
+          {t('retryMic')}
+        </Button>
+      ) : null}
+      {canRejoin ? (
+        <Button type="button" variant="subtle" size="s" onClick={onJoinAgain}>
+          <Headphones aria-hidden />
+          {t('joinAgain')}
+        </Button>
       ) : null}
     </div>
   );

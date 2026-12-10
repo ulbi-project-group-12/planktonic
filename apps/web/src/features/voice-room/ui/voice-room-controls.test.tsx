@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand';
@@ -12,6 +12,7 @@ function fakeStore(state: Partial<VoiceRoomState> = {}) {
     join: vi.fn(async () => {}),
     leave: vi.fn(async () => {}),
     toggleMic: vi.fn(async () => {}),
+    retryMic: vi.fn(async () => {}),
     startAudio: vi.fn(async () => {}),
     clearError: vi.fn(),
   };
@@ -110,17 +111,58 @@ describe('VoiceRoomControls', () => {
     expect(actions.startAudio).toHaveBeenCalledTimes(1);
   });
 
+  it('explains a refused microphone, keeps the user listening and retries from a click', async () => {
+    const { store, actions } = fakeStore(
+      inCall('c1', { micEnabled: false, error: 'micDenied', errorChannelId: 'c1' }),
+    );
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Microphone access is blocked. Allow it for this site');
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
+    expect(within(alert).queryByRole('button', { name: 'Join again' })).toBeNull();
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(actions.retryMic).toHaveBeenCalledTimes(1);
+  });
+
   it('explains a refused microphone in Russian too', () => {
     const { store } = fakeStore(
-      inCall('c1', { micEnabled: false, error: 'micUnavailable', errorChannelId: 'c1' }),
+      inCall('c1', { micEnabled: false, error: 'micDenied', errorChannelId: 'c1' }),
     );
     renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />, {
       locale: 'ru',
     });
 
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Микрофон недоступен: разрешите доступ в браузере. Слушать можно и так.',
+    expect(screen.getByRole('alert')).toHaveTextContent('Доступ к микрофону запрещён.');
+  });
+
+  it('shows reconnecting as its own state, without an error or a Join again', () => {
+    const { store } = fakeStore(inCall('c1', { status: 'reconnecting' }));
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Connection lost. Reconnecting, the call will continue by itself…',
     );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['removed', 'Disconnected: you were removed from this voice room'],
+    ['roomClosed', 'Disconnected: the voice room was closed.'],
+    ['duplicate', 'Disconnected: you joined this call from another tab or device.'],
+    ['dropped', 'Disconnected: the connection was lost and could not be restored.'],
+  ] as const)('says why a %s call ended and offers Join again', async (error, text) => {
+    const { store, actions } = fakeStore({ error, errorChannelId: 'c1' });
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(text);
+    expect(within(alert).queryByRole('button', { name: 'Try again' })).toBeNull();
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Join again' }));
+    expect(actions.join).toHaveBeenCalledWith('acme', 'c1');
   });
 
   it("does not show another channel's error", () => {

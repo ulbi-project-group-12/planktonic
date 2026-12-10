@@ -73,6 +73,7 @@ function setup(state: Partial<VoiceRoomState> = {}) {
     join: vi.fn(async () => {}),
     leave: vi.fn(async () => {}),
     toggleMic: vi.fn(async () => {}),
+    retryMic: vi.fn(async () => {}),
     startAudio: vi.fn(async () => {}),
     clearError: vi.fn(),
   };

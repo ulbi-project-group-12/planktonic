@@ -1,4 +1,11 @@
-import { ConnectionState, type LocalAudioTrack, type Room, RoomEvent, Track } from 'livekit-client';
+import {
+  ConnectionState,
+  DisconnectReason,
+  type LocalAudioTrack,
+  type Room,
+  RoomEvent,
+  Track,
+} from 'livekit-client';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/shared/api';
 import { createVoiceRoomStore, type VoiceRoomDeps } from './voice-room-store';
@@ -245,7 +252,7 @@ describe('voice room store', () => {
     expect(store.getState()).toMatchObject({
       status: 'connected',
       micEnabled: false,
-      error: 'micUnavailable',
+      error: 'micDenied',
       errorChannelId: 'c1',
     });
 
@@ -253,6 +260,65 @@ describe('voice room store', () => {
     expect(createMicTrack).toHaveBeenCalledTimes(2);
     expect(rooms[0]!.localParticipant.publishTrack).toHaveBeenCalledTimes(1);
     expect(store.getState()).toMatchObject({ micEnabled: true, error: null });
+  });
+
+  it.each([
+    ['NotAllowedError', 'micDenied'],
+    ['NotFoundError', 'micNotFound'],
+    ['NotReadableError', 'micInUse'],
+    ['AbortError', 'micUnavailable'],
+  ] as const)('maps a %s from the microphone to %s', async (name, error) => {
+    const { store } = setup({
+      createMicTrack: () => Promise.reject(new DOMException('mic', name)),
+    });
+
+    await store.getState().join('acme', 'c1');
+
+    expect(store.getState()).toMatchObject({ status: 'connected', micEnabled: false, error });
+  });
+
+  it('retries the microphone from a click and clears the error once it works', async () => {
+    const createMicTrack = vi
+      .fn<() => Promise<LocalAudioTrack>>()
+      .mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
+      .mockRejectedValueOnce(new DOMException('still no', 'NotAllowedError'))
+      .mockResolvedValueOnce(fakeMic() as unknown as LocalAudioTrack);
+    const { store } = setup({ createMicTrack });
+    await store.getState().join('acme', 'c1');
+
+    await store.getState().retryMic();
+    expect(store.getState()).toMatchObject({ micEnabled: false, error: 'micDenied' });
+
+    await store.getState().retryMic();
+    expect(store.getState()).toMatchObject({ micEnabled: true, error: null });
+
+    // With a live microphone there is nothing to retry.
+    await store.getState().retryMic();
+    expect(createMicTrack).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    [DisconnectReason.PARTICIPANT_REMOVED, 'removed'],
+    [DisconnectReason.ROOM_DELETED, 'roomClosed'],
+    [DisconnectReason.DUPLICATE_IDENTITY, 'duplicate'],
+    [DisconnectReason.SERVER_SHUTDOWN, 'dropped'],
+    [undefined, 'dropped'],
+  ] as const)('ends the call on Disconnected(%s) with %s', async (reason, error) => {
+    const { store, rooms } = setup();
+    await store.getState().join('acme', 'c1');
+
+    rooms[0]!.emit(RoomEvent.Disconnected, reason);
+
+    expect(store.getState()).toMatchObject({ status: 'idle', error, errorChannelId: 'c1' });
+  });
+
+  it('does not show a short signal-only reconnect', async () => {
+    const { store, rooms } = setup();
+    await store.getState().join('acme', 'c1');
+
+    rooms[0]!.emit(RoomEvent.ConnectionStateChanged, ConnectionState.SignalReconnecting);
+
+    expect(store.getState().status).toBe('connected');
   });
 
   it('drops a join that a leave overtook while the token was on its way', async () => {

@@ -1,6 +1,8 @@
 import {
   ConnectionState,
   createLocalAudioTrack,
+  DisconnectReason,
+  MediaDeviceFailure,
   type LocalAudioTrack,
   type RemoteTrack,
   Room,
@@ -26,17 +28,41 @@ import { hasApiStatus, voiceCreateToken } from '@/shared/api';
 export type VoiceStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting';
 
 /**
- * Why a call did not start or ended without the user's Leave.
+ * Why a call did not start, ended without the user's Leave, or runs without a microphone. Each
+ * one has its own text and action in the controls (UL-445).
  * - `noAccess`: the api refused the token (403 archived channel, 404 no access).
  * - `notConfigured`: the api answers 503, voice rooms are not set up on this server.
  * - `tokenFailed`: any other failure of the token request.
  * - `connectFailed`: the token came, LiveKit did not accept the connection.
- * - `micUnavailable`: in the room, but the microphone was refused or is missing; the user still
- *   hears the others.
- * - `dropped`: the server or the network ended the call.
+ * - Microphone, the user stays in the room and hears the others (decision: a listener without a
+ *   microphone is allowed): `micDenied` (the browser or the site settings refused it),
+ *   `micNotFound` (no input device), `micInUse` (another app holds it), `micUnavailable` (any
+ *   other failure).
+ * - The call ended: `removed` (taken out of the room, e.g. removed from the channel, UL-442),
+ *   `roomClosed` (the room was deleted), `duplicate` (the same account joined from another tab
+ *   or device), `dropped` (the connection was lost and LiveKit could not get it back).
  */
 export type VoiceError =
-  'noAccess' | 'notConfigured' | 'tokenFailed' | 'connectFailed' | 'micUnavailable' | 'dropped';
+  | 'noAccess'
+  | 'notConfigured'
+  | 'tokenFailed'
+  | 'connectFailed'
+  | 'micDenied'
+  | 'micNotFound'
+  | 'micInUse'
+  | 'micUnavailable'
+  | 'removed'
+  | 'roomClosed'
+  | 'duplicate'
+  | 'dropped';
+
+/** Errors that leave the user in the room without a microphone. */
+export const MIC_ERRORS: readonly VoiceError[] = [
+  'micDenied',
+  'micNotFound',
+  'micInUse',
+  'micUnavailable',
+];
 
 export interface VoiceRoomState {
   status: VoiceStatus;
@@ -64,6 +90,8 @@ export interface VoiceRoomActions {
   leave: () => Promise<void>;
   /** Mutes or unmutes the published microphone track: the others see "muted", not "gone". */
   toggleMic: () => Promise<void>;
+  /** Asks for the microphone again after a failure. Call it from a click handler. */
+  retryMic: () => Promise<void>;
   /** Resumes audio playback the browser blocked. Call it from a click handler only. */
   startAudio: () => Promise<void>;
   clearError: () => void;
@@ -90,6 +118,32 @@ const idleState: VoiceRoomState = {
   errorChannelId: null,
   room: null,
 };
+
+function micError(error: unknown): VoiceError {
+  switch (MediaDeviceFailure.getFailure(error)) {
+    case MediaDeviceFailure.PermissionDenied:
+      return 'micDenied';
+    case MediaDeviceFailure.NotFound:
+      return 'micNotFound';
+    case MediaDeviceFailure.DeviceInUse:
+      return 'micInUse';
+    default:
+      return 'micUnavailable';
+  }
+}
+
+function disconnectError(reason: DisconnectReason | undefined): VoiceError {
+  switch (reason) {
+    case DisconnectReason.PARTICIPANT_REMOVED:
+      return 'removed';
+    case DisconnectReason.ROOM_DELETED:
+      return 'roomClosed';
+    case DisconnectReason.DUPLICATE_IDENTITY:
+      return 'duplicate';
+    default:
+      return 'dropped';
+  }
+}
 
 function tokenError(error: unknown): VoiceError {
   if (hasApiStatus(error, 503)) return 'notConfigured';
@@ -153,12 +207,12 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
           store.setState({ status: 'connected' });
         }
       })
-      .on(RoomEvent.Disconnected, () => {
+      .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
         // Our own leave() tears down first, so only a drop gets here as current.
         if (!current()) return;
         const { channelId } = store.getState();
         teardown();
-        fail('dropped', channelId);
+        fail(disconnectError(reason), channelId);
       });
   }
 
@@ -168,9 +222,9 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
     let track: LocalAudioTrack;
     try {
       track = await deps.createMicTrack();
-    } catch {
+    } catch (error) {
       if (isCurrent()) {
-        store.setState({ micEnabled: false, error: 'micUnavailable', errorChannelId: channelId });
+        store.setState({ micEnabled: false, error: micError(error), errorChannelId: channelId });
       }
       return;
     }
@@ -191,7 +245,7 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
       }
       return;
     }
-    if (isCurrent()) store.setState({ micEnabled: true });
+    if (isCurrent()) store.setState({ micEnabled: true, error: null, errorChannelId: null });
   }
 
   async function leave() {
@@ -242,14 +296,28 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
     await publishMic(next, own, channelId);
   }
 
+  async function retryMic() {
+    const target = room;
+    const { status, channelId } = store.getState();
+    if (
+      !target ||
+      micTrack ||
+      !channelId ||
+      (status !== 'connected' && status !== 'reconnecting')
+    ) {
+      return;
+    }
+    store.setState({ error: null, errorChannelId: null });
+    await publishMic(target, generation, channelId);
+  }
+
   async function toggleMic() {
     const target = room;
     const { status, micEnabled, channelId } = store.getState();
     if (!target || !channelId || (status !== 'connected' && status !== 'reconnecting')) return;
     if (!micTrack) {
       // Refused or missing before: ask again (the user may have allowed it meanwhile).
-      store.setState({ error: null, errorChannelId: null });
-      await publishMic(target, generation, channelId);
+      await retryMic();
       return;
     }
     const track = micTrack;
@@ -257,9 +325,9 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
       if (micEnabled) await track.mute();
       else await track.unmute();
       if (micTrack === track) store.setState({ micEnabled: !micEnabled, error: null });
-    } catch {
+    } catch (error) {
       if (micTrack === track) {
-        store.setState({ micEnabled: false, error: 'micUnavailable', errorChannelId: channelId });
+        store.setState({ micEnabled: false, error: micError(error), errorChannelId: channelId });
       }
     }
   }
@@ -280,6 +348,7 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
     join,
     leave,
     toggleMic,
+    retryMic,
     startAudio,
     clearError: () => {
       store.setState({ error: null, errorChannelId: null });
