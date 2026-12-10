@@ -208,7 +208,9 @@ it('refuses to register for a session that has already ended', async () => {
   const app = await signIn('ada@example.com');
   await stand.prisma.session.update({ where: { id: app.sid }, data: { revokedAt: new Date() } });
 
-  expect((await registerDevice(app)).status).toBe(403);
+  // The auth guard turns an ended session away before the handler; the handler's own 403 only
+  // covers a revoke that lands between the guard and the insert.
+  expect((await registerDevice(app)).status).toBe(401);
   expect(await devices()).toEqual([]);
 });
 
