@@ -184,6 +184,8 @@ struct APIErrorTests {
     @Test func mapsToFailures() {
         #expect(AuthFailure(APIError(status: 401, code: "auth.two_factor_required", twoFactorTicket: "t")) == .twoFactorRequired(ticket: "t"))
         #expect(AuthFailure(APIError(status: 401)) == .invalidCredentials)
+        #expect(AuthFailure(APIError(status: 401, code: "auth.two_factor_invalid")) == .twoFactorInvalid)
+        #expect(AuthFailure(APIError(status: 401, code: "auth.two_factor_challenge_invalid")) == .twoFactorExpired)
         #expect(AuthFailure(APIError(status: 429, retryAfterSeconds: 12)) == .rateLimited(retryAfterSeconds: 12))
         #expect(AuthFailure(APIError(status: 409, code: "auth.email_taken")) == .emailTaken)
         #expect(AuthFailure(APIError(status: 409, code: "auth.email_verification_used")) == .linkUsed)
@@ -307,5 +309,71 @@ struct SessionStoreTests {
 
         #expect(await store.confirmEmail("https://app.example.com/verify-email#abc") == nil)
         #expect(store.user?.emailVerified == true)
+    }
+}
+
+struct TwoFactorCodeTests {
+    @Test func acceptsAuthenticatorAndRecoveryCodes() {
+        #expect(TwoFactorCode.normalized("123456") == "123456")
+        #expect(TwoFactorCode.normalized(" 123 456 ") == "123456")
+        #expect(TwoFactorCode.normalized("ABCD-2345") == "ABCD-2345")
+        #expect(TwoFactorCode.normalized("abcd-2345") == "ABCD-2345")
+        #expect(TwoFactorCode.normalized("abcd2345") == "ABCD-2345")
+    }
+
+    @Test func rejectsWhatIsNotAWholeCode() {
+        for text in ["", "12345", "1234567", "12345a", "ABCD-234", "ABC-D2345", "ABCD--2345", "ABCD-0123", "OIOI-2345", "١٢٣٤٥٦"] {
+            #expect(TwoFactorCode.normalized(text) == nil, "\(text)")
+        }
+    }
+}
+
+private let twoFactorRequired = #"{"statusCode":401,"code":"auth.two_factor_required","message":"Two-factor authentication required","error":"Unauthorized","twoFactorTicket":"ticket-0123456789abcdef0123456789abcdef"}"#
+
+@MainActor
+struct TwoFactorSignInTests {
+    @Test func theTicketAndCodeFinishTheSignIn() async {
+        let transport = ScriptedTransport { path, authorization, body in
+            switch path {
+            case "/api/auth/login":
+                return (401, twoFactorRequired)
+            case "/api/auth/login/two-factor":
+                #expect(authorization == nil)
+                #expect(body.contains(#""ticket":"ticket-0123456789abcdef0123456789abcdef""#))
+                #expect(body.contains(#""code":"ABCD-2345""#))
+                return (200, #"{"accessToken":"a1","refreshToken":"r1"}"#)
+            default:
+                return (200, meBody)
+            }
+        }
+        let tokens = InMemoryTokenStore()
+        let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+
+        let first = await store.signIn(email: "ada@example.com", password: "correct horse")
+        #expect(first == .twoFactorRequired(ticket: "ticket-0123456789abcdef0123456789abcdef"))
+        #expect(tokens.tokens == nil)
+
+        #expect(await store.completeTwoFactor(ticket: "ticket-0123456789abcdef0123456789abcdef", code: "abcd2345") == nil)
+        #expect(tokens.tokens == SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        #expect(store.user?.email == "ada@example.com")
+        // A wrong 401 on the public step must not turn into a refresh.
+        #expect(await transport.count("/api/auth/refresh") == 0)
+    }
+
+    @Test func failuresOfTheSecondStepAreExplained() async {
+        let answers: [(Int, String, AuthFailure)] = [
+            (401, #"{"statusCode":401,"code":"auth.two_factor_invalid","message":"Invalid authentication code","error":"Unauthorized"}"#, .twoFactorInvalid),
+            (401, #"{"statusCode":401,"code":"auth.two_factor_challenge_invalid","message":"This sign-in attempt is invalid or has expired","error":"Unauthorized"}"#, .twoFactorExpired),
+            (429, #"{"statusCode":429,"code":"auth.too_many_login_attempts","message":"Too many login attempts","retryAfterSeconds":42}"#, .rateLimited(retryAfterSeconds: 42)),
+        ]
+        for (status, body, expected) in answers {
+            let transport = ScriptedTransport { _, _, _ in (status, body) }
+            let tokens = InMemoryTokenStore()
+            let store = SessionStore(client: client(transport, tokens), tokens: tokens)
+            #expect(await store.completeTwoFactor(ticket: "ticket-0123456789abcdef0123456789abcdef", code: "123456") == expected)
+            #expect(tokens.tokens == nil)
+            #expect(store.state == .signedOut)
+            #expect(await transport.count("/api/auth/login/two-factor") == 1)
+        }
     }
 }

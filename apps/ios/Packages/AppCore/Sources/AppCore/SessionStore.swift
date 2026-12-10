@@ -30,6 +30,10 @@ public enum AuthFailure: Error, Equatable, Sendable {
     /// The password was right and the account has two-factor authentication: [ticket] continues
     /// the sign-in with a second factor (UL-500).
     case twoFactorRequired(ticket: String)
+    /// The second factor was wrong; the ticket is still good for another try.
+    case twoFactorInvalid
+    /// The ticket is used, expired or unknown: the sign-in starts again from the first factor.
+    case twoFactorExpired
     case rateLimited(retryAfterSeconds: Int?)
     case emailTaken
     /// The server rejected a field: [code] is its error code, e.g. `auth.password_too_short`.
@@ -49,6 +53,8 @@ public enum AuthFailure: Error, Equatable, Sendable {
         switch (api.status, api.code) {
         case (401, "auth.two_factor_required"?):
             self = api.twoFactorTicket.map { .twoFactorRequired(ticket: $0) } ?? .unavailable
+        case (401, "auth.two_factor_challenge_invalid"?): self = .twoFactorExpired
+        case (401, "auth.two_factor_invalid"?), (403, "auth.two_factor_invalid"?): self = .twoFactorInvalid
         case (401, _): self = .invalidCredentials
         case (429, _): self = .rateLimited(retryAfterSeconds: api.retryAfterSeconds)
         case (409, "auth.email_taken"?): self = .emailTaken
@@ -86,6 +92,18 @@ public final class SessionStore {
         await perform {
             let answer = try await self.client.authLogin(
                 body: .json(.init(email: Self.trimmed(email), password: password))
+            ).ok.body.json
+            try await self.startSession(accessToken: answer.accessToken, refreshToken: answer.refreshToken)
+        }
+    }
+
+    /// The second step of a sign-in that answered `.twoFactorRequired` (UL-500): [code] is a
+    /// 6-digit authenticator code or a recovery code (`TwoFactorCode`). The ticket is single-use:
+    /// after `.twoFactorExpired` the sign-in starts again from the password.
+    public func completeTwoFactor(ticket: String, code: String) async -> AuthFailure? {
+        await perform {
+            let answer = try await self.client.authTwoFactorLogin(
+                body: .json(.init(code: TwoFactorCode.normalized(code) ?? code, ticket: ticket))
             ).ok.body.json
             try await self.startSession(accessToken: answer.accessToken, refreshToken: answer.refreshToken)
         }

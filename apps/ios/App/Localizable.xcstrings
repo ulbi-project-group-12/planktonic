@@ -51,6 +51,16 @@
         }
       }
     },
+    "Back to sign-in": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернуться ко входу"
+          }
+        }
+      }
+    },
     "Change language": {
       "localizations": {
         "ru": {
@@ -67,6 +77,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверьте поля и попробуйте снова."
+          }
+        }
+      }
+    },
+    "Code": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Код"
           }
         }
       }
@@ -137,6 +157,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Email"
+          }
+        }
+      }
+    },
+    "Enter one of your recovery codes.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите один из резервных кодов."
+          }
+        }
+      }
+    },
+    "Enter the 6-digit code from your authenticator app.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите 6-значный код из приложения-аутентификатора."
+          }
+        }
+      }
+    },
+    "Enter the code from your authenticator app.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите код из приложения-аутентификатора."
           }
         }
       }
@@ -381,16 +431,6 @@
         }
       }
     },
-    "This account uses two-factor authentication. Sign in on the web for now.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "У этого аккаунта включена двухфакторная аутентификация. Пока войдите через веб."
-          }
-        }
-      }
-    },
     "This build is not configured": {
       "localizations": {
         "ru": {
@@ -441,6 +481,16 @@
         }
       }
     },
+    "This sign-in attempt has expired. Sign in again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попытка входа устарела. Войдите заново."
+          }
+        }
+      }
+    },
     "This version is no longer supported. Install version %@ or later to continue.": {
       "localizations": {
         "ru": {
@@ -471,6 +521,16 @@
         }
       }
     },
+    "Two-factor authentication": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Двухфакторная аутентификация"
+          }
+        }
+      }
+    },
     "Update": {
       "localizations": {
         "ru": {
@@ -487,6 +547,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нужно обновление"
+          }
+        }
+      }
+    },
+    "Use a recovery code": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ввести резервный код"
+          }
+        }
+      }
+    },
+    "Use the authenticator code": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ввести код из приложения"
           }
         }
       }
@@ -517,6 +597,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Пространства скоро появятся."
+          }
+        }
+      }
+    },
+    "Wrong code. Check it and try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неверный код. Проверьте его и попробуйте ещё раз."
           }
         }
       }
