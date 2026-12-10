@@ -19,6 +19,7 @@ class FakeParticipant {
   identity: string;
   name: string;
   screen: FakeTrack | null = null;
+  screenMuted = false;
 
   constructor(identity: string, name: string) {
     this.identity = identity;
@@ -27,7 +28,7 @@ class FakeParticipant {
 
   getTrackPublication(source: Track.Source) {
     if (source !== Track.Source.ScreenShare || !this.screen) return undefined;
-    return { isSubscribed: true, track: this.screen };
+    return { isSubscribed: true, isMuted: this.screenMuted, track: this.screen };
   }
 }
 
@@ -65,6 +66,12 @@ class FakeRoom {
     participant.screen = screenTrack();
     this.emit(RoomEvent.TrackSubscribed);
     return participant.screen;
+  }
+
+  mute(identity: string, muted: boolean) {
+    const participant = this.remoteParticipants.get(identity);
+    if (participant) participant.screenMuted = muted;
+    this.emit(muted ? RoomEvent.TrackMuted : RoomEvent.TrackUnmuted);
   }
 
   stop(identity: string) {
@@ -163,7 +170,25 @@ describe('ScreenShareStage (UL-446)', () => {
     expect(screen.getByText('You are sharing your screen')).toBeInTheDocument();
   });
 
-  it('shows nothing for a call in another channel and stops listening', () => {
+  it('hides a paused share instead of freezing on its last frame', () => {
+    const { room, store } = setup();
+    renderWithIntl(<ScreenShareStage channelId="c1" store={store} />);
+    act(() => {
+      room.share('u-grace', 'Grace Hopper');
+    });
+
+    act(() => {
+      room.mute('u-grace', true);
+    });
+    expect(screen.queryByRole('region', { name: 'Screen sharing' })).toBeNull();
+
+    act(() => {
+      room.mute('u-grace', false);
+    });
+    expect(screen.getByLabelText('Grace Hopper’s screen')).toBeInTheDocument();
+  });
+
+  it('shows nothing for a call in another channel', () => {
     const { room, store } = setup();
     renderWithIntl(<ScreenShareStage channelId="c2" store={store} />);
 
@@ -171,6 +196,23 @@ describe('ScreenShareStage (UL-446)', () => {
       room.share('u-grace', 'Grace Hopper');
     });
     expect(screen.queryByRole('region', { name: 'Screen sharing' })).toBeNull();
+  });
+
+  it('stops listening to the room when the call ends or the stage unmounts', () => {
+    const { room, store } = setup();
+    const { unmount } = renderWithIntl(<ScreenShareStage channelId="c1" store={store} />);
+    expect(room.count()).toBeGreaterThan(0);
+
+    act(() => {
+      store.setState({ status: 'idle', channelId: null, room: null });
+    });
+    expect(room.count()).toBe(0);
+
+    act(() => {
+      store.setState({ status: 'connected', channelId: 'c1', room: room as unknown as Room });
+    });
+    expect(room.count()).toBeGreaterThan(0);
+    unmount();
     expect(room.count()).toBe(0);
   });
 });

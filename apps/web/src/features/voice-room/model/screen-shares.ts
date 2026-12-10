@@ -11,9 +11,14 @@ export interface ScreenShare {
   track: RemoteTrack;
 }
 
-/** Events that start or end a visible share: subscription, unpublish, a sharer leaving. */
+/**
+ * Events that start or end a visible share: subscription, unpublish, mute (a paused share would
+ * otherwise freeze on its last frame), a sharer leaving.
+ */
 const SHARE_EVENTS = [
   RoomEvent.TrackSubscribed,
+  RoomEvent.TrackMuted,
+  RoomEvent.TrackUnmuted,
   RoomEvent.TrackUnsubscribed,
   RoomEvent.TrackUnpublished,
   RoomEvent.ParticipantDisconnected,
@@ -27,14 +32,15 @@ function displayName(participant: Participant): string {
 
 /**
  * The subscribed screen shares, oldest first, so the newest is last. `order` remembers when
- * each sharer's screen first appeared; a sharer not in it yet goes last.
+ * each sharer's screen first appeared here; a sharer not in it yet goes last. Shares already
+ * running when we join count from our subscription, not from when they started.
  */
 export function readScreenShares(room: Room, order: readonly string[]): ScreenShare[] {
   const shares: ScreenShare[] = [];
   for (const participant of room.remoteParticipants.values()) {
     const publication = participant.getTrackPublication(Track.Source.ScreenShare);
     const track = publication?.track;
-    if (publication?.isSubscribed && track) {
+    if (publication?.isSubscribed && !publication.isMuted && track) {
       shares.push({ identity: participant.identity, name: displayName(participant), track });
     }
   }

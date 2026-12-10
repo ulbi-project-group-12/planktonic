@@ -213,7 +213,11 @@ describe('VoiceRoomControls', () => {
     act(() => {
       store.setState({ screenPending: true });
     });
-    expect(screen.getByRole('button', { name: 'Share screen' })).toBeDisabled();
+    // aria-disabled, not disabled: keyboard focus stays on the button while the picker is open.
+    const pending = screen.getByRole('button', { name: 'Share screen' });
+    expect(pending).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(pending);
+    expect(actions.toggleScreenShare).toHaveBeenCalledTimes(1);
 
     act(() => {
       store.setState({ screenPending: false, screenSharing: true });
@@ -225,7 +229,19 @@ describe('VoiceRoomControls', () => {
     act(() => {
       store.setState({ screenSharing: false });
     });
-    expect(screen.getByRole('button', { name: 'Share screen' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Share screen' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
+    expect(screen.getAllByRole('status').some((el) => el.textContent === '')).toBe(true);
+  });
+
+  it('announces that the user is presenting', () => {
+    const { store } = fakeStore(inCall('c1', { screenSharing: true }));
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    expect(
+      screen.getAllByRole('status').some((el) => el.textContent === 'You are sharing your screen'),
+    ).toBe(true);
   });
 
   it('offers screen sharing only in the call of this channel', () => {

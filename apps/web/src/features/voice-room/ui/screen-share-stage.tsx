@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { MonitorUp } from 'lucide-react';
-import type { RemoteTrack } from 'livekit-client';
+import type { RemoteTrack, Room } from 'livekit-client';
 import { useStore } from 'zustand';
 import { Button, Typography } from '@/shared/ui';
 import { useScreenShares } from '../model/screen-shares';
@@ -26,12 +26,14 @@ export function ScreenShareStage({ channelId, store }: ScreenShareStageProps) {
   const room = useStore(voiceStore, (s) => (s.channelId === channelId ? s.room : null));
   const sharingOwn = useStore(voiceStore, (s) => s.channelId === channelId && s.screenSharing);
   const shares = useScreenShares(room);
-  const [picked, setPicked] = useState<string | null>(null);
+  // The pick belongs to one room: identities may repeat in the next call.
+  const [picked, setPicked] = useState<{ room: Room; identity: string } | null>(null);
 
   if (!room || (shares.length === 0 && !sharingOwn)) return null;
 
   // The picked share while it lasts, else the newest one.
-  const shown = shares.find((share) => share.identity === picked) ?? shares.at(-1);
+  const pickedId = picked?.room === room ? picked.identity : null;
+  const shown = shares.find((share) => share.identity === pickedId) ?? shares.at(-1);
 
   return (
     <section aria-label={t('label')} className="flex shrink-0 flex-col gap-2">
@@ -61,7 +63,7 @@ export function ScreenShareStage({ channelId, store }: ScreenShareStageProps) {
               size="s"
               aria-current={share === shown ? 'true' : undefined}
               onClick={() => {
-                setPicked(share.identity);
+                setPicked({ room, identity: share.identity });
               }}
             >
               {t('show', { name: share.name })}
@@ -73,7 +75,11 @@ export function ScreenShareStage({ channelId, store }: ScreenShareStageProps) {
   );
 }
 
-/** One remote screen track in a `<video>`; its sound plays through the room's audio elements. */
+/**
+ * One remote screen track in a `<video>`. `attach` starts playback itself; no `autoPlay`, which
+ * the SDK leaves off on Safari to avoid its low-power play overlay. The share's sound plays
+ * through the room's audio elements, for every sharer, whichever picture is shown.
+ */
 function ScreenVideo({ track, label }: { track: RemoteTrack; label: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
@@ -89,7 +95,6 @@ function ScreenVideo({ track, label }: { track: RemoteTrack; label: string }) {
       ref={ref}
       aria-label={label}
       className="max-h-[60vh] w-full rounded-lg border border-line bg-sunken object-contain"
-      autoPlay
       playsInline
       muted
     />

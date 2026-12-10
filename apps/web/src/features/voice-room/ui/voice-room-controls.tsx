@@ -111,8 +111,13 @@ export function VoiceRoomControls({
           type="button"
           variant="secondary"
           size="s"
-          disabled={status === 'connecting' || screenPending}
-          onClick={() => void toggleScreenShare()}
+          disabled={status === 'connecting'}
+          // Not `disabled` while the picker is open: that would drop keyboard focus.
+          aria-disabled={screenPending || undefined}
+          className="aria-disabled:cursor-default aria-disabled:opacity-45"
+          onClick={() => {
+            if (!screenPending) void toggleScreenShare();
+          }}
         >
           {screenSharing ? <MonitorOff aria-hidden /> : <MonitorUp aria-hidden />}
           {screenSharing ? t('stopSharing') : t('shareScreen')}
@@ -132,6 +137,9 @@ export function VoiceRoomControls({
       ) : null}
       <span className="sr-only" role="status">
         {statusText}
+      </span>
+      <span className="sr-only" role="status">
+        {here && screenSharing ? t('screen.youArePresenting') : ''}
       </span>
       {here && (status === 'connecting' || status === 'reconnecting') ? (
         <Typography
