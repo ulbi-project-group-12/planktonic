@@ -1365,7 +1365,11 @@ describe('invite refusals', () => {
     });
     const headers = { authorization: await authorization(app, joiner.id) };
     // UL-477: the token travels in the body, never in the path a proxy logs.
-    const call = (route: 'preview' | 'accept', inviteToken: string, auth = headers) =>
+    const call = (
+      route: 'preview' | 'accept',
+      inviteToken: string,
+      auth: Record<string, string> = headers,
+    ) =>
       fetch(`${base}/invites/${route}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...auth },
