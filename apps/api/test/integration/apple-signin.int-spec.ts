@@ -14,7 +14,7 @@ import { AppleAuthClient } from '../../src/modules/auth/apple/apple.client.js';
 import { AppleSignInService } from '../../src/modules/auth/apple/apple.service.js';
 import { useStand } from './support/stand.js';
 
-const BUNDLE = 'app.planktonic.ios';
+const BUNDLE = 'com.example.ios';
 const DEFAULT_SUB = '001234.grace.0001';
 let privateKey: CryptoKey;
 let keys: JWTVerifyGetKey;
