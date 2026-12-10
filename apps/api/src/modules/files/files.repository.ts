@@ -28,6 +28,11 @@ const fileSelect = {
   createdAt: true,
 } as const;
 
+/** A file with the message it is attached to: what a download checks (UL-264). */
+export interface DownloadTargetRow extends FileRow {
+  message: { channelId: string; deletedAt: Date | null } | null;
+}
+
 export interface NewFile {
   id: string;
   workspaceId: string;
@@ -59,6 +64,20 @@ export class FilesRepository {
 
   findById(id: string): Promise<FileRow | null> {
     return this.prisma.file.findUnique({ where: { id }, select: fileSelect });
+  }
+
+  /** The file and the message that owns it; `message` is null for a file not attached to one. */
+  async findDownloadTarget(id: string): Promise<DownloadTargetRow | null> {
+    const row = await this.prisma.file.findUnique({
+      where: { id },
+      select: {
+        ...fileSelect,
+        attachment: { select: { message: { select: { channelId: true, deletedAt: true } } } },
+      },
+    });
+    if (row === null) return null;
+    const { attachment, ...file } = row;
+    return { ...file, message: attachment?.message ?? null };
   }
 
   /**

@@ -2,9 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   type CreateUploadUrlBody,
+  FILE_DOWNLOAD_URL_TTL_SECONDS,
   FILE_MAX_SIZE_BYTES,
   FILE_UPLOAD_URL_TTL_SECONDS,
+  type FileDownloadResponse,
   type FileResponse,
+  isInlineFileType,
   type UploadUrlResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
@@ -127,5 +130,35 @@ export class FilesService {
     if (!settled) throw apiError(404, 'file.not_found');
     if (settled.status === 'REJECTED') throw apiError(409, 'file.rejected');
     return toResponse(settled);
+  }
+
+  /**
+   * A short presigned GET of an attached file (UL-264, architecture §9 "Download"). The rights
+   * are checked on every call, because the link itself cannot be revoked: the file's message must
+   * be in a channel the caller may read, otherwise 403. A file that is not attached to a live
+   * message (still in a composer, rejected, its message deleted) is 404 for everyone; task
+   * attachments come with phase 8. Raster images may open inline, anything else (SVG included)
+   * is sent as an attachment, with the type the api checked.
+   */
+  async download(userId: string, fileId: string): Promise<FileDownloadResponse> {
+    const file = await this.repository.findDownloadTarget(fileId);
+    if (file?.message == null) throw apiError(404, 'file.not_found');
+    const channelId = file.message.channelId;
+    if (!(await this.access.can({ id: userId }, 'channel.read', { channelId }))) {
+      throw apiError(403, 'file.download_forbidden');
+    }
+    if (file.status !== 'READY' || file.message.deletedAt !== null) {
+      throw apiError(404, 'file.not_found');
+    }
+
+    const expiresAt = new Date(Date.now() + FILE_DOWNLOAD_URL_TTL_SECONDS * 1000);
+    const url = await this.storage.presignGet({
+      key: file.storageKey,
+      expiresIn: FILE_DOWNLOAD_URL_TTL_SECONDS,
+      downloadName: file.name,
+      disposition: isInlineFileType(file.mime) ? 'inline' : 'attachment',
+      contentType: file.mime,
+    });
+    return { url, expiresAt: expiresAt.toISOString() };
   }
 }

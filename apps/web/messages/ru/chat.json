@@ -53,7 +53,8 @@
       "rejected": "сервер отклонил сообщение",
       "invalidResponse": "сервер прислал неожиданный ответ"
     },
-    "attachments": "Файлы"
+    "attachments": "Файлы",
+    "download": "Скачать {name}"
   },
   "composer": {
     "form": "Отправить сообщение",

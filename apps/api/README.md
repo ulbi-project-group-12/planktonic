@@ -325,14 +325,22 @@ worker all use `StorageService`. It is global and registered in both `AppModule`
 `WorkerModule`. Nothing connects at startup, but the api and the worker refuse to start without
 the whole `S3_*` set (`core/config/env.ts`).
 
-| Method                                            | What it does                                                         |
-| ------------------------------------------------- | -------------------------------------------------------------------- |
-| `presignPut({ key, contentType, contentLength })` | Link the browser PUTs the file to; another length or type gets `403` |
-| `presignGet({ key, downloadName? })`              | Link the browser GETs the object from, as an attachment if named     |
-| `head(key)`                                       | `{ size, contentType }`, or `null` when there is no object           |
-| `read(key)` / `write(key, body, contentType)`     | The whole object in memory, for the worker (previews)                |
+| Method                                                           | What it does                                                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `presignPut({ key, contentType, contentLength })`                | Link the browser PUTs the file to; another length or type gets `403`                 |
+| `presignGet({ key, downloadName?, disposition?, contentType? })` | Link the browser GETs the object from; `inline` or `attachment` (default) when named |
+| `head(key)`                                                      | `{ size, contentType }`, or `null` when there is no object                           |
+| `read(key)` / `write(key, body, contentType)`                    | The whole object in memory, for the worker (previews)                                |
 
 Links live 900 s unless `expiresIn` (seconds, under a week) says otherwise.
+
+**Download (UL-264).** `GET /files/:fileId/download` checks, on every call, that the caller may
+read the channel of the file's message (403 `file.download_forbidden` otherwise) and answers
+`{ url, expiresAt }`: a presigned GET for `FILE_DOWNLOAD_URL_TTL_SECONDS` (120 s). It is JSON,
+not a redirect, because the web client sends its token in `Authorization`, which a plain link
+would not carry. A link cannot be revoked, hence the short life. Raster images (`INLINE_FILE_TYPES`)
+come back `inline`; everything else, SVG included, as `attachment`, with the type the api checked.
+A file not attached to a live message is 404, even to its uploader.
 
 **Two addresses.** `S3_ENDPOINT` is what the api and the worker call: on a server
 `http://seaweedfs:8333` inside the `data` network. `S3_PUBLIC_ENDPOINT` is what the browser calls,

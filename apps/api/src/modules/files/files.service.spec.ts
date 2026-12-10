@@ -6,11 +6,15 @@ import {
   NotFoundException,
   PayloadTooLargeException,
 } from '@nestjs/common';
-import { FILE_MAX_SIZE_BYTES, FILE_UPLOAD_URL_TTL_SECONDS } from '@app/contracts';
+import {
+  FILE_DOWNLOAD_URL_TTL_SECONDS,
+  FILE_MAX_SIZE_BYTES,
+  FILE_UPLOAD_URL_TTL_SECONDS,
+} from '@app/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { StorageService } from '../../core/storage/storage.service.js';
-import type { FileRow, FilesRepository } from './files.repository.js';
+import type { DownloadTargetRow, FileRow, FilesRepository } from './files.repository.js';
 import { FilesService, storageKeyOf } from './files.service.js';
 
 const WS = '00000000-0000-7000-8000-000000000005';
@@ -50,6 +54,7 @@ const repository = {
   create: vi.fn<FilesRepository['create']>(),
   findById: vi.fn<FilesRepository['findById']>(),
   settle: vi.fn<FilesRepository['settle']>(),
+  findDownloadTarget: vi.fn<FilesRepository['findDownloadTarget']>(),
 };
 const access = {
   assertCanRead: vi.fn<AccessService['assertCanRead']>(),
@@ -58,6 +63,7 @@ const access = {
 const storage = {
   presignPut: vi.fn<StorageService['presignPut']>(),
   head: vi.fn<StorageService['head']>(),
+  presignGet: vi.fn<StorageService['presignGet']>(),
 };
 
 const service = new FilesService(
@@ -81,6 +87,7 @@ beforeEach(() => {
   repository.nextId.mockResolvedValue(FILE);
   repository.create.mockImplementation((file) => Promise.resolve(fileRow(file)));
   storage.presignPut.mockResolvedValue('https://files.example.test/signed');
+  storage.presignGet.mockResolvedValue('https://files.example.test/get');
 });
 
 describe('storageKeyOf', () => {
@@ -222,5 +229,85 @@ describe('FilesService.complete', () => {
     await expect(service.complete(USER, FILE)).rejects.toMatchObject({
       response: { statusCode: 409, code: 'file.rejected' },
     });
+  });
+});
+
+function attached(overrides: Partial<DownloadTargetRow> = {}): DownloadTargetRow {
+  return {
+    ...fileRow({ status: 'READY' }),
+    message: { channelId: CHANNEL, deletedAt: null },
+    ...overrides,
+  };
+}
+
+describe('FilesService.download (UL-264)', () => {
+  it('signs a short GET as an attachment for a reader of the channel', async () => {
+    repository.findDownloadTarget.mockResolvedValue(attached());
+    const before = Date.now();
+
+    const result = await service.download(OTHER, FILE);
+
+    expect(access.can).toHaveBeenCalledWith({ id: OTHER }, 'channel.read', { channelId: CHANNEL });
+    expect(storage.presignGet).toHaveBeenCalledWith({
+      key: `ws/${WS}/ch/${CHANNEL}/${FILE}/random`,
+      expiresIn: FILE_DOWNLOAD_URL_TTL_SECONDS,
+      downloadName: 'report.pdf',
+      disposition: 'attachment',
+      contentType: 'application/pdf',
+    });
+    expect(FILE_DOWNLOAD_URL_TTL_SECONDS).toBeLessThanOrEqual(300);
+    expect(result.url).toBe('https://files.example.test/get');
+    const expires = new Date(result.expiresAt).getTime();
+    expect(expires).toBeGreaterThanOrEqual(before + FILE_DOWNLOAD_URL_TTL_SECONDS * 1000);
+    expect(expires).toBeLessThanOrEqual(Date.now() + FILE_DOWNLOAD_URL_TTL_SECONDS * 1000);
+  });
+
+  it('lets a raster image open inline', async () => {
+    repository.findDownloadTarget.mockResolvedValue(
+      attached({ name: 'cat.png', mime: 'image/png' }),
+    );
+    await service.download(USER, FILE);
+    expect(storage.presignGet).toHaveBeenCalledWith(
+      expect.objectContaining({ disposition: 'inline', contentType: 'image/png' }),
+    );
+  });
+
+  it('sends an SVG as an attachment, never inline', async () => {
+    repository.findDownloadTarget.mockResolvedValue(
+      attached({ name: 'logo.svg', mime: 'image/svg+xml' }),
+    );
+    await service.download(USER, FILE);
+    expect(storage.presignGet).toHaveBeenCalledWith(
+      expect.objectContaining({ disposition: 'attachment', contentType: 'image/svg+xml' }),
+    );
+  });
+
+  it('answers 403 file.download_forbidden to someone who cannot read the channel', async () => {
+    repository.findDownloadTarget.mockResolvedValue(attached());
+    access.can.mockResolvedValue(false);
+    await expect(service.download(OTHER, FILE)).rejects.toMatchObject({
+      response: { statusCode: 403, code: 'file.download_forbidden' },
+    });
+    expect(storage.presignGet).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a missing file and for a file with no message, even to its uploader', async () => {
+    repository.findDownloadTarget.mockResolvedValue(null);
+    await expect(service.download(USER, FILE)).rejects.toBeInstanceOf(NotFoundException);
+    repository.findDownloadTarget.mockResolvedValue(attached({ message: null }));
+    await expect(service.download(USER, FILE)).rejects.toMatchObject({
+      response: { statusCode: 404, code: 'file.not_found' },
+    });
+    expect(storage.presignGet).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a file that is not READY or whose message was deleted', async () => {
+    repository.findDownloadTarget.mockResolvedValue(attached({ status: 'PENDING' }));
+    await expect(service.download(USER, FILE)).rejects.toBeInstanceOf(NotFoundException);
+    repository.findDownloadTarget.mockResolvedValue(
+      attached({ message: { channelId: CHANNEL, deletedAt: new Date() } }),
+    );
+    await expect(service.download(USER, FILE)).rejects.toBeInstanceOf(NotFoundException);
+    expect(storage.presignGet).not.toHaveBeenCalled();
   });
 });

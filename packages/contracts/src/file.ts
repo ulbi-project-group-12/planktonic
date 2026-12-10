@@ -93,3 +93,32 @@ export type UploadUrlResponse = z.infer<typeof UploadUrlResponse>;
 export const FileIdParams = z.object({ fileId: z.uuid() });
 
 export type FileIdParams = z.infer<typeof FileIdParams>;
+
+/**
+ * Lifetime of a download link, in seconds (UL-264). A presigned GET is a pass without a name: it
+ * cannot be revoked, so it lives only as long as a click needs, and the rights are checked on
+ * every `GET /files/:fileId/download`, never baked into a long link.
+ */
+export const FILE_DOWNLOAD_URL_TTL_SECONDS = 120;
+
+/**
+ * Types the browser may show inline (UL-264): raster images only. Everything else, SVG included
+ * (it can carry scripts), is sent as `Content-Disposition: attachment`, so it is saved, not opened.
+ */
+export const INLINE_FILE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
+
+export function isInlineFileType(mime: string): boolean {
+  return (INLINE_FILE_TYPES as readonly string[]).includes(mime);
+}
+
+/**
+ * Answer of `GET /files/:fileId/download`: a short presigned GET of the file. A JSON answer, not a
+ * redirect, because the web client authenticates with an `Authorization` header that a plain
+ * `<a href>` would not send: it fetches this, then navigates to `url` before `expiresAt`.
+ */
+export const FileDownloadResponse = z.object({
+  url: z.url(),
+  expiresAt: z.iso.datetime(),
+});
+
+export type FileDownloadResponse = z.infer<typeof FileDownloadResponse>;

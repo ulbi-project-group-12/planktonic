@@ -1,6 +1,7 @@
-import { Body, Controller, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import {
   CreateUploadUrlBody,
+  FileDownloadResponse,
   FileIdParams,
   FileResponse,
   HttpErrorResponse,
@@ -50,5 +51,22 @@ export class FilesController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<FileResponse> {
     return this.filesService.complete(user.id, fileId);
+  }
+
+  @Get(':fileId/download')
+  @HttpCode(200)
+  @ApiZodResponse(
+    200,
+    'A presigned GET of the file, valid for FILE_DOWNLOAD_URL_TTL_SECONDS',
+    FileDownloadResponse,
+  )
+  @ApiZodResponse(400, 'The file id failed its contract', ValidationErrorResponse)
+  @ApiZodResponse(403, "The caller may not read the file's channel", HttpErrorResponse)
+  @ApiZodResponse(404, 'No such file attached to a live message', HttpErrorResponse)
+  download(
+    @Param({ schema: FileIdParams }) { fileId }: FileIdParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<FileDownloadResponse> {
+    return this.filesService.download(user.id, fileId);
   }
 }

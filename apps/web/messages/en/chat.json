@@ -53,7 +53,8 @@
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
     },
-    "attachments": "Files"
+    "attachments": "Files",
+    "download": "Download {name}"
   },
   "composer": {
     "form": "Send a message",

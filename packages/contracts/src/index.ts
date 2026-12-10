@@ -174,12 +174,16 @@ export {
   CreateUploadUrlBody,
   FILE_MAX_SIZE_BYTES,
   FILE_NAME_MAX_LENGTH,
+  FILE_DOWNLOAD_URL_TTL_SECONDS,
   FILE_UPLOAD_URL_TTL_SECONDS,
+  FileDownloadResponse,
   FileIdParams,
   FileMime,
   FileName,
   FileResponse,
   FileStatus,
+  INLINE_FILE_TYPES,
+  isInlineFileType,
   UploadUrlResponse,
 } from './file.js';
 export {

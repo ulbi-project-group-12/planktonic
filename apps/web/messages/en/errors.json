@@ -152,7 +152,8 @@
       "upload_forbidden": "You cannot upload files to this channel.",
       "not_uploaded": "The file has not finished uploading. Try again.",
       "size_mismatch": "The uploaded file does not match the one you picked. Try again.",
-      "rejected": "The file was rejected."
+      "rejected": "The file was rejected.",
+      "download_forbidden": "You may not download this file."
     },
     "invite": {
       "not_found": "Invitation not found",
