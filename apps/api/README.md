@@ -28,8 +28,8 @@ channel, `00000000-0000-7000-8000-000000000001`. The credentials are in the root
 [Development seed data](../../README.md#development-seed-data). The seed runs only with
 `NODE_ENV` unset, empty, `development` or `test`.
 
-Then `pnpm dev` (web + api) or `pnpm --filter @app/api dev` (api only) runs it in watch mode on
-http://127.0.0.1:3001/api. With the api running, try the messages endpoints:
+Then `pnpm dev` (web, api and the [worker](#background-jobs-bullmq)) or
+`pnpm --filter @app/api dev` (api only) runs it in watch mode on http://127.0.0.1:3001/api. With the api running, try the messages endpoints:
 
 ```sh
 curl -X POST -H 'content-type: application/json' \
@@ -75,11 +75,14 @@ Two compiled replicas behind Traefik start only with the compose profile `realti
 ```
 src/main.ts               bootstrap: binds API_HOST:API_PORT and the metrics listener
 src/app.module.ts         root module: ConfigModule, PrismaModule, feature modules
+src/worker.ts             worker bootstrap: WorkerModule as an application context, no HTTP
+src/worker.module.ts      worker root module: the BullMQ processors
 src/app.setup.ts          configureApp(): global prefix `api`, shutdown hooks (also used by e2e)
 src/core/config/          env schema (zod) and validation
 src/core/logging/         pino JSON logging: request record, requestId, redaction
 src/core/metrics/         Prometheus registry, HTTP histogram, separate metrics listener
 src/core/prisma/          PrismaService, PrismaHealthIndicator, global PrismaModule
+src/core/queue/           BullMQ: QueueModule, queue names, the processor base class
 src/core/realtime/        Redis Streams IoAdapter and Redis connection lifecycle
 src/modules/realtime/     Socket.IO gateway and server-managed debug room
 src/modules/<feature>/    feature modules: controller, service, repository, specs
@@ -148,6 +151,7 @@ variable and the rule, never the value, and the process exits 1.
 | `JWT_REFRESH_SECRET`         | at least 32 characters, not the access secret                  | required                                                 |
 | `TWO_FACTOR_ENCRYPTION_KEY`  | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key    | required in production; unset elsewhere: 2FA answers 503 |
 | `REALTIME_DEBUG`             | `true` or `false`: diagnostic room and ping endpoint           | `false`                                                  |
+| `QUEUE_DEBUG`                | `true` or `false`: `POST /api/debug/queue/ping` (worker check) | `false`                                                  |
 | `MOBILE_MIN_VERSION_IOS`     | `major.minor.patch`: lowest iOS app version served, else 426   | `0.0.0` (no minimum)                                     |
 | `MOBILE_MIN_VERSION_ANDROID` | `major.minor.patch`: lowest Android app version served         | `0.0.0` (no minimum)                                     |
 | `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the 426                    | none                                                     |
@@ -249,6 +253,59 @@ On shutdown `RedisConnectionLifecycle` closes the publishing client within 5 sec
 it after that. It also tracks the adapter's read and sub duplicates and destroys any still open
 once the publisher is done, so shutdown never waits on Redis longer than that deadline, even when a
 duplicate is still connecting to an unreachable Redis.
+
+## Background jobs (BullMQ)
+
+Heavy and delayed work runs in BullMQ 6 jobs (UL-254, STACK §10), outside the request. The api and
+the worker are two entry points of one Nest codebase:
+
+- `src/main.ts` starts `AppModule`: HTTP, Socket.IO, Swagger. It only **enqueues**: its queues
+  come from `QueueModule.forFeature(name)`, and no processor is a provider there.
+- `src/worker.ts` starts `WorkerModule` with `NestFactory.createApplicationContext`: no HTTP port,
+  no sockets, its own Redis connections. Every processor is a provider of `WorkerModule` only.
+  `@nestjs/bullmq` starts a BullMQ Worker for each `@Processor` provider of the running app, so
+  the api never takes a job; `src/worker.module.spec.ts` checks the split.
+
+`pnpm dev` runs the worker next to the api (Turbo task `dev:worker`, its own process and its own
+`dist-worker/` build, so the two watchers never delete each other's output). In Docker it is the
+`worker` service of the compose profile `realtime`: the api image with `node dist/worker.js`.
+
+**Redis.** Queues live in the database of `REDIS_URL`, under BullMQ's `bull:` prefix
+(`core/queue/queue-connection.ts`). The api's connection has the offline queue off, so once it has
+connected, `add()` fails at once while Redis is unreachable instead of holding the request. The
+worker keeps BullMQ's defaults (offline queue on, `maxRetriesPerRequest: null`): an outage pauses
+it, and it resumes after the reconnect. Every job keeps BullMQ's defaults (one attempt) unless its
+`add()` says otherwise; completed jobs are trimmed after a day (at most 1000 kept), failed ones
+after 14 days (`DEFAULT_JOB_OPTIONS`).
+
+**No worker running.** A job stays `waiting` in Redis and runs once a worker starts
+(`test/integration/queue.int-spec.ts` checks both).
+
+**A new queue:**
+
+1. name it in `core/queue/queue-names.ts` (`<area>.<job>`, never a `:`);
+2. enqueue from an api module that imports `QueueModule.forFeature(QUEUES.x)` and injects
+   `@InjectQueue(QUEUES.x) queue: Queue`; set the job's attempts, backoff, `jobId` (idempotency),
+   `priority` and `delay` in `add()`;
+3. write the processor: `@Processor(QUEUES.x)` on a class that extends `QueueProcessor`
+   (`core/queue/queue-processor.ts`, it logs failed attempts and Worker errors) and implements
+   `process(job, token)`;
+4. list the processor in `WorkerModule` providers and add the queue to its `forFeature`.
+
+Worker options such as `concurrency` or a queue-wide `limiter` go in `@Processor(name, options)`.
+A processor that must postpone a job without spending an attempt (for example a provider-wide
+rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws BullMQ's
+`DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
+Processors are never sandboxed (forked): a forked processor has no Nest DI.
+
+**Diagnostic queue.** With `QUEUE_DEBUG=true` (always under `NODE_ENV=test`; the compose profile
+`realtime` sets it), `POST /api/debug/queue/ping` enqueues a `debug.ping` job and answers 202
+`{ jobId, requestedBy }`; the worker logs `Processed debug.ping job <id> from <api> on <worker>`.
+While it is off the route answers 404.
+
+```sh
+curl -X POST http://127.0.0.1:3001/api/debug/queue/ping
+```
 
 ## Prisma 7
 
@@ -411,8 +468,10 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 | Script             | What it does                                                    |
 | ------------------ | --------------------------------------------------------------- |
 | `dev`              | `prisma generate`, then `nest start --watch`                    |
+| `dev:worker`       | the worker in watch mode, built into `dist-worker/`             |
 | `build`            | `tsc -p tsconfig.build.json` into `dist/`                       |
 | `start`            | `node dist/main.js`                                             |
+| `start:worker`     | `node dist/worker.js`                                           |
 | `generate`         | `prisma generate`                                               |
 | `db:migrate`       | `prisma migrate deploy` (committed migrations)                  |
 | `db:migrate:dev`   | `prisma migrate dev` (new migration, interactive)               |

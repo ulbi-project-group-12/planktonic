@@ -3,6 +3,7 @@ apps/web/public/mockServiceWorker.js
 .planning/
 .claude/
 dist/
+dist-worker/
 coverage/
 .turbo/
 .devin/
