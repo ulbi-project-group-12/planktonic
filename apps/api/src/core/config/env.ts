@@ -126,7 +126,7 @@ export const envSchema = z.object({
       .optional(),
   ),
   // Passkeys (UL-530, docs/passkeys.md). The relying-party id is the registrable domain the keys
-  // belong to, e.g. planktonic.app, shared by the web app and the native apps; unset means the host
+  // belong to, e.g. example.com, shared by the web app and the native apps; unset means the host
   // of APP_PUBLIC_URL (localhost in development).
   PASSKEY_RP_ID: z.preprocess(
     emptyAsUnset,
