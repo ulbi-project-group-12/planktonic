@@ -135,6 +135,37 @@ describe('VoiceParticipants', () => {
     expect(within(row(/Grace Hopper/)).queryByRole('img', { name: 'Microphone off' })).toBeNull();
   });
 
+  it('follows the local mute, the local mic being published and a rename', () => {
+    const { room, store } = setup();
+    room.localParticipant.isMicrophoneEnabled = false;
+    const grace = new FakeParticipant('u-2', 'Grace Hopper');
+    room.remoteParticipants.set('u-2', grace);
+    renderWithIntl(<VoiceParticipants channelId="c1" store={store} />);
+    const muted = () => within(row(/Ada Lovelace/)).queryByRole('img', { name: 'Microphone off' });
+    expect(muted()).toBeVisible();
+
+    act(() => {
+      room.localParticipant.isMicrophoneEnabled = true;
+      room.emit(RoomEvent.LocalTrackPublished);
+    });
+    expect(muted()).toBeNull();
+
+    act(() => {
+      room.localParticipant.isMicrophoneEnabled = false;
+      room.emit(RoomEvent.TrackMuted);
+    });
+    expect(muted()).toBeVisible();
+
+    act(() => {
+      grace.name = 'Rear Admiral Hopper';
+      room.emit(RoomEvent.ParticipantNameChanged);
+    });
+    expect(within(list()).getByText('Rear Admiral Hopper')).toHaveAttribute(
+      'title',
+      'Rear Admiral Hopper',
+    );
+  });
+
   it('rings the speaker while they speak and stops when they go quiet', () => {
     const { room, store } = setup();
     const grace = new FakeParticipant('u-2', 'Grace Hopper');
