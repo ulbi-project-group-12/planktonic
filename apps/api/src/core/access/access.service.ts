@@ -6,6 +6,11 @@ import type {
   WsRole,
 } from '../../generated/prisma/enums.js';
 import { AccessRepository } from './access.repository.js';
+import {
+  type PlatformAccess,
+  type PlatformPermission,
+  platformRoles,
+} from './platform-permissions.js';
 import { apiError } from '../errors/api-error.js';
 
 const OWNER = 'OWNER' satisfies WsRole;
@@ -93,6 +98,19 @@ export class AccessService {
 
   getWorkspaceRole(user: { id: string }, workspaceId: string): Promise<WsRole | null> {
     return this.repository.findWorkspaceRole(user.id, workspaceId);
+  }
+
+  /**
+   * The platform level of ADR-0007 §2. Deny by default (P-1): an unknown permission, a missing or
+   * deactivated account and an account without a platform role are all `hidden`. The role is read
+   * from the database, not from the token, so revoking it takes effect on the next request.
+   */
+  async platformAccess(user: { id: string }, permission: string): Promise<PlatformAccess> {
+    if (!Object.hasOwn(platformRoles, permission)) return 'hidden';
+    const allowed: readonly string[] = platformRoles[permission as PlatformPermission];
+    const account = await this.repository.findPlatformAccount(user.id);
+    if (!account?.platformRole || !allowed.includes(account.platformRole)) return 'hidden';
+    return account.totpEnabledAt === null ? 'two_factor_required' : 'granted';
   }
 
   async projectReadScope(
