@@ -28,9 +28,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- GitHub sign-in returns here (UL-514); the scheme is per environment (app/build.gradle.kts). -->
+        <!-- GitHub (UL-514) and Apple (UL-525) sign-in return here; the scheme is per environment (app/build.gradle.kts). -->
         <activity
-            android:name=".auth.GitHubRedirectActivity"
+            android:name=".auth.OAuthRedirectActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
@@ -39,7 +39,10 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="${oauthScheme}" android:path="/oauth/github" />
+                <!-- Without a host Android does not match the paths: OAuthRedirectActivity checks them. -->
+                <data android:scheme="${oauthScheme}" />
+                <data android:path="/oauth/github" />
+                <data android:path="/oauth/apple" />
             </intent-filter>
         </activity>
     </application>

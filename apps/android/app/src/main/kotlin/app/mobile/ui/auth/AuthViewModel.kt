@@ -3,8 +3,9 @@ package app.mobile.ui.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mobile.auth.AuthRepository
+import app.mobile.auth.AppleSignIn
 import app.mobile.auth.AuthResult
-import app.mobile.auth.GitHubRedirects
+import app.mobile.auth.OAuthRedirects
 import app.mobile.auth.GitHubSignIn
 import app.mobile.auth.GitHubStart
 import app.mobile.auth.GoogleOutcome
@@ -29,6 +30,9 @@ import javax.inject.Inject
 /** One form submission at a time: [busy] while it runs, then its [result] for the screen to show. */
 data class FormState(val busy: Boolean = false, val result: AuthResult? = null)
 
+/** The sign-ins that run in a Custom Tab. */
+enum class BrowserSignIn { GITHUB, APPLE }
+
 /** What a success just did, for a one-line confirmation on the home screen. */
 enum class Notice { EMAIL_CONFIRMED, CONFIRMATION_SENT, PASSKEY_ADDED }
 
@@ -36,9 +40,10 @@ enum class Notice { EMAIL_CONFIRMED, CONFIRMATION_SENT, PASSKEY_ADDED }
 class AuthViewModel @Inject constructor(
     private val repository: AuthRepository,
     private val github: GitHubSignIn,
-    private val redirects: GitHubRedirects,
+    private val redirects: OAuthRedirects,
     private val passkeys: PasskeyRepository,
     private val google: GoogleSignInRepository,
+    private val apple: AppleSignIn,
 ) : ViewModel() {
     /** null until the stored session has been read: a blank frame, never a flash of the sign-in form. */
     val session: StateFlow<Session?> =
@@ -52,20 +57,23 @@ class AuthViewModel @Inject constructor(
 
     private val browserState = MutableStateFlow<String?>(null)
 
-    /** GitHub's authorization address for the screen to open in a Custom Tab, once (UL-514). */
+    /** GitHub's (UL-514) or Apple's (UL-525) authorization address for the screen to open in a Custom Tab, once. */
     val openInBrowser: StateFlow<String?> = browserState.asStateFlow()
 
-    /** The Custom Tab is open and no redirect has come back yet. */
-    private var inBrowser = false
+    /** Whose page the open Custom Tab shows; null when none is open or its redirect came back. */
+    private var inBrowser: BrowserSignIn? = null
     private var completing = false
 
     init {
         // Keep the stored profile current (email confirmed on the web, a new name); offline it stays.
         viewModelScope.launch { repository.refreshProfile() }
         // A flow stored before the app was stopped, with no redirect for it: the user left it.
-        if (redirects.pending.value == null) github.forgetStale()
-        // GitHub's redirect, also when it restarted the process.
-        viewModelScope.launch { redirects.pending.filterNotNull().collect { completeGitHub() } }
+        if (redirects.pending.value == null) {
+            github.forgetStale()
+            apple.forgetStale()
+        }
+        // The browser sign-ins' redirect, also when it restarted the process.
+        viewModelScope.launch { redirects.pending.filterNotNull().collect { completeRedirect() } }
     }
 
     private val passkeyState = MutableStateFlow<PasskeyPrompt?>(null)
@@ -148,27 +156,48 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun signInWithGitHub() {
+    fun signInWithGitHub() = startInBrowser(BrowserSignIn.GITHUB) { github.start() }
+
+    fun signInWithApple() = startInBrowser(BrowserSignIn.APPLE) { apple.start() }
+
+    private var opening: BrowserSignIn? = null
+
+    private fun startInBrowser(provider: BrowserSignIn, start: suspend () -> GitHubStart) {
         if (formState.value.busy) return
         formState.value = FormState(busy = true)
         noticeState.value = null
+        // One browser flow at a time: a late redirect of the other provider finds nothing waiting.
+        BrowserSignIn.entries.filter { it != provider }.forEach(::cancelBrowserFlow)
         viewModelScope.launch {
-            when (val start = github.start()) {
-                is GitHubStart.Open -> browserState.value = start.authorizeUrl
-                is GitHubStart.Failed -> formState.value = FormState(result = start.result)
+            when (val started = start()) {
+                is GitHubStart.Open -> {
+                    opening = provider
+                    browserState.value = started.authorizeUrl
+                }
+                is GitHubStart.Failed -> formState.value = FormState(result = started.result)
             }
+        }
+    }
+
+    private fun cancelBrowserFlow(provider: BrowserSignIn?) {
+        when (provider) {
+            BrowserSignIn.GITHUB -> github.cancel()
+            BrowserSignIn.APPLE -> apple.cancel()
+            null -> Unit
         }
     }
 
     /** The screen opened the address: the form stays busy until the redirect or the user's return. */
     fun onBrowserOpened() {
         browserState.value = null
-        inBrowser = true
+        inBrowser = opening
+        opening = null
     }
 
     fun onBrowserMissing() {
         browserState.value = null
-        github.cancel()
+        cancelBrowserFlow(opening)
+        opening = null
         formState.value = FormState(result = AuthResult.NoBrowser)
     }
 
@@ -177,21 +206,38 @@ class AuthViewModel @Inject constructor(
      * button) means the user cancelled.
      */
     fun onResumed() {
-        if (!inBrowser || completing || redirects.pending.value != null) return
-        inBrowser = false
-        github.cancel()
-        formState.value = FormState(result = AuthResult.GitHubCancelled)
+        val provider = inBrowser ?: return
+        if (completing || redirects.pending.value != null) return
+        inBrowser = null
+        cancelBrowserFlow(provider)
+        formState.value = FormState(
+            result = when (provider) {
+                BrowserSignIn.GITHUB -> AuthResult.GitHubCancelled
+                BrowserSignIn.APPLE -> AuthResult.AppleCancelled
+            },
+        )
     }
 
-    private suspend fun completeGitHub() {
+    private suspend fun completeRedirect() {
         val uri = redirects.take() ?: return
-        // A link to the scheme from elsewhere: not this flow, nothing to show.
-        if (!github.isRedirectOfPendingFlow(uri)) return
-        inBrowser = false
+        // A link to the scheme from elsewhere: not a waiting flow, nothing to show.
+        val complete: suspend (String) -> AuthResult = when {
+            github.isRedirectOfPendingFlow(uri) -> github::complete
+            apple.isRedirectOfPendingFlow(uri) -> apple::complete
+            else -> {
+                // No tab open (the link restarted the app): what was stored is abandoned.
+                if (inBrowser == null && opening == null) {
+                    github.forgetStale()
+                    apple.forgetStale()
+                }
+                return
+            }
+        }
+        inBrowser = null
         completing = true
         formState.value = FormState(busy = true)
         val result = try {
-            github.complete(uri)
+            complete(uri)
         } finally {
             completing = false
         }

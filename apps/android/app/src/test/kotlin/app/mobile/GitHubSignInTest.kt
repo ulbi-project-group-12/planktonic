@@ -1,6 +1,7 @@
 package app.mobile
 
 import app.mobile.auth.AuthRepository
+import app.mobile.auth.AppleSignIn
 import app.mobile.auth.AuthResult
 import app.mobile.auth.EncryptedPendingGitHubStore
 import app.mobile.auth.GitHubNativeApi
@@ -9,7 +10,7 @@ import app.mobile.auth.GitHubNativeCompleteResponse
 import app.mobile.auth.GitHubNativeStartRequest
 import app.mobile.auth.GitHubNativeStartResponse
 import app.mobile.auth.GitHubRedirect
-import app.mobile.auth.GitHubRedirects
+import app.mobile.auth.OAuthRedirects
 import app.mobile.auth.GitHubSignIn
 import app.mobile.auth.GitHubStart
 import app.mobile.auth.PendingGitHubFlow
@@ -70,7 +71,7 @@ class GitHubSignInTest {
     private val file = MemorySecretFile()
     private val pending = EncryptedPendingGitHubStore(FakeCipher(), file)
     private val github = GitHubSignIn(api, pending, store, repository, SCHEME)
-    private val redirects = GitHubRedirects()
+    private val redirects = OAuthRedirects()
 
     @Before
     fun mainDispatcher() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -204,6 +205,7 @@ class GitHubSignInTest {
     private fun viewModel() = AuthViewModel(
         repository, github, redirects, PasskeyRepository(FakePasskeyApi(), store, repository),
         GoogleSignInRepository(FakeGoogleApi(), store, repository, ""),
+        AppleSignIn(FakeAppleAndroidApi(), EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile()), store, repository, "app.example.dev"),
     )
 
     @Test

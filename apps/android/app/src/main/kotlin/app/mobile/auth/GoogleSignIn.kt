@@ -2,19 +2,22 @@ package app.mobile.auth
 
 import android.app.Activity
 import android.util.Log
-import app.mobile.BuildConfig
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
+import app.mobile.BuildConfig
 import app.mobile.api.infrastructure.Serializer
 import app.mobile.api.models.AuthLogin200Response
 import app.mobile.di.GoogleWebClientId
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -24,9 +27,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.HttpException
 import retrofit2.http.Body
 import retrofit2.http.POST
-import java.io.IOException
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /*
  * Sign in with Google (UL-529) over the api's external-provider flow (UL-526,
@@ -170,23 +170,30 @@ class GoogleSignInRepository @Inject constructor(
 
     companion object {
         /** The external-provider routes' refusals (packages/contracts/src/auth/external.ts). */
-        fun googleErrorResult(status: Int, body: String?): AuthResult {
-            val code = body?.let {
-                try {
-                    (Serializer.kotlinxSerializationJson.parseToJsonElement(it) as? JsonObject)?.get("code")?.jsonPrimitive?.contentOrNull
-                } catch (_: IllegalArgumentException) {
-                    null
-                }
-            }
-            return when {
-                // The account has two-factor: the same challenge as the password sign-in.
-                status == 401 && code == "auth.two_factor_required" -> AuthRepository.errorResult(status, body)
-                status == 401 && code == "auth.external_token_invalid" -> AuthResult.ExternalTokenInvalid
-                status == 401 -> AuthResult.AccountDeactivated
-                status == 403 && code != null -> AuthResult.ExternalRefused(code)
-                status == 503 -> AuthResult.GoogleUnavailable
-                else -> AuthRepository.errorResult(status, body)
-            }
+        fun googleErrorResult(status: Int, body: String?): AuthResult = externalErrorResult(status, body, AuthResult.GoogleUnavailable)
+    }
+}
+
+/**
+ * The refusals of the external-provider routes, Google's and Apple's
+ * (packages/contracts/src/auth/external.ts); [unavailable] is the provider's 503.
+ */
+fun externalErrorResult(status: Int, body: String?, unavailable: AuthResult): AuthResult {
+    val code = body?.let {
+        try {
+            (Serializer.kotlinxSerializationJson.parseToJsonElement(it) as? JsonObject)?.get("code")?.jsonPrimitive?.contentOrNull
+        } catch (_: IllegalArgumentException) {
+            null
         }
+    }
+    return when {
+        // The account has two-factor: the same challenge as the password sign-in.
+        status == 401 && code == "auth.two_factor_required" -> AuthRepository.errorResult(status, body)
+        // Also a one-time code that is spent or a verifier that does not match (Apple on Android).
+        status == 401 && code == "auth.external_token_invalid" -> AuthResult.ExternalTokenInvalid
+        status == 401 -> AuthResult.AccountDeactivated
+        status == 403 && code != null -> AuthResult.ExternalRefused(code)
+        status == 503 -> unavailable
+        else -> AuthRepository.errorResult(status, body)
     }
 }

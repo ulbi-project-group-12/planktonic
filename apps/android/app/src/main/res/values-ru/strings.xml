@@ -56,7 +56,11 @@
     <string name="error_github_cancelled">Вход через GitHub отменён.</string>
     <string name="error_github_expired">Вход через GitHub прервался или занял слишком много времени. Попробуйте ещё раз.</string>
     <string name="error_github_unavailable">Вход через GitHub сейчас недоступен. Попробуйте позже или войдите по почте.</string>
-    <string name="error_no_browser">Нет браузера, чтобы открыть GitHub. Включите браузер и попробуйте ещё раз.</string>
+    <string name="error_no_browser">Нет браузера для входа. Включите браузер и попробуйте ещё раз.</string>
+    <string name="error_external_refused">Этим аккаунтом здесь войти нельзя. Войдите по почте или другим способом.</string>
+    <string name="sign_in_apple">Войти через Apple</string>
+    <string name="error_apple_cancelled">Вход через Apple отменён.</string>
+    <string name="error_apple_unavailable">Вход через Apple сейчас недоступен. Попробуйте позже или войдите по почте.</string>
     <string name="sign_in_google">Войти через Google</string>
     <string name="error_no_google_account">На устройстве нет аккаунта Google. Добавьте его в настройках системы или войдите другим способом.</string>
     <string name="error_google_unavailable">Вход через Google сейчас недоступен. Попробуйте позже или войдите по почте.</string>

@@ -32,7 +32,7 @@ import javax.inject.Singleton
  * 1. The app makes a PKCE pair and calls `native/start` with the S256 challenge; the api answers
  *    with the GitHub authorization address, the `state` it stored and the redirect address.
  * 2. The address opens in a Custom Tab. GitHub returns to `<scheme>:/oauth/github?code=…&state=…`
- *    (GitHubRedirectActivity), or with `error=access_denied` when the user declines.
+ *    (OAuthRedirectActivity), or with `error=access_denied` when the user declines.
  * 3. `native/complete` with the code, the state and the verifier gives a session. The code is never
  *    exchanged here: that needs the OAuth app's secret, which only the api has.
  *
@@ -151,12 +151,12 @@ sealed interface GitHubRedirect {
 }
 
 /**
- * Redirects handed over by GitHubRedirectActivity, at most one waiting. A singleton in the process:
+ * Redirects handed over by OAuthRedirectActivity (GitHub and Apple), at most one waiting. A singleton in the process:
  * the activity that started the flow may have been recreated, or the process restarted for the
  * redirect.
  */
 @Singleton
-class GitHubRedirects @Inject constructor() {
+class OAuthRedirects @Inject constructor() {
     private val waiting = MutableStateFlow<String?>(null)
     val pending: StateFlow<String?> = waiting.asStateFlow()
 
