@@ -58,6 +58,10 @@ public final class UpdateGate {
 
     private let appVersion: AppVersion
     private let loadRule: @Sendable () async throws -> MobilePlatformRule
+    /// Bumped by every `check()` and `require(_:)`. A check applies its answer only if nothing newer
+    /// happened while it waited: the app checks on each return to the foreground, so two requests
+    /// can overlap and finish out of order.
+    private var generation = 0
 
     public init(
         appVersion: AppVersion,
@@ -74,12 +78,15 @@ public final class UpdateGate {
 
     /// Asks the api for the minimum version and compares it with this build.
     public func check() async {
+        generation += 1
+        let current = generation
         let rule: MobilePlatformRule
         do {
             rule = try await loadRule()
         } catch {
             return  // offline or the api is down: keep the last known state
         }
+        guard current == generation else { return }  // a newer check or a 426 came meanwhile
         guard let requirement = UpdateRequirement(minVersion: rule.minVersion, storeURL: rule.storeURL)
         else { return }
         apply(requirement)
@@ -87,6 +94,7 @@ public final class UpdateGate {
 
     /// A 426 from the api: it has already compared the versions, so the gate closes.
     public func require(_ requirement: UpdateRequirement) {
+        generation += 1
         state = .updateRequired(requirement)
     }
 

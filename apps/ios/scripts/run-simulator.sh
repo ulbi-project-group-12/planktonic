@@ -15,20 +15,22 @@ if [ ! -d "$app" ]; then
   exit 1
 fi
 
-# `simctl list` lines look like "    iPhone 17 (UDID) (Booted)".
-devices=$(xcrun simctl list devices available)
-udid_of() {
-  printf '%s\n' "$devices" | sed -n "s/^ *$1 (\([0-9A-F-]\{36\}\)) (.*/\1/p" | tail -n 1
-}
+# One "UDID<tab>name<tab>state" row per available device, from `simctl list` lines such as
+# "    iPhone 17 (UDID) (Booted)". The name may itself hold parentheses ("iPhone SE (3rd generation)").
+tab=$(printf '\t')
+devices=$(xcrun simctl list devices available |
+  sed -n "s/^ *\(.*\) (\([0-9A-F-]\{36\}\)) (\([A-Za-z ]*\)) *\$/\2$tab\1$tab\3/p")
 
 if [ -n "$wanted" ]; then
   case "$wanted" in
     *-*-*-*-*) device=$wanted ;;
-    *) device=$(udid_of "$wanted") ;;
+    # A name is compared as text, never as a pattern: "QA." must not pick "QAx".
+    *) device=$(printf '%s\n' "$devices" | WANTED=$wanted awk -F "$tab" '$2 == ENVIRON["WANTED"] { u = $1 } END { print u }') ;;
   esac
 else
-  device=$(printf '%s\n' "$devices" | sed -n 's/^ *.* (\([0-9A-F-]\{36\}\)) (Booted).*/\1/p' | head -n 1)
-  [ -n "$device" ] || device=$(udid_of 'iPhone[^(]*')
+  device=$(printf '%s\n' "$devices" | awk -F "$tab" '$3 == "Booted" { print $1; exit }')
+  # The list runs from the oldest runtime to the newest: the last iPhone is the newest.
+  [ -n "$device" ] || device=$(printf '%s\n' "$devices" | awk -F "$tab" '$2 ~ /^iPhone/ { u = $1 } END { print u }')
 fi
 if [ -z "$device" ]; then
   echo "run-simulator: no simulator found${wanted:+ named $wanted}; add one in Xcode (Window > Devices and Simulators)" >&2
