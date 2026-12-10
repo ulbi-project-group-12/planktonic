@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { useChannelMarkRead } from '@/shared/api';
-import { applyChannelRead, registerOpenChannel } from '../model/unread-cache';
+import { channelMarkRead } from '@/shared/api';
+import { applyChannelRead, isUnreadListKey, registerOpenChannel } from '../model/unread-cache';
 
 /**
  * Marks the open channel read up to `latestSeq`, the newest message the feed shows (UL-229). The
@@ -13,23 +13,29 @@ import { applyChannelRead, registerOpenChannel } from '../model/unread-cache';
  */
 export function useMarkChannelRead(channelId: string, latestSeq: string | undefined): void {
   const queryClient = useQueryClient();
-  const { mutate } = useChannelMarkRead({
-    mutation: {
-      onSuccess: (state) => {
-        applyChannelRead(queryClient, state);
-      },
-    },
-  });
   const sentRef = useRef<{ channelId: string; seq: bigint } | undefined>(undefined);
 
   useEffect(() => registerOpenChannel(channelId), [channelId]);
 
+  // A plain request, not a mutation: its state is of no interest to the feed, and subscribing to
+  // it would re-render the whole feed on every mark.
   useEffect(() => {
     if (latestSeq === undefined) return;
     const seq = BigInt(latestSeq);
     const previous = sentRef.current;
     if (previous?.channelId === channelId && previous.seq >= seq) return;
     sentRef.current = { channelId, seq };
-    mutate({ channelId, data: { seq: latestSeq } });
-  }, [channelId, latestSeq, mutate]);
+    channelMarkRead(channelId, { seq: latestSeq }).then(
+      (state) => {
+        applyChannelRead(queryClient, state);
+        // A list still loading was computed before this mark and would bring the badge back:
+        // drop that answer and load the list again.
+        void queryClient.invalidateQueries({
+          predicate: (query) =>
+            isUnreadListKey(query.queryKey) && query.state.fetchStatus === 'fetching',
+        });
+      },
+      () => undefined,
+    );
+  }, [channelId, latestSeq, queryClient]);
 }

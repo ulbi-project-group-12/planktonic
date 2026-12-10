@@ -7,6 +7,12 @@ const UNREAD_LIST_KEY =
 
 type ListEntry = ChannelUnread & { id?: string; channelId?: string };
 
+/** Whether a query key is one of the sidebar lists that carry unread counts. */
+export function isUnreadListKey(queryKey: readonly unknown[]): boolean {
+  const [first] = queryKey;
+  return typeof first === 'string' && UNREAD_LIST_KEY.test(first);
+}
+
 /**
  * Rewrites the entry of `channelId` in every cached unread list (channel ids are unique across
  * workspaces, so no slug is needed). The server is the truth for the counts; these edits only
@@ -20,10 +26,7 @@ function updateEntries(
   const id = channelId.toLowerCase();
   queryClient.setQueriesData<ListEntry[]>(
     {
-      predicate: (query) => {
-        const [first] = query.queryKey;
-        return typeof first === 'string' && UNREAD_LIST_KEY.test(first);
-      },
+      predicate: (query) => isUnreadListKey(query.queryKey),
     },
     (cached) =>
       cached?.map((entry) =>

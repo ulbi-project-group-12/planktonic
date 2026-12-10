@@ -52,7 +52,9 @@ describe('AppSidebar', () => {
     pathname = `/workspaces/nav-team/channels/${channelId}`;
     server.use(
       http.get('*/api/workspaces/nav-team/direct-messages', () =>
-        HttpResponse.json([{ channelId, peer: { name: 'Maria', active: true } }]),
+        HttpResponse.json([
+          { channelId, peer: { name: 'Maria', active: true }, lastReadSeq: '0', unreadCount: 0 },
+        ]),
       ),
     );
     renderRu(<AppSidebar />);
@@ -76,6 +78,8 @@ describe('AppSidebar', () => {
               { userId: '019a8f00-0000-7000-8000-000000000005', name: 'Maria', active: true },
               { userId: '019a8f00-0000-7000-8000-000000000006', name: 'Boris', active: true },
             ],
+            lastReadSeq: '0',
+            unreadCount: 0,
           },
         ]),
       ),
