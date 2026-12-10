@@ -936,13 +936,6 @@ interface MockChannel {
 }
 
 /**
- * Channel mocks mirror the channel contract: a project-scoped list, create, get-by-id and update
- * (the private channel roster is `createChannelMemberHandlers`). The api hides a channel from a
- * caller outside its project, and a PRIVATE one from everyone outside the channel; the mock has
- * no project membership model, so every caller sees every channel — visibility itself is covered
- * by the api's integration tests. Channel ids are UUIDv7, like the database makes them.
- */
-/**
  * The mock user's read pointers (UL-229), shared by the channel lists and the message handlers:
  * the lists report `last seq − pointer`, a send or `POST …/read` moves the pointer forward. In
  * memory only: a reload starts with everything unread, which is what a new reader sees.
@@ -964,6 +957,13 @@ function markMockRead(readState: MockReadState, channelId: string, seq: number) 
   readState.pointers.set(channelId, Math.max(readState.pointers.get(channelId) ?? 0, clamped));
 }
 
+/**
+ * Channel mocks mirror the channel contract: a project-scoped list, create, get-by-id and update
+ * (the private channel roster is `createChannelMemberHandlers`). The api hides a channel from a
+ * caller outside its project, and a PRIVATE one from everyone outside the channel; the mock has
+ * no project membership model, so every caller sees every channel — visibility itself is covered
+ * by the api's integration tests. Channel ids are UUIDv7, like the database makes them.
+ */
 function createChannelHandlers(
   workspaces: Map<string, MockWorkspace>,
   projects: Map<string, MockProject>,
