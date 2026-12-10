@@ -3,7 +3,36 @@
     "title": "Appearance settings for {product} are coming soon"
   },
   "notifications": {
-    "title": "Notification settings for {product} are coming soon"
+    "title": "Notifications",
+    "subtitle": "Where and how you get notified. Channel levels, Do Not Disturb and working hours are coming soon.",
+    "push": {
+      "title": "Push notifications",
+      "description": "System notifications on this device, even with the tab closed.",
+      "loading": "Loading push settings",
+      "status": {
+        "on": "On",
+        "off": "Off"
+      },
+      "hint": {
+        "unsupported": "This browser cannot show push notifications.",
+        "install": "On iPhone and iPad, push notifications work only in the installed app. Tap Share, then “Add to Home Screen”, and open the app from there.",
+        "not-configured": "Push notifications are not set up on this server yet.",
+        "denied": "Notifications are blocked for this site. Allow them in the browser settings, then come back.",
+        "off": "System notifications on this device, even with the tab closed.",
+        "on": "This device gets system notifications, even with the tab closed."
+      },
+      "actions": {
+        "enable": "Turn on",
+        "disable": "Turn off",
+        "test": "Send a test notification"
+      },
+      "enabledToast": "Push notifications are on for this device",
+      "disabledToast": "Push notifications are off for this device",
+      "deniedToast": "The browser did not allow notifications",
+      "testSent": "Test notification sent to {count, plural, one {# device} other {# devices}}",
+      "testNoDevices": "No device is subscribed to push notifications",
+      "failed": "Could not change push notifications"
+    }
   },
   "profile": {
     "title": "Profile settings",

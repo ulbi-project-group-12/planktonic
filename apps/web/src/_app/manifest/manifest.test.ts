@@ -25,6 +25,10 @@ describe('manifest', () => {
     const worker = readFileSync(join(publicDir, 'sw.js'), 'utf8');
     expect(worker).not.toMatch(/addEventListener\(\s*['"]fetch['"]/);
     expect(worker).not.toMatch(/caches\./);
+    // Web push (UL-361): every push shows a notification, and a click opens the app.
+    expect(worker).toMatch(/addEventListener\(\s*['"]push['"]/);
+    expect(worker).toMatch(/showNotification\(/);
+    expect(worker).toMatch(/addEventListener\(\s*['"]notificationclick['"]/);
   });
 
   it('lists the brand icons, one of them maskable, and every file exists in public/', () => {
