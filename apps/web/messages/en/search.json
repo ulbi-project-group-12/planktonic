@@ -1,0 +1,25 @@
+{
+  "field": {
+    "label": "Search messages",
+    "placeholder": "Search messages"
+  },
+  "page": {
+    "title": "Search",
+    "titleWithQuery": "Search: {q}"
+  },
+  "results": {
+    "prompt": "Type a query in the search field and press Enter.",
+    "loading": "Searching…",
+    "error": "Search failed.",
+    "retry": "Try again",
+    "empty": "Nothing found for “{q}”.",
+    "label": "Results for {q}",
+    "approximate": "No exact matches for “{q}”. Showing similar messages.",
+    "more": "Show more",
+    "moreError": "Could not load more results."
+  },
+  "result": {
+    "directMessage": "Direct message",
+    "edited": "(edited)"
+  }
+}

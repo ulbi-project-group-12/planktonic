@@ -91,6 +91,8 @@ export const routes = {
   workspace: (slug: string) => ws(slug),
   workspaceMembers: (slug: string) => `${ws(slug)}/members`,
   workspaceSettings: (slug: string) => `${ws(slug)}/settings`,
+  /** Message search of the workspace (UL-381); the query lives in the URL so it can be shared. */
+  workspaceSearch: (slug: string, q?: string) => withQuery(`${ws(slug)}/search`, { q }),
 
   // Projects
   projectCreate: (slug: string) => `${ws(slug)}/projects/create`,

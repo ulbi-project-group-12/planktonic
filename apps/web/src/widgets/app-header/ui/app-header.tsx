@@ -2,12 +2,14 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { Suspense } from 'react';
 import { Link2, LogOut, Menu, MonitorSmartphone, Settings, ShieldCheck } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { LocaleSwitcher } from '@/features/locale-switch';
+import { HeaderSearchField } from '@/features/search-messages';
 import { ThemeSwitcher } from '@/features/theme-switch';
 import { signOut, useAuthMe } from '@/shared/api';
 import { routes } from '@/shared/config';
@@ -50,6 +52,8 @@ interface AppHeaderProps {
 
 export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
   const router = useRouter();
+  const params = useParams();
+  const workspaceSlug = isWorkspaceSlug(params.workspaceSlug) ? params.workspaceSlug : undefined;
   const queryClient = useQueryClient();
   const user = useAuthMe();
   const t = useTranslations('layout.header');
@@ -81,6 +85,16 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
           </span>
         </Link>
       </div>
+
+      {workspaceSlug ? (
+        // Search runs inside a workspace; the field reads `?q=`, so it needs a Suspense boundary.
+        <Suspense>
+          <HeaderSearchField
+            workspaceSlug={workspaceSlug}
+            className="mx-2 hidden max-w-md flex-1 desktop-s:block"
+          />
+        </Suspense>
+      ) : null}
 
       <div className="flex items-center gap-2">
         {onOpenMobileSidebar ? <CompactWorkspaceSwitcher onClick={onOpenMobileSidebar} /> : null}

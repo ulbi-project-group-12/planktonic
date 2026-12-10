@@ -7,6 +7,13 @@ describe('routes', () => {
     expect(routes.workspaceCreate()).toBe('/workspaces/create');
   });
 
+  it('keeps the search query in the address', () => {
+    expect(routes.workspaceSearch('my-team')).toBe('/workspaces/my-team/search');
+    const address = routes.workspaceSearch('my-team', 'деплой "v2" & co');
+    expect(address.startsWith('/workspaces/my-team/search?')).toBe(true);
+    expect(new URL(address, 'https://x.invalid').searchParams.get('q')).toBe('деплой "v2" & co');
+  });
+
   it('builds project addresses by key', () => {
     expect(routes.project('my-team', 'WEB')).toBe('/workspaces/my-team/projects/WEB');
     expect(routes.projectMembers('my-team', 'WEB')).toBe(
