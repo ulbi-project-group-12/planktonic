@@ -2,6 +2,7 @@ import {
   type CanActivate,
   type ExecutionContext,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -13,6 +14,16 @@ import { apiError } from '../errors/api-error.js';
 interface AccessRequest {
   user?: { id: string };
   params?: Record<string, string | undefined>;
+  method?: string;
+  originalUrl?: string;
+}
+
+/**
+ * Exactly what Nest answers for a path no controller serves (`Cannot GET /admin/...`): a platform
+ * route must not tell a non-admin that it exists (ADR-0007 §2, P-4).
+ */
+function routeNotFound({ method, originalUrl }: AccessRequest): NotFoundException {
+  return new NotFoundException(`Cannot ${method ?? 'GET'} ${originalUrl ?? '/'}`);
 }
 
 const workspaceIdSchema = z.uuid();
@@ -31,11 +42,18 @@ export class AccessGuard implements CanActivate {
     ]);
     if (!rule) return false;
 
-    const { user, params } = context.switchToHttp().getRequest<AccessRequest>();
+    const request = context.switchToHttp().getRequest<AccessRequest>();
+    const { user, params } = request;
     if (!user) throw new UnauthorizedException();
 
     if (rule.kind === 'authenticated') return true;
     if (rule.kind === 'permission') return this.access.can(user, rule.permission);
+    if (rule.kind === 'platform') {
+      const verdict = await this.access.platformAccess(user, rule.permission);
+      if (verdict === 'hidden') throw routeNotFound(request);
+      if (verdict === 'two_factor_required') throw apiError(403, 'platform.2fa_required');
+      return true;
+    }
 
     const workspaceId = workspaceIdSchema.safeParse(params?.[rule.param ?? 'workspaceId']);
     if (!workspaceId.success)
