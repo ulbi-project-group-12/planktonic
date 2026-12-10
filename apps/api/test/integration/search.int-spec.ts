@@ -10,116 +10,13 @@ import {
 } from '@app/contracts';
 import { backfillBodyText } from '../../prisma/body-text-backfill.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import {
-  authorization,
-  createChannel,
-  deleteMessage,
-  patchMessage,
-  postMessage,
-} from './support/http.js';
+import { authorization, deleteMessage, patchMessage, postMessage } from './support/http.js';
+import { searchHelpers } from './support/search.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
-interface Fixture {
-  slug: string;
-  workspaceId: string;
-  projectId: string;
-  publicChannelId: string;
-}
-
-/** A workspace with one project and one PUBLIC channel; the seeded author is in all three. */
-async function fixture(): Promise<Fixture> {
-  const publicChannelId = await createChannel(stand.prisma);
-  const channel = await stand.prisma.channel.findUniqueOrThrow({
-    where: { id: publicChannelId },
-    include: { workspace: { select: { slug: true } } },
-  });
-  return {
-    slug: channel.workspace.slug,
-    workspaceId: channel.workspaceId,
-    projectId: channel.projectId!,
-    publicChannelId,
-  };
-}
-
-/** A user who is an active member of the workspace and, unless told otherwise, its project. */
-async function member(f: Fixture, { project = true } = {}): Promise<string> {
-  const id = randomUUIDv7();
-  await stand.prisma.user.create({
-    data: {
-      id,
-      name: `it-${id}`,
-      email: `it-${id}@users.invalid`,
-      passwordHash: '!',
-      emailVerifiedAt: new Date(),
-    },
-  });
-  await stand.prisma.workspaceMember.create({
-    data: { userId: id, workspaceId: f.workspaceId, role: 'MEMBER' },
-  });
-  if (project) {
-    await stand.prisma.projectMember.create({
-      data: { userId: id, projectId: f.projectId, role: 'MEMBER' },
-    });
-  }
-  return id;
-}
-
-/** A PRIVATE channel of the fixture's project with the given members (the author always). */
-async function privateChannel(f: Fixture, memberIds: string[] = []): Promise<string> {
-  const channel = await stand.prisma.channel.create({
-    data: {
-      type: 'PRIVATE',
-      name: `it-private-${randomUUID()}`,
-      createdById: DEFAULT_AUTHOR_ID,
-      workspaceId: f.workspaceId,
-      projectId: f.projectId,
-      members: {
-        create: [DEFAULT_AUTHOR_ID, ...memberIds].map((userId) => ({
-          userId,
-          role: userId === DEFAULT_AUTHOR_ID ? 'ADMIN' : 'MEMBER',
-        })),
-      },
-    },
-  });
-  return channel.id;
-}
-
-async function send(channelId: string, body: string): Promise<MessageResponse> {
-  const response = await postMessage(stand.apps[0]!, channelId, body);
-  expect(response.status).toBe(201);
-  return MessageResponse.parse(await response.json());
-}
-
-async function searchRaw(
-  slug: string,
-  query: Readonly<Record<string, string>>,
-  userId = DEFAULT_AUTHOR_ID,
-): Promise<Response> {
-  const app = stand.apps[0]!;
-  return fetch(
-    `${await app.getUrl()}/api/workspaces/${slug}/search/messages?${new URLSearchParams(query).toString()}`,
-    {
-      headers: { authorization: await authorization(app, userId) },
-    },
-  );
-}
-
-async function search(
-  slug: string,
-  q: string,
-  userId = DEFAULT_AUTHOR_ID,
-  extra: Readonly<Record<string, string>> = {},
-): Promise<SearchMessagesResponse> {
-  const response = await searchRaw(slug, { q, ...extra }, userId);
-  expect(response.status).toBe(200);
-  return SearchMessagesResponseSchema.parse(await response.json());
-}
-
-async function foundIds(slug: string, q: string, userId = DEFAULT_AUTHOR_ID): Promise<string[]> {
-  return (await search(slug, q, userId)).items.map((hit) => hit.id);
-}
+const { fixture, member, privateChannel, send, searchRaw, search, foundIds } = searchHelpers(stand);
 
 describe('GET /workspaces/:slug/search/messages', () => {
   it('finds messages with author, channel, time, plain text and seq', async () => {
