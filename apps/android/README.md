@@ -91,6 +91,18 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
   too, never polling. "New message" lists the workspace's people and opens the direct message with
   the one picked (`POST …/direct-messages`). The server has no unread counts yet, so the row's badge
   stays hidden until it does.
+- **Channel feed** (UL-517): `chats/MessageRepository.kt` keeps each channel's messages in Room,
+  keyed by `(authorId, clientMsgId)` like the server's idempotency. Opening a channel reads the
+  newest page; scrolling up reads the page before (`beforeSeq`); a newest page that does not reach
+  the stored ones replaces them, so the feed never has a gap. Sending is optimistic: the message
+  goes to Room as PENDING with a fresh UUIDv7 `clientMsgId`, and a WorkManager chain per channel
+  (`SendMessagesWorker`: network required, exponential backoff, `APPEND_OR_REPLACE` so a message
+  written while a pass is finishing is never left without a worker) sends the queue in order. Only
+  the server's answer marks a message sent. A refusal marks it "not sent", and tapping it sends it
+  again with the same `clientMsgId`, so the server returns the stored message instead of a
+  duplicate. Bodies render like the web's `<Markdown softBreaks>` (`ui/markdown`, parsed with
+  JetBrains markdown): GFM, newlines as breaks, raw HTML dropped, links only for
+  http/https/mailto, images never loaded but kept as links, nesting cut at 20 levels.
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the

@@ -112,6 +112,7 @@ fun ChatsListDetail(
     chats: ChatsUi,
     adaptiveInfo: WindowAdaptiveInfo,
     title: @Composable () -> Unit = { Text(stringResource(R.string.nav_chats)) },
+    conversation: (@Composable (channelId: String) -> Unit)? = null,
 ) {
     val directive = calculatePaneScaffoldDirective(adaptiveInfo)
     // Two panes: the list stays visible, so the conversation has no back arrow.
@@ -131,6 +132,7 @@ fun ChatsListDetail(
                     channel = chats.rows.firstOrNull { it.id == key.id },
                     showBack = !twoPane,
                     onBack = { backStack.removeLastOrNull() },
+                    content = conversation?.let { feed -> @Composable { feed(key.id) } },
                 )
             }
         },
@@ -235,7 +237,12 @@ private fun ChannelIcon(channel: ChannelRow) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelPane(channel: ChannelRow?, showBack: Boolean, onBack: () -> Unit) {
+fun ChannelPane(
+    channel: ChannelRow?,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    content: (@Composable () -> Unit)? = null,
+) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         TopAppBar(
             title = { Text(channel?.name ?: stringResource(R.string.chats_not_found), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -247,8 +254,8 @@ fun ChannelPane(channel: ChannelRow?, showBack: Boolean, onBack: () -> Unit) {
                 }
             },
         )
-        // The feed and the composer arrive with UL-517.
-        Message(stringResource(R.string.chats_feed_placeholder))
+        // The feed and the composer (UL-517); a placeholder where none is given (previews, tests).
+        if (content != null) content() else Message(stringResource(R.string.chats_feed_placeholder))
     }
 }
 

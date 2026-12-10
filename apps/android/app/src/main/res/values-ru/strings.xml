@@ -79,6 +79,16 @@
     <string name="chats_sync_failed">Не удалось обновить список. Потяните вниз, чтобы повторить.</string>
     <string name="new_message_nobody">В этом пространстве пока больше никого нет.</string>
     <string name="new_message_forbidden">Этому человеку нельзя написать.</string>
+    <string name="feed_empty">Сообщений пока нет. Напишите первое.</string>
+    <string name="feed_sync_failed">Не удалось загрузить новые сообщения.</string>
+    <string name="feed_unknown_author">Бывший участник</string>
+    <string name="feed_edited">изменено</string>
+    <string name="feed_deleted">Сообщение удалено</string>
+    <string name="feed_deleted_by_moderator">Удалено модератором</string>
+    <string name="feed_sending">Отправляется…</string>
+    <string name="feed_failed">Не отправлено. Нажмите, чтобы отправить ещё раз.</string>
+    <string name="feed_composer_hint">Сообщение</string>
+    <string name="feed_send">Отправить</string>
     <string name="coming_soon">Этот раздел появится в одной из следующих версий.</string>
     <string name="action_back">Назад</string>
 

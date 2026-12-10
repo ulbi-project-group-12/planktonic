@@ -1,0 +1,173 @@
+package app.mobile
+
+import app.mobile.api.apis.MessagesApi
+import app.mobile.api.models.MessagesCreateRequest
+import app.mobile.api.models.MessagesList200Response
+import app.mobile.api.models.MessagesList200ResponseMessagesInner
+import app.mobile.api.models.MessagesUpdateRequest
+import app.mobile.chats.SendScheduler
+import app.mobile.data.local.ChannelHistoryEntity
+import app.mobile.data.local.MemberEntity
+import app.mobile.data.local.MessageDao
+import app.mobile.data.local.MessageEntity
+import app.mobile.data.local.MessageStatus
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import java.time.OffsetDateTime
+import java.util.UUID
+
+val CHANNEL: UUID = idOf("channel:general")
+val ME: UUID = idOf("user:Me")
+private val EPOCH: OffsetDateTime = OffsetDateTime.parse("2026-12-01T10:00:00Z")
+
+fun serverMessage(seq: Long, author: UUID = idOf("user:Ada"), body: String = "m$seq", clientMsgId: UUID = idOf("client:$seq")) =
+    MessagesList200ResponseMessagesInner(
+        authorId = author,
+        body = body,
+        channelId = CHANNEL,
+        clientMsgId = clientMsgId,
+        createdAt = EPOCH.plusMinutes(seq),
+        deletedAt = null,
+        deletedByModerator = false,
+        editedAt = null,
+        id = idOf("message:$seq"),
+        seq = seq.toString(),
+        version = 1,
+    )
+
+/**
+ * The server's message list for one channel, with its paging (oldest first, newest page without a
+ * cursor) and its idempotent create on (author, clientMsgId). [createFailure] runs before the
+ * create; [lostResponse] stores the message, then fails as if the answer never arrived.
+ */
+class FakeMessagesApi(private val pageSize: Int = 3) : MessagesApi {
+    val server = mutableListOf<MessagesList200ResponseMessagesInner>()
+    var listFailure: (() -> Throwable)? = null
+    var createFailure: ((MessagesCreateRequest) -> Throwable?)? = null
+    var lostResponse = false
+    val createRequests = mutableListOf<MessagesCreateRequest>()
+
+    fun seed(count: Int) {
+        server += (1L..count).map { serverMessage(it) }
+    }
+
+    override suspend fun messagesList(channelId: UUID, afterSeq: String?, beforeSeq: String?, limit: String?): MessagesList200Response {
+        listFailure?.let { throw it() }
+        val all = server.filter { it.channelId == channelId }.sortedBy { it.seq.toLong() }
+        val (page, hasMore) = when {
+            beforeSeq != null -> all.filter { it.seq.toLong() < beforeSeq.toLong() }.let { it.takeLast(pageSize) to (it.size > pageSize) }
+            afterSeq != null -> all.filter { it.seq.toLong() > afterSeq.toLong() }.let { it.take(pageSize) to (it.size > pageSize) }
+            else -> all.takeLast(pageSize) to (all.size > pageSize)
+        }
+        return MessagesList200Response(hasMore, page)
+    }
+
+    override suspend fun messagesCreate(channelId: UUID, messagesCreateRequest: MessagesCreateRequest): MessagesList200ResponseMessagesInner {
+        createRequests += messagesCreateRequest
+        createFailure?.invoke(messagesCreateRequest)?.let { throw it }
+        val stored = server.firstOrNull { it.authorId == ME && it.clientMsgId == messagesCreateRequest.clientMsgId }
+            ?: serverMessage(
+                seq = (server.maxOfOrNull { it.seq.toLong() } ?: 0) + 1,
+                author = ME,
+                body = messagesCreateRequest.body,
+                clientMsgId = messagesCreateRequest.clientMsgId,
+            ).also { server += it }
+        if (lostResponse) {
+            lostResponse = false
+            throw java.io.IOException("connection reset after the server stored it")
+        }
+        return stored
+    }
+
+    override suspend fun messagesDelete(channelId: UUID, messageId: UUID): MessagesList200ResponseMessagesInner = unused()
+
+    override suspend fun messagesUpdate(
+        channelId: UUID,
+        messageId: UUID,
+        messagesUpdateRequest: MessagesUpdateRequest,
+    ): MessagesList200ResponseMessagesInner = unused()
+}
+
+class FakeSendScheduler : SendScheduler {
+    val scheduled = mutableListOf<String>()
+    var cancelled = 0
+
+    override fun schedule(channelId: String) {
+        scheduled += channelId
+    }
+
+    override fun cancelAll() {
+        cancelled++
+    }
+}
+
+/** The DAO in memory, with the same order as its query: by seq, then unsent ones by time. */
+class FakeMessageDao : MessageDao() {
+    val messages = MutableStateFlow<List<MessageEntity>>(emptyList())
+    val history = MutableStateFlow<Map<String, ChannelHistoryEntity>>(emptyMap())
+    val members = MutableStateFlow<List<MemberEntity>>(emptyList())
+
+    private fun ordered(channelId: String) = messages.value.filter { it.channelId == channelId }
+        .sortedWith(compareBy<MessageEntity> { it.seq == null }.thenBy { it.seq ?: 0 }.thenBy { it.createdAt })
+
+    override fun observe(channelId: String): Flow<List<MessageEntity>> = messages.map { ordered(channelId) }
+
+    override suspend fun minSeq(channelId: String): Long? = ordered(channelId).mapNotNull { it.seq }.minOrNull()
+
+    override suspend fun maxSeq(channelId: String): Long? = ordered(channelId).mapNotNull { it.seq }.maxOrNull()
+
+    override suspend fun pending(channelId: String): List<MessageEntity> =
+        messages.value.filter { it.channelId == channelId && it.status == MessageStatus.PENDING }.sortedBy { it.createdAt }
+
+    override suspend fun find(authorId: String, clientMsgId: String): MessageEntity? =
+        messages.value.firstOrNull { it.authorId == authorId && it.clientMsgId == clientMsgId }
+
+    override suspend fun upsert(messages: List<MessageEntity>) {
+        val byKey = this.messages.value.associateBy { it.authorId to it.clientMsgId }.toMutableMap()
+        messages.forEach { byKey[it.authorId to it.clientMsgId] = it }
+        this.messages.value = byKey.values.toList()
+    }
+
+    override suspend fun setStatus(authorId: String, clientMsgId: String, status: MessageStatus) {
+        messages.value = messages.value.map { if (it.authorId == authorId && it.clientMsgId == clientMsgId) it.copy(status = status) else it }
+    }
+
+    override suspend fun failPending(channelId: String) {
+        messages.value = messages.value.map {
+            if (it.channelId == channelId && it.status == MessageStatus.PENDING) it.copy(status = MessageStatus.FAILED) else it
+        }
+    }
+
+    override suspend fun clearSent(channelId: String) {
+        messages.value = messages.value.filterNot { it.channelId == channelId && it.status == MessageStatus.SENT }
+    }
+
+    override fun observeHistory(channelId: String): Flow<ChannelHistoryEntity?> = history.map { it[channelId] }
+
+    override suspend fun upsertHistory(history: ChannelHistoryEntity) {
+        this.history.value = this.history.value + (history.channelId to history)
+    }
+
+    override fun observeMembers(slug: String): Flow<List<MemberEntity>> = members.map { list -> list.filter { it.workspaceSlug == slug } }
+
+    override suspend fun clearMembers(slug: String) {
+        members.value = members.value.filterNot { it.workspaceSlug == slug }
+    }
+
+    override suspend fun upsertMembers(members: List<MemberEntity>) {
+        this.members.value = this.members.value.filterNot { old -> members.any { it.workspaceSlug == old.workspaceSlug && it.userId == old.userId } } + members
+    }
+
+    override suspend fun clearMessages() {
+        messages.value = emptyList()
+    }
+
+    override suspend fun clearHistory() {
+        history.value = emptyMap()
+    }
+
+    override suspend fun clearAllMembers() {
+        members.value = emptyList()
+    }
+}
