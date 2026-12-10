@@ -54,6 +54,7 @@ describe('pnpm openapi:export', () => {
       'get /api/auth/two-factor Auth_twoFactorStatus',
       'get /api/channels/{channelId}/messages Messages_list',
       'get /api/config/mobile Config_mobile',
+      'get /api/files/{fileId}/download Files_download',
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
       'get /api/invites/{token} Invite_get',
