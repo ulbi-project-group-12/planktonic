@@ -60,9 +60,9 @@ class WorkspaceViewModel @Inject constructor(
     val invite: StateFlow<InviteState?> = pendingInvite.token
         .flatMapLatest { token ->
             if (token == null) {
-                flowOf(null)
+                flowOf<InviteState?>(null)
             } else {
-                flow {
+                flow<InviteState?> {
                     emit(InviteState.Loading)
                     val (preview, result) = repository.previewInvite(token)
                     emit(preview?.let(InviteState::Ready) ?: InviteState.Failed(result))
