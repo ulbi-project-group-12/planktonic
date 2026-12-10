@@ -7,6 +7,7 @@
 import type { TaskGetByKey200Author } from './taskGetByKey200Author';
 import type { TaskGetByKey200SourceMessage } from './taskGetByKey200SourceMessage';
 import type { TaskGetByKey200Status } from './taskGetByKey200Status';
+import type { TaskGetByKey200Thread } from './taskGetByKey200Thread';
 
 export type TaskGetByKey200 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -31,4 +32,5 @@ export type TaskGetByKey200 = {
   createdAt: string;
   /** @nullable */
   sourceMessage?: TaskGetByKey200SourceMessage;
+  thread?: TaskGetByKey200Thread;
 };

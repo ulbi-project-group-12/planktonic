@@ -6,6 +6,7 @@ import {
   type TaskResponse,
   TaskResponseSchema,
   type TaskSourceMessage,
+  type TaskThread,
   TaskVersionConflictResponseSchema,
   type UpdateTaskRequest,
 } from '@app/contracts';
@@ -80,7 +81,19 @@ export class TasksService {
       task.sourceMessageId === null
         ? null
         : await this.resolveSourceMessage(task.sourceMessageId, user);
-    return { ...toResponse(task), sourceMessage };
+    return { ...toResponse(task), sourceMessage, thread: await this.resolveThread(task, user) };
+  }
+
+  /**
+   * The task's discussion thread (UL-288) for the requesting user. The thread lives in a channel
+   * and keeps that channel's read rule: a reader of the task without the channel learns only that
+   * a thread exists, never its root or channel, so the card can neither show nor answer it.
+   */
+  private async resolveThread(task: TaskRow, user: { id: string }): Promise<TaskThread | null> {
+    if (task.threadRootId === null || task.threadRoot === null) return null;
+    const { channelId } = task.threadRoot;
+    const readable = await this.access.can(user, 'channel.read', { channelId });
+    return readable ? { readable, rootId: task.threadRootId, channelId } : { readable: false };
   }
 
   async listTasks(slug: string, key: string, userId: string): Promise<ListTasksResponse> {
@@ -219,6 +232,7 @@ export class TasksService {
     // already makes: a read after the commit could fail and turn a created task into a 500
     // without its key, and the retried submit would then create a duplicate.
     let sourceMessage: TaskSourceMessage | undefined;
+    let thread: (TaskThread & { readable: true }) | undefined;
     if (input.sourceMessageId !== undefined) {
       // The ticket pins 403 for both halves: no right in the project (above) and no right to
       // read the source message. An unknown id and a message in a channel the creator cannot
@@ -243,6 +257,13 @@ export class TasksService {
         deleted: false,
         channelReadable: true,
       };
+      // The task discusses in the message's thread (UL-288): a reply belongs to its root's thread,
+      // since threads are one level deep. The creator just passed the channel read gate.
+      thread = {
+        readable: true,
+        rootId: message.parentId ?? message.id,
+        channelId: message.channelId,
+      };
     }
     const task = await this.repository.createTask(
       workspace.id,
@@ -250,6 +271,7 @@ export class TasksService {
       input,
       userId,
       (workspaceRole, projectRole) => this.access.canWriteTaskFacts(workspaceRole, projectRole),
+      thread?.rootId,
     );
     if (task === undefined) throw apiError(404, 'project.not_found');
     if (task === 'forbidden') throw apiError(403, 'task.write_forbidden');
@@ -257,6 +279,6 @@ export class TasksService {
     if (sourceMessage === undefined) {
       return TaskResponseSchema.parse(toResponse(task));
     }
-    return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage });
+    return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage, thread });
   }
 }
