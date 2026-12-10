@@ -1,5 +1,5 @@
 import type { PushSubscriptionRequest } from '@/shared/api';
-import { isAppleMobile, isStandaloneDisplay, registerServiceWorker } from '@/shared/lib/pwa';
+import { activeAppServiceWorker, isAppleMobile, isStandaloneDisplay } from '@/shared/lib/pwa';
 
 /**
  * What this browser can do with web push (UL-361):
@@ -29,10 +29,8 @@ export function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** The app's service worker registration, registering it if the page has not yet. */
-async function registration(): Promise<ServiceWorkerRegistration | undefined> {
-  return (await navigator.serviceWorker.getRegistration('/')) ?? (await registerServiceWorker());
-}
+/** The app's own active service worker (see `activeAppServiceWorker`). */
+const registration = activeAppServiceWorker;
 
 /** This browser's current subscription, if any. */
 export async function currentBrowserSubscription(): Promise<PushSubscription | null> {

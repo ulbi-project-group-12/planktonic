@@ -19,7 +19,8 @@
         "not-configured": "Push notifications are not set up on this server yet.",
         "denied": "Notifications are blocked for this site. Allow them in the browser settings, then come back.",
         "off": "System notifications on this device, even with the tab closed.",
-        "on": "This device gets system notifications, even with the tab closed."
+        "on": "This device gets system notifications, even with the tab closed.",
+        "error": "Could not load the push settings. Reload the page to try again."
       },
       "actions": {
         "enable": "Turn on",

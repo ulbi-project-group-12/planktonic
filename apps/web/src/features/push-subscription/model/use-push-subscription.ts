@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePushConfig, usePushSubscribe, usePushTest, usePushUnsubscribe } from '@/shared/api';
 import type { PushTestResponse } from '@/shared/api';
 import {
@@ -14,13 +14,14 @@ import {
 /**
  * Where web push stands for this browser and user (UL-361):
  * - `loading`: still reading the browser and the server;
+ * - `error`: the server's push settings could not be read;
  * - `unsupported` / `install`: see `PushSupport`;
  * - `not-configured`: the server has no VAPID keys;
  * - `denied`: the visitor blocked notifications for the site; only the browser settings undo it;
  * - `off` / `on`: whether this browser is subscribed.
  */
 export type PushState =
-  'loading' | 'unsupported' | 'install' | 'not-configured' | 'denied' | 'off' | 'on';
+  'loading' | 'error' | 'unsupported' | 'install' | 'not-configured' | 'denied' | 'off' | 'on';
 
 /** The outcome of an action, for the section to tell the visitor. */
 export type PushActionResult =
@@ -59,8 +60,10 @@ export function usePushSubscription() {
   const [busy, setBusy] = useState(false);
 
   const state: PushState = (() => {
+    if (browser.isError) return 'unsupported';
     if (!browser.data) return 'loading';
     if (browser.data.support !== 'supported') return browser.data.support;
+    if (config.isError) return 'error';
     if (!config.data) return 'loading';
     if (config.data.publicKey === null) return 'not-configured';
     if (browser.data.permission === 'denied') return 'denied';
@@ -68,6 +71,23 @@ export function usePushSubscription() {
   })();
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: BROWSER_STATE_KEY });
+
+  // The browser's subscription is the source of "on", so the api is told about it once per visit:
+  // the row may have been dropped (a 410, another user's sign-out) or belong to the user who used
+  // this browser before. The PUT is idempotent and moves the row to the current user.
+  const publicKey = config.data?.publicKey;
+  const syncedRef = useRef(false);
+  const { mutate: saveSubscription } = subscribe;
+  useEffect(() => {
+    if (state !== 'on' || !publicKey || syncedRef.current) return;
+    syncedRef.current = true;
+    void subscribeBrowser(publicKey).then(
+      (data) => {
+        saveSubscription({ data });
+      },
+      () => undefined,
+    );
+  }, [state, publicKey, saveSubscription]);
 
   /**
    * Asks for the permission and subscribes. Must run straight from the click: Safari grants the
@@ -81,7 +101,14 @@ export function usePushSubscription() {
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') return { kind: 'denied' };
       const data = await subscribeBrowser(publicKey);
-      await subscribe.mutateAsync({ data });
+      try {
+        await subscribe.mutateAsync({ data });
+      } catch (error) {
+        // A browser subscription the api does not know would show "on" and never get a push.
+        await unsubscribeBrowser().catch(() => undefined);
+        throw error;
+      }
+      syncedRef.current = true;
       return { kind: 'enabled' };
     } catch (error) {
       return { kind: 'failed', error };
@@ -96,6 +123,7 @@ export function usePushSubscription() {
     setBusy(true);
     try {
       const endpoint = await unsubscribeBrowser();
+      syncedRef.current = false;
       if (endpoint) await unsubscribe.mutateAsync({ data: { endpoint } });
       return { kind: 'disabled' };
     } catch (error) {

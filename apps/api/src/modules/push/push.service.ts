@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type {
   Locale,
   PushConfigResponse,
+  PushPayload,
   PushSubscriptionRequest,
   PushTestResponse,
 } from '@app/contracts';
@@ -65,7 +66,7 @@ export class PushService {
       body: copy.body,
       url: '/settings/notifications',
       tag: 'push-test',
-    };
+    } satisfies PushPayload;
 
     const subscriptions = await this.subscriptions.listForUser(userId);
     const results = await Promise.all(

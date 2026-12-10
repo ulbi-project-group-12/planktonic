@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isPushServiceUrl,
   PushPayloadSchema,
   PushSubscriptionRequestSchema,
   PushUnsubscribeRequestSchema,
@@ -30,6 +31,42 @@ describe('PushSubscriptionRequestSchema', () => {
       PushSubscriptionRequestSchema.safeParse({
         ...subscription,
         keys: { ...subscription.keys, auth: 'tBHItJI5svbpez7KI4CCXg==' },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts only the browser vendors push services, so the api cannot be aimed elsewhere', () => {
+    for (const url of [
+      'https://fcm.googleapis.com/fcm/send/x',
+      'https://web.push.apple.com/QGx',
+      'https://updates.push.services.mozilla.com/wpush/v2/x',
+      'https://wns2-db5p.notify.windows.com/w/?token=x',
+    ]) {
+      expect(isPushServiceUrl(url), url).toBe(true);
+    }
+    for (const url of [
+      'https://169.254.169.254/latest',
+      'https://localhost/x',
+      'https://fcm.googleapis.com.evil.example/x',
+      'https://evilpush.apple.com/x',
+      'https://fcm.googleapis.com:8443/x',
+      'https://user@fcm.googleapis.com/x',
+      'http://fcm.googleapis.com/x',
+      'not a url',
+    ]) {
+      expect(isPushServiceUrl(url), url).toBe(false);
+    }
+    expect(
+      PushSubscriptionRequestSchema.safeParse({ ...subscription, endpoint: 'https://10.0.0.1/x' })
+        .success,
+    ).toBe(false);
+  });
+
+  it('refuses keys of the wrong length', () => {
+    expect(
+      PushSubscriptionRequestSchema.safeParse({
+        ...subscription,
+        keys: { ...subscription.keys, p256dh: 'BNcRdre' },
       }).success,
     ).toBe(false);
   });

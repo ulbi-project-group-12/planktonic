@@ -239,7 +239,9 @@ export {
   MobilePlatformSchema,
 } from './mobile.js';
 export {
+  isPushServiceUrl,
   PUSH_ENDPOINT_MAX_LENGTH,
+  PUSH_SERVICE_HOSTS,
   PUSH_TEXT_MAX_LENGTH,
   type PushConfigResponse,
   PushConfigResponseSchema,

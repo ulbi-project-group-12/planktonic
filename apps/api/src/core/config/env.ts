@@ -2,6 +2,7 @@
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
 import { APP_VERSION_PATTERN } from '@app/contracts';
+import { createECDH } from 'node:crypto';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
 import { productNameFromFile } from '../mail/product-name.js';
@@ -45,6 +46,20 @@ const vapidKey = (bytes: number) =>
       })
       .optional(),
   );
+
+/**
+ * Whether `publicKey` is the P-256 public point of `privateKey` (both base64url). A key from
+ * another pair would let browsers subscribe and then have every push refused with 403.
+ */
+export function vapidKeysMatch(publicKey: string, privateKey: string): boolean {
+  try {
+    const ecdh = createECDH('prime256v1');
+    ecdh.setPrivateKey(Buffer.from(privateKey, 'base64url'));
+    return ecdh.getPublicKey().toString('base64url') === publicKey;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Decodes TWO_FACTOR_ENCRYPTION_KEY: standard base64 of exactly 32 bytes, as printed by
@@ -344,18 +359,30 @@ const twoFactorKeyed = githubOAuthPaired.refine(
 );
 
 // Half a VAPID set would silently leave web push off; a typo should stop the api instead.
-const vapidComplete = twoFactorKeyed.refine(
-  (env) => {
-    const set = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].filter(
-      (value) => value !== undefined,
-    );
-    return set.length === 0 || set.length === 3;
-  },
-  {
-    path: ['VAPID_PUBLIC_KEY'],
-    message: 'VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT are set together or not at all',
-  },
-);
+const vapidComplete = twoFactorKeyed
+  .refine(
+    (env) => {
+      const set = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].filter(
+        (value) => value !== undefined,
+      );
+      return set.length === 0 || set.length === 3;
+    },
+    {
+      path: ['VAPID_PUBLIC_KEY'],
+      message:
+        'VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT are set together or not at all',
+    },
+  )
+  .refine(
+    (env) =>
+      env.VAPID_PUBLIC_KEY === undefined ||
+      env.VAPID_PRIVATE_KEY === undefined ||
+      vapidKeysMatch(env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY),
+    {
+      path: ['VAPID_PUBLIC_KEY'],
+      message: 'does not match VAPID_PRIVATE_KEY (generate both together)',
+    },
+  );
 
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {

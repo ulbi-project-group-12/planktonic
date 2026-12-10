@@ -92,6 +92,17 @@ describe('the service worker', () => {
     expect(openWindow).not.toHaveBeenCalled();
   });
 
+  it('opens a new window when the open one cannot be navigated', async () => {
+    const { listeners, clients, openWindow } = loadWorker({
+      windows: [{ url: 'https://app.example/workspaces' }],
+    });
+    clients[0]?.navigate.mockRejectedValue(new TypeError('not controlled'));
+    await dispatch(listeners.get('notificationclick'), {
+      notification: { close: vi.fn(), data: { url: '/settings' } },
+    });
+    expect(openWindow).toHaveBeenCalledExactlyOnceWith('https://app.example/settings');
+  });
+
   it('opens a new window when the app is not open', async () => {
     const { listeners, openWindow } = loadWorker();
     await dispatch(listeners.get('notificationclick'), {

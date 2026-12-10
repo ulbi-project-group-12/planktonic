@@ -71,9 +71,14 @@ self.addEventListener('notificationclick', (event) => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const open = windows.find((client) => new URL(client.url).origin === target.origin);
       if (open) {
-        await open.focus();
-        if ('navigate' in open) await open.navigate(target.href);
-        return;
+        try {
+          await open.focus();
+          // navigate() rejects for a window this worker does not control (opened before it).
+          if (open.url !== target.href) await open.navigate(target.href);
+          return;
+        } catch {
+          // Fall through to a new window on the right page.
+        }
       }
       await self.clients.openWindow(target.href);
     })(),

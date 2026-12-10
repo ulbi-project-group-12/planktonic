@@ -111,8 +111,12 @@ async function call(
 }
 
 const subscription = {
-  endpoint: 'https://push.example/abc',
-  keys: { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA', auth: 'tBHItJI5svbpez7KI4CCXg' },
+  endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
+  keys: {
+    p256dh:
+      'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
+    auth: 'tBHItJI5svbpez7KI4CCXg',
+  },
 };
 
 describe('web push routes', () => {
@@ -154,10 +158,10 @@ describe('web push routes', () => {
     );
   });
 
-  it('refuses an http endpoint with 400 and an unconfigured server with 503', async () => {
+  it('refuses an endpoint off the push services with 400 and an unconfigured server with 503', async () => {
     const invalid = await call('subscriptions', {
       method: 'PUT',
-      body: { ...subscription, endpoint: 'http://push.example/abc' },
+      body: { ...subscription, endpoint: 'https://169.254.169.254/latest' },
     });
     expect(invalid.status).toBe(400);
     const off = await call('subscriptions', {

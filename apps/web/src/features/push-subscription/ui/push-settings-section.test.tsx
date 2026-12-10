@@ -118,11 +118,49 @@ describe('PushSettingsSection', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Turn off' }));
     await screen.findByText('Push notifications are off for this device');
-    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
-      'POST /api/push/test',
-      'POST /api/push/unsubscribe',
-    ]);
-    expect(calls[1]?.body).toEqual({ endpoint: 'https://push.example/abc' });
+    const actions = calls.filter(({ method }) => method === 'POST');
+    expect(actions.map(({ path }) => path)).toEqual(['/api/push/test', '/api/push/unsubscribe']);
+    expect(actions[1]?.body).toEqual({ endpoint: 'https://push.example/abc' });
+  });
+
+  it('tells the api about an existing browser subscription once per visit', async () => {
+    browser.subscribed = true;
+    renderSection();
+    await screen.findByRole('button', { name: 'Turn off' });
+    await waitFor(() => {
+      expect(calls).toEqual([
+        {
+          method: 'PUT',
+          path: '/api/push/subscriptions',
+          body: { endpoint: 'https://push.example/abc', keys: { p256dh: 'p', auth: 'a' } },
+        },
+      ]);
+    });
+  });
+
+  it('rolls the browser back when the api does not save the subscription', async () => {
+    server.use(
+      http.put('/api/push/subscriptions', () =>
+        HttpResponse.json(
+          { statusCode: 503, code: 'push.not_configured', message: 'Not set up' },
+          { status: 503 },
+        ),
+      ),
+    );
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+
+    await screen.findByText('Could not change push notifications');
+    expect(browser.subscribed).toBe(false);
+    expect(await screen.findByRole('button', { name: 'Turn on' })).toBeInTheDocument();
+  });
+
+  it('says so when the push settings cannot be loaded', async () => {
+    server.use(http.get('/api/push/config', () => HttpResponse.error()));
+    renderSection();
+    expect(
+      await screen.findByText('Could not load the push settings. Reload the page to try again.'),
+    ).toBeInTheDocument();
   });
 
   it('tells an iPhone browser tab to install the app first, in Russian too', async () => {

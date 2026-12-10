@@ -7,14 +7,14 @@
 
 export type PushSubscriptionRequestKeys = {
   /**
-   * @minLength 1
-   * @maxLength 128
+   * @minLength 87
+   * @maxLength 87
    * @pattern ^[A-Za-z0-9_-]+$
    */
   p256dh: string;
   /**
-   * @minLength 1
-   * @maxLength 64
+   * @minLength 22
+   * @maxLength 22
    * @pattern ^[A-Za-z0-9_-]+$
    */
   auth: string;

@@ -27,8 +27,12 @@ function stubWorker(existing: ReturnType<typeof fakeSubscription> | null) {
     getSubscription: vi.fn().mockResolvedValue(existing),
     subscribe: vi.fn().mockResolvedValue(created),
   };
+  const registration = { pushManager, active: { scriptURL: 'https://app.example/sw.js' } };
   Object.defineProperty(navigator, 'serviceWorker', {
-    value: { getRegistration: vi.fn().mockResolvedValue({ pushManager }) },
+    value: {
+      getRegistration: vi.fn().mockResolvedValue(registration),
+      ready: Promise.resolve(registration),
+    },
     configurable: true,
   });
   return pushManager;

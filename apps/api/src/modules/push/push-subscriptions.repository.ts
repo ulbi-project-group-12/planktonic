@@ -11,6 +11,12 @@ export interface StoredPushSubscription {
 
 const SELECT = { id: true, endpoint: true, p256dh: true, auth: true } as const;
 
+/**
+ * The most browsers one user keeps subscribed. Each push fans out to all of them, so the oldest
+ * are dropped past this; real people have a handful of devices.
+ */
+export const MAX_PUSH_SUBSCRIPTIONS_PER_USER = 20;
+
 @Injectable()
 export class PushSubscriptionsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -30,6 +36,13 @@ export class PushSubscriptionsRepository {
       create: { userId, endpoint, p256dh: keys.p256dh, auth: keys.auth, userAgent },
       update: { userId, p256dh: keys.p256dh, auth: keys.auth, userAgent },
     });
+    const excess = await this.prisma.pushSubscription.findMany({
+      where: { userId },
+      select: { id: true },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      skip: MAX_PUSH_SUBSCRIPTIONS_PER_USER,
+    });
+    await this.deleteByIds(excess.map(({ id }) => id));
   }
 
   /** Deletes the user's own subscription for `endpoint`; someone else's row is left alone. */

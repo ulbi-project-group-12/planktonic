@@ -2,7 +2,10 @@
 // last user who subscribed from it, and gone with its user.
 import { expect, it } from 'vitest';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
-import { PushSubscriptionsRepository } from '../../src/modules/push/push-subscriptions.repository.js';
+import {
+  MAX_PUSH_SUBSCRIPTIONS_PER_USER,
+  PushSubscriptionsRepository,
+} from '../../src/modules/push/push-subscriptions.repository.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: [], realtime: false });
@@ -66,4 +69,20 @@ it('deletes gone subscriptions by id and drops all of them with their user', asy
 
   await stand.prisma.user.delete({ where: { id: ada.id } });
   expect(await stand.prisma.pushSubscription.count({ where: { userId: ada.id } })).toBe(0);
+});
+
+it('keeps at most MAX_PUSH_SUBSCRIPTIONS_PER_USER browsers per user, dropping the oldest', async () => {
+  const ada = await createUser('ada');
+  const push = repository();
+  const endpoints = Array.from(
+    { length: MAX_PUSH_SUBSCRIPTIONS_PER_USER + 2 },
+    (_, index) => `https://push.example/${String(index)}-${crypto.randomUUID()}`,
+  );
+  for (const endpoint of endpoints) await push.upsert(ada.id, subscription(endpoint), null);
+
+  const kept = (await push.listForUser(ada.id)).map(({ endpoint }) => endpoint);
+  expect(kept).toHaveLength(MAX_PUSH_SUBSCRIPTIONS_PER_USER);
+  expect(kept).not.toContain(endpoints[0]);
+  expect(kept).not.toContain(endpoints[1]);
+  expect(kept).toContain(endpoints.at(-1));
 });

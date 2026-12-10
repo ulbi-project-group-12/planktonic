@@ -4,6 +4,9 @@ import webPush from 'web-push';
 import type { VapidDetails } from './push-config.service.js';
 import type { StoredPushSubscription } from './push-subscriptions.repository.js';
 
+/** How long one push service may take to answer. */
+export const PUSH_TIMEOUT_MS = 10_000;
+
 /** What the push service said about one subscription. */
 export type PushDelivery = 'sent' | 'gone' | 'failed';
 
@@ -51,6 +54,8 @@ export class PushSender {
         {
           vapidDetails: vapid,
           TTL: options.ttl,
+          // One slow push service must not hold the whole request (all sends run together).
+          timeout: PUSH_TIMEOUT_MS,
           ...(options.urgency ? { urgency: options.urgency } : {}),
         },
       );
