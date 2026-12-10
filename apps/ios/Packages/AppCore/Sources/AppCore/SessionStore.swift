@@ -101,11 +101,17 @@ public final class SessionStore {
     /// 6-digit authenticator code or a recovery code (`TwoFactorCode`). The ticket is single-use:
     /// after `.twoFactorExpired` the sign-in starts again from the password.
     public func completeTwoFactor(ticket: String, code: String) async -> AuthFailure? {
-        await perform {
+        let failure = await perform {
             let answer = try await self.client.authTwoFactorLogin(
                 body: .json(.init(code: TwoFactorCode.normalized(code) ?? code, ticket: ticket))
             ).ok.body.json
             try await self.startSession(accessToken: answer.accessToken, refreshToken: answer.refreshToken)
+        }
+        switch failure {
+        // Any other 401 (the account is gone) or a 409 (2FA switched off meanwhile): this ticket
+        // can never succeed, so the sign-in starts again from the password.
+        case .invalidCredentials?, .linkUsed?: return .twoFactorExpired
+        default: return failure
         }
     }
 

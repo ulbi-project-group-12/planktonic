@@ -36,7 +36,10 @@ struct AuthFlowView: View {
                                 twoFactorExpired = false
                                 twoFactorTicket = ticket
                             },
-                            onRegister: { registering = true })
+                            onRegister: {
+                                twoFactorExpired = false
+                                registering = true
+                            })
                     }
                     if configuration.environment != .prod {
                         EnvironmentBadge(environment: configuration.environment)
@@ -172,7 +175,11 @@ private struct TwoFactorForm: View {
                 failure = nil
                 // The keyboard type changes only when the field takes focus again.
                 focused = false
-                Task { focused = true }
+                Task {
+                    // Let the field resign first, or the old keyboard stays up.
+                    try? await Task.sleep(for: .milliseconds(50))
+                    focused = true
+                }
             }
             .disabled(busy)
             Button("Back to sign-in") { onRestart(false) }
@@ -183,21 +190,25 @@ private struct TwoFactorForm: View {
         .task(id: retryAt) {
             guard let retryAt else { return }
             try? await Task.sleep(for: .seconds(max(0, retryAt.timeIntervalSinceNow)))
-            if !Task.isCancelled { self.retryAt = nil }
+            if !Task.isCancelled {
+                self.retryAt = nil
+                failure = nil
+            }
         }
     }
 
     private func submit() {
         guard !busy, retryAt == nil, TwoFactorCode.normalized(code) != nil else { return }
+        // Set before the Task: a second tap must not spend the single-use ticket twice.
+        busy = true
         Task {
-            busy = true
             let result = await session.completeTwoFactor(ticket: ticket, code: code)
             busy = false
             switch result {
             case .twoFactorExpired:
                 onRestart(true)
             case .rateLimited(let seconds):
-                failure = result
+                failure = nil
                 retryAt = Date.now.addingTimeInterval(TimeInterval(min(60, seconds ?? 60)))
             default:
                 failure = result

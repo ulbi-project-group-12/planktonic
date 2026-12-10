@@ -365,6 +365,8 @@ struct TwoFactorSignInTests {
             (401, #"{"statusCode":401,"code":"auth.two_factor_invalid","message":"Invalid authentication code","error":"Unauthorized"}"#, .twoFactorInvalid),
             (401, #"{"statusCode":401,"code":"auth.two_factor_challenge_invalid","message":"This sign-in attempt is invalid or has expired","error":"Unauthorized"}"#, .twoFactorExpired),
             (429, #"{"statusCode":429,"code":"auth.too_many_login_attempts","message":"Too many login attempts","retryAfterSeconds":42}"#, .rateLimited(retryAfterSeconds: 42)),
+            (401, #"{"statusCode":401,"code":"auth.unauthorized","message":"Unauthorized","error":"Unauthorized"}"#, .twoFactorExpired),
+            (409, #"{"statusCode":409,"code":"auth.two_factor_not_enabled","message":"Two-factor authentication is not enabled","error":"Conflict"}"#, .twoFactorExpired),
         ]
         for (status, body, expected) in answers {
             let transport = ScriptedTransport { _, _, _ in (status, body) }
