@@ -858,6 +858,14 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
         );
       return HttpResponse.json(items);
     }),
+    // UL-237 snapshot: the signed-in user and every other member, in name order, are online.
+    http.get<{ slug: string }>('*/api/workspaces/:slug/presence', ({ params }) => {
+      if (!workspaces.get(params.slug)) return workspaceNotFound();
+      const onlineUserIds = membersOf(params.slug)
+        .filter((member, index) => member.userId === currentUser.id || index % 2 === 0)
+        .map((member) => member.userId);
+      return HttpResponse.json({ onlineUserIds });
+    }),
     http.patch<{ slug: string; userId: string }>(
       '*/api/workspaces/:slug/members/:userId/role',
       async ({ params, request }) => {

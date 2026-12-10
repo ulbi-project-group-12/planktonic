@@ -90,6 +90,36 @@ describe('WorkspaceMembersSection', () => {
     expect(screen.getByText('3')).toBeVisible();
   });
 
+  it('shows who is online from the presence snapshot', async () => {
+    mockMembers(roster);
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/presence`, () =>
+        HttpResponse.json({ onlineUserIds: [roster[2]!.userId] }),
+      ),
+    );
+    renderWithApi(section(), { locale: 'ru' });
+
+    const row = (name: string) => screen.getByText(name).closest('tr')!;
+    const dot = (name: string) => row(name).querySelector('[data-slot="avatar-presence"]');
+    await waitFor(() => {
+      expect(dot('Мария Соколова')).toHaveAttribute('title', 'В сети');
+    });
+    expect(dot('Вера Панова')).toHaveAttribute('title', 'Не в сети');
+  });
+
+  it('shows no dot while presence cannot be loaded', async () => {
+    mockMembers(roster);
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/presence`, () =>
+        HttpResponse.json({ statusCode: 503, message: 'Unavailable' }, { status: 503 }),
+      ),
+    );
+    renderWithApi(section(), { locale: 'ru' });
+
+    expect(await screen.findByText('Мария Соколова')).toBeVisible();
+    expect(document.querySelector('[data-slot="avatar-presence"]')).toBeNull();
+  });
+
   it('shows a skeleton while the roster loads', async () => {
     server.use(
       http.get(`*/api/workspaces/${SLUG}/members`, async () => {
