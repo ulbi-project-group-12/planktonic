@@ -16,6 +16,7 @@ src/main/kotlin/app/mobile/api/apis/SessionsApi.kt
 src/main/kotlin/app/mobile/api/apis/TasksApi.kt
 src/main/kotlin/app/mobile/api/apis/TwoFactorApi.kt
 src/main/kotlin/app/mobile/api/apis/UsersApi.kt
+src/main/kotlin/app/mobile/api/apis/VoiceApi.kt
 src/main/kotlin/app/mobile/api/apis/WorkspaceApi.kt
 src/main/kotlin/app/mobile/api/auth/HttpBearerAuth.kt
 src/main/kotlin/app/mobile/api/infrastructure/AtomicBooleanAdapter.kt
@@ -143,6 +144,7 @@ src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerSourceMessage.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdate409Response.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdateRequest.kt
 src/main/kotlin/app/mobile/api/models/UsersUpdateMeRequest.kt
+src/main/kotlin/app/mobile/api/models/VoiceTokenResponse.kt
 src/main/kotlin/app/mobile/api/models/WorkspaceCreate409Response.kt
 src/main/kotlin/app/mobile/api/models/WorkspaceCreate409ResponseIssuesInner.kt
 src/main/kotlin/app/mobile/api/models/WorkspaceCreateRequest.kt
