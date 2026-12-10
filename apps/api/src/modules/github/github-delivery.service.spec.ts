@@ -1,0 +1,201 @@
+// UL-318: the intake rules over an in-memory table (behind the real repository) and queue. The table behaves like
+// `INSERT … ON CONFLICT DO NOTHING` on the primary key; the queue like BullMQ, where adding a job
+// whose id is still present returns the existing job and creates nothing. The real Postgres and
+// Redis run the same cases in test/integration/github-deliveries.int-spec.ts.
+import { HttpException } from '@nestjs/common';
+import type { Queue } from 'bullmq';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { PrismaService } from '../../core/prisma/prisma.service.js';
+import { GithubDeliveryRepository } from './github-delivery.repository.js';
+import {
+  GITHUB_WEBHOOK_JOB,
+  GithubDeliveryService,
+  type GithubWebhookJob,
+  githubWebhookJobId,
+} from './github-delivery.service.js';
+
+type Status = 'PENDING' | 'PROCESSED' | 'FAILED';
+
+interface Row {
+  deliveryId: string;
+  event: string;
+  action: string | null;
+  installationId: bigint | null;
+  payload: unknown;
+  status: Status;
+}
+
+interface FakeJob {
+  id: string;
+  name: string;
+  data: GithubWebhookJob;
+  opts: Record<string, unknown>;
+  state: 'waiting' | 'failed';
+}
+
+class FakeTable {
+  readonly rows = new Map<string, Row>();
+
+  createMany({ data }: { data: Omit<Row, 'status'>[]; skipDuplicates: boolean }) {
+    let count = 0;
+    for (const row of data) {
+      if (this.rows.has(row.deliveryId)) continue;
+      this.rows.set(row.deliveryId, { ...row, status: 'PENDING' });
+      count += 1;
+    }
+    return Promise.resolve({ count });
+  }
+
+  findUnique({ where }: { where: { deliveryId: string } }) {
+    const row = this.rows.get(where.deliveryId);
+    return Promise.resolve(row ? { status: row.status } : null);
+  }
+
+  updateMany({
+    where,
+    data,
+  }: {
+    where: { deliveryId: string; status: Status };
+    data: { status: Status };
+  }) {
+    const row = this.rows.get(where.deliveryId);
+    if (row?.status !== where.status) return Promise.resolve({ count: 0 });
+    row.status = data.status;
+    return Promise.resolve({ count: 1 });
+  }
+}
+
+class FakeQueue {
+  readonly jobs = new Map<string, FakeJob>();
+  adds = 0;
+  down = false;
+
+  add(name: string, data: GithubWebhookJob, opts: { jobId: string }) {
+    this.adds += 1;
+    if (this.down) return Promise.reject(new Error('Connection is closed.'));
+    const existing = this.jobs.get(opts.jobId);
+    if (existing) return Promise.resolve(existing);
+    const job: FakeJob = { id: opts.jobId, name, data, opts, state: 'waiting' };
+    this.jobs.set(opts.jobId, job);
+    return Promise.resolve(job);
+  }
+
+  getJob(id: string) {
+    const job = this.jobs.get(id);
+    if (!job) return Promise.resolve(undefined);
+    return Promise.resolve({
+      isFailed: () => Promise.resolve(job.state === 'failed'),
+      remove: () => {
+        this.jobs.delete(id);
+        return Promise.resolve();
+      },
+    });
+  }
+}
+
+const DELIVERY_ID = '72d3162e-cc78-11e3-81ab-4c9367dc0958';
+const PAYLOAD = { action: 'opened', number: 7, installation: { id: 31337 } };
+
+let table: FakeTable;
+let queue: FakeQueue;
+let service: GithubDeliveryService;
+
+beforeEach(() => {
+  table = new FakeTable();
+  queue = new FakeQueue();
+  service = new GithubDeliveryService(
+    new GithubDeliveryRepository({ githubDelivery: table } as unknown as PrismaService),
+    queue as unknown as Queue<GithubWebhookJob>,
+  );
+});
+
+function deliver(deliveryId = DELIVERY_ID, payload: unknown = PAYLOAD) {
+  return service.receive({ deliveryId, event: 'pull_request', payload });
+}
+
+describe('GithubDeliveryService.receive (UL-318)', () => {
+  it('records a new delivery as PENDING and queues one job keyed by its id', async () => {
+    await expect(deliver()).resolves.toBe('queued');
+
+    expect([...table.rows.values()]).toEqual([
+      {
+        deliveryId: DELIVERY_ID,
+        event: 'pull_request',
+        action: 'opened',
+        installationId: 31337n,
+        payload: PAYLOAD,
+        status: 'PENDING',
+      },
+    ]);
+    const jobId = githubWebhookJobId(DELIVERY_ID);
+    expect(jobId).toBe(`gh-${DELIVERY_ID}`);
+    expect(queue.jobs.get(jobId)).toMatchObject({
+      name: GITHUB_WEBHOOK_JOB,
+      data: { deliveryId: DELIVERY_ID, event: 'pull_request' },
+      opts: { jobId, attempts: 5 },
+    });
+  });
+
+  it('answers a redelivery as a duplicate: no second row, no second job', async () => {
+    await deliver();
+    await expect(deliver()).resolves.toBe('duplicate');
+
+    expect(table.rows.size).toBe(1);
+    expect(queue.jobs.size).toBe(1);
+  });
+
+  it('keeps two concurrent deliveries of one id to one row and one job', async () => {
+    const outcomes = await Promise.all([deliver(), deliver()]);
+
+    expect(outcomes.sort()).toEqual(['duplicate', 'queued']);
+    expect(table.rows.size).toBe(1);
+    expect(queue.jobs.size).toBe(1);
+  });
+
+  it('does nothing for a redelivery of a processed delivery', async () => {
+    await deliver();
+    table.rows.get(DELIVERY_ID)!.status = 'PROCESSED';
+    queue.jobs.clear();
+    const adds = queue.adds;
+
+    await expect(deliver()).resolves.toBe('duplicate');
+    expect(queue.adds).toBe(adds);
+    expect(queue.jobs.size).toBe(0);
+  });
+
+  it('queues a manual redelivery of a failed delivery again, replacing the failed job', async () => {
+    await deliver();
+    table.rows.get(DELIVERY_ID)!.status = 'FAILED';
+    queue.jobs.get(githubWebhookJobId(DELIVERY_ID))!.state = 'failed';
+
+    await expect(deliver()).resolves.toBe('queued');
+    expect(table.rows.get(DELIVERY_ID)?.status).toBe('PENDING');
+    expect(queue.jobs.get(githubWebhookJobId(DELIVERY_ID))?.state).toBe('waiting');
+  });
+
+  it('answers 503 when the queue is down and queues the delivery on its redelivery', async () => {
+    queue.down = true;
+    const error = await deliver().then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(503);
+    // Stored, not queued: the redelivery GitHub's "failed" mark invites finds a PENDING row.
+    expect(table.rows.get(DELIVERY_ID)?.status).toBe('PENDING');
+    expect(queue.jobs.size).toBe(0);
+
+    queue.down = false;
+    await expect(deliver()).resolves.toBe('duplicate');
+    expect(queue.jobs.has(githubWebhookJobId(DELIVERY_ID))).toBe(true);
+  });
+
+  it.each([
+    ['no action and no installation', { zen: 'Speak like a human.' }, null, null],
+    ['a non-string action', { action: 7, installation: { id: 'x' } }, null, null],
+    ['an overlong action', { action: 'a'.repeat(65), installation: { id: -1 } }, null, null],
+  ])('stores %s as nulls', async (_label, payload, action, installationId) => {
+    await deliver(DELIVERY_ID, payload);
+    expect(table.rows.get(DELIVERY_ID)).toMatchObject({ action, installationId });
+  });
+});

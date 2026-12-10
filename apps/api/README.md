@@ -354,8 +354,25 @@ signature: `X-Hub-Signature-256` is the HMAC-SHA256 of the raw request body unde
 created with `rawBody: true` (main.ts) for that, so the check runs over the bytes GitHub signed,
 never a re-serialized JSON; the legacy SHA-1 `X-Hub-Signature` is ignored. A missing, malformed or
 wrong signature, or a body changed in transit, gets 401 before anything is read or stored; a
-signed request without `X-GitHub-Event` and `X-GitHub-Delivery` gets 400; a genuine delivery gets 202. The signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*`
-variables the route answers 503. Storing and queueing deliveries come with UL-318.
+signed request without `X-GitHub-Event`, `X-GitHub-Delivery` or a JSON object body gets 400. The
+signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*` variables the
+route answers 503.
+
+A genuine delivery is recorded and queued, and the route does nothing else, so GitHub gets its
+answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
+
+- the row goes into `github_deliveries` with `INSERT … ON CONFLICT DO NOTHING` on the delivery id
+  (`X-GitHub-Delivery`, the same on every redelivery), status `PENDING`, payload included;
+- the job goes to the `github.webhook` queue as `{ deliveryId, event }` with job id
+  `gh-<deliveryId>` (BullMQ 6 refuses a custom id with one `:`, so not `gh:` as architecture §10
+  writes), 5 attempts with exponential backoff; the worker reads the payload from the row
+  (UL-319);
+- **202** for new work; **200** for a redelivery of a delivery that is already queued or
+  `PROCESSED`, with no new row and no new job, also when two arrive at once; a manual
+  redelivery of a `FAILED` delivery goes back to `PENDING` and is queued again (202);
+- **503** when Redis is unreachable: the row stays `PENDING` and GitHub shows the delivery as
+  failed. GitHub does not retry by itself; its manual redelivery then queues it, since a `PENDING`
+  row is always queued again under the same job id (a no-op while the job exists).
 
 Locally, forward your App's smee channel to the api:
 

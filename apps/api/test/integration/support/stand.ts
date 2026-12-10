@@ -277,7 +277,8 @@ export function useStand(options: StandOptions): Stand {
         .overrideProvider(INSTANCE_ID)
         .useValue(instanceId)
         .compile();
-      const app = configureApp(moduleRef.createNestApplication({ logger: false }));
+      // rawBody as main.ts creates the app: the GitHub webhook signature is checked over it.
+      const app = configureApp(moduleRef.createNestApplication({ logger: false, rawBody: true }));
       current.apps.push(app);
       instanceIds.set(app, instanceId);
       const realtime = start.realtime ?? realtimeDefault;

@@ -1,11 +1,16 @@
 // UL-317 done criteria on the whole AppModule: a signed GitHub delivery gets 2xx with no session,
-// anything unsigned, wrongly signed or changed in transit gets 401, and the signature header
-// never reaches the logs. The App's variables are set before AppModule loads (ConfigModule
+// anything unsigned, wrongly signed or changed in transit gets 401 and reaches nothing behind the
+// route, and the signature header never reaches the logs. The delivery store (UL-318) is replaced
+// by a recorder here: this file runs without a database; the real store has its own specs. The App's variables are set before AppModule loads (ConfigModule
 // validates them then); the key is generated here, never a real one.
 import { createHmac, generateKeyPairSync } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  DeliveryOutcome,
+  IncomingDelivery,
+} from '../src/modules/github/github-delivery.service.js';
 
 const SECRET = vi.hoisted(() => {
   const secret = 'e2e-webhook-secret-5e18-0123456789abcdef';
@@ -16,6 +21,14 @@ const SECRET = vi.hoisted(() => {
 });
 
 let app: INestApplication;
+const received: IncomingDelivery[] = [];
+const recorder = {
+  receive: (delivery: IncomingDelivery): Promise<DeliveryOutcome> => {
+    const seen = received.some(({ deliveryId }) => deliveryId === delivery.deliveryId);
+    received.push(delivery);
+    return Promise.resolve(seen ? 'duplicate' : 'queued');
+  },
+};
 let url: string;
 const originalWrite = process.stdout.write;
 const written: string[] = [];
@@ -32,7 +45,12 @@ beforeAll(async () => {
   };
   const { AppModule } = await import('../src/app.module.js');
   const { configureApp } = await import('../src/app.setup.js');
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const { GithubDeliveryService } =
+    await import('../src/modules/github/github-delivery.service.js');
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(GithubDeliveryService)
+    .useValue(recorder)
+    .compile();
   // As main.ts creates the app: the raw body is kept for the signature check.
   app = configureApp(moduleRef.createNestApplication({ logger: false, rawBody: true }));
   await app.listen(0, '127.0.0.1');
@@ -65,10 +83,27 @@ function deliver(body: string, headers: Record<string, string> = {}): Promise<Re
   });
 }
 
+beforeEach(() => {
+  received.length = 0;
+});
+
 describe('POST /api/github/webhooks', () => {
   it('accepts a delivery signed with the webhook secret, without any session', async () => {
     const response = await deliver(BODY, { 'x-hub-signature-256': sign(BODY) });
     expect(response.status).toBe(202);
+    expect(received).toEqual([
+      {
+        deliveryId: '72d3162e-cc78-11e3-81ab-4c9367dc0958',
+        event: 'pull_request',
+        payload: JSON.parse(BODY) as unknown,
+      },
+    ]);
+  });
+
+  it('answers 200 to a redelivery the store reports as a duplicate (UL-318)', async () => {
+    const headers = { 'x-hub-signature-256': sign(BODY) };
+    expect((await deliver(BODY, headers)).status).toBe(202);
+    expect((await deliver(BODY, headers)).status).toBe(200);
   });
 
   it.each([
@@ -83,12 +118,14 @@ describe('POST /api/github/webhooks', () => {
     const response = await deliver(BODY, headers);
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({ code: 'auth.unauthorized' });
+    expect(received).toEqual([]);
   });
 
   it('answers 401 when the body changed after signing', async () => {
     const changed = BODY.replace('"number":7', '"number":8');
     const response = await deliver(changed, { 'x-hub-signature-256': sign(BODY) });
     expect(response.status).toBe(401);
+    expect(received).toEqual([]);
   });
 
   it('answers 400 to a signed request without the delivery headers', async () => {
@@ -97,6 +134,7 @@ describe('POST /api/github/webhooks', () => {
       'x-github-delivery': '',
     });
     expect(response.status).toBe(400);
+    expect(received).toEqual([]);
   });
 
   it('keeps the signature header out of the logs', async () => {
