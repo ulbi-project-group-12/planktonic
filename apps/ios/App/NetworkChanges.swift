@@ -5,7 +5,8 @@ import Network
 /// The first path, reported at once, is skipped: only changes count.
 enum NetworkChanges {
     static func stream() -> AsyncStream<Void> {
-        AsyncStream { continuation in
+        // Only the latest change matters: a handover's burst becomes one reconnect.
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let monitor = NWPathMonitor()
             let state = PathState()
             monitor.pathUpdateHandler = { path in

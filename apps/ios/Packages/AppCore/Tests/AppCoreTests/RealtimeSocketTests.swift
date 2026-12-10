@@ -167,7 +167,8 @@ struct RealtimeSocketTests {
         let realtime = socket(connector, recorder)
         await realtime.start()
         #expect(await eventually { await recorder.delays.count >= 2 })
-        #expect(await recorder.refreshes == 1)
+        // Refreshed before each retry after a refusal, not only the first.
+        #expect(await recorder.refreshes == 2)
         #expect(await recorder.statuses.contains(.offline))
         await realtime.stop()
     }
@@ -191,6 +192,26 @@ struct RealtimeSocketTests {
         #expect(await recorder.statuses == [.connecting, .connected, .reconnecting, .connected])
         // Even after a connection that worked, the next one waits a little.
         #expect(await recorder.delays == [0.5])
+        await realtime.stop()
+    }
+
+    @Test func connectionsDroppedBeforeTheFirstPingKeepBackingOff() async {
+        let connector = FakeConnector([acceptingSocket(after: ["1"]), acceptingSocket(after: ["1"]), acceptingSocket(after: ["1"])])
+        let recorder = Recorder()
+        let realtime = socket(connector, recorder)
+        await realtime.start()
+        #expect(await eventually { await recorder.delays.count >= 3 })
+        #expect(Array(await recorder.delays.prefix(3)) == [0.5, 1.0, 2.0])
+        await realtime.stop()
+    }
+
+    @Test func aConnectionThatLivedToAPingResetsTheBackoff() async {
+        let connector = FakeConnector([acceptingSocket(after: ["1"]), acceptingSocket(after: ["2", "1"]), acceptingSocket(after: ["1"])])
+        let recorder = Recorder()
+        let realtime = socket(connector, recorder)
+        await realtime.start()
+        #expect(await eventually { await recorder.delays.count >= 3 })
+        #expect(Array(await recorder.delays.prefix(3)) == [0.5, 0.5, 0.5])
         await realtime.stop()
     }
 

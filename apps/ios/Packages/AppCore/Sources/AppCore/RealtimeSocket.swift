@@ -163,6 +163,10 @@ public actor RealtimeSocket {
     private let timing: Timing
 
     private var loop: Task<Void, Never>?
+    /// Applies connects and events in order, apart from the read loop: a long catch-up must not
+    /// stop the pongs and the liveness deadline.
+    private var consumer: Task<Void, Never>?
+    private var deliveries: AsyncStream<Delivery>.Continuation?
     /// Bumped on every start and stop: a loop from before only cleans up after itself.
     private var generation = 0
     private var current: (any WebSocketConnection)?
@@ -179,6 +183,9 @@ public actor RealtimeSocket {
     /// Starts connecting; does nothing while running.
     public func start() {
         guard loop == nil else { return }
+        // A loop that ended by itself (refused) leaves its consumer behind.
+        deliveries?.finish()
+        consumer?.cancel()
         generation += 1
         let started = generation
         loop = Task { await self.run(started) }
@@ -197,10 +204,19 @@ public actor RealtimeSocket {
         start()
     }
 
+    private enum Delivery: Sendable {
+        case connected
+        case event(SocketEvent)
+    }
+
     private func halt() async {
         generation += 1
         loop?.cancel()
         loop = nil
+        deliveries?.finish()
+        deliveries = nil
+        consumer?.cancel()
+        consumer = nil
         if let connection = current {
             current = nil
             await connection.close()
@@ -214,12 +230,27 @@ public actor RealtimeSocket {
     }
 
     private func run(_ started: Int) async {
-        /// Attempts that ended without a CONNECT since the last one that worked.
+        let (stream, continuation) = AsyncStream<Delivery>.makeStream()
+        deliveries = continuation
+        let hooks = hooks
+        consumer = Task {
+            for await delivery in stream {
+                switch delivery {
+                case .connected: await hooks.connected()
+                case .event(let event): await hooks.event(event)
+                }
+            }
+        }
+        /// Attempts since the last connection that lived to its first ping.
         var failures = 0
         var refreshed = false
+        var lostAfterConnect = false
         while !Task.isCancelled, started == generation {
-            await publish(failures > 0 ? .offline : (everConnected ? .reconnecting : .connecting), started)
+            let next: Status =
+                lostAfterConnect ? .reconnecting : failures > 0 ? .offline : everConnected ? .reconnecting : .connecting
+            await publish(next, started)
             var connectedNow = false
+            var healthy = false
             let end: End
             do {
                 let connection = try await connector.connect(to: url)
@@ -228,32 +259,38 @@ public actor RealtimeSocket {
                     return
                 }
                 current = connection
-                end = await session(connection, started) { connectedNow = true }
+                end = await session(connection, started, onConnect: { connectedNow = true }, onPing: { healthy = true })
                 if started == generation { current = nil }
                 await connection.close()
             } catch {
                 end = .lost
             }
             guard !Task.isCancelled, started == generation else { return }
-            if connectedNow {
+            lostAfterConnect = connectedNow
+            // Only a connection that lived to its first ping resets the backoff: one dropped right
+            // after CONNECT (a proxy killing WebSockets, a revoked session) keeps backing off.
+            if healthy {
                 failures = 0
                 refreshed = false
             }
             switch end {
-            case .refused(.unauthorized) where !refreshed:
-                // The access token expired or was revoked: refresh it once and try at once.
-                refreshed = true
+            case .refused(.unauthorized):
+                // The access token expired or was revoked: refresh it before every retry, the
+                // first one at once.
                 await hooks.refreshToken()
-                continue
+                guard started == generation else { return }
+                if !refreshed {
+                    refreshed = true
+                    continue
+                }
+                failures += 1
             case .refused(.emailNotVerified):
-                await publish(.refused, started)
                 loop = nil
+                await publish(.refused, started)
                 return
             default:
-                if !connectedNow { failures += 1 }
+                if !healthy { failures += 1 }
             }
-            // Even a connection that worked waits a little before the next one: a server that
-            // drops the socket right after CONNECT (a revoked session) must not get a tight loop.
             do {
                 try await timing.sleep(Self.backoff(attempt: max(failures, 1), random: timing.random()))
             } catch {
@@ -264,7 +301,7 @@ public actor RealtimeSocket {
 
     /// One connection, from the Engine.IO handshake until it ends.
     private func session(
-        _ connection: any WebSocketConnection, _ started: Int, onConnect: () -> Void
+        _ connection: any WebSocketConnection, _ started: Int, onConnect: () -> Void, onPing: () -> Void
     ) async -> End {
         do {
             guard case .open(let handshake)? = EngineIOPacket(try await receive(connection, within: Self.handshakeTimeout))
@@ -277,6 +314,7 @@ public actor RealtimeSocket {
                 guard started == generation else { return .lost }
                 switch EngineIOPacket(frame) {
                 case .ping?:
+                    onPing()
                     try await connection.send(EngineIOPacket.pong.encoded)
                 case .close?:
                     return .lost
@@ -286,13 +324,13 @@ public actor RealtimeSocket {
                         everConnected = true
                         onConnect()
                         await publish(.connected, started)
-                        await hooks.connected()
+                        deliveries?.yield(.connected)
                     case .connectError(namespace: "/", let payload)?:
                         return .refused(SocketRefusal(payload: payload))
                     case .disconnect(namespace: "/")?:
                         return .lost
                     case .event(namespace: "/", let id, let payload)?:
-                        if let event = SocketEvent(payload: payload) { await hooks.event(event) }
+                        if let event = SocketEvent(payload: payload) { deliveries?.yield(.event(event)) }
                         if let id {
                             try await connection.send(
                                 EngineIOPacket.message(SocketIOPacket.ack(namespace: "/", id: id, payload: "[]").encoded).encoded)

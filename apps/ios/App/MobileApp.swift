@@ -42,6 +42,20 @@ struct MobileApp: App {
         }
         .commands { NavigationCommands() }
         .onChange(of: scenePhase, initial: true) { _, phase in
+            // Live updates (UL-506) follow the app as a whole, not one window: the app's phase is
+            // background only when every scene is. In the background iOS would freeze the socket,
+            // so it closes; back in the foreground it opens again (a no-op while it runs) and the
+            // catch-up after its CONNECT fetches what was missed.
+            if case .ready(_, _, let session, _, _, let realtime) = model {
+                switch phase {
+                case .background:
+                    Task { await realtime.stop() }
+                case .active:
+                    if case .signedIn = session.state { Task { await realtime.start() } }
+                default:
+                    break
+                }
+            }
             // At launch and on every return to the foreground: the minimum can rise meanwhile.
             guard phase == .active, case .ready(_, let gate, let session, _, _, _) = model else { return }
             Task { await gate.check() }

@@ -14,7 +14,6 @@ struct MainShell: View {
     let workspaces: WorkspaceStore
     let directory: ChannelDirectory
     let user: CurrentUser?
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(RealtimeStore.self) private var realtime
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -56,26 +55,12 @@ struct MainShell: View {
                 directory.reset()
             }
         }
-        // Live updates (UL-506) while signed in and in the foreground. In the background iOS
-        // freezes the socket anyway, so it is closed; back in the foreground it opens again and
-        // the catch-up after its CONNECT fetches what was missed.
-        .task { await realtime.start() }
-        .onChange(of: scenePhase) { old, phase in
-            switch phase {
-            case .background:
-                Task { await realtime.stop() }
-            case .active where old != .active:
-                Task { await realtime.reconnect() }
-            default:
-                break
-            }
-        }
-        // Wi-Fi to cellular, or back online: the old socket may be dead without knowing it.
+        // Live updates (UL-506) from the sign-in on; the app's scene phase (MobileApp) closes the
+        // socket in the background and starts it again on return. Network changes are watched
+        // once for the app, however many windows show this shell.
         .task {
-            for await _ in NetworkChanges.stream() {
-                guard scenePhase == .active else { continue }
-                await realtime.reconnect()
-            }
+            await realtime.start()
+            realtime.watchNetwork(NetworkChanges.stream())
         }
         .onChange(of: workspaces.currentSlug, initial: true) { old, new in
             navigation.canCompose = new != nil

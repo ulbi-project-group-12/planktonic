@@ -23,6 +23,7 @@ struct RealtimeMessage: Decodable, Sendable {
     let editedAt: String?
     let deletedAt: String?
     let deletedByModerator: Bool
+    let version: Int
 
     var feedMessage: FeedMessage? {
         let dates = ServerDateTranscoder()
@@ -30,7 +31,8 @@ struct RealtimeMessage: Decodable, Sendable {
         return FeedMessage(
             id: id, clientMsgId: clientMsgId.lowercased(), seq: seq, authorId: authorId, body: body,
             createdAt: created, editedAt: editedAt.flatMap { try? dates.decode($0) },
-            deletedAt: deletedAt.flatMap { try? dates.decode($0) }, deletedByModerator: deletedByModerator)
+            deletedAt: deletedAt.flatMap { try? dates.decode($0) }, deletedByModerator: deletedByModerator,
+            version: version)
     }
 }
 
@@ -54,6 +56,9 @@ public final class RealtimeStore {
     @ObservationIgnored private var socket: RealtimeSocket?
     @ObservationIgnored private let makeSocket: (RealtimeSocket.Hooks) -> RealtimeSocket?
     @ObservationIgnored private var catchUps = 0
+    /// Between `start` and `stop`: a network change reconnects only a socket that should run.
+    @ObservationIgnored private var running = false
+    @ObservationIgnored private var networkWatch: Task<Void, Never>?
 
     /// [token] is the access token of the moment; [refreshToken] renews it (an authenticated
     /// request that meets a 401 refreshes through the client's middleware).
@@ -75,6 +80,7 @@ public final class RealtimeStore {
 
     /// Signed in and in the foreground.
     public func start() async {
+        running = true
         if socket == nil {
             socket = makeSocket(
                 RealtimeSocket.Hooks(
@@ -88,24 +94,36 @@ public final class RealtimeStore {
 
     /// Signed out, or in the background: the socket closes (iOS would freeze it anyway).
     public func stop() async {
+        running = false
         await socket?.stop()
     }
 
-    /// The network changed, or the app came back: a socket that looks open may be dead.
+    /// The network changed under a running socket that may be dead without knowing it.
     public func reconnect() async {
-        if socket == nil {
-            await start()
-        } else {
-            await socket?.reconnect()
+        guard running else { return }
+        await socket?.reconnect()
+    }
+
+    /// Network changes, watched once for the whole app (every window shares this store). A burst
+    /// of path updates (a Wi-Fi to cellular handover) settles for a second before one reconnect.
+    public func watchNetwork(_ changes: AsyncStream<Void>) {
+        guard networkWatch == nil else { return }
+        networkWatch = Task { [weak self] in
+            for await _ in changes {
+                try? await Task.sleep(for: .seconds(1))
+                await self?.reconnect()
+            }
         }
     }
 
     /// Signed out: the next sign-in starts from a fresh socket.
     public func reset() async {
-        await socket?.stop()
+        running = false
+        let old = socket
         socket = nil
         refused = false
         state = .offline
+        await old?.stop()
     }
 
     func apply(_ status: RealtimeSocket.Status) {
@@ -131,7 +149,11 @@ public final class RealtimeStore {
             if catchUps == 0, state == .syncing { state = .connected }
         }
         if let slug = directory.workspaceSlug { await directory.load(workspace: slug) }
-        for feed in directory.openFeeds { await feed.catchUp() }
+        await withTaskGroup(of: Void.self) { group in
+            for feed in directory.openFeeds {
+                group.addTask { await feed.catchUp() }
+            }
+        }
     }
 
     func handle(_ event: SocketEvent) async {

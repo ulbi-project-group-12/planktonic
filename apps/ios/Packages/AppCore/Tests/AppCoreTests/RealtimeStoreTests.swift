@@ -103,6 +103,29 @@ struct RealtimeStoreTests {
         #expect(feed.loadedOnce)
     }
 
+    @Test func aStaleCopyNeverUndoesALiveEdit() async {
+        let (store, _, feed) = await openChannel(server())
+        let edited = wireMessage(seq: 5, body: "fixed", edited: true).replacingOccurrences(of: #""version":1"#, with: #""version":2"#)
+        await store.handle(event("message:updated", #"{"message":\#(edited)}"#))
+        // The newest page, taken before the edit, comes back with version 1.
+        await feed.loadLatest()
+        #expect(feed.messages[4].body == "fixed")
+    }
+
+    @Test func aMessageDuringTheFirstLoadIsCaughtUp() async {
+        let transport = server { _ in (200, page(11...11, hasMore: false)) }
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        let directory = ChannelDirectory(client: client(transport, tokens))
+        await directory.load(workspace: "team")
+        let feed = directory.feed(for: channel, authorID: ada)!
+        let store = RealtimeStore(
+            apiBaseURL: URL(string: "http://localhost:3001")!, directory: directory, connector: FakeConnector([]),
+            token: { "a1" }, refreshToken: {})
+        await store.handle(event("message:new", #"{"message":\#(wireMessage(seq: 11))}"#))
+        await feed.loadLatest()
+        #expect(feed.messages.last?.seq == 11)
+    }
+
     @Test func aRemovedChannelLosesItsFeed() async {
         let (store, directory, _) = await openChannel(server())
         await store.handle(event("channel:removed", #"{"channelIds":["\#(channel)"]}"#))

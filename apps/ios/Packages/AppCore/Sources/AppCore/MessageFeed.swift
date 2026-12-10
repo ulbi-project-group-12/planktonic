@@ -26,13 +26,16 @@ public struct FeedMessage: Equatable, Identifiable, Sendable {
     public let deletedAt: Date?
     public let deletedByModerator: Bool
     public var delivery: Delivery
+    /// The server's version (1 and up, +1 per edit and on deletion); 0 in the outbox. A merge
+    /// keeps the higher one, so a page fetched before an edit cannot undo it.
+    public let version: Int
     /// The body parsed once, not on every redraw of the row.
     public let markdown: MessageMarkdown
 
     public init(
         id: String, clientMsgId: String, seq: Int64?, authorId: String, body: String, createdAt: Date,
         editedAt: Date? = nil, deletedAt: Date? = nil, deletedByModerator: Bool = false,
-        delivery: Delivery = .sent
+        delivery: Delivery = .sent, version: Int = 0
     ) {
         self.id = id
         self.clientMsgId = clientMsgId
@@ -44,6 +47,7 @@ public struct FeedMessage: Equatable, Identifiable, Sendable {
         self.deletedAt = deletedAt
         self.deletedByModerator = deletedByModerator
         self.delivery = delivery
+        self.version = version
         markdown = MessageMarkdown(deletedAt == nil ? body : "")
     }
 }
@@ -123,7 +127,15 @@ public final class MessageFeed {
             if !Self.isCancellation(error) { loadFailure = WorkspaceFailure(error) }
         }
         if !isConversation, !namesRequested { await loadNames() }
+        // A live message that came while the first page was on its way.
+        if loadedOnce, missedWhileLoading {
+            missedWhileLoading = false
+            await catchUp()
+        }
     }
+
+    /// A `message:new` arrived before the first page: caught up once that page is in.
+    private var missedWhileLoading = false
 
     /// The last `seq` of the unbroken run from the first message shown: a message sent here can
     /// land past messages not loaded yet.
@@ -139,8 +151,12 @@ public final class MessageFeed {
     /// A message that arrived live (UL-506, `message:new`). One that does not join what is shown
     /// (messages were missed) triggers a catch-up instead of leaving a hole.
     public func receive(_ message: FeedMessage) async {
-        // Not loaded yet: the first page will bring it.
-        guard loadedOnce, let seq = message.seq else { return }
+        guard let seq = message.seq else { return }
+        guard loadedOnce else {
+            // The page on its way may have been taken before this message.
+            missedWhileLoading = true
+            return
+        }
         if let end = contiguousEnd, seq > end + 1 {
             await catchUp()
             return
@@ -280,7 +296,10 @@ public final class MessageFeed {
     private func merge(_ incoming: [FeedMessage]) {
         guard !incoming.isEmpty else { return }
         var byID = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
-        for message in incoming { byID[message.id] = message }
+        for message in incoming {
+            if let shown = byID[message.id], shown.version > message.version { continue }
+            byID[message.id] = message
+        }
         messages = byID.values.sorted { ($0.seq ?? 0) < ($1.seq ?? 0) }
         // A message stored from another attempt (or seen in a page first) leaves the outbox.
         let stored = Set(incoming.map(\.clientMsgId))
@@ -294,7 +313,8 @@ public final class MessageFeed {
         return FeedMessage(
             id: payload.id, clientMsgId: payload.clientMsgId.lowercased(), seq: seq, authorId: payload.authorId,
             body: payload.body, createdAt: payload.createdAt, editedAt: payload.editedAt,
-            deletedAt: payload.deletedAt, deletedByModerator: payload.deletedByModerator)
+            deletedAt: payload.deletedAt, deletedByModerator: payload.deletedByModerator,
+            version: payload.version)
     }
 
     private nonisolated static func message(
@@ -304,7 +324,8 @@ public final class MessageFeed {
         return FeedMessage(
             id: payload.id, clientMsgId: payload.clientMsgId.lowercased(), seq: seq, authorId: payload.authorId,
             body: payload.body, createdAt: payload.createdAt, editedAt: payload.editedAt,
-            deletedAt: payload.deletedAt, deletedByModerator: payload.deletedByModerator)
+            deletedAt: payload.deletedAt, deletedByModerator: payload.deletedByModerator,
+            version: payload.version)
     }
 
     private nonisolated static func isCancellation(_ error: any Error) -> Bool {

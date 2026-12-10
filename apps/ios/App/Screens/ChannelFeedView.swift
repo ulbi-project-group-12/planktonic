@@ -12,7 +12,8 @@ struct ChannelFeedView: View {
         Group {
             if let user, let feed = directory.feed(for: channelID, authorID: user.id) {
                 FeedContent(feed: feed, userID: user.id)
-                    .id(channelID)
+                    // A new feed (the channel was removed, then asked for again) loads afresh.
+                    .id(ObjectIdentifier(feed))
             } else {
                 ContentUnavailableView("Choose a channel", systemImage: "text.bubble")
             }
