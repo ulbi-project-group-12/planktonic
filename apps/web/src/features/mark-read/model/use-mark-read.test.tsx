@@ -12,10 +12,11 @@ const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
 class FakeIntersectionObserver {
   static current: FakeIntersectionObserver | undefined;
   readonly observed = new Set<Element>();
-  constructor(
-    readonly callback: IntersectionObserverCallback,
-    readonly options: IntersectionObserverInit,
-  ) {
+  readonly callback: IntersectionObserverCallback;
+  readonly options: IntersectionObserverInit;
+  constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit) {
+    this.callback = callback;
+    this.options = options;
     FakeIntersectionObserver.current = this;
   }
   observe(element: Element) {
