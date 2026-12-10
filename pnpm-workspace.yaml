@@ -27,6 +27,9 @@ allowBuilds:
   # msgpackr falls back to plain JS without it, so its node-gyp fallback build never runs.
   msgpackr-extract: false
   prisma: true
+  # Image previews (UL-266): sharp ships prebuilt libvips in @img/sharp-* (musl ones for the
+  # alpine image), so its from-source fallback build never runs.
+  sharp: false
 
 # Top-level keys are allowlisted by scripts/check-pins.mjs (`pnpm check:pins`); a new key,
 # minimumReleaseAgeExclude included, needs a reviewed change to that guard first.
@@ -105,6 +108,7 @@ catalog:
   rehype-sanitize: 6.0.0
   remark-gfm: 4.0.1
   rxjs: 7.8.2
+  sharp: 0.35.5
   socket.io: 4.8.4
   socket.io-client: 4.8.4
   steiger: 0.8.1

@@ -8,6 +8,8 @@ export const QUEUES = {
   debugPing: 'debug.ping',
   /** Every 2 s moves unrelayed outbox rows to their queues (UL-256, src/core/outbox). */
   outboxRelay: 'outbox.relay',
+  /** Image previews and dimensions after `complete` (UL-266, modules/files). */
+  filesProcess: 'files.process',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

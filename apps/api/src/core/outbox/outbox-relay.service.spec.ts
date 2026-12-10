@@ -49,6 +49,24 @@ describe('OutboxRelayService.relay', () => {
     expect(add).toHaveBeenNthCalledWith(2, 'ping', row('b').payload, { jobId: 'b' });
   });
 
+  it("adds with the route's options, and the outbox id still wins as jobId", async () => {
+    const fileRow: OutboxRow = {
+      id: 'f',
+      type: 'file.uploaded',
+      payload: { fileId: '00000000-0000-7000-8000-00000000000f' },
+    };
+    const { add, get, service } = setup([[fileRow]]);
+
+    await service.relay();
+
+    expect(get).toHaveBeenCalledWith(getQueueToken(QUEUES.filesProcess), { strict: false });
+    expect(add).toHaveBeenCalledWith('preview', fileRow.payload, {
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5_000 },
+      jobId: 'f',
+    });
+  });
+
   it('runs another batch while a full one came back, and stops at a short one', async () => {
     const full = Array.from({ length: OUTBOX_RELAY_BATCH }, (_, i) => row(`r${String(i)}`));
     const { relayBatch, service } = setup([full, [row('last')]]);

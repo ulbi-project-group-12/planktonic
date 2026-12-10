@@ -1,0 +1,72 @@
+import { Processor } from '@nestjs/bullmq';
+import { type Job, UnrecoverableError } from 'bullmq';
+import { QUEUES } from '../../core/queue/queue-names.js';
+import { QueueProcessor } from '../../core/queue/queue-processor.js';
+import { StorageService } from '../../core/storage/storage.service.js';
+import { FilesRepository } from './files.repository.js';
+import {
+  ImageRejectedError,
+  isImage,
+  PREVIEW_CONTENT_TYPE,
+  type PreviewVariant,
+  previewKeyOf,
+  renderPreviews,
+} from './image-previews.js';
+
+export interface FilePreviewJob {
+  fileId: string;
+}
+
+export type FilePreviewResult =
+  | { outcome: 'ready'; width: number; height: number }
+  | { outcome: 'rejected' }
+  | { outcome: 'skipped'; reason: string };
+
+/**
+ * `files.process` (UL-266): previews and dimensions of an image after `complete`. The job comes
+ * from the outbox (`file.uploaded`), so it is delivered at least once, and BullMQ may run it again
+ * after a stalled worker (UL-255). Every step is safe to repeat: the preview keys depend only on
+ * the file and are overwritten with the same result, and the status changes only from a completed
+ * PENDING row, so a second run finds the file READY and does nothing.
+ *
+ * - An image sharp cannot decode, or one over the pixel limit, is set REJECTED and the job fails
+ *   without retries (UnrecoverableError).
+ * - Anything else (S3 or Postgres unavailable) throws: BullMQ retries (3 attempts, backoff). After
+ *   the last one the file stays PENDING and the job stays in the failed set for 14 days, where it
+ *   can be retried by hand.
+ *
+ * A provider of `WorkerModule` only.
+ */
+@Processor(QUEUES.filesProcess)
+export class FilePreviewProcessor extends QueueProcessor {
+  constructor(
+    private readonly files: FilesRepository,
+    private readonly storage: StorageService,
+  ) {
+    super();
+  }
+
+  async process(job: Job<FilePreviewJob, FilePreviewResult>): Promise<FilePreviewResult> {
+    const file = await this.files.findById(job.data.fileId);
+    if (!file) return { outcome: 'skipped', reason: 'no such file' };
+    if (file.status !== 'PENDING') return { outcome: 'skipped', reason: `already ${file.status}` };
+    if (!isImage(file.mime)) return { outcome: 'skipped', reason: 'not an image' };
+
+    const original = await this.storage.read(file.storageKey);
+    let rendered;
+    try {
+      rendered = await renderPreviews(original);
+    } catch (error) {
+      if (!(error instanceof ImageRejectedError)) throw error;
+      await this.files.rejectImage(file.id);
+      this.logger.warn(`File ${file.id}: ${error.message}`);
+      throw new UnrecoverableError(error.message);
+    }
+
+    for (const [variant, body] of Object.entries(rendered.files) as [PreviewVariant, Buffer][]) {
+      await this.storage.write(previewKeyOf(file.storageKey, variant), body, PREVIEW_CONTENT_TYPE);
+    }
+    await this.files.markImageReady(file.id, rendered.width, rendered.height);
+    return { outcome: 'ready', width: rendered.width, height: rendered.height };
+  }
+}

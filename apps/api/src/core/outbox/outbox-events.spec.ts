@@ -16,6 +16,12 @@ describe('OUTBOX_EVENTS', () => {
     expect(new Set(outboxQueues()).size).toBe(outboxQueues().length);
   });
 
+  it('never lets a route set its own jobId (the relay uses the outbox id)', () => {
+    for (const route of Object.values(OUTBOX_EVENTS) as { options?: object }[]) {
+      expect(route.options ?? {}).not.toHaveProperty('jobId');
+    }
+  });
+
   it('knows its own types and nothing else', () => {
     expect(isOutboxEventType('debug.ping')).toBe(true);
     expect(isOutboxEventType('toString')).toBe(false);

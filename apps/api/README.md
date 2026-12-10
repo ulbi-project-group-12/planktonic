@@ -364,6 +364,22 @@ length is fixed, so a client cannot store a bigger or differently typed object t
 allowed. The SDK's default CRC32 checksum on uploads is switched off
 (`requestChecksumCalculation: 'WHEN_REQUIRED'`): a browser PUT cannot compute it.
 
+**Image previews (UL-266).** `complete` settles most files READY at once. An image (PNG, JPEG,
+GIF, WebP) that passes the size and magic-byte checks stays `PENDING` with `completed_at` set, and
+the same transaction writes a `file.uploaded` outbox event. The worker's `files.process` job
+(`modules/files/file-preview.processor.ts`, 3 attempts, exponential backoff) reads the original,
+renders `thumb_320.webp` and `preview_1280.webp` with sharp next to it
+(`ws/{ws}/ch/{ch}/{fileId}/thumb_320.webp`), records the upright `width`/`height` and sets READY.
+
+- `.rotate()` applies the EXIF orientation; the output keeps no EXIF, XMP or ICC (GPS stays out).
+- `limitInputPixels` (40 MP) refuses a "pixel bomb" from its header, before decoding.
+- An image sharp cannot decode, or one over the limit, is set REJECTED and the job fails without
+  retries. S3 or Postgres errors throw and are retried; after the last attempt the file stays
+  PENDING and the job stays in the failed set.
+- Every step is safe to repeat: the preview keys depend only on the file, and READY/REJECTED are
+  set only from a completed PENDING row, so a second run finds the file settled and does nothing.
+  A repeated `complete` returns the PENDING file and writes no second event.
+
 ## Prisma 7
 
 - `prisma/schema.prisma` uses the `prisma-client` generator (ESM, `.js` imports) and writes the

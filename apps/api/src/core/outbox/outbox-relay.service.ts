@@ -52,7 +52,10 @@ export class OutboxRelayService {
       // relayBatch selects only known types; the guard keeps the lookup typed.
       if (!isOutboxEventType(row.type)) continue;
       const route = OUTBOX_EVENTS[row.type];
-      await this.queue(route.queue).add(route.job, row.payload, { jobId: row.id });
+      await this.queue(route.queue).add(route.job, row.payload, {
+        ...route.options,
+        jobId: row.id,
+      });
     }
   }
 
