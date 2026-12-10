@@ -23,7 +23,7 @@ import type {
 } from '../../src/modules/scheduled-messages/scheduled-message-queue.js';
 import { ScheduledMessagesProcessor } from '../../src/modules/scheduled-messages/scheduled-messages.processor.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { waitForEvent } from './support/events.js';
+import { recordEvents, waitForEvent } from './support/events.js';
 import { authorization, createChannel } from './support/http.js';
 import { useStand } from './support/stand.js';
 
@@ -99,7 +99,8 @@ describe('scheduled messages', () => {
       body: 'good morning',
       seq: '1',
     });
-    expect(await listScheduled(channelId)).toEqual([]);
+    // Marked sent right after the emit.
+    await expect.poll(() => listScheduled(channelId), { timeout: 5_000 }).toEqual([]);
   });
 
   it('adds nothing when the job runs again, even after the sent mark was lost', async () => {
@@ -135,19 +136,20 @@ describe('scheduled messages', () => {
   it('fails visibly when the channel was archived before the time', async () => {
     const channelId = await createChannel(stand.prisma);
     const author = await stand.connect(stand.apps[0]!, 'author');
+    // One notice for the scheduling itself, one for the failed send.
+    const notices = recordEvents(author, SCHEDULED_MESSAGES_CHANGED_EVENT);
     const scheduled = await schedule(channelId, 1_000);
     await stand.prisma.channel.update({
       where: { id: channelId },
       data: { archivedAt: new Date() },
     });
 
-    const told = waitForEvent(author, SCHEDULED_MESSAGES_CHANGED_EVENT, { timeoutMs: 10_000 });
     await startWorker();
-    expect(await told).toEqual({ channelId });
-
-    expect(await listScheduled(channelId)).toEqual([
-      { ...scheduled, status: 'failed', failureCode: 'message.send_forbidden' },
-    ]);
+    await expect
+      .poll(() => listScheduled(channelId), { timeout: 10_000 })
+      .toEqual([{ ...scheduled, status: 'failed', failureCode: 'message.send_forbidden' }]);
+    await notices.waitForCount(2);
+    expect(notices.events).toEqual([{ channelId }, { channelId }]);
     expect(await messagesOf(channelId)).toHaveLength(0);
   });
 
