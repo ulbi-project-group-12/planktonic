@@ -29,8 +29,11 @@ export interface UploadTransport {
 
 /** The PUT to S3 failed: the store refused it or the network dropped. */
 export class StorageUploadError extends Error {
-  constructor(readonly status: number | null) {
+  readonly status: number | null;
+
+  constructor(status: number | null) {
     super(status === null ? 'upload failed' : `upload failed with ${String(status)}`);
+    this.status = status;
     this.name = 'StorageUploadError';
   }
 }

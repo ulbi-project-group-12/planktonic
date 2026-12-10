@@ -3,6 +3,7 @@
 import { useFormatter, useTranslations } from 'next-intl';
 import { AlertCircle, Check, FileText, LoaderCircle, X } from 'lucide-react';
 import { useApiErrorText } from '@/shared/api';
+import { fileSizeParts } from '@/shared/i18n';
 import { cn } from '@/shared/lib';
 import { Button } from '@/shared/ui';
 import type { ComposerUpload } from '../model/file-uploads';
@@ -10,14 +11,6 @@ import type { ComposerUpload } from '../model/file-uploads';
 interface ComposerAttachmentsProps {
   uploads: ComposerUpload[];
   onRemove: (localId: string) => void;
-}
-
-/** A byte count as a localized `1.5 MB` / `340 KB`: the arguments of `format.number`. */
-export function sizeParts(bytes: number): [number, Intl.NumberFormatOptions] {
-  const megabytes = bytes / 1024 / 1024;
-  return megabytes >= 1
-    ? [megabytes, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 }]
-    : [Math.max(bytes / 1024, 0.1), { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 1 }];
 }
 
 /** The files attached in the composer, under the input: name, size and upload state (UL-261). */
@@ -40,7 +33,7 @@ export function ComposerAttachments({ uploads, onRemove }: ComposerAttachmentsPr
           <FileText className="size-4 shrink-0 text-fg-muted" aria-hidden />
           <span className="min-w-0 truncate text-fg-primary">{upload.name}</span>
           <span className="shrink-0 text-caption text-fg-muted">
-            {format.number(...sizeParts(upload.size))}
+            {format.number(...fileSizeParts(upload.size))}
           </span>
           <span className="ml-auto flex shrink-0 items-center gap-1 text-caption" role="status">
             {upload.status === 'uploading' ? (
