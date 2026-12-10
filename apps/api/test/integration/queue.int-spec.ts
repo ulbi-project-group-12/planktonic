@@ -88,17 +88,24 @@ describe('worker queue (debug.ping)', () => {
 });
 
 describe('api queue shutdown after Redis is lost', () => {
-  const redisUrl = (): URL => new URL(process.env.REDIS_URL!);
+  /**
+   * REDIS_URL with only its host and port swapped for the link's: the scheme, credentials and
+   * database stay as the stand has them, so a Redis with a password is reached the same way.
+   */
+  function throughLink(link: { url: string }): string {
+    const url = new URL(process.env.REDIS_URL!);
+    const proxy = new URL(link.url);
+    url.hostname = proxy.hostname;
+    url.port = proxy.port;
+    return url.toString();
+  }
 
   /** An api-side queue (offline queue off) that reaches Redis through a link the test cuts. */
   async function queueBehindLink(name: string) {
-    const link = await openLink(`http://${redisUrl().host}`);
+    const redis = new URL(process.env.REDIS_URL!);
+    const link = await openLink(`http://${redis.hostname}:${redis.port || '6379'}`);
     const queue = new Queue(name, {
-      connection: queueConnection(
-        `redis://${new URL(link.url).host}${redisUrl().pathname}`,
-        'producer',
-        'api:test:bullmq',
-      ),
+      connection: queueConnection(throughLink(link), 'producer', 'api:test:bullmq'),
     });
     queue.on('error', () => {});
     await queue.add('x', {});
