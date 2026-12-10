@@ -10,18 +10,17 @@ export const PASSKEY_AUTOFILL_RENEW_MS = 5 * 60 * 1000;
 /**
  * Conditional UI (UL-531): while the login form is shown, the browser offers the account's
  * passkeys in the email field's suggestions (`autocomplete="username webauthn"`). The request
- * waits until a passkey is picked; it is cancelled when the form goes away and renewed before
- * its challenge expires. A ceremony started elsewhere (the passkey button) aborts it; a new `run`
- * value starts it again afterwards.
+ * waits until a passkey is picked. It stops when `enabled` turns false (the passkey button's own
+ * ceremony, the second-factor step) or the form goes away, and starts again when `enabled` turns
+ * true. It is renewed before its challenge expires, also after the computer slept or the tab was
+ * hidden, when timers do not run on time.
  */
 export function usePasskeyAutofill({
   enabled,
-  run,
   onSignedIn,
   onError,
 }: {
   enabled: boolean;
-  run: number;
   onSignedIn: () => void | Promise<void>;
   onError: (error: unknown) => void;
 }) {
@@ -33,21 +32,38 @@ export function usePasskeyAutofill({
   useEffect(() => {
     if (!enabled) return;
     const effect = new AbortController();
-    // Read through a function: TypeScript would keep the value narrowed across the awaits.
+    // Read through functions: TypeScript would keep the values narrowed across the awaits.
     const stopped = () => effect.signal.aborted;
-    let renewTimer: number | undefined;
     let renewalPending = false;
     const renewing = () => renewalPending;
+    let ceremonyRunning = false;
+    let deadline = Number.POSITIVE_INFINITY;
+    let renewTimer: number | undefined;
+
+    const renew = () => {
+      if (!ceremonyRunning) return;
+      renewalPending = true;
+      WebAuthnAbortService.cancelCeremony();
+    };
+    // A timer stops while the computer sleeps: check the deadline when the page is back.
+    const renewIfDue = () => {
+      if (document.visibilityState === 'visible' && Date.now() >= deadline) renew();
+    };
 
     const start = async (): Promise<void> => {
       if (!(await browserSupportsWebAuthnAutofill()) || stopped()) return;
       renewalPending = false;
-      renewTimer = window.setTimeout(() => {
-        renewalPending = true;
-        WebAuthnAbortService.cancelCeremony();
-      }, PASSKEY_AUTOFILL_RENEW_MS);
+      deadline = Date.now() + PASSKEY_AUTOFILL_RENEW_MS;
+      window.clearTimeout(renewTimer);
+      renewTimer = window.setTimeout(renew, PASSKEY_AUTOFILL_RENEW_MS);
       try {
-        const accepted = await passkeySignIn(true);
+        const accepted = await passkeySignIn({
+          autofill: true,
+          signal: effect.signal,
+          onCeremony: (running) => {
+            ceremonyRunning = running;
+          },
+        });
         window.clearTimeout(renewTimer);
         if (accepted && !stopped()) await handlersRef.current.onSignedIn();
       } catch (error) {
@@ -68,11 +84,18 @@ export function usePasskeyAutofill({
       }
     };
 
+    document.addEventListener('visibilitychange', renewIfDue);
+    window.addEventListener('focus', renewIfDue);
+    window.addEventListener('pageshow', renewIfDue);
     void start();
     return () => {
       effect.abort();
       window.clearTimeout(renewTimer);
-      WebAuthnAbortService.cancelCeremony();
+      document.removeEventListener('visibilitychange', renewIfDue);
+      window.removeEventListener('focus', renewIfDue);
+      window.removeEventListener('pageshow', renewIfDue);
+      // Only our own ceremony: another one (the button's) must keep running.
+      if (ceremonyRunning) WebAuthnAbortService.cancelCeremony();
     };
-  }, [enabled, run]);
+  }, [enabled]);
 }

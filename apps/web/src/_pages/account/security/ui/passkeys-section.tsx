@@ -4,7 +4,11 @@ import { useState, useSyncExternalStore } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { KeyRound } from 'lucide-react';
 import { PASSKEY_LIMIT, type PasskeyReauthentication } from '@app/contracts';
-import { browserSupportsWebAuthn } from '@simplewebauthn/browser';
+import {
+  browserSupportsWebAuthn,
+  type PublicKeyCredentialCreationOptionsJSON,
+  WebAuthnAbortService,
+} from '@simplewebauthn/browser';
 import { isApiError, useApiErrorText, type Passkey } from '@/shared/api';
 import { Alert, Button, Field, Input, Modal, Skeleton, Typography } from '@/shared/ui';
 import { isPasskeyCancel } from '@/features/passkey-sign-in';
@@ -37,29 +41,47 @@ export function PasskeysSection() {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [modalError, setModalError] = useState<string>();
+  // A closed browser prompt: said quietly, not as an error.
+  const [modalNotice, setModalNotice] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  // Options bought by a re-authentication whose prompt was closed: a retry needs no new code.
+  const [prepared, setPrepared] = useState<PublicKeyCredentialCreationOptionsJSON>();
 
   const needs = passkeys.data?.reauthentication;
-  const proofReady = (!needs?.password || password !== '') && (!needs?.code || code.trim() !== '');
+  const askProof = !(pending?.kind === 'add' && prepared);
+  const proofReady =
+    !askProof || ((!needs?.password || password !== '') && (!needs?.code || code.trim() !== ''));
   const busy = addPasskey.isPending || removePasskey.isPending;
 
+  const open = (next: Pending) => {
+    setNotice(undefined);
+    setModalError(undefined);
+    setModalNotice(undefined);
+    setPending(next);
+  };
+
   const close = () => {
+    // A prompt still open belongs to this dialog.
+    if (addPasskey.isPending) WebAuthnAbortService.cancelCeremony();
     setPending(null);
     setPassword('');
     setCode('');
+    setPrepared(undefined);
     setModalError(undefined);
+    setModalNotice(undefined);
   };
 
   const submit = async () => {
     if (!pending || !proofReady || busy) return;
     setModalError(undefined);
+    setModalNotice(undefined);
     const proof: PasskeyReauthentication = {
       ...(needs?.password ? { password } : {}),
       ...(needs?.code ? { code: code.trim() } : {}),
     };
     try {
       if (pending.kind === 'add') {
-        const created = await addPasskey.mutateAsync(proof);
+        const created = await addPasskey.mutateAsync({ proof, prepared });
         setNotice(t('added', { name: created.name }));
       } else {
         await removePasskey.mutateAsync({ id: pending.passkey.id, proof });
@@ -68,12 +90,15 @@ export function PasskeysSection() {
       close();
     } catch (error) {
       if (error instanceof PasskeyCeremonyError) {
-        // A closed prompt is not a failure: the modal stays for another try.
-        setModalError(isPasskeyCancel(error.cause) ? t('cancelled') : t('ceremonyFailed'));
+        // The dialog stays for another try, with the same options: the code is already spent.
+        setPrepared(error.options);
+        if (isPasskeyCancel(error.cause)) setModalNotice(t('cancelled'));
+        else setModalError(t('ceremonyFailed'));
         return;
       }
+      setPrepared(undefined);
       setModalError(
-        isApiError(error) ? apiErrorText(error, 'auth.passkey_invalid') : tCommon('errors.network'),
+        isApiError(error) ? apiErrorText(error, 'server.internal') : tCommon('errors.network'),
       );
     }
   };
@@ -160,8 +185,7 @@ export function PasskeysSection() {
                     palette="danger"
                     aria-label={t('removeLabel', { name: passkey.name })}
                     onClick={() => {
-                      setNotice(undefined);
-                      setPending({ kind: 'remove', passkey });
+                      open({ kind: 'remove', passkey });
                     }}
                   >
                     {t('remove')}
@@ -176,8 +200,7 @@ export function PasskeysSection() {
                 className="self-start"
                 disabled={atLimit}
                 onClick={() => {
-                  setNotice(undefined);
-                  setPending({ kind: 'add' });
+                  open({ kind: 'add' });
                 }}
               >
                 {t('add')}
@@ -223,15 +246,22 @@ export function PasskeysSection() {
               ? t('confirm.removeBody', { name: pending.passkey.name })
               : t('confirm.addBody')}
           </Typography>
-          {needs && !needs.password && !needs.code ? (
+          {!askProof ? (
+            <Typography as="p" size="body-s" color="text-secondary">
+              {t('confirm.alreadyConfirmed')}
+            </Typography>
+          ) : needs && !needs.password && !needs.code ? (
             <Typography as="p" size="body-s" color="text-secondary">
               {t('confirm.recentSignIn')}
             </Typography>
           ) : null}
+          <Typography as="p" size="body-s" color="text-secondary" role="status">
+            {modalNotice ?? ''}
+          </Typography>
           {modalError ? (
             <Alert palette="danger" title={t('actionFailed')} description={modalError} />
           ) : null}
-          {needs?.password ? (
+          {askProof && needs?.password ? (
             <Field label={t('confirm.password')}>
               <Input
                 type="password"
@@ -244,7 +274,7 @@ export function PasskeysSection() {
               />
             </Field>
           ) : null}
-          {needs?.code ? (
+          {askProof && needs?.code ? (
             <Field label={t('confirm.code')} hint={t('confirm.codeHint')}>
               <Input
                 autoComplete="one-time-code"

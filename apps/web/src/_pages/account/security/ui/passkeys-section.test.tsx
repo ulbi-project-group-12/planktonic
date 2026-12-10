@@ -134,25 +134,43 @@ describe('PasskeysSection', () => {
     expect(browser.startRegistration).not.toHaveBeenCalled();
   });
 
-  it('treats a closed browser prompt as a soft cancel and keeps the dialog', async () => {
+  it('treats a closed prompt as a soft cancel and retries without a new code', async () => {
+    let optionsCalls = 0;
+    let registered: unknown;
     server.use(
-      listed([]),
-      http.post('*/api/auth/passkeys/registration-options', () =>
-        HttpResponse.json({ options: OPTIONS }),
-      ),
+      listed([], { password: true, code: true, recentSignIn: false }),
+      http.post('*/api/auth/passkeys/registration-options', () => {
+        optionsCalls += 1;
+        return HttpResponse.json({ options: OPTIONS });
+      }),
+      http.post('*/api/auth/passkeys', async ({ request }) => {
+        registered = await request.json();
+        return HttpResponse.json(KEY, { status: 201 });
+      }),
     );
-    browser.startRegistration.mockRejectedValue(
-      Object.assign(new Error('closed'), { name: 'NotAllowedError' }),
-    );
+    browser.startRegistration
+      .mockRejectedValueOnce(Object.assign(new Error('closed'), { name: 'NotAllowedError' }))
+      .mockResolvedValueOnce(CREDENTIAL);
     const user = userEvent.setup();
     renderWithApi(<PasskeysSection />, { locale: 'en' });
 
     await user.click(await screen.findByRole('button', { name: 'Add a passkey' }));
     await user.type(screen.getByLabelText('Password'), 'correct-password');
+    await user.type(screen.getByLabelText('Authentication code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     expect(await screen.findByText(/The passkey prompt was closed/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+    // Not a red alert, and the spent code is not asked for again.
+    expect(screen.queryByText('The action failed')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Authentication code')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    await waitFor(() => {
+      expect(registered).toEqual({ credential: CREDENTIAL });
+    });
+    expect(optionsCalls).toBe(1);
+    expect(browser.startRegistration).toHaveBeenCalledTimes(2);
   });
 
   it('offers no add button in a browser without WebAuthn', async () => {

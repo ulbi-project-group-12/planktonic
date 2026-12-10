@@ -21,7 +21,11 @@ import {
 } from '@/shared/api';
 import { consumeVerificationContinuation, routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Link } from '@/shared/ui';
-import { PasskeySignInButton, usePasskeyAutofill } from '@/features/passkey-sign-in';
+import {
+  type PasskeyStage,
+  PasskeySignInButton,
+  usePasskeyAutofill,
+} from '@/features/passkey-sign-in';
 import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { useSignIn } from '../api/sign-in';
 import { validationMessage, type LoginField } from '../model/messages';
@@ -150,16 +154,17 @@ export function LoginForm({ next }: { next?: string } = {}) {
 
   // Passkeys (UL-531): the email field offers them (conditional UI) and the button opens the
   // browser's prompt. A refused passkey shows in the form's alert like a refused password.
-  const [passkeyAutofillRun, setPasskeyAutofillRun] = useState(0);
-  const showPasskeyError = (error: unknown) => {
+  // The button's ceremony pauses the autofill request: one WebAuthn ceremony at a time.
+  const [passkeyButtonBusy, setPasskeyButtonBusy] = useState(false);
+  const showPasskeyError = (error: unknown, stage?: PasskeyStage) => {
     editsRef.current += 1;
-    setSubmitError(
-      isApiError(error) ? apiErrorText(error, 'auth.passkey_invalid') : tCommon('errors.network'),
-    );
+    if (isApiError(error)) setSubmitError(apiErrorText(error, 'auth.passkey_invalid'));
+    // The browser or the authenticator failed (not the network): a wrong rp id, a broken key.
+    else if (stage === 'ceremony') setSubmitError(t('login.passkey.failed'));
+    else setSubmitError(tCommon('errors.network'));
   };
   usePasskeyAutofill({
-    enabled: !twoFactorTicket,
-    run: passkeyAutofillRun,
+    enabled: !twoFactorTicket && !passkeyButtonBusy,
     onSignedIn: finishSignIn,
     onError: showPasskeyError,
   });
@@ -268,8 +273,11 @@ export function LoginForm({ next }: { next?: string } = {}) {
       <PasskeySignInButton
         onSignedIn={finishSignIn}
         onError={showPasskeyError}
+        onStart={() => {
+          setPasskeyButtonBusy(true);
+        }}
         onSettled={() => {
-          setPasskeyAutofillRun((value) => value + 1);
+          setPasskeyButtonBusy(false);
         }}
       />
     </form>

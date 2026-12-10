@@ -32,12 +32,26 @@ export class PasskeyStageError extends Error {
   }
 }
 
+export type PasskeyStage = PasskeyStageError['stage'];
+
 /**
  * One passkey sign-in: fresh options from the api (a single-use challenge), the browser's
  * prompt, or with `autofill` the passkeys in the email field's suggestions (conditional UI), then
  * the session. Resolves false when another tab's sign-out or sign-in won the race.
+ *
+ * `signal`: a request stopped while its options were on the way never starts its ceremony, which
+ * would abort whatever ceremony runs by then (the library allows one at a time). `onCeremony`
+ * reports whether this request's ceremony is the one running.
  */
-export async function passkeySignIn(autofill: boolean): Promise<boolean> {
+export async function passkeySignIn({
+  autofill,
+  signal,
+  onCeremony,
+}: {
+  autofill: boolean;
+  signal?: AbortSignal;
+  onCeremony?: (running: boolean) => void;
+}): Promise<boolean> {
   let optionsJSON: PublicKeyCredentialRequestOptionsJSON;
   try {
     // The contract's shape is the WebAuthn JSON form the library takes.
@@ -46,7 +60,11 @@ export async function passkeySignIn(autofill: boolean): Promise<boolean> {
   } catch (error) {
     throw new PasskeyStageError('options', error);
   }
+  if (signal?.aborted) {
+    throw new PasskeyStageError('ceremony', new DOMException('Stopped', 'AbortError'));
+  }
   let credential: PasskeyAuthenticationCredential;
+  onCeremony?.(true);
   try {
     credential = (await startAuthentication({
       optionsJSON,
@@ -54,6 +72,8 @@ export async function passkeySignIn(autofill: boolean): Promise<boolean> {
     })) as PasskeyAuthenticationCredential;
   } catch (error) {
     throw new PasskeyStageError('ceremony', error);
+  } finally {
+    onCeremony?.(false);
   }
   try {
     return (await signInWithPasskey(credential)).accepted;

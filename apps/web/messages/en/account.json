@@ -212,7 +212,8 @@
         "recentSignIn": "Your account has no password or two-factor authentication, so this works only within 10 minutes of signing in. If it fails, sign out and sign in again.",
         "password": "Password",
         "code": "Authentication code",
-        "codeHint": "Use the authenticator code or one recovery code"
+        "codeHint": "Use the authenticator code or one recovery code",
+        "alreadyConfirmed": "You’re confirmed. Continue to open the browser’s prompt again."
       }
     }
   }

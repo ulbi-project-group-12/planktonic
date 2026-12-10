@@ -21,31 +21,45 @@ function useInvalidatePasskeys() {
   return () => queryClient.invalidateQueries({ queryKey: getAuthPasskeyListQueryKey() });
 }
 
-/** Thrown when the browser's prompt fails; `cause` is the browser's error. */
+/**
+ * Thrown when the browser's prompt fails; `cause` is the browser's error. `options` stay valid
+ * (the api spends the challenge only when a key is registered), so a retry reuses them instead of
+ * spending another code on a new re-authentication.
+ */
 export class PasskeyCeremonyError extends Error {
-  constructor(cause: unknown) {
+  readonly options: PublicKeyCredentialCreationOptionsJSON;
+
+  constructor(cause: unknown, options: PublicKeyCredentialCreationOptionsJSON) {
     super('Passkey registration ceremony failed', { cause });
     this.name = 'PasskeyCeremonyError';
+    this.options = options;
   }
 }
 
 /**
  * Adds a passkey (UL-531): the re-authentication buys a single-use challenge, the browser creates
- * the key, the api stores it.
+ * the key, the api stores it. `prepared`: the options of an earlier attempt whose prompt failed.
  */
 export function useAddPasskey() {
   const invalidate = useInvalidatePasskeys();
   return useMutation({
-    mutationFn: async (proof: PasskeyReauthentication) => {
-      const { options } = await authPasskeyRegistrationOptions(proof);
+    mutationFn: async ({
+      proof,
+      prepared,
+    }: {
+      proof: PasskeyReauthentication;
+      prepared?: PublicKeyCredentialCreationOptionsJSON;
+    }) => {
+      // The contract's shape is the WebAuthn JSON form the library takes.
+      const optionsJSON =
+        prepared ??
+        ((await authPasskeyRegistrationOptions(proof))
+          .options as PublicKeyCredentialCreationOptionsJSON);
       let credential: PasskeyRegistrationCredential;
       try {
-        // The contract's shape is the WebAuthn JSON form the library takes.
-        credential = (await startRegistration({
-          optionsJSON: options as PublicKeyCredentialCreationOptionsJSON,
-        })) as PasskeyRegistrationCredential;
+        credential = (await startRegistration({ optionsJSON })) as PasskeyRegistrationCredential;
       } catch (error) {
-        throw new PasskeyCeremonyError(error);
+        throw new PasskeyCeremonyError(error, optionsJSON);
       }
       return authPasskeyRegister({ credential });
     },

@@ -77,16 +77,25 @@ describe('PasskeySignInButton', () => {
     );
     const onError = vi.fn();
     const onSettled = vi.fn();
+    const onStart = vi.fn();
     const user = userEvent.setup();
     renderWithApi(
-      <PasskeySignInButton onSignedIn={vi.fn()} onError={onError} onSettled={onSettled} />,
+      <PasskeySignInButton
+        onSignedIn={vi.fn()}
+        onError={onError}
+        onStart={onStart}
+        onSettled={onSettled}
+      />,
       { locale: 'en' },
     );
 
     await user.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent(/cancelled/);
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(/cancelled/);
+    });
     expect(onError).not.toHaveBeenCalled();
+    expect(onStart).toHaveBeenCalledTimes(1);
     expect(onSettled).toHaveBeenCalledTimes(1);
   });
 
@@ -106,9 +115,25 @@ describe('PasskeySignInButton', () => {
     await user.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
 
     await waitFor(() => {
-      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 401 }));
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 401 }), 'sign_in');
     });
     expect(sessionStore.getState().accessToken).toBeUndefined();
+  });
+
+  it('reports a failed ceremony with its stage, not as a network error', async () => {
+    const failure = Object.assign(new Error('bad rp id'), { name: 'SecurityError' });
+    browser.startAuthentication.mockRejectedValue(failure);
+    const onError = vi.fn();
+    const user = userEvent.setup();
+    renderWithApi(<PasskeySignInButton onSignedIn={vi.fn()} onError={onError} />, {
+      locale: 'en',
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+
+    await waitFor(() => {
+      expect(onError).toHaveBeenCalledWith(failure, 'ceremony');
+    });
   });
 
   it('renders nothing without WebAuthn', () => {
