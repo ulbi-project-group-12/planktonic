@@ -16,6 +16,7 @@ import { createStore } from 'zustand/vanilla';
 import { forgetProfileLocale } from '@/shared/i18n';
 import {
   authGithubComplete,
+  authGoogleSignIn,
   authLogin,
   authTwoFactorLogin,
   authVerifyEmailLink,
@@ -307,6 +308,25 @@ export async function signInWithGithub(
   return parsed.success && parsed.data.next
     ? { accepted: true, next: parsed.data.next }
     : { accepted: true };
+}
+
+/**
+ * Signs in with a Google ID token (UL-526): the same answers as a password sign-in, including the
+ * second-factor challenge of an account with two-factor authentication.
+ */
+export async function signInWithGoogle(idToken: string): Promise<PasswordSignInResult> {
+  try {
+    await startSession(() => authGoogleSignIn({ idToken }));
+    return { kind: 'signed_in' };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.safeParse(error.body);
+      if (challenge.success) {
+        return { kind: 'two_factor_required', ticket: challenge.data.twoFactorTicket };
+      }
+    }
+    throw error;
+  }
 }
 
 type SessionStart = { accepted: true; body: unknown } | { accepted: false };

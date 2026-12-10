@@ -1,6 +1,7 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import NextLink from 'next/link';
 import { useTranslations } from 'next-intl';
+import { GoogleSignIn } from '@/features/google-sign-in';
 import { routes } from '@/shared/config';
 import { BrandMark } from '@/shared/ui/brand-mark';
 import { buttonClassName } from '@/shared/ui/button';
@@ -44,6 +45,7 @@ export function LoginPage({ next }: { next?: string } = {}) {
         >
           {t('login.emailLink')}
         </NextLink>
+        <GoogleSignIn next={next} mode="signin" />
         {/* A plain anchor, never the router: the api's start route answers with a redirect
             chain to GitHub and back, and only a full navigation can follow it. */}
         <a

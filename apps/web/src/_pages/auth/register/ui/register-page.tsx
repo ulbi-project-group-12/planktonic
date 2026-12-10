@@ -1,5 +1,6 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { useTranslations } from 'next-intl';
+import { GoogleSignIn } from '@/features/google-sign-in';
 import { routes } from '@/shared/config';
 import { BrandMark } from '@/shared/ui/brand-mark';
 import { buttonClassName } from '@/shared/ui/button';
@@ -36,6 +37,7 @@ export function RegisterPage({ next }: { next?: string } = {}) {
           <span className="text-body-xs leading-6 text-fg-muted">{t('register.or')}</span>
           <div className="h-px flex-1 bg-line" />
         </div>
+        <GoogleSignIn next={next} mode="signup" />
         {/* A plain anchor, never the router: the api's start route answers with a redirect
             chain to GitHub and back, and only a full navigation can follow it. */}
         <a
