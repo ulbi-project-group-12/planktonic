@@ -9,8 +9,16 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiOperation } from '@nestjs/swagger';
+import { ApiExcludeEndpoint, ApiOperation } from '@nestjs/swagger';
 import {
+  type AppleAndroidCompleteRequest,
+  AppleAndroidCompleteRequestSchema,
+  type AppleAndroidStartRequest,
+  AppleAndroidStartRequestSchema,
+  type AppleAndroidStartResponse,
+  AppleAndroidStartResponseSchema,
+  type AppleFormPost,
+  AppleFormPostSchema,
   type AppleNonceResponse,
   AppleNonceResponseSchema,
   type AppleSignInRequest,
@@ -27,6 +35,7 @@ import {
 import { z } from 'zod';
 import type { RequestHeaders } from '../../../core/client/client-platform.js';
 import { requestLocale } from '../../../core/i18n/request-locale.js';
+import { apiError } from '../../../core/errors/api-error.js';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import { Public } from '../decorators/public.decorator.js';
 import { deliverRefreshToken } from '../session/refresh-delivery.js';
@@ -35,6 +44,14 @@ import { AppleSignInService } from './apple.service.js';
 
 interface HeaderResponse {
   setHeader(name: string, value: string): unknown;
+}
+
+interface RedirectResponse extends HeaderResponse {
+  redirect(status: number, url: string): void;
+}
+
+interface ClientRequest {
+  headers: RequestHeaders & { 'user-agent'?: string; 'accept-language'?: string };
 }
 
 /** RFC 6585: a 429 names the wait in Retry-After too, for clients that do not read the body. */
@@ -111,6 +128,97 @@ export class AppleController {
     const client = requestSessionClient(request.headers);
     return withRetryAfter(response, async () => {
       const { accessToken, refreshToken } = await this.service.signIn(
+        body,
+        request.headers['user-agent'],
+        requestLocale(request.headers['accept-language']),
+        ip,
+        client,
+      );
+      return { accessToken, ...deliverRefreshToken(response, client, refreshToken) };
+    });
+  }
+
+  @Post('android/start')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Start Sign in with Apple on Android',
+    description:
+      'Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.',
+    operationId: 'Auth_appleAndroidStart',
+  })
+  @ApiZodResponse(
+    200,
+    'Apple authorization address and the flow state',
+    AppleAndroidStartResponseSchema,
+  )
+  @ApiZodResponse(400, 'A body that fails the contract', ValidationErrorResponse)
+  @ApiZodResponse(429, 'Too many attempts from this client', ExternalRateLimitResponseSchema)
+  @ApiZodResponse(503, 'Sign in with Apple on Android is unavailable', HttpErrorResponse)
+  startAndroid(
+    @Body({ schema: AppleAndroidStartRequestSchema }) body: AppleAndroidStartRequest,
+    @Ip() ip: string,
+    @Res({ passthrough: true }) response: HeaderResponse,
+  ): Promise<AppleAndroidStartResponse> {
+    return withRetryAfter(response, () => this.service.startAndroid(body, ip));
+  }
+
+  /**
+   * Apple's form_post return URL of the Android flow: called by Apple, never by a client, so it is
+   * left out of the OpenAPI document (and the generated clients). Keeps the answer under a one-time
+   * code and redirects (302) to the app deep link with `code` and `state`, or `error`.
+   */
+  @Post('android-callback')
+  @Public()
+  @ApiExcludeEndpoint()
+  async androidCallback(
+    @Body({ schema: AppleFormPostSchema }) form: AppleFormPost,
+    @Res() response: RedirectResponse,
+  ): Promise<void> {
+    const target = await this.service.relayAndroid(form);
+    if (!target) throw apiError(503, 'auth.external_unavailable');
+    // The one-time code is in the URL: no caching, and no Referer to whatever the app opens.
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.redirect(302, target);
+  }
+
+  @Post('android/complete')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Finish Sign in with Apple on Android',
+    description:
+      'Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.',
+    operationId: 'Auth_appleAndroidComplete',
+  })
+  @ApiZodResponse(200, 'Access token issued', LoginResponseSchema)
+  @ApiZodResponse(400, 'A body that fails the contract', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'An unknown or spent code, a wrong verifier, an invalid token, or the second factor is due',
+    z.union([
+      ExternalTokenInvalidResponseSchema,
+      LoginTwoFactorRequiredResponseSchema,
+      HttpErrorResponse,
+    ]),
+  )
+  @ApiZodResponse(
+    403,
+    'This Apple account cannot sign in here',
+    ExternalSigninRefusedResponseSchema,
+  )
+  @ApiZodResponse(429, 'Too many attempts from this client', ExternalRateLimitResponseSchema)
+  @ApiZodResponse(503, 'Sign in with Apple on Android is unavailable', HttpErrorResponse)
+  completeAndroid(
+    @Body({ schema: AppleAndroidCompleteRequestSchema }) body: AppleAndroidCompleteRequest,
+    @Ip() ip: string,
+    @Req() request: ClientRequest,
+    @Res({ passthrough: true }) response: HeaderResponse,
+  ): Promise<LoginResponse> {
+    const client = requestSessionClient(request.headers);
+    return withRetryAfter(response, async () => {
+      const { accessToken, refreshToken } = await this.service.completeAndroid(
         body,
         request.headers['user-agent'],
         requestLocale(request.headers['accept-language']),

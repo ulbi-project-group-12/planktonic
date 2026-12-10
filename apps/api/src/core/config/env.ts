@@ -30,6 +30,30 @@ export function isNativeRedirectUri(value: string): boolean {
 }
 
 /**
+ * The Android deep link of the Apple relay (UL-525): an app's own scheme (`app.example:/oauth/apple`)
+ * or an https app link. The relay appends its query, so the address has none, nor a fragment;
+ * `http:` and the script-capable schemes are refused.
+ */
+export function isAppDeepLink(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (value.includes('?') || value.includes('#')) return false;
+  if (url.protocol === 'https:') return url.hostname !== '';
+  if (
+    ['http:', 'javascript:', 'data:', 'file:', 'blob:', 'about:', 'vbscript:'].includes(
+      url.protocol,
+    )
+  ) {
+    return false;
+  }
+  return /^[a-z][a-z0-9+.-]*:$/.test(url.protocol);
+}
+
+/**
  * An app store page (UL-493). `z.url` accepts whitespace inside or around the address, which the
  * native clients parse differently (Kotlin `java.net.URI` rejects it), so any whitespace is
  * refused here rather than sent in the 426 and GET /api/config/mobile.
@@ -144,6 +168,20 @@ export const envSchema = z.object({
   APPLE_SIGNIN_BUNDLE_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   APPLE_SIGNIN_SERVICES_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   APPLE_SIGNIN_WEB_REDIRECT_URI: storeUrl(),
+  // Sign in with Apple on Android (UL-525): the app's deep link the api's form_post relay sends
+  // the person back to, e.g. `app.planktonic:/oauth/apple` (or an https app link). Apple itself
+  // returns to `<APP_PUBLIC_URL>/api/auth/apple/android-callback`, a second return URL of the
+  // Services ID. Unset disables `/api/auth/apple/android/*` (503).
+  APPLE_SIGNIN_ANDROID_REDIRECT_URI: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine(isAppDeepLink, {
+        message: 'must be an app scheme or https:// address, without a query or fragment',
+      })
+      .optional(),
+  ),
   APPLE_SIGNIN_TEAM_ID: z.preprocess(
     emptyAsUnset,
     z
@@ -419,6 +457,15 @@ const appleSignInKeyed = githubOAuthPaired
     {
       path: ['APPLE_SIGNIN_WEB_REDIRECT_URI'],
       message: 'is required together with APPLE_SIGNIN_SERVICES_ID',
+    },
+  )
+  .refine(
+    (env) =>
+      env.APPLE_SIGNIN_ANDROID_REDIRECT_URI === undefined ||
+      env.APPLE_SIGNIN_SERVICES_ID !== undefined,
+    {
+      path: ['APPLE_SIGNIN_ANDROID_REDIRECT_URI'],
+      message: 'needs APPLE_SIGNIN_SERVICES_ID: Android signs in through the web flow',
     },
   );
 

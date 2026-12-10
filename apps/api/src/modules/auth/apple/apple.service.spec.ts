@@ -1,8 +1,15 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { GithubOAuthStore } from '../github/github.store.js';
 import type { AppleIdentity } from './apple-identity-token.verifier.js';
 import { decryptAppleToken, encryptAppleToken, sha256Hex } from './apple.secrets.js';
-import { appleDisplayName, appleFallbackName, AppleSignInService } from './apple.service.js';
+import {
+  appleDisplayName,
+  appleFallbackName,
+  appleFormName,
+  AppleSignInService,
+  pkceMatches,
+} from './apple.service.js';
 import type { AppleCodeExchange } from './apple.client.js';
 
 const NONCE = 'n'.repeat(43);
@@ -382,5 +389,184 @@ describe('appleDisplayName', () => {
     expect(appleDisplayName({ familyName: 'Lovelace' })).toBe('Lovelace');
     expect(appleDisplayName({})).toBeNull();
     expect(appleDisplayName(undefined)).toBeNull();
+  });
+});
+
+describe('Sign in with Apple on Android (UL-525)', () => {
+  const DEEP_LINK = 'app.planktonic:/oauth/apple';
+  const VERIFIER = 'v'.repeat(64);
+  const CHALLENGE = createHash('sha256').update(VERIFIER).digest('base64url');
+  const ANDROID = {
+    APP_PUBLIC_URL: 'https://planktonic.app',
+    APPLE_SIGNIN_ANDROID_REDIRECT_URI: DEEP_LINK,
+  };
+  const webIdentity: AppleIdentity = { ...IDENTITY, audience: SERVICES, nonce: NONCE };
+
+  async function started(h: ReturnType<typeof harness>) {
+    const answer = await h.service.startAndroid({ codeChallenge: CHALLENGE }, '127.0.0.1');
+    const url = new URL(answer.authorizeUrl);
+    return { answer, url, nonce: url.searchParams.get('nonce') ?? '' };
+  }
+
+  function deepLinkParams(target: string | null) {
+    expect(target?.startsWith(`${DEEP_LINK}?`)).toBe(true);
+    return new URLSearchParams(target?.slice(DEEP_LINK.length + 1));
+  }
+
+  it('starts Apple’s web flow with form_post to the api, a stored nonce and the PKCE state', async () => {
+    const h = harness(ANDROID);
+    const { answer, url, nonce } = await started(h);
+
+    expect(`${url.origin}${url.pathname}`).toBe('https://appleid.apple.com/auth/authorize');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      client_id: SERVICES,
+      redirect_uri: 'https://planktonic.app/api/auth/apple/android-callback',
+      response_type: 'code id_token',
+      response_mode: 'form_post',
+      scope: 'name email',
+      state: answer.state,
+    });
+    expect(h.data.has(`oauth:apple:nonce:${sha256Hex(nonce)}`)).toBe(true);
+    expect(JSON.parse(h.data.get(`oauth:apple:android-state:${answer.state}`) ?? '{}')).toEqual({
+      codeChallenge: CHALLENGE,
+    });
+  });
+
+  it('is unavailable without the deep link or the Services ID', async () => {
+    expect(
+      (await failure(harness().service.startAndroid({ codeChallenge: CHALLENGE }, 'ip'))).status,
+    ).toBe(503);
+    const noWeb = harness(ANDROID);
+    noWeb.verifier.servicesId.mockReturnValue(null);
+    expect(
+      (await failure(noWeb.service.startAndroid({ codeChallenge: CHALLENGE }, 'ip'))).status,
+    ).toBe(503);
+    expect(await harness().service.relayAndroid({ state: 'x' })).toBeNull();
+  });
+
+  it('relays Apple’s post as a one-time code, then signs in with the verifier and the relay’s return URL', async () => {
+    const h = harness(ANDROID);
+    const { answer, nonce } = await started(h);
+    h.verifier.verify.mockResolvedValue({ ...webIdentity, nonce });
+
+    const target = await h.service.relayAndroid({
+      state: answer.state,
+      code: 'apple-code',
+      id_token: 'apple.id.token',
+      user: JSON.stringify({ name: { firstName: ' Ada ', lastName: '' }, email: 'x@y.z' }),
+    });
+    const params = deepLinkParams(target);
+    expect(params.get('state')).toBe(answer.state);
+    const code = params.get('code') ?? '';
+    expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // Nothing secret in the URL: only the code and the state.
+    expect([...params.keys()].sort()).toEqual(['code', 'state']);
+
+    const session = await h.service.completeAndroid(
+      { code, codeVerifier: VERIFIER },
+      'UA',
+      'en',
+      '127.0.0.1',
+      'ANDROID',
+    );
+
+    expect(session.accessToken).toBe('a');
+    expect(h.verifier.verify).toHaveBeenCalledWith('apple.id.token');
+    expect(h.client.exchangeCode).toHaveBeenCalledWith(
+      'apple-code',
+      SERVICES,
+      'https://planktonic.app/api/auth/apple/android-callback',
+    );
+    expect(h.repository.createUserWithLink).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Ada' }),
+      expect.anything(),
+    );
+    // The code is spent.
+    expect(
+      (
+        await failure(
+          h.service.completeAndroid({ code, codeVerifier: VERIFIER }, 'UA', 'en', 'ip', 'ANDROID'),
+        )
+      ).body,
+    ).toMatchObject({ code: 'auth.external_token_invalid' });
+  });
+
+  it('refuses a code presented without its verifier', async () => {
+    const h = harness(ANDROID);
+    const { answer } = await started(h);
+    const params = deepLinkParams(
+      await h.service.relayAndroid({ state: answer.state, code: 'c', id_token: 't' }),
+    );
+
+    const refused = await failure(
+      h.service.completeAndroid(
+        { code: params.get('code') ?? '', codeVerifier: 'w'.repeat(64) },
+        'UA',
+        'en',
+        'ip',
+        'ANDROID',
+      ),
+    );
+
+    expect(refused).toMatchObject({ status: 401, body: { code: 'auth.external_token_invalid' } });
+    expect(h.verifier.verify).not.toHaveBeenCalled();
+  });
+
+  it('sends an unknown state, a cancel and a broken post back to the app as errors', async () => {
+    const h = harness(ANDROID);
+    expect(
+      deepLinkParams(await h.service.relayAndroid({ state: 's'.repeat(43) })).get('error'),
+    ).toBe('invalid_state');
+    expect(deepLinkParams(await h.service.relayAndroid({})).get('error')).toBe('invalid_state');
+
+    const cancelled = await started(h);
+    const cancel = deepLinkParams(
+      await h.service.relayAndroid({
+        state: cancelled.answer.state,
+        error: 'user_cancelled_authorize',
+      }),
+    );
+    expect(Object.fromEntries(cancel)).toEqual({
+      error: 'cancelled',
+      state: cancelled.answer.state,
+    });
+    // The state is spent with the cancel.
+    expect(
+      deepLinkParams(
+        await h.service.relayAndroid({ state: cancelled.answer.state, code: 'c', id_token: 't' }),
+      ).get('error'),
+    ).toBe('invalid_state');
+
+    const broken = await started(h);
+    expect(
+      deepLinkParams(await h.service.relayAndroid({ state: broken.answer.state, code: 'c' })).get(
+        'error',
+      ),
+    ).toBe('failed');
+  });
+});
+
+describe('Apple form helpers', () => {
+  it('reads the name from Apple’s user field and nothing from garbage', () => {
+    expect(
+      appleFormName(JSON.stringify({ name: { firstName: 'Ada', lastName: 'Lovelace' } })),
+    ).toEqual({
+      givenName: 'Ada',
+      familyName: 'Lovelace',
+    });
+    expect(
+      appleFormName(JSON.stringify({ name: { firstName: 'x'.repeat(150) } }))?.givenName,
+    ).toHaveLength(100);
+    expect(appleFormName('not json')).toBeUndefined();
+    expect(appleFormName('null')).toBeUndefined();
+    expect(appleFormName(undefined)).toBeUndefined();
+  });
+
+  it('matches a PKCE verifier to its S256 challenge only', () => {
+    const verifier = 'v'.repeat(64);
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    expect(pkceMatches(verifier, challenge)).toBe(true);
+    expect(pkceMatches('w'.repeat(64), challenge)).toBe(false);
+    expect(pkceMatches(verifier, 'short')).toBe(false);
   });
 });
