@@ -242,4 +242,29 @@ describe('MessageRow task plaques (UL-284)', () => {
     rerender(row({ message: { ...message, tasks } }));
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
+
+  it('links task keys of the channel project to the task card (UL-290)', () => {
+    renderWithIntl(
+      row({
+        message: { ...message, body: 'Took WEB-12, API-3 is theirs' },
+        workspaceSlug: 'acme',
+        projectKey: 'WEB',
+      }),
+    );
+
+    expect(screen.getByRole('link', { name: 'WEB-12' })).toHaveAttribute(
+      'href',
+      '/workspaces/acme/projects/WEB/tasks/WEB-12',
+    );
+    expect(screen.queryByRole('link', { name: 'API-3' })).not.toBeInTheDocument();
+  });
+
+  it('keeps task keys as text in a DM or without the workspace slug', () => {
+    const body = { ...message, body: 'Took WEB-12' };
+    const { rerender } = renderWithIntl(row({ message: body, workspaceSlug: 'acme' }));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+
+    rerender(row({ message: body, projectKey: 'WEB' }));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
 });

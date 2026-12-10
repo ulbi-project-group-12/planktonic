@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { MoreHorizontal } from 'lucide-react';
 import type { MessageResponse } from '@app/contracts';
+import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { MessageTasks } from './message-tasks';
 import {
@@ -13,6 +14,7 @@ import {
   DropdownItem,
   DropdownTrigger,
   Markdown,
+  type TaskMentions,
   Typography,
 } from '@/shared/ui';
 
@@ -45,6 +47,11 @@ interface MessageRowProps {
   authorName: string;
   /** Workspace of the feed: the plaque links key on it. Required for the plaques to show. */
   workspaceSlug?: string;
+  /**
+   * Key of the project the channel belongs to, `null` for a DM or a group: with `workspaceSlug`
+   * it turns this project's task keys in the text into links to the task card (UL-290).
+   */
+  projectKey?: string | null;
   authorAvatarUrl?: string;
   isOwnMessage?: boolean;
   permissions?: Readonly<Record<string, unknown>>;
@@ -70,6 +77,7 @@ const MessageRow = memo(function MessageRow({
   message,
   authorName,
   workspaceSlug,
+  projectKey = null,
   authorAvatarUrl,
   isOwnMessage = false,
   permissions = {},
@@ -82,6 +90,16 @@ const MessageRow = memo(function MessageRow({
   const t = useTranslations('chat.feed');
   const format = useFormatter();
   const isDeleted = message.deletedAt != null;
+  const taskMentions = useMemo<TaskMentions | undefined>(
+    () =>
+      workspaceSlug !== undefined && projectKey !== null
+        ? {
+            projectKey,
+            taskHref: (taskKey) => routes.task(workspaceSlug, projectKey, taskKey),
+          }
+        : undefined,
+    [workspaceSlug, projectKey],
+  );
   const actionContext: MessageActionContext = { message, isOwnMessage, permissions };
   const visibleActions = isDeleted
     ? []
@@ -118,7 +136,12 @@ const MessageRow = memo(function MessageRow({
         ) : (
           /* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; `softBreaks` shows
              them as line breaks in paragraphs and list items alike. */
-          <Markdown content={message.body} softBreaks className="mt-0.5 wrap-anywhere" />
+          <Markdown
+            content={message.body}
+            softBreaks
+            taskMentions={taskMentions}
+            className="mt-0.5 wrap-anywhere"
+          />
         )}
         {message.tasks !== undefined && workspaceSlug !== undefined ? (
           <MessageTasks workspaceSlug={workspaceSlug} tasks={message.tasks} />
