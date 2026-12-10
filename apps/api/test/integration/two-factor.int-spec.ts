@@ -6,9 +6,17 @@ import {
   TwoFactorStatusResponseSchema,
 } from '@app/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { parseTwoFactorKeyRing } from '../../src/core/config/env.js';
 import { claimEmailOwnership } from '../../src/modules/auth/email-ownership.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
+import {
+  backupCodeHash,
+  decryptTotpSecret,
+  encryptTotpSecret,
+} from '../../src/modules/auth/two-factor/two-factor.secrets.js';
+import { TwoFactorKeyRotationRepository } from '../../src/modules/auth/two-factor/two-factor-key-rotation.repository.js';
+import { reencryptTwoFactorSecrets } from '../../src/modules/auth/two-factor/two-factor-reencryption.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import { useStand } from './support/stand.js';
@@ -88,8 +96,8 @@ describe('two-factor authentication API', () => {
     expect(setup.otpauthUrl).toContain(encodeURIComponent(email));
 
     const pending = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
-    // Versioned for the key it was sealed with (TWO_FACTOR_ENCRYPTION_KEY, scheme v1).
-    expect(pending.totpSecretEncrypted).toMatch(/^v1:/);
+    // Versioned for the key it was sealed with: v2 is the current key of the test ring.
+    expect(pending.totpSecretEncrypted).toMatch(/^v2:/);
     expect(pending.totpSecretEncrypted).not.toContain(setup.secret);
     expect(pending.totpEnabledAt).toBeNull();
 
@@ -461,6 +469,119 @@ describe('two-factor authentication API', () => {
       ),
     ).resolves.toBe(true);
     await expect(repository.disable(id, currentCiphertext)).resolves.toBe(true);
+  });
+
+  it('accepts recovery codes hashed under v1 while that key remains in the ring', async () => {
+    const email = `two-factor-rotated-backup-${crypto.randomUUID()}@example.com`;
+    const { id } = await registerAndConfirm(email);
+    const keyRing = parseTwoFactorKeyRing(process.env.TWO_FACTOR_ENCRYPTION_KEYS ?? '');
+    expect(keyRing?.currentVersion).toBe('v2');
+    const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+    await stand.prisma.user.update({
+      where: { id },
+      data: {
+        totpSecretEncrypted: encryptTotpSecret(secret, keyRing!),
+        totpEnabledAt: new Date(),
+        totpLastStep: null,
+      },
+    });
+
+    const versionedCode = 'ABCD-EFGH';
+    const legacyCode = 'JKLM-NPQR';
+    const versionedV1Hash = backupCodeHash(id, versionedCode, keyRing!, 'v1');
+    const legacyV1Hash = backupCodeHash(id, legacyCode, keyRing!, 'v1').slice(3);
+    await stand.prisma.twoFactorBackupCode.createMany({
+      data: [
+        { userId: id, codeHash: versionedV1Hash },
+        // Before UL-482 the same v1 HMAC was stored without its version prefix.
+        { userId: id, codeHash: legacyV1Hash },
+      ],
+    });
+
+    for (const code of [versionedCode, legacyCode]) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.parse(
+        await (await post('/api/auth/login', { email, password })).json(),
+      );
+      const completed = await post('/api/auth/login/two-factor', {
+        ticket: challenge.twoFactorTicket,
+        code,
+      });
+      expect(completed.status).toBe(200);
+    }
+    expect(
+      await stand.prisma.twoFactorBackupCode.count({ where: { userId: id, usedAt: null } }),
+    ).toBe(0);
+  });
+
+  it('reads a v1 ciphertext with the rotated ring and re-encrypts it to the current key', async () => {
+    const email = `two-factor-rotation-${crypto.randomUUID()}@example.com`;
+    const { id } = await registerAndConfirm(email);
+    const keyRing = parseTwoFactorKeyRing(process.env.TWO_FACTOR_ENCRYPTION_KEYS ?? '');
+    expect(keyRing?.currentVersion).toBe('v2');
+    const v1Key = keyRing?.keys.get('v1');
+    expect(v1Key).toBeDefined();
+    const legacyRing = { currentVersion: 'v1', keys: new Map([['v1', v1Key!]]) };
+    const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+    const legacyCiphertext = encryptTotpSecret(secret, legacyRing);
+    expect(legacyCiphertext).toMatch(/^v1:/);
+    await stand.prisma.user.update({
+      where: { id },
+      data: {
+        totpSecretEncrypted: legacyCiphertext,
+        totpEnabledAt: new Date(),
+        totpLastStep: null,
+      },
+    });
+
+    // The API still signs the user in while their authenticator secret is sealed with the old key.
+    const firstChallenge = LoginTwoFactorRequiredResponseSchema.parse(
+      await (await post('/api/auth/login', { email, password })).json(),
+    );
+    const oldKeyLogin = await post('/api/auth/login/two-factor', {
+      ticket: firstChallenge.twoFactorTicket,
+      code: currentTotp(secret),
+    });
+    expect(oldKeyLogin.status).toBe(200);
+
+    const migrated = await reencryptTwoFactorSecrets(
+      new TwoFactorKeyRotationRepository(stand.prisma as never),
+      keyRing!,
+    );
+    expect(migrated).toMatchObject({
+      total: 1,
+      alreadyCurrent: 0,
+      reencrypted: 1,
+      conflicts: 0,
+      failed: 0,
+    });
+    const rotated = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(rotated.totpSecretEncrypted).toMatch(/^v2:/);
+    expect(decryptTotpSecret(rotated.totpSecretEncrypted!, keyRing!)).toBe(secret);
+
+    // A second run changes nothing: the command is idempotent.
+    const rerun = await reencryptTwoFactorSecrets(
+      new TwoFactorKeyRotationRepository(stand.prisma as never),
+      keyRing!,
+    );
+    expect(rerun).toMatchObject({
+      total: 1,
+      alreadyCurrent: 1,
+      reencrypted: 0,
+      conflicts: 0,
+      failed: 0,
+    });
+
+    // The rotated ciphertext is the one the login path reads now. Reset only the replay marker:
+    // the first login legitimately consumed this time step.
+    await stand.prisma.user.update({ where: { id }, data: { totpLastStep: null } });
+    const secondChallenge = LoginTwoFactorRequiredResponseSchema.parse(
+      await (await post('/api/auth/login', { email, password })).json(),
+    );
+    const rotatedLogin = await post('/api/auth/login/two-factor', {
+      ticket: secondChallenge.twoFactorTicket,
+      code: currentTotp(secret),
+    });
+    expect(rotatedLogin.status).toBe(200);
   });
 
   it('clears two-factor state at the first email-link proof of a never-confirmed account', async () => {

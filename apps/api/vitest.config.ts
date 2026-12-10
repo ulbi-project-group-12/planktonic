@@ -17,7 +17,9 @@ export default defineConfig({
       JWT_ACCESS_SECRET: 'test-only-access-token-signing-secret',
       JWT_REFRESH_SECRET: 'test-only-refresh-token-signing-secret',
       // Test-only dummy key: 32 ASCII bytes, base64-encoded here so no key literal sits in the repo.
-      TWO_FACTOR_ENCRYPTION_KEY: Buffer.from('test-only-two-factor-key-32bytes').toString('base64'),
+      TWO_FACTOR_ENCRYPTION_KEYS: `v1:${Buffer.from('test-only-two-factor-key-32bytes').toString('base64')}`,
+      // Pin the legacy spelling unset too: an exported developer key must not make tests ambiguous.
+      TWO_FACTOR_ENCRYPTION_KEY: '',
     },
   },
 });

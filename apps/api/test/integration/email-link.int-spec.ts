@@ -10,6 +10,7 @@ import {
   LoginTwoFactorRequiredResponseSchema,
 } from '@app/contracts';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { parseTwoFactorKeyRing, type TwoFactorKeyRing } from '../../src/core/config/env.js';
 import { LogMailTransport } from '../../src/core/mail/log.transport.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { SessionIssuer } from '../../src/modules/auth/session/session-issuer.js';
@@ -181,8 +182,13 @@ it('sends no letter to a deactivated account', async () => {
   expect(letters).toHaveLength(0);
 });
 
-const TWO_FACTOR_KEY = Buffer.from('aW50LXRlc3QtdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=', 'base64');
 const TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+
+function twoFactorKeyRing(): TwoFactorKeyRing {
+  const keyRing = parseTwoFactorKeyRing(process.env.TWO_FACTOR_ENCRYPTION_KEYS ?? '');
+  if (!keyRing) throw new Error('The integration stand needs TWO_FACTOR_ENCRYPTION_KEYS');
+  return keyRing;
+}
 
 function currentTotp(): string {
   return totpAt(TOTP_SECRET, Math.floor(Date.now() / 1000 / 30));
@@ -204,7 +210,7 @@ async function enableTwoFactor(userId: string): Promise<void> {
     where: { id: userId },
     data: {
       emailVerifiedAt: new Date(),
-      totpSecretEncrypted: encryptTotpSecret(TOTP_SECRET, TWO_FACTOR_KEY),
+      totpSecretEncrypted: encryptTotpSecret(TOTP_SECRET, twoFactorKeyRing()),
       totpEnabledAt: new Date(),
     },
   });
@@ -282,7 +288,7 @@ it('drops access planted before the first proof and still starts the owner’s s
     where: { id: userId },
     data: {
       passwordHash: '$argon2id$planted-before-proof',
-      totpSecretEncrypted: encryptTotpSecret(TOTP_SECRET, TWO_FACTOR_KEY),
+      totpSecretEncrypted: encryptTotpSecret(TOTP_SECRET, twoFactorKeyRing()),
       totpEnabledAt: new Date(),
     },
   });

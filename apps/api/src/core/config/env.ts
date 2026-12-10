@@ -35,6 +35,53 @@ export function decodeTwoFactorKey(encoded: string): Buffer | null {
   return key.length === 32 ? key : null;
 }
 
+/** Versioned 2FA keys: the first entry seals new secrets, every entry opens what it sealed. */
+export interface TwoFactorKeyRing {
+  currentVersion: string;
+  keys: ReadonlyMap<string, Buffer>;
+}
+
+const TWO_FACTOR_KEY_VERSION = /^v[1-9]\d*$/;
+
+/**
+ * Parses TWO_FACTOR_ENCRYPTION_KEYS (`v2:<base64>,v1:<base64>`). The first entry is current.
+ * Returns null for anything malformed, so validation can name the variable without its value.
+ */
+export function parseTwoFactorKeyRing(encoded: string): TwoFactorKeyRing | null {
+  const entries = encoded.split(',').map((entry) => entry.trim());
+  if (entries.length === 0 || entries.some((entry) => entry.length === 0)) return null;
+
+  const keys = new Map<string, Buffer>();
+  const keyMaterial = new Set<string>();
+  for (const entry of entries) {
+    const separator = entry.indexOf(':');
+    if (separator <= 0) return null;
+    const version = entry.slice(0, separator);
+    const key = decodeTwoFactorKey(entry.slice(separator + 1));
+    if (!TWO_FACTOR_KEY_VERSION.test(version) || !key || keys.has(version)) return null;
+    const material = key.toString('base64');
+    if (keyMaterial.has(material)) return null;
+    keyMaterial.add(material);
+    keys.set(version, key);
+  }
+
+  const [first] = entries;
+  if (first === undefined) return null;
+  const currentVersion = first.slice(0, first.indexOf(':'));
+  return { currentVersion, keys };
+}
+
+/** The configured ring, with the legacy single-key variable read as version v1. */
+export function twoFactorKeyRingFromEnv(env: {
+  TWO_FACTOR_ENCRYPTION_KEY?: string | undefined;
+  TWO_FACTOR_ENCRYPTION_KEYS?: string | undefined;
+}): TwoFactorKeyRing | null {
+  if (env.TWO_FACTOR_ENCRYPTION_KEYS) return parseTwoFactorKeyRing(env.TWO_FACTOR_ENCRYPTION_KEYS);
+  if (!env.TWO_FACTOR_ENCRYPTION_KEY) return null;
+  const key = decodeTwoFactorKey(env.TWO_FACTOR_ENCRYPTION_KEY);
+  return key ? { currentVersion: 'v1', keys: new Map([['v1', key]]) } : null;
+}
+
 export const envSchema = z.object({
   NODE_ENV: z.preprocess(
     emptyAsUnset,
@@ -75,10 +122,8 @@ export const envSchema = z.object({
   ),
   JWT_ACCESS_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
   JWT_REFRESH_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
-  // Master key of two-factor authentication (UL-161): encrypts stored TOTP secrets and keys the
-  // backup-code HMAC. Its own secret, never a token-signing one, so rotating the JWT secrets keeps
-  // every enrolled authenticator. Required in production (checked below); unset elsewhere makes
-  // the two-factor endpoints answer 503. Changing it invalidates every enrolled authenticator.
+  // Legacy single master key of two-factor authentication (UL-161), read as version v1. New
+  // installations and rotations use TWO_FACTOR_ENCRYPTION_KEYS below; both together are refused.
   TWO_FACTOR_ENCRYPTION_KEY: z.preprocess(
     emptyAsUnset,
     z
@@ -86,6 +131,22 @@ export const envSchema = z.object({
       .trim()
       .refine((value) => decodeTwoFactorKey(value) !== null, {
         message: 'must be 32 bytes, base64-encoded (generate with: openssl rand -base64 32)',
+      })
+      .optional(),
+  ),
+  // Versioned master keys of two-factor authentication (UL-482), comma-separated as
+  // `v2:<base64>,v1:<base64>`. The first key seals new TOTP secrets and backup-code HMACs;
+  // every listed key opens what that version sealed, so rotation needs no outage. Required in
+  // production (the legacy variable above also satisfies that during migration); unset elsewhere
+  // makes the two-factor endpoints answer 503.
+  TWO_FACTOR_ENCRYPTION_KEYS: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine((value) => parseTwoFactorKeyRing(value) !== null, {
+        message:
+          'must be comma-separated v<N>:<base64> entries with unique versions and distinct 32-byte keys',
       })
       .optional(),
   ),
@@ -295,15 +356,30 @@ const githubOAuthPaired = mailConfigured
     { path: ['APP_PUBLIC_URL'], message: 'is required for GitHub sign-in in production' },
   );
 
-// Production has enrolled authenticators to decrypt: starting without the key would lock every
-// two-factor user out at their next login, so it is a startup error instead of a 503.
-const twoFactorKeyed = githubOAuthPaired.refine(
-  (env) => env.NODE_ENV !== 'production' || env.TWO_FACTOR_ENCRYPTION_KEY !== undefined,
-  {
-    path: ['TWO_FACTOR_ENCRYPTION_KEY'],
-    message: 'is required in production (generate with: openssl rand -base64 32)',
-  },
-);
+// One spelling of the key ring at a time: if both are set, which one wrote the next ciphertext
+// would depend on a precedence rule an operator may not know. The legacy singular variable stays
+// accepted on its own so an existing deployment can boot this version before its env is migrated.
+const twoFactorKeyed = githubOAuthPaired
+  .refine(
+    (env) =>
+      env.TWO_FACTOR_ENCRYPTION_KEY === undefined || env.TWO_FACTOR_ENCRYPTION_KEYS === undefined,
+    {
+      path: ['TWO_FACTOR_ENCRYPTION_KEYS'],
+      message: 'replaces TWO_FACTOR_ENCRYPTION_KEY; set only one of them',
+    },
+  )
+  // Production has enrolled authenticators to decrypt: starting without the key would lock every
+  // two-factor user out at their next login, so it is a startup error instead of a 503.
+  .refine(
+    (env) =>
+      env.NODE_ENV !== 'production' ||
+      env.TWO_FACTOR_ENCRYPTION_KEYS !== undefined ||
+      env.TWO_FACTOR_ENCRYPTION_KEY !== undefined,
+    {
+      path: ['TWO_FACTOR_ENCRYPTION_KEYS'],
+      message: 'is required in production (generate with: openssl rand -base64 32)',
+    },
+  );
 
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {

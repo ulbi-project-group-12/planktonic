@@ -25,7 +25,8 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "prisma generate && prisma db seed",
-    "db:seed:long-history": "tsx prisma/seed-long-channel.ts"
+    "db:seed:long-history": "tsx prisma/seed-long-channel.ts",
+    "two-factor:reencrypt": "tsx src/reencrypt-two-factor.ts"
   },
   "dependencies": {
     "@app/contracts": "workspace:*",

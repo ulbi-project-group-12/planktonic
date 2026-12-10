@@ -1,0 +1,34 @@
+// Operational entry point of UL-482: re-encrypts stored TOTP secrets under the first key of
+// TWO_FACTOR_ENCRYPTION_KEYS. The compiled form ships in the api image as dist/reencrypt-two-factor.js.
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { NestFactory } from '@nestjs/core';
+import { TwoFactorKeyRotationModule } from './modules/auth/two-factor/two-factor-key-rotation.module.js';
+import { TwoFactorKeyRotationService } from './modules/auth/two-factor/two-factor-key-rotation.service.js';
+
+async function main(): Promise<void> {
+  const app = await NestFactory.createApplicationContext(TwoFactorKeyRotationModule, {
+    abortOnError: false,
+    logger: ['error'],
+  });
+  try {
+    const summary = await app.get(TwoFactorKeyRotationService).rotate();
+    console.log(
+      `2FA TOTP re-encryption: ${String(summary.reencrypted)} re-encrypted, ` +
+        `${String(summary.alreadyCurrent)} already current, ${String(summary.conflicts)} changed concurrently, ` +
+        `${String(summary.failed)} failed (${String(summary.total)} rows)`,
+    );
+    for (const error of summary.errors) console.error(`2FA TOTP re-encryption error: ${error}`);
+    if (summary.failed > 0 || summary.conflicts > 0) process.exitCode = 1;
+  } finally {
+    await app.close();
+  }
+}
+
+const invokedAs = process.argv[1] ? resolve(process.argv[1]) : '';
+if (invokedAs === fileURLToPath(import.meta.url)) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : '2FA TOTP re-encryption failed');
+    process.exitCode = 1;
+  });
+}

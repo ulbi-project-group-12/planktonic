@@ -149,7 +149,7 @@ variable and the rule, never the value, and the process exits 1.
 | `REDIS_URL`                  | Redis connection URL (`redis://` or `rediss://`)               | required                                                 |
 | `JWT_ACCESS_SECRET`          | at least 32 characters, signs access tokens                    | required                                                 |
 | `JWT_REFRESH_SECRET`         | at least 32 characters, not the access secret                  | required                                                 |
-| `TWO_FACTOR_ENCRYPTION_KEY`  | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key    | required in production; unset elsewhere: 2FA answers 503 |
+| `TWO_FACTOR_ENCRYPTION_KEYS` | comma-separated `v<N>:<base64>` 32-byte keys, first current    | required in production; unset elsewhere: 2FA answers 503 |
 | `REALTIME_DEBUG`             | `true` or `false`: diagnostic room and ping endpoint           | `false`                                                  |
 | `QUEUE_DEBUG`                | `true` or `false`: `POST /api/debug/queue/ping` (worker check) | `false`                                                  |
 | `MOBILE_MIN_VERSION_IOS`     | `major.minor.patch`: lowest iOS app version served, else 426   | `0.0.0` (no minimum)                                     |
@@ -157,8 +157,12 @@ variable and the rule, never the value, and the process exits 1.
 | `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the 426                    | none                                                     |
 | `MOBILE_STORE_URL_ANDROID`   | `https://` Google Play page sent with the 426                  | none                                                     |
 
-An empty value counts as unset. In development the api reads the repo-root `.env` only, found from
-the module's location rather than the current directory, so it works however the api is started.
+An empty value counts as unset. `TWO_FACTOR_ENCRYPTION_KEYS` writes new 2FA secrets with its first
+key and reads every listed version; the legacy singular `TWO_FACTOR_ENCRYPTION_KEY` is still
+accepted alone as `v1` for migration, but setting both is a startup error. Rotation is documented
+in [docs/two-factor-key-rotation.md](../../docs/two-factor-key-rotation.md). In development the api
+reads the repo-root `.env` only, found from the module's location rather than the current
+directory, so it works however the api is started.
 There is no per-package `.env`: the api and the Prisma CLI always read the same file. Under
 `NODE_ENV` `test` or `production` it reads no env file, only the process environment. The root
 README lists every variable.
@@ -476,21 +480,22 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 
 ## Scripts
 
-| Script             | What it does                                                    |
-| ------------------ | --------------------------------------------------------------- |
-| `dev`              | `prisma generate`, then `nest start --watch`                    |
-| `dev:worker`       | the worker in watch mode, built into `dist-worker/`             |
-| `build`            | `tsc -p tsconfig.build.json` into `dist/`                       |
-| `start`            | `node dist/main.js`                                             |
-| `start:worker`     | `node dist/worker.js`                                           |
-| `generate`         | `prisma generate`                                               |
-| `db:migrate`       | `prisma migrate deploy` (committed migrations)                  |
-| `db:migrate:dev`   | `prisma migrate dev` (new migration, interactive)               |
-| `db:seed`          | `prisma generate`, then `prisma db seed` (development fixtures) |
-| `typecheck`        | `tsc --noEmit`                                                  |
-| `lint`             | ESLint with the `nest()` preset, `--max-warnings=0`             |
-| `test`             | `vitest run`                                                    |
-| `test:integration` | `vitest run` on `vitest.integration.config.ts` (needs services) |
+| Script                 | What it does                                                    |
+| ---------------------- | --------------------------------------------------------------- |
+| `dev`                  | `prisma generate`, then `nest start --watch`                    |
+| `dev:worker`           | the worker in watch mode, built into `dist-worker/`             |
+| `build`                | `tsc -p tsconfig.build.json` into `dist/`                       |
+| `start`                | `node dist/main.js`                                             |
+| `start:worker`         | `node dist/worker.js`                                           |
+| `generate`             | `prisma generate`                                               |
+| `db:migrate`           | `prisma migrate deploy` (committed migrations)                  |
+| `db:migrate:dev`       | `prisma migrate dev` (new migration, interactive)               |
+| `db:seed`              | `prisma generate`, then `prisma db seed` (development fixtures) |
+| `two-factor:reencrypt` | re-encrypt stored TOTP secrets under the current 2FA key        |
+| `typecheck`            | `tsc --noEmit`                                                  |
+| `lint`                 | ESLint with the `nest()` preset, `--max-warnings=0`             |
+| `test`                 | `vitest run`                                                    |
+| `test:integration`     | `vitest run` on `vitest.integration.config.ts` (needs services) |
 
 The root scripts `pnpm db:migrate`, `pnpm db:migrate:dev` and `pnpm db:seed` forward to the api
 scripts.

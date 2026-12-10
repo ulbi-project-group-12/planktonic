@@ -12,7 +12,11 @@ import {
   type TwoFactorStatusResponse,
 } from '@app/contracts';
 import { verify } from 'argon2';
-import { decodeTwoFactorKey, type Env } from '../../../core/config/env.js';
+import {
+  twoFactorKeyRingFromEnv,
+  type Env,
+  type TwoFactorKeyRing,
+} from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { productName } from '../../../core/mail/product-name.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
@@ -27,10 +31,10 @@ import { LoginChallengeKind, preparePasswordLoginChallenge } from './login-chall
 import { generateTotpSecret, matchTotpStep } from './totp.js';
 import {
   backupCodeHash,
+  backupCodeHashCandidates,
   decryptTotpSecret,
   encryptTotpSecret,
   generateBackupCodes,
-  normalizeBackupCode,
 } from './two-factor.secrets.js';
 import { TwoFactorRepository, type TwoFactorUser } from './two-factor.repository.js';
 
@@ -104,16 +108,18 @@ export class TwoFactorService {
     if (!decision.allowed) throw tooManyTwoFactorAttempts(decision.retryAfterMs);
   }
 
-  /** The 2FA master key (TWO_FACTOR_ENCRYPTION_KEY); the env schema has checked its shape. */
-  private encryptionKey(): Buffer {
-    const encoded = this.config.get('TWO_FACTOR_ENCRYPTION_KEY', { infer: true });
-    const key = encoded ? decodeTwoFactorKey(encoded) : null;
-    if (!key) {
+  /** The versioned 2FA keys; the env schema has checked their shape. */
+  private keyRing(): TwoFactorKeyRing {
+    const keyRing = twoFactorKeyRingFromEnv({
+      TWO_FACTOR_ENCRYPTION_KEY: this.config.get('TWO_FACTOR_ENCRYPTION_KEY', { infer: true }),
+      TWO_FACTOR_ENCRYPTION_KEYS: this.config.get('TWO_FACTOR_ENCRYPTION_KEYS', { infer: true }),
+    });
+    if (!keyRing) {
       throw apiError(503, 'service.unavailable', {
         message: 'Two-factor authentication is unavailable',
       });
     }
-    return key;
+    return keyRing;
   }
 
   status(user: AuthenticatedUser): Promise<TwoFactorStatusResponse> {
@@ -122,7 +128,7 @@ export class TwoFactorService {
 
   /** Starts setup. The clear secret leaves the api only in this answer, for the QR/manual key. */
   async startSetup(user: AuthenticatedUser): Promise<TwoFactorSetupStartResponse> {
-    const encryptionKey = this.encryptionKey();
+    const keyRing = this.keyRing();
     const row = await this.requireUser(user.id);
     if (!row.passwordHash.startsWith('$argon2id$')) {
       throw apiError(409, 'auth.two_factor_password_required');
@@ -132,7 +138,7 @@ export class TwoFactorService {
     const secret = generateTotpSecret();
     const saved = await this.repository.savePendingSecret(
       user.id,
-      encryptTotpSecret(secret, encryptionKey),
+      encryptTotpSecret(secret, keyRing),
     );
     if (!saved) throw apiError(409, 'auth.two_factor_already_enabled');
     const issuer = await productName(this.config.get('PRODUCT_NAME', { infer: true }));
@@ -148,19 +154,19 @@ export class TwoFactorService {
     code: string,
     currentSessionId: string,
   ): Promise<TwoFactorSetupConfirmResponse> {
-    const encryptionKey = this.encryptionKey();
+    const keyRing = this.keyRing();
     const row = await this.requireUser(user.id);
     if (row.totpEnabledAt) throw apiError(409, 'auth.two_factor_already_enabled');
     if (!row.totpSecretEncrypted) throw apiError(409, 'auth.two_factor_setup_not_started');
     await this.consumeAttemptBudget('two-factor:setup:user', user.id, SETUP_ATTEMPT_LIMITS);
 
-    const secret = decryptTotpSecret(row.totpSecretEncrypted, encryptionKey);
+    const secret = decryptTotpSecret(row.totpSecretEncrypted, keyRing);
     const step = matchTotpStep(secret, code);
     if (step === null) throw apiError(WRONG_FACTOR_STATUS, 'auth.two_factor_invalid');
 
     const recoveryCodes = generateBackupCodes();
     const hashes = recoveryCodes.map((recoveryCode) =>
-      backupCodeHash(user.id, recoveryCode, encryptionKey),
+      backupCodeHash(user.id, recoveryCode, keyRing),
     );
     const revokedSessionIds = await this.repository.enable(
       user.id,
@@ -199,7 +205,7 @@ export class TwoFactorService {
     password: string,
     code: string,
   ): Promise<TwoFactorSetupConfirmResponse> {
-    const encryptionKey = this.encryptionKey();
+    const keyRing = this.keyRing();
     const row = await this.requireEnabledUser(user.id);
     await this.consumeAttemptBudget('two-factor:manage:user', user.id, MANAGE_ATTEMPT_LIMITS);
     await this.requirePassword(row, password);
@@ -208,7 +214,7 @@ export class TwoFactorService {
     const replaced = await this.repository.replaceBackupCodes(
       user.id,
       row.totpSecretEncrypted,
-      recoveryCodes.map((recoveryCode) => backupCodeHash(user.id, recoveryCode, encryptionKey)),
+      recoveryCodes.map((recoveryCode) => backupCodeHash(user.id, recoveryCode, keyRing)),
     );
     if (!replaced) throw apiError(409, 'auth.two_factor_not_enabled');
     return { recoveryCodes };
@@ -329,15 +335,15 @@ export class TwoFactorService {
   }
 
   private async verifySecondFactor(row: TwoFactorUser, code: string): Promise<boolean> {
-    const encryptionKey = this.encryptionKey();
+    const keyRing = this.keyRing();
     if (/^\d{6}$/u.test(code)) {
       if (!row.totpSecretEncrypted) return false;
-      const step = matchTotpStep(decryptTotpSecret(row.totpSecretEncrypted, encryptionKey), code);
+      const step = matchTotpStep(decryptTotpSecret(row.totpSecretEncrypted, keyRing), code);
       return step !== null && this.repository.acceptTotpStep(row.id, step);
     }
     return this.repository.consumeBackupCode(
       row.id,
-      backupCodeHash(row.id, normalizeBackupCode(code), encryptionKey),
+      backupCodeHashCandidates(row.id, code, keyRing),
     );
   }
 }

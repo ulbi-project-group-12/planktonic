@@ -158,9 +158,9 @@ export class TwoFactorRepository {
   }
 
   /** Marks a backup code used in one conditional write, so parallel requests cannot reuse it. */
-  async consumeBackupCode(userId: string, codeHash: string): Promise<boolean> {
+  async consumeBackupCode(userId: string, codeHashes: string[]): Promise<boolean> {
     const result = await this.prisma.twoFactorBackupCode.updateMany({
-      where: { userId, codeHash, usedAt: null },
+      where: { userId, codeHash: { in: codeHashes }, usedAt: null },
       data: { usedAt: new Date() },
     });
     return result.count === 1;

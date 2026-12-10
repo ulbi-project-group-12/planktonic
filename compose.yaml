@@ -155,7 +155,8 @@ services:
       API_BEHIND_TRAEFIK: 'true'
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-only-access-token-secret-not-for-production}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-only-refresh-token-secret-not-for-production}
-      TWO_FACTOR_ENCRYPTION_KEY: ${TWO_FACTOR_ENCRYPTION_KEY:-ZGV2LW9ubHktdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=}
+      # Plural keys win; an old local .env with only the legacy singular key is mapped to v1.
+      TWO_FACTOR_ENCRYPTION_KEYS: ${TWO_FACTOR_ENCRYPTION_KEYS:-v1:${TWO_FACTOR_ENCRYPTION_KEY:-ZGV2LW9ubHktdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=}}
       # Local stand only: lets POST /api/debug/realtime/ping prove delivery across replicas.
       REALTIME_DEBUG: 'true'
       # Local stand only: POST /api/debug/queue/ping enqueues a job the worker logs (UL-254).

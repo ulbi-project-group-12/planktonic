@@ -35,8 +35,11 @@ export default defineConfig({
       REDIS_URL: required('REDIS_URL'),
       JWT_ACCESS_SECRET: 'integration-test-only-access-token-secret',
       JWT_REFRESH_SECRET: 'integration-test-only-refresh-token-secret',
-      // Test-only dummy key: 32 ASCII bytes, base64-encoded here so no key literal sits in the repo.
-      TWO_FACTOR_ENCRYPTION_KEY: Buffer.from('int-test-two-factor-key-32-bytes').toString('base64'),
+      // Test-only dummy keys (32 ASCII bytes each), base64-encoded here so no key literal sits in
+      // the repo. v2 is current while v1 stays configured, so the suite exercises rotation reads.
+      TWO_FACTOR_ENCRYPTION_KEYS: `v2:${Buffer.from('fedcba9876543210fedcba9876543210').toString('base64')},v1:${Buffer.from('int-test-two-factor-key-32-bytes').toString('base64')}`,
+      // Pin the legacy spelling unset too: an exported developer key must not make tests ambiguous.
+      TWO_FACTOR_ENCRYPTION_KEY: '',
       // Letters go to the log transport, which the email-link spec intercepts, whatever mail
       // settings the shell exports.
       MAIL_TRANSPORT: 'log',

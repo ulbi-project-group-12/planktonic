@@ -1,0 +1,57 @@
+# Two-factor key rotation
+
+UL-482. TOTP secrets are encrypted with AES-256-GCM under a versioned master key. The ciphertext
+format is `<version>:<iv>.<tag>.<ciphertext>`; backup-code HMACs written after UL-482 carry the
+same `<version>:` prefix. `TWO_FACTOR_ENCRYPTION_KEYS` is a comma-separated key ring:
+
+```sh
+TWO_FACTOR_ENCRYPTION_KEYS=v2:<new-base64-key>,v1:<old-base64-key>
+```
+
+The first entry is the current key: every new TOTP secret and recovery-code HMAC is written with
+it. Every entry can read ciphertexts and HMACs of its own version. Generate each key with
+`openssl rand -base64 32`; versions are `v1`, `v2`, and so on, unique per key.
+
+## Rotating without an outage
+
+1. If the deployment still uses the legacy singular `TWO_FACTOR_ENCRYPTION_KEY`, first deploy the
+   code that understands `TWO_FACTOR_ENCRYPTION_KEYS` while keeping the singular variable. The new
+   code reads it as `v1`. Do not set both variables: the api refuses that ambiguous configuration.
+2. Choose the next version and generate a key. Put it first in the ring and keep the old key after
+   it, for example `v2:<new>,v1:<old>`. Remove the legacy singular variable in the same change.
+3. Restart every api (and worker, when present) with the new environment. Existing `v1`
+   authenticators keep working; new setup and newly generated recovery codes are written as `v2`.
+4. Re-encrypt the stored TOTP secrets. Locally, with the same environment exported or in the root
+   `.env`:
+
+   ```sh
+   pnpm --filter @app/api two-factor:reencrypt
+   ```
+
+   In the production compose stack, run the compiled entry point from the api image with the
+   stack's environment:
+
+   ```sh
+   docker compose --env-file .env -f compose.prod.yml run --rm --no-deps \
+     api node dist/reencrypt-two-factor.js
+   ```
+
+   The command is idempotent: rows already at the current version are skipped. Each row is updated
+   only if its ciphertext is still the one the command read, so a concurrent setup or disable is
+   reported instead of overwritten. A nonzero exit means some rows failed or changed concurrently;
+   inspect the value-free error lines and rerun the command after fixing the cause.
+
+5. Run the command once more. Only when that repeat reports zero failures, zero conflicts and zero
+   rows re-encrypted may the old key be removed, leaving for example
+   `TWO_FACTOR_ENCRYPTION_KEYS=v2:<new>`. Restart again.
+
+## Recovery codes
+
+Recovery codes cannot be re-keyed by the migration command: only their HMAC is stored and the
+clear codes exist only with the user. The chosen path is therefore versioned HMACs. While `v1`
+remains in the key ring, both legacy unprefixed v1 hashes and prefixed `v1:` hashes keep working.
+Once a key version is removed, recovery codes written under that version no longer pass; affected
+users must sign in with their authenticator and regenerate recovery codes (or have 2FA reset by the
+account-recovery process). If immediate retirement of a compromised old key is required, accept
+that recovery-code invalidation and communicate it; never keep a compromised key only to preserve
+those codes.
