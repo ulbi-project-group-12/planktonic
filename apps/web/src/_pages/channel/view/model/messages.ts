@@ -1056,6 +1056,18 @@ export interface EditMessageCallbacks {
   onError?: (error: unknown, variables: MessagesUpdateMutationVariables) => void;
 }
 
+/** The server's copy of a message, with the history-only fields of the cached one it replaces. */
+function keepReadOnlyFields(cached: MessageResponse, message: MessageResponse): MessageResponse {
+  let next = message;
+  if (next.tasks === undefined && cached.tasks !== undefined) {
+    next = { ...next, tasks: cached.tasks };
+  }
+  if (next.thread === undefined && cached.thread !== undefined) {
+    next = { ...next, thread: cached.thread };
+  }
+  return next;
+}
+
 /**
  * Replaces one cached message with the server's copy of it, in whichever page holds it. A cached
  * copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`. If the
@@ -1072,13 +1084,10 @@ function applyMessageChange(
       ...page,
       // `tasks` rides only on history reads (UL-284): a mutation answer never carries it, so a
       // wholesale replacement would drop the plaques on every edit or delete. The cached list
-      // survives the replacement; a stale one is re-read with the next history page anyway.
+      // survives the replacement; a stale one is re-read with the next history page anyway. The
+      // thread summary (UL-242) is the same: an edit or delete of a root must keep its thread line.
       messages: page.messages.map((item) =>
-        item.id === message.id
-          ? message.tasks === undefined && item.tasks !== undefined
-            ? { ...message, tasks: item.tasks }
-            : message
-          : item,
+        item.id === message.id ? keepReadOnlyFields(item, message) : item,
       ),
     };
   });

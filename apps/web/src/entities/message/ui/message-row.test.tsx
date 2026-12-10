@@ -275,6 +275,26 @@ describe('MessageRow task plaques (UL-284)', () => {
       expect(screen.queryByText('3 replies')).not.toBeInTheDocument();
     });
 
+    it('shows one avatar per replier even when their names repeat', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const OTHER = '019a8f00-0000-7000-8000-000000000402';
+      const { container } = renderWithIntl(
+        row({
+          message: { ...message, thread: { ...thread, recentReplierIds: [REPLIER, OTHER] } },
+          onOpenThread: vi.fn(),
+        }),
+      );
+
+      const avatars = container.querySelectorAll('[data-slot="avatar-group"] > div > *');
+      expect(avatars).toHaveLength(2);
+      expect(error).not.toHaveBeenCalledWith(
+        expect.stringContaining('same key'),
+        expect.anything(),
+        expect.anything(),
+      );
+      error.mockRestore();
+    });
+
     it('keeps the line under a deleted root, so its thread stays reachable', () => {
       renderWithIntl(
         row({

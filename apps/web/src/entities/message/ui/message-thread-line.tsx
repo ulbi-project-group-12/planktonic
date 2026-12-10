@@ -1,4 +1,4 @@
-import { useFormatter, useTranslations } from 'next-intl';
+import { useFormatter, useNow, useTranslations } from 'next-intl';
 import type { ThreadSummary } from '@app/contracts';
 import { AvatarGroup, Typography } from '@/shared/ui';
 
@@ -17,12 +17,15 @@ interface MessageThreadLineProps {
 export function MessageThreadLine({ thread, authorNames, onOpen }: MessageThreadLineProps) {
   const t = useTranslations('chat.feed.threadLine');
   const format = useFormatter();
+  // Rows are memoized, so "5 minutes ago" needs its own clock to stay true.
+  const now = useNow({ updateInterval: 60_000 });
   const users = thread.recentReplierIds.map((id) => ({
+    id,
     name: authorNames?.get(id) ?? t('unknownReplier'),
   }));
   const count = t('replies', { count: thread.replyCount });
   const lastReplyAt = new Date(thread.lastReplyAt);
-  const ago = format.relativeTime(lastReplyAt);
+  const ago = format.relativeTime(lastReplyAt, now);
 
   return (
     <button
