@@ -21,6 +21,16 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AuthAppleNonce200,
+  AuthAppleNonce429,
+  AuthAppleNonce503,
+  AuthAppleSignIn200,
+  AuthAppleSignIn400,
+  AuthAppleSignIn401,
+  AuthAppleSignIn403,
+  AuthAppleSignIn429,
+  AuthAppleSignIn503,
+  AuthAppleSignInBody,
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
   AuthCompleteGithubLink409,
@@ -3472,6 +3482,201 @@ export const useAuthGoogleSignIn = <
   TContext
 > => {
   return useMutation(getAuthGoogleSignInMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleNonceUrl = () => {
+  return `/api/auth/apple/nonce`;
+};
+
+/**
+ * A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
+ * @summary Get a nonce for Sign in with Apple
+ */
+export const authAppleNonce = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleNonce200> => {
+  return apiFetch<AuthAppleNonce200>(getAuthAppleNonceUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthAppleNonceMutationKey = () => ['authAppleNonce'] as const;
+
+export const getAuthAppleNonceMutationOptions = <
+  TError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext> => {
+  const mutationKey = getAuthAppleNonceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authAppleNonce>>, void> = () => {
+    return authAppleNonce(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleNonceMutationResult = NonNullable<Awaited<ReturnType<typeof authAppleNonce>>>;
+
+export type AuthAppleNonceMutationError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>;
+
+/**
+ * A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
+ * @summary Get a nonce for Sign in with Apple
+ */
+export const useAuthAppleNonce = <
+  TError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleNonce>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext> => {
+  return useMutation(getAuthAppleNonceMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleSignInUrl = () => {
+  return `/api/auth/apple`;
+};
+
+/**
+ * Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with an Apple identity token
+ */
+export const authAppleSignIn = async (
+  authAppleSignInBody: AuthAppleSignInBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleSignIn200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthAppleSignIn200>(getAuthAppleSignInUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authAppleSignInBody),
+  });
+};
+
+export const getAuthAppleSignInMutationKey = () => ['authAppleSignIn'] as const;
+
+export const getAuthAppleSignInMutationOptions = <
+  TError = ErrorType<
+    | AuthAppleSignIn400
+    | AuthAppleSignIn401
+    | AuthAppleSignIn403
+    | AuthAppleSignIn429
+    | AuthAppleSignIn503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authAppleSignIn>>,
+    TError,
+    AuthAppleSignInMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authAppleSignIn>>,
+  TError,
+  AuthAppleSignInMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthAppleSignInMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authAppleSignIn>>,
+    AuthAppleSignInMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authAppleSignIn(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleSignInMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authAppleSignIn>>
+>;
+export type AuthAppleSignInMutationBody = AuthAppleSignInBody;
+export type AuthAppleSignInMutationError = ErrorType<
+  | AuthAppleSignIn400
+  | AuthAppleSignIn401
+  | AuthAppleSignIn403
+  | AuthAppleSignIn429
+  | AuthAppleSignIn503
+>;
+export type AuthAppleSignInMutationVariables = { data: AuthAppleSignInBody };
+
+/**
+ * Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with an Apple identity token
+ */
+export const useAuthAppleSignIn = <
+  TError = ErrorType<
+    | AuthAppleSignIn400
+    | AuthAppleSignIn401
+    | AuthAppleSignIn403
+    | AuthAppleSignIn429
+    | AuthAppleSignIn503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleSignIn>>,
+      TError,
+      AuthAppleSignInMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authAppleSignIn>>,
+  TError,
+  AuthAppleSignInMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthAppleSignInMutationOptions(options), queryClient);
 };
 
 export const getAuthListLinkedAccountsUrl = () => {

@@ -17,6 +17,7 @@ import { EmailLinkRepository } from '../../src/modules/auth/email-link/email-lin
 import { EmailVerificationRepository } from '../../src/modules/auth/email-verification/email-verification.repository.js';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
 import { GoogleAccountRepository } from '../../src/modules/auth/google/google.repository.js';
+import { AppleAccountRepository } from '../../src/modules/auth/apple/apple.repository.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
@@ -61,6 +62,8 @@ beforeAll(async () => {
     .overrideProvider(GithubOAuthRepository)
     .useValue({})
     .overrideProvider(GoogleAccountRepository)
+    .useValue({})
+    .overrideProvider(AppleAccountRepository)
     .useValue({})
     .overrideProvider(TwoFactorRepository)
     .useValue({})

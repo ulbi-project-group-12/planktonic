@@ -32,6 +32,7 @@ model User {
   sessions               Session[]
   externalAccounts       ExternalAccount[]
   externalAccountTombstones ExternalAccountTombstone[]
+  appleRefreshTokens     AppleRefreshToken[]
   signInLinks            SignInLink[]
   emailVerifications     EmailVerification[]
   createdChannels        Channel[]
