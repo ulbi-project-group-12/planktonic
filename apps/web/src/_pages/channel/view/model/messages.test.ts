@@ -477,6 +477,7 @@ describe('applyFileReadyEvent (UL-268)', () => {
     channelId: CHANNEL,
     messageId: msg(2).id,
     fileId: FILE,
+    status: 'READY',
     width: 900,
     height: 1600,
     ...overrides,
@@ -497,7 +498,8 @@ describe('applyFileReadyEvent (UL-268)', () => {
       { ...pending(FILE), status: 'READY', width: 900, height: 1600 },
       pending(OTHER_FILE),
     ]);
-    expect(queryClient.getQueryData(['files', 'ready', FILE])).toEqual({
+    expect(queryClient.getQueryData(['files', 'settled', FILE])).toEqual({
+      status: 'READY',
       width: 900,
       height: 1600,
     });
@@ -511,10 +513,29 @@ describe('applyFileReadyEvent (UL-268)', () => {
     applyFileReadyEvent(queryClient, CHANNEL, event());
 
     expect(queryClient.getQueryData(queryKey())).toBe(before);
-    expect(queryClient.getQueryData(['files', 'ready', FILE])).toEqual({
+    expect(queryClient.getQueryData(['files', 'settled', FILE])).toEqual({
+      status: 'READY',
       width: 900,
       height: 1600,
     });
+  });
+
+  it('sets a rejected image REJECTED, so it shows as unavailable instead of spinning', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [withImages()], hasMore: false }));
+
+    applyFileReadyEvent(queryClient, CHANNEL, {
+      channelId: CHANNEL,
+      messageId: msg(2).id,
+      fileId: FILE,
+      status: 'REJECTED',
+    });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]?.attachments).toEqual([
+      { ...pending(FILE), status: 'REJECTED' },
+      pending(OTHER_FILE),
+    ]);
   });
 
   it('ignores another channel and an invalid payload', () => {
@@ -527,7 +548,7 @@ describe('applyFileReadyEvent (UL-268)', () => {
     applyFileReadyEvent(queryClient, CHANNEL, event({ width: 0 }));
 
     expect(queryClient.getQueryData(queryKey())).toBe(before);
-    expect(queryClient.getQueryData(['files', 'ready', FILE])).toBeUndefined();
+    expect(queryClient.getQueryData(['files', 'settled', FILE])).toBeUndefined();
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
   });

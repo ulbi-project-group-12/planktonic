@@ -5,7 +5,7 @@ import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { StorageService } from '../../core/storage/storage.service.js';
-import { FilesRepository } from './files.repository.js';
+import { type FileRow, FilesRepository } from './files.repository.js';
 import {
   ImageRejectedError,
   isImage,
@@ -38,7 +38,8 @@ export type FilePreviewResult =
  *   the last one the file stays PENDING and the job stays in the failed set for 14 days, where it
  *   can be retried by hand.
  *
- * Once READY is stored, `file:ready` goes to the readers of the image's message (UL-268).
+ * Once READY or REJECTED is stored, `file:ready` goes to the readers of the image's message
+ * (UL-268); a repeated job sends it again.
  *
  * A provider of `WorkerModule` only.
  */
@@ -55,8 +56,14 @@ export class FilePreviewProcessor extends QueueProcessor {
   async process(job: Job<FilePreviewJob, FilePreviewResult>): Promise<FilePreviewResult> {
     const file = await this.files.findById(job.data.fileId);
     if (!file) return { outcome: 'skipped', reason: 'no such file' };
-    if (file.status !== 'PENDING') return { outcome: 'skipped', reason: `already ${file.status}` };
     if (!isImage(file.mime)) return { outcome: 'skipped', reason: 'not an image' };
+    if (file.status !== 'PENDING') {
+      // A repeated job (the worker stopped between the commit and the event, UL-255): announce
+      // the result again, so a lost event costs one retry, not a reload. The client patch is
+      // idempotent.
+      await this.announce(file);
+      return { outcome: 'skipped', reason: `already ${file.status}` };
+    }
 
     const original = await this.storage.read(file.storageKey);
     let rendered;
@@ -64,7 +71,9 @@ export class FilePreviewProcessor extends QueueProcessor {
       rendered = await renderPreviews(original, file.mime);
     } catch (error) {
       if (!(error instanceof ImageRejectedError)) throw error;
-      await this.files.rejectImage(file.id);
+      if (await this.files.rejectImage(file.id)) {
+        await this.announce({ ...file, status: 'REJECTED' });
+      }
       this.logger.warn(`File ${file.id}: ${error.message}`);
       throw new UnrecoverableError(error.message);
     }
@@ -72,34 +81,48 @@ export class FilePreviewProcessor extends QueueProcessor {
     for (const [variant, body] of Object.entries(rendered.files) as [PreviewVariant, Buffer][]) {
       await this.storage.write(previewKeyOf(file.storageKey, variant), body, PREVIEW_CONTENT_TYPE);
     }
-    // false: a duplicate run of this job settled the file first; the previews are the same.
+    // false: a duplicate run of this job settled the file first and announced it.
     if (!(await this.files.markImageReady(file.id, rendered.width, rendered.height))) {
       return { outcome: 'skipped', reason: 'settled by another run' };
     }
-    await this.announce(file.id, rendered.width, rendered.height);
+    await this.announce({
+      ...file,
+      status: 'READY',
+      width: rendered.width,
+      height: rendered.height,
+    });
     return { outcome: 'ready', width: rendered.width, height: rendered.height };
   }
 
   /**
-   * `file:ready` to the readers of the message the image is attached to (UL-268), after READY is
-   * committed. Not attached yet: nobody to tell, the message will carry READY when it is sent. The
-   * event is at most once and only a hint, so a failure to send it never fails the job: READY is
-   * already stored, and a client that missed it sees the preview on its next read.
+   * `file:ready` to the readers of the message the image is attached to (UL-268), after its status
+   * is committed: READY with the size, or REJECTED. Not attached yet: nobody to tell, the message
+   * will carry the status when it is sent. A file `complete` itself rejected never had a job, so a
+   * REJECTED file here was rejected by the worker. The event is at most once and only a hint, so a
+   * failure to send it never fails the job: the status is stored, and a client that missed it gets
+   * it on its next read.
    */
-  private async announce(fileId: string, width: number, height: number): Promise<void> {
+  private async announce(file: FileRow): Promise<void> {
     try {
-      const target = await this.files.findLiveMessageOf(fileId);
+      let settled: { status: 'READY'; width: number; height: number } | { status: 'REJECTED' };
+      if (file.status === 'READY' && file.width !== null && file.height !== null) {
+        settled = { status: 'READY', width: file.width, height: file.height };
+      } else if (file.status === 'REJECTED' && file.completedAt !== null) {
+        settled = { status: 'REJECTED' };
+      } else {
+        return;
+      }
+      const target = await this.files.findLiveMessageOf(file.id);
       if (target === null) return;
       await this.realtime.publishToChannel(target.channelId, FILE_READY_EVENT, {
         channelId: target.channelId,
         messageId: target.messageId,
-        fileId,
-        width,
-        height,
+        fileId: file.id,
+        ...settled,
       });
     } catch (error) {
       this.logger.warn(
-        `File ${fileId}: file:ready not sent: ${error instanceof Error ? error.message : String(error)}`,
+        `File ${file.id}: file:ready not sent: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }

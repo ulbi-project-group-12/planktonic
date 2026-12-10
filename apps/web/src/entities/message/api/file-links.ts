@@ -85,30 +85,31 @@ export function useFileLink(fileId: string, enabled = true) {
   });
 }
 
-/** The upright size of an image the worker made ready, as `file:ready` announced it (UL-268). */
-export interface ReadyFileSize {
-  width: number;
-  height: number;
-}
+/**
+ * How the worker settled an image, as `file:ready` announced it (UL-268): READY with its upright
+ * size, or REJECTED.
+ */
+export type SettledFile =
+  { status: 'READY'; width: number; height: number } | { status: 'REJECTED' };
 
-export function readyFileQueryKey(fileId: string) {
-  return ['files', 'ready', fileId] as const;
+export function settledFileQueryKey(fileId: string) {
+  return ['files', 'settled', fileId] as const;
 }
 
 /**
- * Records that the worker made an image ready (UL-268). Kept by file id, not only in the cached
+ * Records how the worker settled an image (UL-268). Kept by file id, not only in the cached
  * feed: the event can arrive before `message:new` brings the row (they come from different
  * processes), and the row it then brings still says PENDING. The image reads this record too, so
- * it shows the preview whichever came first.
+ * it shows the result whichever came first.
  */
-export function markFileReady(queryClient: QueryClient, fileId: string, size: ReadyFileSize): void {
-  queryClient.setQueryData<ReadyFileSize>(readyFileQueryKey(fileId), size);
+export function markFileSettled(queryClient: QueryClient, fileId: string, settled: SettledFile) {
+  queryClient.setQueryData<SettledFile>(settledFileQueryKey(fileId), settled);
 }
 
-/** What `markFileReady` recorded for this file, if anything; never fetches. */
-export function useReadyFile(fileId: string): ReadyFileSize | undefined {
-  return useQuery<ReadyFileSize>({
-    queryKey: readyFileQueryKey(fileId),
+/** What `markFileSettled` recorded for this file, if anything; never fetches. */
+export function useSettledFile(fileId: string): SettledFile | undefined {
+  return useQuery<SettledFile>({
+    queryKey: settledFileQueryKey(fileId),
     queryFn: skipToken,
     staleTime: Infinity,
     gcTime: 30 * 60 * 1000,

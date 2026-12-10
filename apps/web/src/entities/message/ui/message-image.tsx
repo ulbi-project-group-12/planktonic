@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { ImageOff, LoaderCircle } from 'lucide-react';
 import type { MessageAttachment } from '@app/contracts';
 import { cn } from '@/shared/lib';
-import { useFileLink, useReadyFile } from '../api/file-links';
+import { useFileLink, useSettledFile } from '../api/file-links';
 
 /** The largest box an image takes in the feed, in CSS pixels. */
 export const IMAGE_MAX_WIDTH = 360;
@@ -41,17 +41,15 @@ interface MessageImageProps {
  * An image attached to a message, as its preview (UL-267). Its box is reserved from `width` and
  * `height` up front; inside it a placeholder of the same size shows while the file is not READY
  * or the link is on its way, then the picture fills the box without changing it. A PENDING image
- * turns READY live on `file:ready` (UL-268); its box then takes the real size. The link comes
+ * turns READY (or unavailable) live on `file:ready` (UL-268); its box then takes the real size. The link comes
  * from one batched `POST /files/sign` for all images of the rows on screen.
  */
 export function MessageImage({ attachment: cached, onOpen }: MessageImageProps) {
   const t = useTranslations('chat.feed');
   // `file:ready` (UL-268) may have come before the row did, or the row may be an older copy.
-  const ready = useReadyFile(cached.fileId);
-  const attachment =
-    ready && cached.status === 'PENDING'
-      ? { ...cached, status: 'READY' as const, ...ready }
-      : cached;
+  const settled = useSettledFile(cached.fileId);
+  const attachment: MessageAttachment =
+    settled && cached.status === 'PENDING' ? { ...cached, ...settled } : cached;
   const isReady = attachment.status === 'READY';
   const link = useFileLink(attachment.fileId, isReady);
   const style = imageBox(attachment.width, attachment.height);
@@ -74,6 +72,8 @@ export function MessageImage({ attachment: cached, onOpen }: MessageImageProps) 
     <button
       type="button"
       style={style}
+      // Nothing to open while the previews are being made: the download answers only READY files.
+      disabled={!isReady}
       onClick={onOpen}
       aria-label={t('openImage', { name: attachment.name })}
       className="relative block overflow-hidden rounded-md border border-line bg-sunken focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"

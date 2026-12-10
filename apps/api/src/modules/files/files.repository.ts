@@ -15,6 +15,9 @@ export interface FileRow {
   createdAt: Date;
   /** Set by `complete`; for an image still PENDING it means "waiting for its previews". */
   completedAt: Date | null;
+  /** An image's upright size, set by the preview worker with READY (UL-266); null otherwise. */
+  width: number | null;
+  height: number | null;
 }
 
 const fileSelect = {
@@ -29,18 +32,17 @@ const fileSelect = {
   status: true,
   createdAt: true,
   completedAt: true,
+  width: true,
+  height: true,
 } as const;
 
 /** A file with the message it is attached to: what a download checks (UL-264). */
 export interface DownloadTargetRow extends FileRow {
-  /** Set by the preview worker (UL-266) once an image's previews exist; null otherwise. */
-  width: number | null;
   message: { channelId: string; deletedAt: Date | null } | null;
 }
 
 const downloadTargetSelect = {
   ...fileSelect,
-  width: true,
   attachment: { select: { message: { select: { channelId: true, deletedAt: true } } } },
 } as const;
 

@@ -211,20 +211,31 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
- * `file:ready`: the worker made the previews of an image attached to one of the channel's messages
- * and set it READY (UL-268). Sent by the worker through `publishToChannel` after that commit, so it
- * reaches the live sessions of the channel's readers only (ADR-0006). The client sets the
- * attachment READY with its size in the cached feed and asks for its links (`POST /files/sign`).
- * At most once, like every event: a client that missed it gets READY with the message on its next
- * read. An image that is READY before its message is sent gets no event: the message carries it.
+ * `file:ready`: the worker settled an image attached to one of the channel's messages (UL-268):
+ * `READY` once its previews exist, with its upright size, or `REJECTED` when it cannot be decoded.
+ * Sent by the worker through `publishToChannel` after that commit, so it reaches the live sessions
+ * of the channel's readers only (ADR-0006). On `READY` the client sets the attachment READY with
+ * its size in the cached feed and asks for its links (`POST /files/sign`); on `REJECTED` it shows
+ * the image as unavailable. At most once, like every event, though the worker sends it again when
+ * a repeated job finds the image already settled: a client that missed it gets the status with the
+ * message on its next read. An image settled before its message is sent gets no event.
  */
-export const FileReadyEvent = z.object({
-  channelId: z.uuid(),
-  messageId: z.uuid(),
-  fileId: z.uuid(),
-  width: z.number().int().positive(),
-  height: z.number().int().positive(),
-});
+export const FileReadyEvent = z.discriminatedUnion('status', [
+  z.object({
+    channelId: z.uuid(),
+    messageId: z.uuid(),
+    fileId: z.uuid(),
+    status: z.literal('READY'),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+  }),
+  z.object({
+    channelId: z.uuid(),
+    messageId: z.uuid(),
+    fileId: z.uuid(),
+    status: z.literal('REJECTED'),
+  }),
+]);
 
 export type FileReadyEvent = z.infer<typeof FileReadyEvent>;
 

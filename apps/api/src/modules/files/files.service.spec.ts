@@ -48,6 +48,8 @@ function fileRow(overrides: Partial<FileRow> = {}): FileRow {
     status: 'PENDING',
     createdAt: new Date('2026-12-10T10:00:00.000Z'),
     completedAt: null,
+    width: null,
+    height: null,
     ...overrides,
   };
 }

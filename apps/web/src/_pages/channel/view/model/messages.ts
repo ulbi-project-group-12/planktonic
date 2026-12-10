@@ -46,7 +46,7 @@ import {
   useMessagesDelete,
 } from '@/shared/api';
 import { invalidateChannelDetail } from '@/entities/channel';
-import { markFileReady } from '@/entities/message';
+import { markFileSettled } from '@/entities/message';
 import {
   addPendingChannelSend,
   confirmPendingChannelSend,
@@ -1136,11 +1136,11 @@ export function applyMessageUpdatedEvent(
 }
 
 /**
- * Applies one live `file:ready` (UL-268): the worker made an image's previews. The attachment of
- * the cached row turns READY with its size, in place, so its box takes the real proportions and
- * the image asks for its links (`POST /files/sign`). The file is also recorded by id
- * (`markFileReady`): the event may come before `message:new` brings the row. Invalid payloads and
- * other channels are ignored; a row that already has it READY is left as it is.
+ * Applies one live `file:ready` (UL-268): the worker settled an image. The attachment of the
+ * cached row turns READY with its size (its box takes the real proportions and the image asks for
+ * its links, `POST /files/sign`) or REJECTED, in place. The result is also recorded by file id
+ * (`markFileSettled`): the event may come before `message:new` brings the row. Invalid payloads
+ * and other channels are ignored; an attachment no longer PENDING is left as it is.
  */
 export function applyFileReadyEvent(
   queryClient: QueryClient,
@@ -1152,17 +1152,21 @@ export function applyFileReadyEvent(
     console.warn('file:ready: ignored an invalid payload', parsed.error);
     return;
   }
-  const { messageId, fileId, width, height } = parsed.data;
-  if (parsed.data.channelId !== channelId) return;
-  markFileReady(queryClient, fileId, { width, height });
+  const event = parsed.data;
+  if (event.channelId !== channelId) return;
+  const settled =
+    event.status === 'READY'
+      ? { status: 'READY' as const, width: event.width, height: event.height }
+      : { status: 'REJECTED' as const };
+  markFileSettled(queryClient, event.fileId, settled);
   queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (current) => {
     if (!current) return current;
     const pages = current.pages.map((page) => {
       const messages = page.messages.map((message) => {
-        if (message.id !== messageId || !message.attachments) return message;
+        if (message.id !== event.messageId || !message.attachments) return message;
         const attachments = message.attachments.map((attachment) =>
-          attachment.fileId === fileId && attachment.status === 'PENDING'
-            ? { ...attachment, status: 'READY' as const, width, height }
+          attachment.fileId === event.fileId && attachment.status === 'PENDING'
+            ? { ...attachment, ...settled }
             : attachment,
         );
         return attachments.some((attachment, index) => attachment !== message.attachments?.[index])

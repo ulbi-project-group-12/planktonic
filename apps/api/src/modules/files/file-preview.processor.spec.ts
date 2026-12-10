@@ -27,6 +27,8 @@ function fileRow(overrides: Partial<FileRow> = {}): FileRow {
     status: 'PENDING',
     createdAt: new Date('2026-12-10T10:00:00.000Z'),
     completedAt: new Date('2026-12-10T10:00:05.000Z'),
+    width: null,
+    height: null,
     ...overrides,
   };
 }
@@ -112,8 +114,8 @@ describe('FilePreviewProcessor', () => {
     expect(Buffer.from(second?.[1] ?? []).equals(Buffer.from(first?.[1] ?? []))).toBe(true);
   });
 
-  it('does nothing for a file that is already READY (a repeated job)', async () => {
-    files.findById.mockResolvedValue(fileRow({ status: 'READY' }));
+  it('does no work for a file that is already READY (a repeated job)', async () => {
+    files.findById.mockResolvedValue(fileRow({ status: 'READY', width: 1600, height: 900 }));
     await expect(processor.process(job())).resolves.toMatchObject({ outcome: 'skipped' });
     expect(storage.read).not.toHaveBeenCalled();
     expect(storage.write).not.toHaveBeenCalled();
@@ -172,6 +174,7 @@ describe('FilePreviewProcessor', () => {
         channelId: CHANNEL,
         messageId: MESSAGE,
         fileId: FILE,
+        status: 'READY',
         width: 1600,
         height: 900,
       });
@@ -193,17 +196,39 @@ describe('FilePreviewProcessor', () => {
       expect(realtime.publishToChannel).not.toHaveBeenCalled();
     });
 
-    it('announces nothing for a rejected image', async () => {
+    it('announces a rejected image as REJECTED, so its placeholder does not spin forever', async () => {
       storage.read.mockResolvedValue(Buffer.from('definitely not a png'));
       await expect(processor.process(job())).rejects.toBeInstanceOf(UnrecoverableError);
+      expect(realtime.publishToChannel).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'file:ready', {
+        channelId: CHANNEL,
+        messageId: MESSAGE,
+        fileId: FILE,
+        status: 'REJECTED',
+      });
+    });
+
+    it('announces the result again when a repeated job finds the image settled', async () => {
+      files.findById.mockResolvedValue(fileRow({ status: 'READY', width: 1600, height: 900 }));
+      await processor.process(job());
+      files.findById.mockResolvedValue(fileRow({ status: 'REJECTED' }));
+      await processor.process(job());
+
+      expect(realtime.publishToChannel.mock.calls.map(([, , payload]) => payload)).toEqual([
+        expect.objectContaining({ status: 'READY', width: 1600, height: 900 }),
+        expect.objectContaining({ status: 'REJECTED' }),
+      ]);
+    });
+
+    it('announces nothing for a file complete never accepted', async () => {
+      files.findById.mockResolvedValue(fileRow({ status: 'REJECTED', completedAt: null }));
+      await processor.process(job());
       expect(realtime.publishToChannel).not.toHaveBeenCalled();
     });
 
-    it('still succeeds when the event cannot be sent: READY is stored', async () => {
-      realtime.publishToChannel.mockRejectedValue(new Error('Postgres hiccup'));
-      await expect(processor.process(job())).resolves.toMatchObject({ outcome: 'ready' });
+    it('still succeeds when the message cannot be looked up: READY is stored', async () => {
       files.findLiveMessageOf.mockRejectedValue(new Error('Postgres hiccup'));
       await expect(processor.process(job())).resolves.toMatchObject({ outcome: 'ready' });
+      expect(realtime.publishToChannel).not.toHaveBeenCalled();
     });
   });
 });

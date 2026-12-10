@@ -207,6 +207,7 @@ describe('FileReadyEvent', () => {
     channelId: '00000000-0000-7000-8000-000000000001',
     messageId: '00000000-0000-7000-8000-000000000003',
     fileId: '00000000-0000-7000-8000-00000000000f',
+    status: 'READY',
     width: 900,
     height: 1600,
   };
@@ -216,10 +217,22 @@ describe('FileReadyEvent', () => {
     expect(FileReadyEvent.parse(event)).toEqual(event);
   });
 
+  it('carries a rejection without a size', () => {
+    const rejected = {
+      channelId: event.channelId,
+      messageId: event.messageId,
+      fileId: event.fileId,
+      status: 'REJECTED',
+    };
+    expect(FileReadyEvent.parse(rejected)).toEqual(rejected);
+    expect(FileReadyEvent.safeParse({ ...rejected, status: 'PENDING' }).success).toBe(false);
+  });
+
   it.each([
     ['no message', { messageId: undefined }],
     ['a zero width', { width: 0 }],
     ['a fractional height', { height: 1.5 }],
+    ['READY without a size', { width: undefined }],
     ['a malformed file id', { fileId: 'nope' }],
   ])('refuses %s', (_label, change) => {
     expect(FileReadyEvent.safeParse({ ...event, ...change }).success).toBe(false);

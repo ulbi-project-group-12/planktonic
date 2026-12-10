@@ -407,10 +407,12 @@ renders `thumb_320.webp` and `preview_1280.webp` with sharp next to it
   set only from a completed PENDING row, so a second run finds the file settled and does nothing.
   A repeated `complete` returns the PENDING file and writes no second event.
 - A completed image may be sent with a message while still PENDING (UL-268): the feed shows a
-  placeholder. Once READY is stored, the job sends `file:ready` (`publishToChannel`, through
-  `rt:relay`) to the readers of that message's channel, and the client sets the attachment READY
-  in its cached feed. An image READY before its message is sent gets no event; a client that
-  missed the event reads READY with the message.
+  placeholder. Once READY (or REJECTED) is stored, the job sends `file:ready` (`publishToChannel`,
+  through `rt:relay`) to the readers of that message's channel, and the client updates the
+  attachment in its cached feed. A repeated job that finds the image settled sends it again. An
+  image settled before its message is sent gets no event; a client that missed the event reads
+  the status with the message. Known gap: after three failed attempts (S3 or Postgres down) the
+  image stays PENDING, so its placeholder stays until someone retries the job.
 
 ## Prisma 7
 

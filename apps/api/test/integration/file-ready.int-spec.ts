@@ -2,11 +2,14 @@
 // once the worker's preview job sets it READY, `file:ready` reaches the channel's readers on both
 // api instances (through the worker's `rt:relay` publisher, UL-259) and nobody outside the
 // channel. An image READY before its message is sent gets no event: the message carries READY.
+// The timer starts at the job, not at the send: the outbox relay (a 2 s tick) and BullMQ in front
+// of it are covered by outbox.int-spec.ts.
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import {
   FILE_READY_EVENT,
   type FileReadyEvent,
+  GetMessagesResponse,
   MESSAGE_NEW_EVENT,
   MessageResponse,
 } from '@app/contracts';
@@ -160,6 +163,7 @@ describe('file:ready (UL-268)', () => {
       channelId,
       messageId: message.id,
       fileId,
+      status: 'READY',
       width: 800,
       height: 600,
     };
@@ -172,7 +176,12 @@ describe('file:ready (UL-268)', () => {
     const history = await fetch(`${await two().getUrl()}/api/channels/${channelId}/messages`, {
       headers: { authorization: await authorization(two()) },
     });
-    expect(JSON.stringify(await history.json())).toContain('"status":"READY"');
+    const stored = GetMessagesResponse.parse(await history.json()).messages.find(
+      (row) => row.id === message.id,
+    );
+    expect(stored?.attachments).toEqual([
+      expect.objectContaining({ fileId, status: 'READY', width: 800, height: 600 }),
+    ]);
   });
 
   it('sends nothing for an image that became READY before its message', async () => {

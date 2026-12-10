@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MessageAttachment } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
-import { markFileReady } from '../api/file-links';
+import { markFileSettled } from '../api/file-links';
 import { MessageAttachments } from './message-attachments';
 import { imageBox, IMAGE_MAX_HEIGHT, IMAGE_MAX_WIDTH } from './message-image';
 
@@ -156,7 +156,7 @@ describe('MessageImage on file:ready (UL-268)', () => {
 
     // The cached row may still say PENDING (the event came first): the record by file id wins.
     act(() => {
-      markFileReady(queryClient, pending.fileId, { width: 900, height: 1600 });
+      markFileSettled(queryClient, pending.fileId, { status: 'READY', width: 900, height: 1600 });
     });
 
     const picture = await screen.findByAltText('photo-1.jpg');
@@ -165,14 +165,33 @@ describe('MessageImage on file:ready (UL-268)', () => {
     expect(calls).toEqual([[pending.fileId]]);
   });
 
-  it('leaves a REJECTED image unavailable whatever was recorded', () => {
-    const rejected = image(1, { status: 'REJECTED' });
-    const { queryClient } = renderWithApi(<MessageAttachments attachments={[rejected]} />);
+  it('shows a PENDING image as unavailable once it is recorded REJECTED', () => {
+    const pending = image(1, { status: 'PENDING' });
+    const { queryClient } = renderWithApi(<MessageAttachments attachments={[pending]} />);
     act(() => {
-      markFileReady(queryClient, rejected.fileId, { width: 900, height: 1600 });
+      markFileSettled(queryClient, pending.fileId, { status: 'REJECTED' });
     });
     expect(screen.getByTestId('message-image-box')).toHaveTextContent(
       'Image photo-1.jpg is unavailable',
     );
+  });
+
+  it('cannot be opened while the preview is being made', () => {
+    const environment = {
+      fetchLink: vi.fn(() => Promise.resolve({ url: 'https://files.example.test/get' })),
+      openTab: vi.fn(() => null),
+      navigate: vi.fn(),
+    };
+    renderWithApi(
+      <MessageAttachments
+        attachments={[image(1, { status: 'PENDING' })]}
+        downloadEnvironment={environment}
+      />,
+    );
+    const box = screen.getByRole('button', { name: 'Open image photo-1.jpg' });
+    expect(box).toBeDisabled();
+    fireEvent.click(box);
+    expect(environment.openTab).not.toHaveBeenCalled();
+    expect(environment.fetchLink).not.toHaveBeenCalled();
   });
 });
