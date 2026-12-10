@@ -5,7 +5,7 @@ import { APP_VERSION_PATTERN } from '@app/contracts';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
 import { productNameFromFile } from '../mail/product-name.js';
-import { isGithubPrivateKey, normalizeGithubPrivateKey } from './github-private-key.js';
+import { canonicalGithubPrivateKey, isGithubPrivateKey } from './github-private-key.js';
 
 /** `.env.example` documents `NAME=` (empty) as "use the default", so empty means unset. */
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
@@ -117,7 +117,7 @@ export const envSchema = z.object({
       .refine(isGithubPrivateKey, {
         message: 'must be the PEM RSA private key GitHub generated for the App',
       })
-      .transform(normalizeGithubPrivateKey)
+      .transform(canonicalGithubPrivateKey)
       .optional(),
   ),
   // The secret every webhook delivery is signed with (X-Hub-Signature-256), as entered in the

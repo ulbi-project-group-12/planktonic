@@ -6,7 +6,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { App } from '@octokit/app';
-import { normalizeGithubPrivateKey } from '../../core/config/github-private-key.js';
+import { canonicalGithubPrivateKey } from '../../core/config/github-private-key.js';
 import type { Env } from '../../core/config/env.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { isValidWebhookSignature } from './webhook-signature.js';
@@ -50,7 +50,7 @@ export class GithubAppService {
       appId && privateKey && webhookSecret
         ? new App({
             appId: appId.trim(),
-            privateKey: normalizeGithubPrivateKey(privateKey),
+            privateKey: canonicalGithubPrivateKey(privateKey),
             webhooks: { secret: webhookSecret.trim() },
             log: this.octokitLog(),
           })
@@ -89,7 +89,7 @@ export class GithubAppService {
    * installation for an hour; @octokit/app issues and renews it, so call this per job rather
    * than keeping the instance around.
    */
-  getInstallationOctokit(installationId: number): Promise<InstallationOctokit> {
+  async getInstallationOctokit(installationId: number): Promise<InstallationOctokit> {
     return this.client.getInstallationOctokit(installationId);
   }
 

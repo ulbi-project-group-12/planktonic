@@ -129,11 +129,16 @@ describe('createLogRedaction', () => {
     const secrets = {
       privateKey: 'unit-github-app-private-key-5e18',
       webhookSecret: 'unit-github-webhook-secret-5e18',
+      nestedWebhookSecret: 'unit-github-nested-webhook-secret-5e18',
     };
     const { logger, output, line } = captureLogger();
 
     logger.warn({
-      app: { appId: '123', privateKey: secrets.privateKey, webhooks: { secret: 'x' } },
+      app: {
+        appId: '123',
+        privateKey: secrets.privateKey,
+        webhooks: { secret: secrets.nestedWebhookSecret },
+      },
       webhooks: { secret: secrets.webhookSecret },
     });
 
@@ -141,7 +146,7 @@ describe('createLogRedaction', () => {
       expect(output()).not.toContain(secret);
     }
     expect(line()).toMatchObject({
-      app: { appId: '123', privateKey: REDACTED },
+      app: { appId: '123', privateKey: REDACTED, webhooks: { secret: REDACTED } },
       webhooks: { secret: REDACTED },
     });
   });
