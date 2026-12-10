@@ -14,22 +14,30 @@ import { channelList, getChannelListQueryKey } from '@/shared/api';
 export interface ForwardTarget {
   channelId: string;
   type: ChannelType;
+  /** The project key of a project channel, `null` for a DM or a group. */
+  projectKey: string | null;
   /** Shown in the picker: `# name` for a channel, the peer or participants for a conversation. */
   label: string;
-  /** Why it cannot be picked, or undefined when it can. */
-  unavailable?: 'closedToPublic';
+  /**
+   * Why it cannot be picked, or undefined when it can: a closed message never goes to a public
+   * channel, and a public one only to a public channel of its own project.
+   */
+  unavailable?: 'closedToPublic' | 'otherProject';
 }
 
 /**
- * The server's rule, mirrored so the picker does not offer what it would refuse: a message from a
- * non-public channel never goes to a public one. The server still decides (a forwarded copy whose
- * original was private is refused there too).
+ * The server's rule, mirrored so the picker does not offer what it would refuse: a public channel
+ * is open to its project's members only, so a message goes to one only from a public channel of
+ * the same project. The server still decides (a forwarded copy whose original was private, or in
+ * another project, is refused there too).
  */
 export function forwardUnavailable(
-  sourceType: ChannelType,
-  targetType: ChannelType,
+  source: { type: ChannelType; projectKey: string | null },
+  target: { type: ChannelType; projectKey: string | null },
 ): ForwardTarget['unavailable'] {
-  return sourceType !== 'PUBLIC' && targetType === 'PUBLIC' ? 'closedToPublic' : undefined;
+  if (target.type !== 'PUBLIC') return undefined;
+  if (source.type !== 'PUBLIC') return 'closedToPublic';
+  return source.projectKey === target.projectKey ? undefined : 'otherProject';
 }
 
 /**
@@ -38,7 +46,7 @@ export function forwardUnavailable(
  */
 export function useForwardTargets(
   workspaceSlug: string,
-  source: { channelId: string; type: ChannelType },
+  source: { channelId: string; type: ChannelType; projectKey: string | null },
   labels: { groupFallback: string },
 ): { targets: ForwardTarget[]; isPending: boolean } {
   const projects = useProjects(workspaceSlug);
@@ -54,24 +62,27 @@ export function useForwardTargets(
   const groups = useGroupConversations(workspaceSlug);
 
   const targets: ForwardTarget[] = [];
-  for (const query of channels) {
+  channels.forEach((query, index) => {
+    const projectKey = memberProjects[index]?.key ?? null;
     for (const channel of query.data ?? []) {
       if (channel.archivedAt !== null) continue;
       targets.push({
         channelId: channel.id,
         type: channel.type,
+        projectKey,
         label: `# ${channel.name}`,
       });
     }
-  }
+  });
   for (const dm of directMessages.data ?? []) {
     if (!dm.peer.active) continue;
-    targets.push({ channelId: dm.channelId, type: 'DM', label: dm.peer.name });
+    targets.push({ channelId: dm.channelId, type: 'DM', projectKey: null, label: dm.peer.name });
   }
   for (const group of groups.data ?? []) {
     targets.push({
       channelId: group.channelId,
       type: 'GROUP',
+      projectKey: null,
       label: groupConversationTitle(group.participants, labels.groupFallback),
     });
   }
@@ -80,7 +91,7 @@ export function useForwardTargets(
     targets: targets
       .filter((target) => target.channelId !== source.channelId)
       .map((target) => {
-        const unavailable = forwardUnavailable(source.type, target.type);
+        const unavailable = forwardUnavailable(source, target);
         return unavailable ? { ...target, unavailable } : target;
       }),
     isPending:

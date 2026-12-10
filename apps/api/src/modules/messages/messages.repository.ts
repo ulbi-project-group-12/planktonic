@@ -491,11 +491,12 @@ export class MessagesRepository {
   }
 
   /** The type of a channel, or null when it no longer exists. */
-  async findChannelType(channelId: string): Promise<ChannelType | null> {
-    const channel = await this.prisma.channel.findUnique({
+  findChannelScope(
+    channelId: string,
+  ): Promise<{ type: ChannelType; projectId: string | null } | null> {
+    return this.prisma.channel.findUnique({
       where: { id: channelId },
-      select: { type: true },
+      select: { type: true, projectId: true },
     });
-    return channel?.type ?? null;
   }
 }

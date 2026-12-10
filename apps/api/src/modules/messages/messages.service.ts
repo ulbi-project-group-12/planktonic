@@ -150,6 +150,15 @@ export class MessagesService {
     request: { targetChannelId: string; clientMsgId: string; note: string },
   ): Promise<CreateMessageResult> {
     const user = { id: userId };
+    // A retry after a lost answer gets the stored copy back, even if the original has been deleted
+    // or its channel closed since: the forward was allowed when it was made. Reading the target
+    // is still required; a key used for something other than a forward is a client bug (409).
+    const earlier = await this.repository.findByKey(userId, request.clientMsgId);
+    if (earlier !== null) {
+      const target = await this.access.assertCanRead(user, request.targetChannelId);
+      if (earlier.forwardedFromId === null) throw apiError(409, 'message.client_msg_id_reused');
+      return this.retried(earlier, target.id);
+    }
     const sourceChannel = await this.access.assertCanRead(user, sourceChannelId);
     const source = await this.repository.findInChannel(sourceChannel.id, messageId.toLowerCase());
     if (source?.deletedAt !== null) {
@@ -180,12 +189,17 @@ export class MessagesService {
           };
 
     if (target.type === 'PUBLIC') {
-      const originType =
+      // A PUBLIC channel is open to its project's members only, so the text may go to one only if
+      // it was already public to that same project: the source and the first original both PUBLIC
+      // and in the target's project. Anything else would widen who can read it.
+      const origin =
         snapshot.channelId === sourceChannel.id
-          ? sourceChannel.type
-          : await this.repository.findChannelType(snapshot.channelId);
+          ? sourceChannel
+          : await this.repository.findChannelScope(snapshot.channelId);
       // A vanished origin is treated as closed: nothing proves the text was public.
-      if (sourceChannel.type !== 'PUBLIC' || originType !== 'PUBLIC') {
+      const sameProjectPublic = (channel: { type: string; projectId: string | null } | null) =>
+        channel !== null && channel.type === 'PUBLIC' && channel.projectId === target.projectId;
+      if (!sameProjectPublic(sourceChannel) || !sameProjectPublic(origin)) {
         throw apiError(403, 'message.forward_forbidden');
       }
     }

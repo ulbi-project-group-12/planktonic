@@ -26,7 +26,7 @@ model Message {
   /// the copy. The original's author is not part of the snapshot. Forwarding a forwarded message
   /// points at the first original again, so the chain is never longer than one.
   forwardedFromId    String?   @map("forwarded_from_id") @db.Uuid
-  forwardedFrom      Message?  @relation("MessageForward", fields: [forwardedFromId], references: [id], onDelete: Restrict)
+  forwardedFrom      Message?  @relation("MessageForward", fields: [forwardedFromId], references: [id], onDelete: SetNull)
   forwards           Message[] @relation("MessageForward")
   /// Where the original was: the copy links there; the channel page itself checks access.
   forwardedChannelId String?   @map("forwarded_channel_id") @db.Uuid

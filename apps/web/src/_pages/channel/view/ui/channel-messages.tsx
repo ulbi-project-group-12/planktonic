@@ -710,7 +710,7 @@ export function ChannelMessages({
         <ForwardMessageDialog
           key={forwardSource.id}
           workspaceSlug={workspaceSlug}
-          source={{ channelId, type: channelType }}
+          source={{ channelId, type: channelType, projectKey: channelProjectKey }}
           message={forwardSource}
           isShown
           onClose={() => {

@@ -14,7 +14,7 @@ import { useForwardTargets } from '../model/forward-targets';
 interface ForwardMessageDialogProps {
   workspaceSlug: string;
   /** The channel the message is in, and its type (a closed channel never forwards to a public one). */
-  source: { channelId: string; type: ChannelType };
+  source: { channelId: string; type: ChannelType; projectKey: string | null };
   message: Pick<MessageResponse, 'id' | 'body' | 'forwarded'>;
   isShown: boolean;
   onClose: () => void;
@@ -103,6 +103,9 @@ export function ForwardMessageDialog({
             onValueChange={(value) => {
               setTargetId(value[0]);
               setError(undefined);
+              // A new target is a new copy: a key spent on the previous target (a lost answer)
+              // would be refused there with 409.
+              if (value[0] !== targetId) setClientMsgId(uuidv7());
             }}
             placeholder={isPending ? t('loadingTargets') : t('targetPlaceholder')}
             disabled={isPending && available.length === 0}

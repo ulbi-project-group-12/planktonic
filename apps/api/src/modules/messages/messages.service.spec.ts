@@ -870,7 +870,9 @@ describe('forward (UL-200)', () => {
       {
         create,
         findInChannel: vi.fn().mockResolvedValue(forwardedCopy),
-        findChannelType: vi.fn().mockResolvedValue('PUBLIC'),
+        findChannelScope: vi
+          .fn()
+          .mockResolvedValue({ type: 'PUBLIC', projectId: readableChannel.projectId }),
       },
       accessFor(channelOf(CHANNEL, 'PUBLIC'), channelOf(TARGET, 'PUBLIC')),
     );
@@ -912,7 +914,9 @@ describe('forward (UL-200)', () => {
           forwardedBody: 'secret',
           forwardedCreatedAt: row.createdAt,
         }),
-        findChannelType: vi.fn().mockResolvedValue('PRIVATE'),
+        findChannelScope: vi
+          .fn()
+          .mockResolvedValue({ type: 'PRIVATE', projectId: readableChannel.projectId }),
       },
       accessFor(channelOf(CHANNEL, 'PUBLIC'), channelOf(TARGET, 'PUBLIC')),
     );
@@ -929,6 +933,55 @@ describe('forward (UL-200)', () => {
     );
     await service.forward(CHANNEL, row.id, OTHER, request);
     expect(create).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a public channel of another project: its members could not read the text', async () => {
+    const create = vi.fn();
+    const service = await setup(
+      { create, findInChannel: vi.fn().mockResolvedValue(row) },
+      accessFor(channelOf(CHANNEL, 'PUBLIC'), {
+        ...channelOf(TARGET, 'PUBLIC'),
+        projectId: '00000000-0000-7000-8000-0000000000dd',
+      }),
+    );
+    await expect(service.forward(CHANNEL, row.id, OTHER, request)).rejects.toMatchObject({
+      response: { code: 'message.forward_forbidden' },
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('a retry gets the stored copy back even after the original was deleted', async () => {
+    const copy: MessageRow = {
+      ...row,
+      id: '00000000-0000-7000-8000-0000000000f5',
+      channelId: TARGET,
+      clientMsgId: NOTE_KEY,
+      forwardedFromId: row.id,
+      forwardedChannelId: CHANNEL,
+      forwardedBody: 'hello',
+      forwardedCreatedAt: row.createdAt,
+    };
+    const findInChannel = vi.fn().mockResolvedValue({ ...row, deletedAt: new Date(), body: '' });
+    const service = await setup(
+      { create: vi.fn(), findInChannel, findByKey: vi.fn().mockResolvedValue(copy) },
+      accessFor(channelOf(CHANNEL, 'PUBLIC'), channelOf(TARGET, 'PUBLIC')),
+    );
+
+    const result = await service.forward(CHANNEL, row.id, OTHER, request);
+
+    expect(result).toMatchObject({ created: false, message: { id: copy.id } });
+    expect(findInChannel).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 to a key already used for an ordinary message', async () => {
+    const service = await setup(
+      { create: vi.fn(), findByKey: vi.fn().mockResolvedValue({ ...row, channelId: TARGET }) },
+      accessFor(channelOf(CHANNEL, 'PUBLIC'), channelOf(TARGET, 'PUBLIC')),
+    );
+    await expect(service.forward(CHANNEL, row.id, OTHER, request)).rejects.toMatchObject({
+      response: { code: 'message.client_msg_id_reused' },
+    });
   });
 
   it('refuses another workspace as the target', async () => {

@@ -47,7 +47,8 @@ export type CreateMessageBody = z.infer<typeof CreateMessageBody>;
 export const ForwardMessageBody = z.object({
   targetChannelId: z.uuid(),
   clientMsgId: ClientMsgId,
-  note: z.string().max(MESSAGE_BODY_MAX_LENGTH).default(''),
+  // Whitespace alone is no note: the copy then shows only the forwarded card.
+  note: z.string().trim().max(MESSAGE_BODY_MAX_LENGTH).default(''),
 });
 
 export type ForwardMessageBodyInput = z.input<typeof ForwardMessageBody>;

@@ -70,7 +70,7 @@ describe('ForwardMessageDialog (UL-200)', () => {
     renderWithApi(
       <ForwardMessageDialog
         workspaceSlug={SLUG}
-        source={{ channelId: SOURCE, type: 'PRIVATE' }}
+        source={{ channelId: SOURCE, type: 'PRIVATE', projectKey: 'WEB' }}
         message={MESSAGE}
         isShown
         onClose={onClose}
