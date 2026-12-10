@@ -7,8 +7,8 @@ import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import type { GoogleAccountsId, GsiCredentialResponse } from '../model/google-identity';
 import { resetGoogleNonceCache } from '../model/google-nonce';
+import { TwoFactorStepScope } from '@/features/two-factor-sign-in';
 import { GoogleSignIn } from './google-sign-in';
-import { GoogleSignInScope } from './google-sign-in-scope';
 
 const push = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -149,10 +149,10 @@ describe('GoogleSignIn', () => {
     const user = userEvent.setup();
     answerTwoFactorRequired();
     renderWithApi(
-      <GoogleSignInScope>
+      <TwoFactorStepScope>
         <button type="button">Password sign-in</button>
         <GoogleSignIn mode="signin" />
-      </GoogleSignInScope>,
+      </TwoFactorStepScope>,
       { locale: 'en' },
     );
 

@@ -1,0 +1,229 @@
+'use client';
+
+import { useLocale, useTranslations } from 'next-intl';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { isApiError, signInWithApple, useApiErrorText } from '@/shared/api';
+import { type FetchedNonce, SIGN_IN_NONCE_MAX_AGE_MS } from '@/shared/lib';
+import { Alert, Button, Typography } from '@/shared/ui';
+import {
+  TwoFactorSignInForm,
+  useFinishSignIn,
+  useTwoFactorStep,
+} from '@/features/two-factor-sign-in';
+import {
+  type AppleAuth,
+  type AppleSignInSuccess,
+  isAppleSignInCancel,
+  loadAppleAuth,
+} from '../model/apple-js';
+import { getAppleNonce, spendAppleNonce } from '../model/apple-nonce';
+
+interface Ready {
+  auth: AppleAuth;
+  nonce: FetchedNonce<{ nonce: string; webClientId: string | null; webRedirectUri: string | null }>;
+}
+
+/** Apple's mark for the button (Sign in with Apple HIG: the logo with the label, black style). */
+function AppleLogo() {
+  return (
+    <svg viewBox="0 0 17 20" aria-hidden className="size-4 fill-current">
+      <path d="M13.9 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.8 1.3 10.3.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4.2zM11.4 3c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z" />
+    </svg>
+  );
+}
+
+/** The name parts Apple shared, trimmed; absent parts are left out, as the api's contract wants. */
+function sharedName(user: AppleSignInSuccess['user']) {
+  const givenName = user?.name?.firstName?.trim();
+  const familyName = user?.name?.lastName?.trim();
+  if (!givenName && !familyName) return undefined;
+  return {
+    ...(givenName ? { givenName } : {}),
+    ...(familyName ? { familyName } : {}),
+  };
+}
+
+/**
+ * Sign in and sign up with Apple (UL-523) through Sign in with Apple JS in a popup. The api hands
+ * out a single-use nonce with the Services ID and its return URL; a click initializes Apple's
+ * script with them and opens the popup, which answers with the identity token and the
+ * authorization code; the api verifies both and answers like a password sign-in — a session, or
+ * the second-factor challenge (inside a `TwoFactorStepScope` the code form replaces the card body).
+ *
+ * The nonce and the script are ready before the click, so the popup opens in the click itself
+ * and is not blocked. A closed popup spends nothing; a completed one spends the nonce. Without
+ * Sign in with Apple on the server (503, no Services ID) or with the script blocked, nothing
+ * renders: the other ways to sign in stay.
+ */
+export function AppleSignIn({ next, mode }: { next?: string; mode: 'signin' | 'signup' }) {
+  const t = useTranslations('auth');
+  const tCommon = useTranslations('common');
+  const locale = useLocale();
+  const apiErrorText = useApiErrorText();
+  const finishSignIn = useFinishSignIn(next);
+  const scopeTwoFactorStep = useTwoFactorStep();
+  const busyRef = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const [ready, setReady] = useState<Ready>();
+  const [available, setAvailable] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [nonceFailed, setNonceFailed] = useState(false);
+  const [localTicket, setLocalTicket] = useState<string>();
+
+  const errorText = useCallback(
+    (caught: unknown, fallback: string) =>
+      isApiError(caught) ? apiErrorText(caught, fallback) : tCommon('errors.network'),
+    [apiErrorText, tCommon],
+  );
+
+  useEffect(() => {
+    if (localTicket) return;
+    const effect = new AbortController();
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    void (async () => {
+      let nonce;
+      try {
+        nonce = await getAppleNonce();
+      } catch (caught) {
+        if (effect.signal.aborted) return;
+        if (isApiError(caught) && caught.status === 503) {
+          setAvailable(false);
+        } else {
+          setError(errorText(caught, 'auth.external_unavailable'));
+          setNonceFailed(true);
+        }
+        return;
+      }
+      if (!nonce.webClientId || !nonce.webRedirectUri) {
+        if (!effect.signal.aborted) setAvailable(false);
+        return;
+      }
+      let auth;
+      try {
+        auth = await loadAppleAuth(locale);
+      } catch {
+        // Blocked or offline: the other sign-in methods are there.
+        if (!effect.signal.aborted) setAvailable(false);
+        return;
+      }
+      if (effect.signal.aborted) return;
+      setReady({ auth, nonce });
+      setNonceFailed(false);
+      // Swap the nonce before the api forgets it, so a click after a long pause still works.
+      expiry = setTimeout(
+        () => {
+          setReady(undefined);
+          setAttempt((value) => value + 1);
+        },
+        Math.max(0, nonce.fetchedAt + SIGN_IN_NONCE_MAX_AGE_MS - Date.now()),
+      );
+    })();
+    return () => {
+      effect.abort();
+      clearTimeout(expiry);
+    };
+  }, [attempt, errorText, locale, localTicket]);
+
+  const signIn = async () => {
+    if (!ready || busyRef.current) return;
+    const { auth, nonce } = ready;
+    if (!nonce.webClientId || !nonce.webRedirectUri) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(undefined);
+    try {
+      let answer: AppleSignInSuccess;
+      try {
+        // Synchronously inside the click, so the browser lets the popup open.
+        auth.init({
+          clientId: nonce.webClientId,
+          scope: 'name email',
+          redirectURI: nonce.webRedirectUri,
+          nonce: nonce.nonce,
+          usePopup: true,
+        });
+        answer = await auth.signIn();
+      } catch (caught) {
+        // A closed popup is a change of mind, not a failure; the nonce was never used.
+        if (!isAppleSignInCancel(caught)) setError(t('apple.popupFailed'));
+        return;
+      }
+      spendAppleNonce(nonce.nonce);
+      // Never offer the spent nonce again: the button waits for the next one.
+      setReady(undefined);
+      try {
+        const name = sharedName(answer.user);
+        const result = await signInWithApple({
+          identityToken: answer.authorization.id_token,
+          authorizationCode: answer.authorization.code,
+          ...(name ? { name } : {}),
+        });
+        if (result.kind === 'two_factor_required') {
+          if (scopeTwoFactorStep) scopeTwoFactorStep(result.ticket);
+          else setLocalTicket(result.ticket);
+          return;
+        }
+        await finishSignIn();
+      } catch (caught) {
+        setError(errorText(caught, 'auth.external_token_invalid'));
+        // The nonce is spent: the next try needs a new one.
+        setAttempt((value) => value + 1);
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  if (localTicket) {
+    return (
+      <TwoFactorSignInForm
+        ticket={localTicket}
+        onSignedIn={finishSignIn}
+        onBack={() => {
+          setLocalTicket(undefined);
+        }}
+        backLabel={t('login.twoFactor.backToOptions')}
+      />
+    );
+  }
+  if (!available) return null;
+  return (
+    <div className="flex w-full flex-col gap-3">
+      {error ? <Alert palette="danger" title={t('apple.failed')} description={error} /> : null}
+      {nonceFailed ? (
+        <Button
+          variant="secondary"
+          size="l"
+          fullWidth
+          onClick={() => {
+            setError(undefined);
+            setReady(undefined);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          {tCommon('actions.retry')}
+        </Button>
+      ) : (
+        <Button
+          variant="secondary"
+          size="l"
+          fullWidth
+          loading={busy}
+          disabled={!ready}
+          onClick={() => void signIn()}
+          className="border-black bg-black text-[15px] leading-6 text-white hover:bg-black/85 hover:text-white"
+        >
+          <AppleLogo />
+          {mode === 'signup' ? t('apple.signUp') : t('apple.signIn')}
+        </Button>
+      )}
+      {/* Like the GitHub and Google buttons, an Apple sign-in creates the account when none
+          matches: the click is the consent, named by this line. */}
+      <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
+        {t('apple.terms')}
+      </Typography>
+    </div>
+  );
+}

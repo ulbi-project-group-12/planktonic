@@ -4,11 +4,13 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithGoogle, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Typography } from '@/shared/ui';
-import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
+import {
+  TwoFactorSignInForm,
+  useFinishSignIn,
+  useTwoFactorStep,
+} from '@/features/two-factor-sign-in';
 import { loadGoogleIdentity } from '../model/google-identity';
 import { GOOGLE_NONCE_MAX_AGE_MS, getGoogleNonce, spendGoogleNonce } from '../model/google-nonce';
-import { useFinishSignIn } from '../model/use-finish-sign-in';
-import { useGoogleTwoFactorStep } from './google-sign-in-scope';
 
 /** GIS renders a button of a fixed pixel width; the auth cards are 336 px wide inside. */
 const DEFAULT_BUTTON_WIDTH = 336;
@@ -17,7 +19,7 @@ const DEFAULT_BUTTON_WIDTH = 336;
  * Sign-in and sign-up with Google (UL-527) through Google Identity Services. The api hands out a
  * single-use nonce and the web client id; GIS renders Google's own button and calls back with an
  * ID token carrying that nonce; the api verifies it and answers like a password sign-in — a
- * session, or the second-factor challenge. Inside a `GoogleSignInScope` the code form replaces
+ * session, or the second-factor challenge. Inside a `TwoFactorStepScope` the code form replaces
  * the whole card body; without one it replaces this block.
  *
  * Every attempt spends its nonce, so a failed one fetches a fresh nonce and re-initializes the
@@ -31,7 +33,7 @@ export function GoogleSignIn({ next, mode }: { next?: string; mode: 'signin' | '
   const locale = useLocale();
   const apiErrorText = useApiErrorText();
   const finishSignIn = useFinishSignIn(next);
-  const scopeTwoFactorStep = useGoogleTwoFactorStep();
+  const scopeTwoFactorStep = useTwoFactorStep();
   const containerRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
   const [attempt, setAttempt] = useState(0);
@@ -159,7 +161,7 @@ export function GoogleSignIn({ next, mode }: { next?: string; mode: 'signin' | '
         onBack={() => {
           setLocalTicket(undefined);
         }}
-        backLabel={t('google.back')}
+        backLabel={t('login.twoFactor.backToOptions')}
       />
     );
   }
