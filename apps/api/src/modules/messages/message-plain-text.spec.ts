@@ -61,6 +61,21 @@ describe('messagePlainText', () => {
     ['a setext underline goes', 'Title\n=====', 'Title'],
     ['a code block in a quote keeps its code', '> ```\n> a **b**\n> ```', 'a **b**'],
     ['an unclosed fence keeps the rest as code', '```\nx = *y*', 'x = *y*'],
+    [
+      'inline code keeps angle brackets, brackets and stars',
+      '`Array<string>` and `<Button>` in `handlers[name](event)` for `*.ts`',
+      'Array<string> and <Button> in handlers[name](event) for *.ts',
+    ],
+    ['a double-backtick span keeps a backtick inside', '``a ` b`` c', 'a ` b c'],
+    ['an unpaired backtick is literal markup and goes', 'a ` *b*', 'a b'],
+    ['markup around code spans still goes', '**bold** `x*y` _it_', 'bold x*y it'],
+    [
+      'a line that only starts like a link definition is a paragraph',
+      '[TODO]: проверить деплой',
+      '[TODO]: проверить деплой',
+    ],
+    ['a link definition with a title goes', '[ref]: https://h.example "Title"', ''],
+    ['a table delimiter row goes', '| a | b |\n| --- | :-: |\n| 1 | 2 |', 'a b\n1 2'],
   ])('%s', (_, body, text) => {
     expect(messagePlainText(body)).toBe(text);
   });
@@ -76,6 +91,13 @@ describe('messagePlainText', () => {
     ['underscores', '_a'.repeat(2000)],
     ['rules', `${'- '.repeat(1999)}x`],
     ['table rows', `${'|-'.repeat(1999)}x`],
+    ['a delimiter row of spaces around a dash', `${' '.repeat(1333)}-${' '.repeat(2665)}x`],
+    ['a delimiter row of tabs and pipes', `${'\t|'.repeat(1000)}-${' |'.repeat(999)}x`],
+    [
+      'backtick runs of growing length',
+      Array.from({ length: 88 }, (_, n) => '`'.repeat(n + 1)).join('a'),
+    ],
+    ['unpaired backticks', '`a'.repeat(2000)],
   ])('stays fast on crafted input: %s', (_, body) => {
     const started = performance.now();
     messagePlainText(body);
