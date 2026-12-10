@@ -41,13 +41,17 @@ export class TaskMessageLinksRepository {
 
   /**
    * Links the message, or keeps the existing link: linking twice is not an error, and the
-   * answer keeps the first link's time and author.
+   * answer keeps the first link's time and author. `INSERT … ON CONFLICT DO NOTHING` then a read,
+   * rather than an upsert with a nested select: Prisma runs such an upsert as a read and an insert,
+   * and two simultaneous PUTs (a double click) would turn the loser into a P2002 500.
    */
-  link(taskId: string, messageId: string, linkedById: string): Promise<TaskMessageLinkRow> {
-    return this.prisma.taskMessageLink.upsert({
+  async link(taskId: string, messageId: string, linkedById: string): Promise<TaskMessageLinkRow> {
+    await this.prisma.taskMessageLink.createMany({
+      data: [{ taskId, messageId, linkedById }],
+      skipDuplicates: true,
+    });
+    return this.prisma.taskMessageLink.findUniqueOrThrow({
       where: { taskId_messageId: { taskId, messageId } },
-      create: { taskId, messageId, linkedById },
-      update: {},
       select: { createdAt: true, message: { select: linkedMessageSelect } },
     });
   }

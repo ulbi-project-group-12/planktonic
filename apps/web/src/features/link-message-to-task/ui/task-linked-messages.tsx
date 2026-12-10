@@ -114,6 +114,9 @@ export function TaskLinkedMessages({
                   variant="subtle"
                   size="s"
                   loading={unlinking}
+                  // One mutation serves every row: a second unlink while the first is in flight
+                  // would take over its spinner and drop its toast, so the others wait.
+                  disabled={unlink.isPending && !unlinking}
                   aria-label={
                     link.authorName === null
                       ? t('unlinkDeletedLabel')
