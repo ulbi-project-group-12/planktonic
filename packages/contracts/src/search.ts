@@ -48,7 +48,12 @@ export const SearchCursor = z
     const mode: SearchMode = trigram === undefined ? 'fts' : 'trigram';
     return { mode, rank: Number(rank), id };
   })
-  .refine(({ rank }) => Number.isFinite(rank), 'cursor is out of range');
+  // The rank is compared as a Postgres `real`: a value a float4 cannot hold (overflow, or a
+  // non-zero value that underflows to 0) would make the query fail, so it is no cursor.
+  .refine(
+    ({ rank }) => Number.isFinite(Math.fround(rank)) && (rank === 0 || Math.fround(rank) !== 0),
+    'cursor is out of range',
+  );
 
 /** Builds the `nextCursor` of a page from its last hit. The inverse of `SearchCursor`. */
 export function encodeSearchCursor(mode: SearchMode, rank: number, id: string): string {

@@ -90,6 +90,9 @@ describe('SearchCursor', () => {
     `1e999~${id}`,
     `x:0.5~${id}`,
     `t0.5~${id}`,
+    `4e38~${id}`,
+    `t:1e-60~${id}`,
+    `${'9'.repeat(40)}~${id}`,
   ])('rejects %s', (cursor) => {
     expect(SearchCursor.safeParse(cursor).success).toBe(false);
   });

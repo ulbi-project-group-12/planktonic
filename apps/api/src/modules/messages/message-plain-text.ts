@@ -23,7 +23,12 @@
  * truth for display.
  *
  * Lengths in the inline patterns are bounded, so a line of a few thousand unclosed `[` or `<` is
- * not scanned to its end from each of them.
+ * not scanned to its end from each of them. Table delimiter rows and code spans are recognised by
+ * scanning, not by a regular expression: their natural patterns backtrack (a delimiter-row regex
+ * took 7 s on one 4000-character line of spaces and a dash).
+ *
+ * Known limits, where a link address can stay in the text: nested brackets in a label, parentheses
+ * inside an address, a link broken over two lines, a definition inside a quote or a list.
  *
  * Every place that writes `body` must write `bodyText` through this function.
  */
@@ -47,7 +52,7 @@ export function messagePlainText(body: string): string {
       fence = marker;
       continue;
     }
-    lines.push(inlineText(blockText(raw)));
+    lines.push(lineText(blockText(raw)));
   }
   return lines
     .map((line) => line.replace(/[ \t]+/g, ' ').trim())
@@ -63,7 +68,7 @@ const FENCE = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})[^`]*$/;
 /** Strips the block markup of one line: quotes, list markers, headings, rules, tables. */
 function blockText(line: string): string {
   if (LINK_DEFINITION.test(line) || RULE.test(line) || SETEXT_UNDERLINE.test(line)) return '';
-  if (TABLE_DELIMITER.test(line)) return '';
+  if (isTableDelimiter(line)) return '';
   return line
     .replace(CONTAINER_PREFIX, '')
     .replace(TASK_BOX, '')
@@ -72,14 +77,24 @@ function blockText(line: string): string {
     .replace(/\|/g, ' ');
 }
 
-/** `[ref]: https://…` — a link definition, never shown. */
-const LINK_DEFINITION = /^[ \t]{0,3}\[(?!\^)[^\]\n]+\]:[ \t]*\S+/;
+/**
+ * `[ref]: https://… "title"` — a link definition, never shown. The whole line must be one:
+ * `[TODO]: check the deploy` is a paragraph and stays.
+ */
+const LINK_DEFINITION =
+  /^[ \t]{0,3}\[(?!\^)[^\]\n]{1,500}\]:[ \t]*\S+(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/;
 /** `---`, `***`, `___` (spaces allowed between) — a thematic break. */
 const RULE = /^[ \t]{0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 /** `===` or `---` under a setext heading. */
 const SETEXT_UNDERLINE = /^[ \t]{0,3}(?:=+|-+)[ \t]*$/;
-/** `| --- | :-: |` — the delimiter row of a table. */
-const TABLE_DELIMITER = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+/** `| --- | :-: |` — the delimiter row of a table: every cell is dashes with optional colons. */
+function isTableDelimiter(line: string): boolean {
+  let row = line.trim();
+  if (row.startsWith('|')) row = row.slice(1);
+  if (row.endsWith('|')) row = row.slice(0, -1);
+  return row.split('|').every((cell) => TABLE_DELIMITER_CELL.test(cell.trim()));
+}
+const TABLE_DELIMITER_CELL = /^:?-+:?$/;
 /** Quote and list markers at the start of a line, nested in any order. */
 const CONTAINER_PREFIX = /^(?:[ \t]*(?:>|[-*+](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)))+[ \t]*/;
 /** `[ ]` / `[x]` of a task list item. */
@@ -87,7 +102,38 @@ const TASK_BOX = /^\[[ xX]\][ \t]+/;
 const HEADING = /^[ \t]{0,3}#{1,6}(?:[ \t]+|$)/;
 const CLOSING_HASHES = /[ \t]+#+[ \t]*$/;
 
-/** Strips the inline markup of one line: images, links, HTML, code spans, emphasis, escapes. */
+/**
+ * The inline text of one line: code spans keep their code verbatim (only the backticks go), the
+ * rest loses its inline markup. A span opens with a run of backticks and closes with the next run
+ * of the same length; a run with no partner is literal. One pass over the runs, so it is linear.
+ */
+function lineText(line: string): string {
+  const runs = [...line.matchAll(/`+/g)].map((match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+    length: match[0].length,
+    /** The next run of the same length, the span's closing run if this one opens a span. */
+    next: null as { start: number; end: number } | null,
+  }));
+  // Links every run to the next one of the same length, in one pass from the end.
+  const lastByLength = new Map<number, (typeof runs)[number]>();
+  for (const run of runs.toReversed()) {
+    run.next = lastByLength.get(run.length) ?? null;
+    lastByLength.set(run.length, run);
+  }
+  const parts: string[] = [];
+  let textStart = 0;
+  for (const run of runs) {
+    // A run inside a span already taken is code, and an unpaired run is literal markup.
+    if (run.start < textStart || run.next === null) continue;
+    parts.push(inlineText(line.slice(textStart, run.start)), line.slice(run.end, run.next.start));
+    textStart = run.next.end;
+  }
+  parts.push(inlineText(line.slice(textStart)));
+  return parts.join('');
+}
+
+/** Strips the inline markup of text outside code spans: images, links, HTML, emphasis, escapes. */
 function inlineText(line: string): string {
   return line
     .replace(ESCAPE, '$1')
