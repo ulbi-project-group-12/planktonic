@@ -12,14 +12,19 @@ greeting (Russian for a Russian Telegram, English otherwise). Linking a Telegram
    would take updates from each other.
 2. `TelegramWebhookGuard` compares `X-Telegram-Bot-Api-Secret-Token` with
    `TELEGRAM_WEBHOOK_SECRET` (SHA-256 digests, `crypto.timingSafeEqual`). It runs before the body
-   is validated or the bot sees the update:
+   is validated or the bot sees the update. Express has already parsed the JSON body by then,
+   within its default 100 KB limit, so malformed JSON gets 400 even without a secret:
    - **404**: the bot is not configured (both variables empty);
    - **401**: the header is missing or wrong.
-3. With the right secret the update is handed to grammY and the answer is **200**, also when the
-   reply fails. Telegram re-sends an update for as long as the webhook answers anything but 2xx,
-   so a failed reply is logged and dropped rather than retried in a loop.
+3. With the right secret the answer is **200**, also when the reply fails or the body has no
+   `update_id`. Telegram re-sends an update for as long as the webhook answers anything but 2xx,
+   so a failed update is logged and dropped rather than retried in a loop.
 4. On its first update each replica fetches the bot's profile (`getMe`) once. It does not do this
-   at startup, so the api boots even when Telegram is unreachable.
+   at startup, so the api boots even when Telegram is unreachable. It is one attempt, not grammY's
+   `bot.init()`, which retries network errors without end. A failure drops that update and the
+   next one tries again.
+5. Every Bot API call is limited to 10 seconds (grammY's default is 500). A stalled
+   api.telegram.org therefore fails the reply quickly instead of holding webhook requests open.
 
 ## Variables
 

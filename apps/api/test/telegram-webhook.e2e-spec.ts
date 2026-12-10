@@ -3,7 +3,7 @@
 // and neither the bot token nor the webhook secret ever reaches the log.
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import type { Transformer } from 'grammy';
+import { HttpError, type Transformer } from 'grammy';
 import { Logger as PinoAppLogger } from 'nestjs-pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -59,9 +59,11 @@ const fakeTelegram: Transformer = (_previous, method, payload) => {
   }
   if (method === 'sendMessage' && failSendMessage) {
     // What a network failure would look like with the token in the URL.
-    return Promise.reject(
-      new Error(`request to https://api.telegram.org/bot${BOT_TOKEN}/sendMessage failed`),
+    // A network failure as grammY reports it: the cause carries the URL with the token.
+    const cause = new Error(
+      `request to https://api.telegram.org/bot${BOT_TOKEN}/sendMessage failed`,
     );
+    return Promise.reject(new HttpError(`Network request for 'sendMessage' failed!`, cause));
   }
   return Promise.resolve({ ok: true, result: true } as never);
 };
@@ -178,8 +180,10 @@ describe('POST /api/telegram/webhook', () => {
     expect(written.join('')).toContain('Telegram update failed');
   });
 
-  it('rejects an update without an update_id once the secret matches', async () => {
-    expect((await post({ message: {} }, WEBHOOK_SECRET)).status).toBe(400);
+  it('drops a body that is not an update with 200, so Telegram does not retry it', async () => {
+    const response = await post({ message: {} }, WEBHOOK_SECRET);
+    expect(response.status).toBe(200);
+    expect(calls).toEqual([]);
   });
 
   it('never writes the bot token or the webhook secret to the log', () => {

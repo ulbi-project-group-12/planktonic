@@ -7,6 +7,12 @@ import { productName } from '../../core/mail/product-name.js';
 import { startGreeting } from './telegram-greeting.js';
 
 /**
+ * Upper bound of one Bot API call, in seconds. grammY's default is 500 s; a webhook request waits
+ * for its reply, so a stalled api.telegram.org must fail fast instead of piling up requests.
+ */
+export const TELEGRAM_API_TIMEOUT_SECONDS = 10;
+
+/**
  * A log-safe description of a failed update: the Bot API method and Telegram's error code and
  * text, never the error message itself. A network error's cause can carry the request URL, and
  * the Bot API puts the token in every URL (`/bot<token>/sendMessage`).
@@ -49,7 +55,7 @@ export class TelegramBotService {
     const token = config.get('TELEGRAM_BOT_TOKEN', { infer: true });
     if (!token) return;
     const productFromEnv = config.get('PRODUCT_NAME', { infer: true });
-    const bot = new Bot(token);
+    const bot = new Bot(token, { client: { timeoutSeconds: TELEGRAM_API_TIMEOUT_SECONDS } });
     // Private chats only: in a group `/start` belongs to whichever bot it was meant for.
     bot.chatType('private').command('start', async (ctx) => {
       await ctx.reply(startGreeting(await productName(productFromEnv), ctx.from.language_code));
@@ -80,12 +86,26 @@ export class TelegramBotService {
     }
   }
 
+  /**
+   * Fetches the bot's profile once. A single bounded `getMe`, never `bot.init()`: that one retries
+   * network errors and 5xx without end, which would hold every webhook request of this replica.
+   */
   private ensureInitialized(bot: Bot): Promise<void> {
     if (bot.isInited()) return Promise.resolve();
-    this.initialization ??= bot.init().catch((error: unknown) => {
-      this.initialization = undefined;
-      throw error;
-    });
+    this.initialization ??= bot.api
+      // grammY types the signal with its own AbortSignal shim; Node's global one is what it uses.
+      .getMe(
+        AbortSignal.timeout(TELEGRAM_API_TIMEOUT_SECONDS * 1000) as unknown as Parameters<
+          Bot['api']['getMe']
+        >[0],
+      )
+      .then((me) => {
+        bot.botInfo = me;
+      })
+      .catch((error: unknown) => {
+        this.initialization = undefined;
+        throw error;
+      });
     return this.initialization;
   }
 }

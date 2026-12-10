@@ -590,9 +590,9 @@ describe('Telegram bot (UL-353)', () => {
   });
 
   it('refuses a secret without a token', () => {
-    expect(errorOf({ DATABASE_URL, REDIS_URL, TELEGRAM_WEBHOOK_SECRET })).toContain(
-      'TELEGRAM_WEBHOOK_SECRET',
-    );
+    const message = errorOf({ DATABASE_URL, REDIS_URL, TELEGRAM_WEBHOOK_SECRET });
+    expect(message).toContain('TELEGRAM_BOT_TOKEN: is required together with');
+    expect(message).not.toContain(TELEGRAM_WEBHOOK_SECRET);
   });
 
   it.each(['not-a-token-at-all-but-long-enough-xx', '100200:short', 'abc:' + 'x'.repeat(35)])(
