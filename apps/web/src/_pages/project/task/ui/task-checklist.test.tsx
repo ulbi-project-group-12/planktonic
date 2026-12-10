@@ -136,6 +136,48 @@ describe('TaskChecklist', () => {
     expect(field).toHaveValue('');
   });
 
+  it('sends quick consecutive adds one after another, in the order they were typed', async () => {
+    useChecklistApi([]);
+    const order: string[] = [];
+    let inFlight = 0;
+    let overlapped = false;
+    server.use(
+      http.post(CHECKLIST_PATH, async ({ request }) => {
+        const { text } = (await request.json()) as { text: string };
+        inFlight += 1;
+        overlapped ||= inFlight > 1;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        order.push(text);
+        inFlight -= 1;
+        const id = `0198e99f-5b4d-7b3f-b58f-0e675c876eb${String(order.length)}`;
+        return HttpResponse.json(
+          { id, text, done: false, position: `a${String(order.length)}` },
+          { status: 201 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const checklist = await findChecklist();
+
+    const field = checklist.getByRole('textbox', { name: 'Новый пункт чеклиста' });
+    for (const text of ['Первый', 'Второй']) {
+      await user.click(field);
+      await user.paste(text);
+      await user.keyboard('{Enter}');
+    }
+    await waitFor(() => {
+      expect(order).toEqual(['Первый', 'Второй']);
+    });
+    expect(overlapped).toBe(false);
+    await waitFor(() => {
+      expect(checklist.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+        'Первый',
+        'Второй',
+      ]);
+    });
+  });
+
   it('marks, unmarks and deletes items', async () => {
     const { patch, remove } = useWritableChecklistApi();
     const user = userEvent.setup();

@@ -41,7 +41,9 @@ export function TaskChecklist({ task, workspaceSlug, projectKey }: TaskChecklist
   const checklist = useTaskChecklist({ workspaceSlug, projectKey, taskKey: task.key });
   const [draft, setDraft] = useState('');
   const text = draft.trim();
-  const tooLong = Array.from(text).length > CHECKLIST_ITEM_TEXT_MAX_LENGTH;
+  // Counted in UTF-16 units, exactly like the api's zod `.max()`, so the form never lets through
+  // text the api refuses.
+  const tooLong = text.length > CHECKLIST_ITEM_TEXT_MAX_LENGTH;
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();

@@ -77,10 +77,14 @@ export class ChecklistRepository {
     itemId: string,
     done: boolean,
   ): Promise<ChecklistItemRow | null> {
-    const where = { id: itemId, task: { projectId, number } };
-    const { count } = await this.prisma.checklistItem.updateMany({ where, data: { done } });
-    if (count === 0) return null;
-    return this.prisma.checklistItem.findFirst({ where, select: itemSelect });
+    // One statement: a delete racing between a separate update and read could otherwise turn a
+    // successful write into a 404.
+    const [item] = await this.prisma.checklistItem.updateManyAndReturn({
+      where: { id: itemId, task: { projectId, number } },
+      data: { done },
+      select: itemSelect,
+    });
+    return item ?? null;
   }
 
   /** Deletes one item of the task; `false` when the task has no such item. */
