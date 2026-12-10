@@ -107,8 +107,9 @@ export class MessagesService {
     }
     const message = toResponse(result.row);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
-    // Push to phones (UL-497): queued for the worker, never failing the send.
-    await this.push?.messageCreated(message.id);
+    // Push to phones (UL-497): queued for the worker without holding the response or the latency
+    // metric; messageCreated never rejects.
+    void this.push?.messageCreated(message.id);
     // Only here: a retry or a refusal returns or throws above without observing, so they do not
     // pull the quantiles of real sends down (or up).
     endTimer();

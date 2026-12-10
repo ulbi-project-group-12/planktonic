@@ -593,6 +593,25 @@ describe('native app settings (UL-493)', () => {
       );
     });
 
+    it('refuses a key of the wrong kind for its service', () => {
+      const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
+        type: 'pkcs8',
+        format: 'pem',
+      });
+      expect(errorOf({ DATABASE_URL, REDIS_URL, ...apns, APNS_PRIVATE_KEY: rsa })).toContain(
+        'APNS_PRIVATE_KEY: must be a P-256 (ES256) key',
+      );
+      expect(
+        errorOf({
+          DATABASE_URL,
+          REDIS_URL,
+          FCM_PROJECT_ID: 'demo',
+          FCM_CLIENT_EMAIL: 'push@demo.iam.gserviceaccount.com',
+          FCM_PRIVATE_KEY: pem,
+        }),
+      ).toContain('FCM_PRIVATE_KEY: must be an RSA private key');
+    });
+
     it('refuses a private key that does not parse, without echoing it', () => {
       const message = errorOf({ DATABASE_URL, REDIS_URL, ...apns, APNS_PRIVATE_KEY: 'not-a-key' });
       expect(message).toContain('APNS_PRIVATE_KEY: must be a PEM private key');

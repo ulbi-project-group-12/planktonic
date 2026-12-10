@@ -16,6 +16,7 @@ export interface PushMessage {
   authorId: string;
   authorName: string;
   bodyText: string;
+  createdAt: Date;
   channel: { type: ChannelType; name: string | null; workspaceId: string; archived: boolean };
 }
 
@@ -33,6 +34,7 @@ export class PushRepository {
         seq: true,
         authorId: true,
         bodyText: true,
+        createdAt: true,
         author: { select: { name: true } },
         channel: { select: { type: true, name: true, workspaceId: true, archivedAt: true } },
       },
@@ -45,6 +47,7 @@ export class PushRepository {
       authorId: row.authorId,
       authorName: row.author.name,
       bodyText: row.bodyText,
+      createdAt: row.createdAt,
       channel: {
         type: row.channel.type,
         name: row.channel.name,
@@ -54,10 +57,23 @@ export class PushRepository {
     };
   }
 
-  /** Members of the channel other than `exceptUserId` whose account is active. */
-  async findChannelRecipients(channelId: string, exceptUserId: string): Promise<string[]> {
+  /**
+   * Members of the channel other than `exceptUserId` who may still read it: an active account
+   * that is still a member of the workspace. Leaving a workspace keeps the DM and group rows
+   * (only private channel memberships are removed), so the workspace check is what stops a
+   * removed member's pushes, as it stops their HTTP and socket reads (AccessRepository).
+   */
+  async findChannelRecipients(
+    channelId: string,
+    workspaceId: string,
+    exceptUserId: string,
+  ): Promise<string[]> {
     const rows = await this.prisma.channelMember.findMany({
-      where: { channelId, userId: { not: exceptUserId }, user: { deactivatedAt: null } },
+      where: {
+        channelId,
+        userId: { not: exceptUserId },
+        user: { deactivatedAt: null, workspaceMemberships: { some: { workspaceId } } },
+      },
       select: { userId: true },
     });
     return rows.map((row) => row.userId);

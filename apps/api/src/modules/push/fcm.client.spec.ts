@@ -106,9 +106,40 @@ describe('FcmClient', () => {
     ['429 QUOTA_EXCEEDED', fcmError(429, 'RESOURCE_EXHAUSTED', 'QUOTA_EXCEEDED')],
     ['503 UNAVAILABLE', fcmError(503, 'UNAVAILABLE', 'UNAVAILABLE')],
     ['400 THIRD_PARTY_AUTH_ERROR', fcmError(400, 'INVALID_ARGUMENT', 'THIRD_PARTY_AUTH_ERROR')],
+    ['400 INVALID_ARGUMENT without an FcmError detail', fcmError(400, 'INVALID_ARGUMENT')],
+    [
+      '400 INVALID_ARGUMENT about the payload (BadRequest field violations)',
+      json(400, {
+        error: {
+          code: 400,
+          status: 'INVALID_ARGUMENT',
+          details: [
+            {
+              '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError',
+              errorCode: 'INVALID_ARGUMENT',
+            },
+            {
+              '@type': 'type.googleapis.com/google.rpc.BadRequest',
+              fieldViolations: [{ field: 'message.data[0].value' }],
+            },
+          ],
+        },
+      }),
+    ],
   ])('keeps the token on %s', async (_name, response) => {
     const { client } = setup([response]);
     await expect(client.send('token', payload)).resolves.toBe('failed');
+  });
+
+  it('shares one token exchange between concurrent sends on a cold cache', async () => {
+    const { client, fetchFn } = setup([json(200, {}), json(200, {}), json(200, {})]);
+
+    await Promise.all([
+      client.send('a', payload),
+      client.send('b', payload),
+      client.send('c', payload),
+    ]);
+    expect(fetchFn.mock.calls.filter(([url]) => href(url) === GOOGLE_TOKEN_URL)).toHaveLength(1);
   });
 
   it('drops the cached access token after a 401', async () => {

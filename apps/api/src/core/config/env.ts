@@ -51,8 +51,12 @@ export function parsePemPrivateKey(value: string): string | null {
   }
 }
 
-/** A PEM private key variable: unset, or a key that parses (the message never has the value). */
-const pemPrivateKey = () =>
+/**
+ * A PEM private key variable of one kind: unset, or a key that parses and is of that kind (the
+ * message never has the value). APNs signs ES256, so its `.p8` is a P-256 EC key; an FCM service
+ * account signs RS256 with an RSA key. A wrong kind would pass startup and fail every send.
+ */
+const pemPrivateKey = (kind: 'p256' | 'rsa') =>
   z.preprocess(
     emptyAsUnset,
     z
@@ -61,6 +65,19 @@ const pemPrivateKey = () =>
         const pem = parsePemPrivateKey(value);
         if (pem === null) {
           context.addIssue({ code: 'custom', message: 'must be a PEM private key' });
+          return z.NEVER;
+        }
+        const key = createPrivateKey(pem);
+        const ok =
+          kind === 'rsa'
+            ? key.asymmetricKeyType === 'rsa'
+            : key.asymmetricKeyType === 'ec' &&
+              key.asymmetricKeyDetails?.namedCurve === 'prime256v1';
+        if (!ok) {
+          context.addIssue({
+            code: 'custom',
+            message: kind === 'rsa' ? 'must be an RSA private key' : 'must be a P-256 (ES256) key',
+          });
           return z.NEVER;
         }
         return pem;
@@ -227,7 +244,7 @@ export const envSchema = z.object({
       .regex(/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/)
       .optional(),
   ),
-  APNS_PRIVATE_KEY: pemPrivateKey(),
+  APNS_PRIVATE_KEY: pemPrivateKey('p256'),
   APNS_ENVIRONMENT: z.preprocess(emptyAsUnset, z.enum(['production', 'sandbox']).optional()),
   // FCM HTTP v1 for Android: the Firebase project id and a service account's client email and
   // private key (the `project_id`, `client_email` and `private_key` of its JSON key file). All three
@@ -241,7 +258,7 @@ export const envSchema = z.object({
       .optional(),
   ),
   FCM_CLIENT_EMAIL: z.preprocess(emptyAsUnset, z.email().optional()),
-  FCM_PRIVATE_KEY: pemPrivateKey(),
+  FCM_PRIVATE_KEY: pemPrivateKey('rsa'),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(

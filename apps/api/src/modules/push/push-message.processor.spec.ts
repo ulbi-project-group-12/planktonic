@@ -1,6 +1,6 @@
 import type { Job } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
-import { messagePayload, PushMessageProcessor } from './push-message.processor.js';
+import { messagePayload, PUSH_MAX_AGE_MS, PushMessageProcessor } from './push-message.processor.js';
 import { PUSH_BODY_MAX_LENGTH } from './push-provider.js';
 import type { PushSuppression } from './push-suppression.js';
 import type { PushMessageJob } from './push.producer.js';
@@ -17,6 +17,7 @@ function message(type: PushMessage['channel']['type'], patch: Partial<PushMessag
     authorId: AUTHOR,
     authorName: 'Ada',
     bodyText: 'hello',
+    createdAt: new Date(),
     channel: {
       type,
       name: type === 'DM' || type === 'GROUP' ? null : 'general',
@@ -53,7 +54,7 @@ describe('PushMessageProcessor', () => {
     const { processor, repository, sender, suppression, job } = setup(message('DM'), ['eve']);
 
     await expect(processor.process(job)).resolves.toEqual({ sent: 1, failed: 0, removed: 0 });
-    expect(repository.findChannelRecipients).toHaveBeenCalledWith('channel-1', AUTHOR);
+    expect(repository.findChannelRecipients).toHaveBeenCalledWith('channel-1', 'ws-1', AUTHOR);
     expect(suppression.suppressed).toHaveBeenCalledWith('channel-1', 7n, ['bob', 'eve']);
     expect(sender.sendToUsers).toHaveBeenCalledWith(['bob'], messagePayload(message('DM')));
   });
@@ -81,6 +82,14 @@ describe('PushMessageProcessor', () => {
     ],
   ])('pushes nothing when %s', async (_name, stored) => {
     const { processor, sender, job } = setup(stored);
+
+    await expect(processor.process(job)).resolves.toBeNull();
+    expect(sender.sendToUsers).not.toHaveBeenCalled();
+  });
+
+  it('drops a push the worker reaches too late (a backlog after an outage)', async () => {
+    const stale = message('DM', { createdAt: new Date(Date.now() - PUSH_MAX_AGE_MS - 1000) });
+    const { processor, sender, job } = setup(stale);
 
     await expect(processor.process(job)).resolves.toBeNull();
     expect(sender.sendToUsers).not.toHaveBeenCalled();

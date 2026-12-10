@@ -21,6 +21,8 @@ export const APNS_HOSTS = {
 /** Apple refuses a provider token older than an hour and one refreshed more than every 20 min. */
 const TOKEN_LIFETIME_MS = 45 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 10_000;
+/** A ping on the open connection this often, so one a NAT silently dropped is noticed and replaced. */
+const PING_INTERVAL_MS = 60_000;
 
 interface ApnsResponse {
   status: number;
@@ -35,6 +37,10 @@ export type Http2Connect = (authority: string) => ClientHttp2Session;
  * asks, reopened when it closes. A provider token is signed once per 45 minutes and shared by every
  * request.
  *
+ * A request that times out takes its connection down with it: a silently dropped connection
+ * would otherwise stall every later push for the timeout. After `close()` (shutdown) nothing is
+ * sent and no connection is reopened.
+ *
  * Only `410 Unregistered` makes a token dead. `400 BadDeviceToken` also comes from a sandbox token
  * sent to production (a wrong APNS_ENVIRONMENT), and dropping every iOS device on a config slip
  * would be worse than keeping a few dead rows, so it counts as a plain failure.
@@ -45,6 +51,8 @@ export class ApnsClient implements PushProvider {
   private readonly key: KeyObject;
   private session: ClientHttp2Session | undefined;
   private token: { value: string; issuedAt: number } | undefined;
+  private pinger: NodeJS.Timeout | undefined;
+  private closed = false;
 
   constructor(
     private readonly config: ApnsConfig,
@@ -55,6 +63,7 @@ export class ApnsClient implements PushProvider {
   }
 
   async send(token: string, payload: PushPayload): Promise<PushOutcome> {
+    if (this.closed) return 'failed';
     const body = JSON.stringify({
       ...payload.data,
       aps: {
@@ -74,14 +83,16 @@ export class ApnsClient implements PushProvider {
     }
     if (response.status === 200) return 'sent';
     if (response.status === 410) return 'dead';
-    if (response.reason === 'ExpiredProviderToken' || response.reason === 'InvalidProviderToken') {
-      this.token = undefined;
-    }
+    // Only an expired token is worth re-signing. InvalidProviderToken means a wrong key, team or key
+    // id: a new signature would not help, and Apple throttles frequent token changes (429).
+    if (response.reason === 'ExpiredProviderToken') this.token = undefined;
     this.logger.warn(`APNs answered ${String(response.status)} ${response.reason ?? ''}`.trim());
     return 'failed';
   }
 
   close(): Promise<void> {
+    this.closed = true;
+    this.stopPinger();
     const session = this.session;
     this.session = undefined;
     if (!session || session.closed) return Promise.resolve();
@@ -108,11 +119,28 @@ export class ApnsClient implements PushProvider {
     return this.token.value;
   }
 
+  private stopPinger(): void {
+    if (this.pinger) clearInterval(this.pinger);
+    this.pinger = undefined;
+  }
+
+  /** Drops a connection that stopped answering, so the next send opens a fresh one. */
+  private drop(session: ClientHttp2Session): void {
+    if (this.session === session) {
+      this.session = undefined;
+      this.stopPinger();
+    }
+    if (!session.destroyed) session.destroy();
+  }
+
   private connection(): ClientHttp2Session {
     if (this.session && !this.session.closed && !this.session.destroyed) return this.session;
     const session = this.open(APNS_HOSTS[this.config.environment]);
     const forget = () => {
-      if (this.session === session) this.session = undefined;
+      if (this.session === session) {
+        this.session = undefined;
+        this.stopPinger();
+      }
     };
     session.on('error', (error: Error) => {
       this.logger.warn(`APNs connection error: ${error.message}`);
@@ -121,11 +149,23 @@ export class ApnsClient implements PushProvider {
     session.on('goaway', forget);
     session.on('close', forget);
     this.session = session;
+    this.stopPinger();
+    this.pinger = setInterval(() => {
+      if (
+        !session.ping((error) => {
+          if (error) this.drop(session);
+        })
+      ) {
+        this.drop(session);
+      }
+    }, PING_INTERVAL_MS);
+    this.pinger.unref();
     return session;
   }
 
   private request(token: string, body: string): Promise<ApnsResponse> {
-    const stream = this.connection().request({
+    const session = this.connection();
+    const stream = session.request({
       [constants.HTTP2_HEADER_METHOD]: 'POST',
       [constants.HTTP2_HEADER_PATH]: `/3/device/${encodeURIComponent(token)}`,
       authorization: `bearer ${this.providerToken()}`,
@@ -139,6 +179,7 @@ export class ApnsClient implements PushProvider {
       let text = '';
       stream.setTimeout(REQUEST_TIMEOUT_MS, () => {
         stream.close(constants.NGHTTP2_CANCEL);
+        this.drop(session);
         reject(new Error('timeout'));
       });
       stream.on('response', (headers) => {

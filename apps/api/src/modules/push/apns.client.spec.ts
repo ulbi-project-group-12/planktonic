@@ -167,6 +167,27 @@ describe('ApnsClient', () => {
     expect(bearer(received[1]!.headers)).not.toBe(bearer(received[0]!.headers));
   });
 
+  it('keeps the provider token on InvalidProviderToken: re-signing would not fix a wrong key', async () => {
+    const { received, origin } = await fakeApns([
+      { status: 403, reason: 'InvalidProviderToken' },
+      { status: 403, reason: 'InvalidProviderToken' },
+    ]);
+    const apns = client(origin);
+
+    await apns.send('a', payload);
+    await apns.send('a', payload);
+    expect(bearer(received[1]!.headers)).toBe(bearer(received[0]!.headers));
+  });
+
+  it('sends nothing after close (shutdown)', async () => {
+    const { received, origin } = await fakeApns([]);
+    const apns = client(origin);
+    await apns.close();
+
+    await expect(apns.send('a', payload)).resolves.toBe('failed');
+    expect(received).toEqual([]);
+  });
+
   it('fails without throwing when the connection cannot be made', async () => {
     const apns = client('http://127.0.0.1:1');
     await expect(apns.send('a', payload)).resolves.toBe('failed');

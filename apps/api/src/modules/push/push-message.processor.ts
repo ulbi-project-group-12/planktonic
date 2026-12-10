@@ -36,6 +36,9 @@ export function messagePayload(message: PushMessage): PushPayload {
  *
  * One attempt per job: a retry would push again to the devices that already got it.
  */
+/** A push older than this is news nobody wants: after a worker outage the backlog is dropped. */
+export const PUSH_MAX_AGE_MS = 10 * 60 * 1000;
+
 @Processor(QUEUES.pushMessage, { concurrency: 10 })
 export class PushMessageProcessor extends QueueProcessor {
   constructor(
@@ -50,6 +53,7 @@ export class PushMessageProcessor extends QueueProcessor {
     if (!this.sender.enabled) return null;
     const message = await this.repository.findMessage(job.data.messageId);
     if (!message || message.channel.archived) return null;
+    if (Date.now() - message.createdAt.getTime() > PUSH_MAX_AGE_MS) return null;
     const recipients = await this.recipients(message);
     if (recipients.length === 0) return null;
     const suppressed = await this.suppression.suppressed(
@@ -65,7 +69,11 @@ export class PushMessageProcessor extends QueueProcessor {
 
   private recipients(message: PushMessage): Promise<string[]> {
     if (message.channel.type === 'DM' || message.channel.type === 'GROUP') {
-      return this.repository.findChannelRecipients(message.channelId, message.authorId);
+      return this.repository.findChannelRecipients(
+        message.channelId,
+        message.channel.workspaceId,
+        message.authorId,
+      );
     }
     return Promise.resolve([]);
   }
