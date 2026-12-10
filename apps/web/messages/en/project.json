@@ -55,6 +55,8 @@
     "channelHint": "A public channel of the project: the day’s thread goes there.",
     "channelPlaceholder": "Choose a channel",
     "noChannels": "The project has no public channels yet: create one first.",
+    "channelArchived": "# {name} (archived)",
+    "channelArchivedHint": "The standup channel is archived: the standup will not start until another channel is chosen.",
     "days": "Days of the week",
     "weekdays": {
       "1": "Mon",

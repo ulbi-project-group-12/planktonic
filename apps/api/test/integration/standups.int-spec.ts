@@ -146,17 +146,25 @@ describe('standup settings (UL-370)', () => {
   });
 
   it('is empty before the first save, with the caller’s right to change it', async () => {
-    const { slug, people } = await fixture();
+    const { slug, people, channels } = await fixture();
+    // Only active public channels of this project are offered.
+    const offered = [{ id: channels.daily.id, name: channels.daily.name, archivedAt: null }];
 
     const forMember = StandupSettingsResponseSchema.parse(
       await (await getSettings(slug, people.projectMember.id)).json(),
     );
-    expect(forMember).toEqual({ config: null, canManage: false });
+    expect(forMember).toEqual({ config: null, channels: offered, canManage: false });
 
     const forAdmin = StandupSettingsResponseSchema.parse(
       await (await getSettings(slug, people.projectAdmin.id)).json(),
     );
-    expect(forAdmin).toEqual({ config: null, canManage: true });
+    expect(forAdmin).toEqual({ config: null, channels: offered, canManage: true });
+
+    // A workspace admin outside the project reads no channel list, but gets the choice here.
+    const forWorkspaceAdmin = StandupSettingsResponseSchema.parse(
+      await (await getSettings(slug, people.workspaceAdmin.id)).json(),
+    );
+    expect(forWorkspaceAdmin).toEqual({ config: null, channels: offered, canManage: true });
   });
 
   it('a project admin saves the settings and everybody in the project reads them back', async () => {
@@ -241,6 +249,38 @@ describe('standup settings (UL-370)', () => {
       tz: 'Asia/Vladivostok',
     });
     await expect(stand.prisma.standupConfig.count()).resolves.toBe(1);
+  });
+
+  it('keeps naming the configured channel after it is archived', async () => {
+    const { slug, people, channels } = await fixture();
+    await putSettings(slug, people.projectAdmin.id, settings(channels.daily.id));
+    const archivedAt = new Date('2026-12-10T12:00:00.000Z');
+    await stand.prisma.channel.update({ where: { id: channels.daily.id }, data: { archivedAt } });
+
+    const read = StandupSettingsResponseSchema.parse(
+      await (await getSettings(slug, people.projectAdmin.id)).json(),
+    );
+    expect(read.channels).toEqual([
+      { id: channels.daily.id, name: channels.daily.name, archivedAt: archivedAt.toISOString() },
+    ]);
+  });
+
+  it('serializes two first saves of a project into one configuration', async () => {
+    const { slug, project, people, channels } = await fixture();
+
+    const responses = await Promise.all([
+      putSettings(slug, people.projectAdmin.id, settings(channels.daily.id)),
+      putSettings(
+        slug,
+        people.workspaceAdmin.id,
+        settings(channels.daily.id, { localTime: '11:00' }),
+      ),
+    ]);
+
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    await expect(
+      stand.prisma.standupConfig.count({ where: { projectId: project.id } }),
+    ).resolves.toBe(1);
   });
 
   it.each(['secret', 'archived', 'foreign'] as const)(

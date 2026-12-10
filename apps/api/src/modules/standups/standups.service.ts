@@ -51,6 +51,7 @@ export class StandupsService {
     ]);
     return StandupSettingsResponseSchema.parse({
       config: config && toConfig(config),
+      channels: await this.channels(scope.projectId, config?.channelId ?? null),
       canManage,
     });
   }
@@ -89,8 +90,18 @@ export class StandupsService {
       case 'saved':
         return StandupSettingsResponseSchema.parse({
           config: toConfig(result.config),
+          channels: await this.channels(scope.projectId, result.config.channelId),
           canManage: true,
         });
     }
+  }
+
+  private async channels(projectId: string, configuredId: string | null) {
+    const rows = await this.repository.listChannels(projectId, configuredId);
+    return rows.map((channel) => ({
+      id: channel.id,
+      name: channel.name ?? '',
+      archivedAt: channel.archivedAt?.toISOString() ?? null,
+    }));
   }
 }

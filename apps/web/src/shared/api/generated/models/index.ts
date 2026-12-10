@@ -511,6 +511,7 @@ export * from './projectUpdate401';
 export * from './projectUpdate403';
 export * from './projectUpdate404';
 export * from './projectUpdateBody';
+export * from './standupChannel';
 export * from './standupConfig';
 export * from './standupConfigQuestionsItem';
 export * from './standupGetSettings200';

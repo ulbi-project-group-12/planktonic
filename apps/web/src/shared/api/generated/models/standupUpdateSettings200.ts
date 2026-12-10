@@ -4,9 +4,11 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { StandupChannel } from './standupChannel';
 import type { StandupConfig } from './standupConfig';
 
 export type StandupUpdateSettings200 = {
   config: StandupConfig | null;
+  channels: StandupChannel[];
   canManage: boolean;
 };

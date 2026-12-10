@@ -102,6 +102,8 @@ export {
   STANDUP_QUESTION_MAX_LENGTH,
   STANDUP_QUESTIONS_MAX,
   STANDUP_WEEKDAYS,
+  type StandupChannel,
+  StandupChannelSchema,
   type StandupConfig,
   StandupConfigSchema,
   standupCronPattern,

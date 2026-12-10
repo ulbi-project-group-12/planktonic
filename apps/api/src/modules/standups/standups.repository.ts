@@ -70,6 +70,21 @@ export class StandupsRepository {
     });
   }
 
+  /** The project's active PUBLIC channels and the configured channel, by name. */
+  listChannels(projectId: string, configuredId: string | null) {
+    return this.prisma.channel.findMany({
+      where: {
+        projectId,
+        OR: [
+          { type: 'PUBLIC', archivedAt: null },
+          ...(configuredId === null ? [] : [{ id: configuredId }]),
+        ],
+      },
+      select: { id: true, name: true, archivedAt: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+  }
+
   findConfig(projectId: string): Promise<StandupConfigRow | null> {
     return this.prisma.standupConfig.findUnique({ where: { projectId }, select: configSelect });
   }
@@ -104,6 +119,11 @@ export class StandupsRepository {
         // Somebody outside the project does not learn that it exists (ADR-0002 §0).
         return { status: projectRole ? ('forbidden' as const) : ('not_found' as const) };
       }
+
+      // Serializes saves of this project, the first one included: with no configuration row yet
+      // the `FOR UPDATE` on standup_configs below would lock nothing, and two first saves could
+      // race into the unique index.
+      await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId}::uuid FOR UPDATE`;
 
       const [channel] = await tx.$queryRaw<
         { type: ChannelType; project_id: string | null; archived_at: Date | null }[]
