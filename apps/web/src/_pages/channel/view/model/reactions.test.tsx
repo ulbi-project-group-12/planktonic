@@ -7,7 +7,12 @@ import type { GetMessagesResponse, MessageReaction, MessageResponse } from '@app
 import { createQueryClient } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { messagesQueryKey } from './messages';
-import { updateMessageReactions, useToggleReaction } from './reactions';
+import {
+  applyReactionChangedEvent,
+  subscribeToChannelReactions,
+  updateMessageReactions,
+  useToggleReaction,
+} from './reactions';
 
 const CHANNEL = '00000000-0000-7000-8000-0000000000c1';
 const ROUTE = '*/api/channels/:channelId/messages/:messageId/reactions/:emoji';
@@ -221,5 +226,190 @@ describe('useToggleReaction (UL-246)', () => {
     });
     expect(order).toEqual(['PUT', 'DELETE']);
     expect(chipsOf(queryClient, message.id)).toEqual([]);
+  });
+});
+
+const ME = '00000000-0000-7000-8000-0000000000a1';
+const OTHER = '00000000-0000-7000-8000-0000000000a2';
+
+function changed(
+  messageId: string,
+  fields: {
+    actorId?: string;
+    emoji: string;
+    added: boolean;
+    reactions: { emoji: string; count: number }[];
+  },
+) {
+  return { channelId: CHANNEL, messageId, actorId: OTHER, ...fields };
+}
+
+describe('applyReactionChangedEvent (UL-247)', () => {
+  it('takes the counts from the event and keeps the reader’s own marks', () => {
+    const message = msg(1, [
+      { emoji: '👍', count: 1, mine: true },
+      { emoji: '🎉', count: 1, mine: false },
+    ]);
+    const queryClient = seed([message]);
+
+    applyReactionChangedEvent(
+      queryClient,
+      CHANNEL,
+      changed(message.id, {
+        emoji: '🎉',
+        added: false,
+        reactions: [
+          { emoji: '👍', count: 2 },
+          { emoji: '🚀', count: 1 },
+        ],
+      }),
+      ME,
+    );
+
+    expect(chipsOf(queryClient, message.id)).toEqual([
+      { emoji: '👍', count: 2, mine: true },
+      { emoji: '🚀', count: 1, mine: false },
+    ]);
+  });
+
+  it('does not count the reader’s own put twice when it comes back after the optimistic chip', () => {
+    const message = msg(1, [{ emoji: '👍', count: 2, mine: true }]);
+    const queryClient = seed([message]);
+
+    applyReactionChangedEvent(
+      queryClient,
+      CHANNEL,
+      changed(message.id, {
+        actorId: ME,
+        emoji: '👍',
+        added: true,
+        reactions: [{ emoji: '👍', count: 2 }],
+      }),
+      ME,
+    );
+
+    expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 2, mine: true }]);
+  });
+
+  it('marks the chip as the reader’s own when they reacted in another tab', () => {
+    const message = msg(1, [{ emoji: '👍', count: 1, mine: false }]);
+    const queryClient = seed([message]);
+
+    applyReactionChangedEvent(
+      queryClient,
+      CHANNEL,
+      changed(message.id, {
+        actorId: ME.toUpperCase(),
+        emoji: '👍',
+        added: true,
+        reactions: [{ emoji: '👍', count: 2 }],
+      }),
+      ME,
+    );
+
+    expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 2, mine: true }]);
+  });
+
+  it('ignores a malformed payload and another channel’s event', () => {
+    const message = msg(1, [{ emoji: '👍', count: 1, mine: true }]);
+    const queryClient = seed([message]);
+    const before = queryClient.getQueryData(messagesQueryKey(CHANNEL));
+
+    applyReactionChangedEvent(queryClient, CHANNEL, { messageId: message.id }, ME);
+    applyReactionChangedEvent(
+      queryClient,
+      CHANNEL,
+      {
+        ...changed(message.id, { emoji: '👍', added: false, reactions: [] }),
+        channelId: '00000000-0000-7000-8000-0000000000c2',
+      },
+      ME,
+    );
+
+    expect(queryClient.getQueryData(messagesQueryKey(CHANNEL))).toBe(before);
+  });
+
+  it('leaves a chip the reader is toggling right now as it is, and takes the others', async () => {
+    const message = msg(1, [{ emoji: '👍', count: 1, mine: false }]);
+    const queryClient = seed([message]);
+    const { promise: answer, resolve: release } = Promise.withResolvers<undefined>();
+    server.use(
+      http.put(ROUTE, async () => {
+        await answer;
+        return HttpResponse.json({
+          messageId: message.id,
+          reactions: [
+            { emoji: '👍', count: 2, mine: true },
+            { emoji: '🎉', count: 1, mine: false },
+          ],
+        });
+      }),
+    );
+    const { result } = renderToggle(queryClient);
+    act(() => {
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: true });
+    });
+    await waitFor(() => {
+      expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 2, mine: true }]);
+    });
+
+    // Another reader's 🎉 committed before this reader's 👍: its counts lack the 👍 in flight.
+    applyReactionChangedEvent(
+      queryClient,
+      CHANNEL,
+      changed(message.id, {
+        emoji: '🎉',
+        added: true,
+        reactions: [
+          { emoji: '👍', count: 1 },
+          { emoji: '🎉', count: 1 },
+        ],
+      }),
+      ME,
+    );
+
+    expect(chipsOf(queryClient, message.id)).toEqual([
+      { emoji: '👍', count: 2, mine: true },
+      { emoji: '🎉', count: 1, mine: false },
+    ]);
+    release(undefined);
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    expect(chipsOf(queryClient, message.id)).toEqual([
+      { emoji: '👍', count: 2, mine: true },
+      { emoji: '🎉', count: 1, mine: false },
+    ]);
+  });
+});
+
+describe('subscribeToChannelReactions', () => {
+  it('applies reaction:changed while subscribed and stops after the cleanup', () => {
+    const message = msg(1, [{ emoji: '👍', count: 1, mine: false }]);
+    const queryClient = seed([message]);
+    const handlers = new Map<string, (payload: unknown) => void>();
+    const socket = {
+      on: vi.fn((event: string, handler: (payload: unknown) => void) => {
+        handlers.set(event, handler);
+      }),
+      off: vi.fn((event: string) => {
+        handlers.delete(event);
+      }),
+    };
+
+    const unsubscribe = subscribeToChannelReactions(
+      CHANNEL,
+      queryClient,
+      socket as unknown as Parameters<typeof subscribeToChannelReactions>[2],
+      ME,
+    );
+    handlers.get('reaction:changed')?.(
+      changed(message.id, { emoji: '👍', added: true, reactions: [{ emoji: '👍', count: 2 }] }),
+    );
+    expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 2, mine: false }]);
+
+    unsubscribe();
+    expect(socket.off).toHaveBeenCalledWith('reaction:changed', expect.any(Function));
+    expect(handlers.size).toBe(0);
   });
 });

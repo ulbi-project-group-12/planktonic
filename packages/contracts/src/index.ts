@@ -208,6 +208,8 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  REACTION_CHANGED_EVENT,
+  ReactionChangedEvent,
   type ServerToClientEvents,
   SOCKET_CONNECT_ERROR_CODES,
   SOCKET_PATH,

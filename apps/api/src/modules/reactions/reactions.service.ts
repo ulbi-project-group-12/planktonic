@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import type { MessageReactionsResponse } from '@app/contracts';
+import { type MessageReactionsResponse, REACTION_CHANGED_EVENT } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { ReactionsRepository } from './reactions.repository.js';
 
 /**
@@ -13,13 +14,16 @@ import { ReactionsRepository } from './reactions.repository.js';
  * caller cannot read is `404 channel.not_found` (ADR-0002 §0); a message that is not in that
  * channel, or is deleted, is `404 message.not_found`.
  *
- * No socket event yet: the other readers see the change on their next load (UL-247 adds it).
+ * A real change is announced after its commit to the channel's readers (UL-247, ADR-0006):
+ * `reaction:changed` with the actor, the emoji and the message's full counts. A no-op (a repeated
+ * put, a take-back of a reaction that is not there) sends nothing.
  */
 @Injectable()
 export class ReactionsService {
   constructor(
     private readonly repository: ReactionsRepository,
     private readonly access: AccessService,
+    private readonly realtime: RealtimePublisher,
   ) {}
 
   async add(
@@ -28,11 +32,18 @@ export class ReactionsService {
     userId: string,
     emoji: string,
   ): Promise<MessageReactionsResponse> {
-    const id = await this.assertCanReact(channelId, messageId, userId);
-    if ((await this.repository.add(id, userId, emoji)) === 'missing') {
+    const { channelId: channel, messageId: id } = await this.assertCanReact(
+      channelId,
+      messageId,
+      userId,
+    );
+    const result = await this.repository.add(id, userId, emoji);
+    if (result === 'missing') {
       throw apiError(404, 'message.not_found');
     }
-    return this.summary(id, userId);
+    const summary = await this.summary(id, userId);
+    if (result === 'added') await this.announce(channel, userId, emoji, true, summary);
+    return summary;
   }
 
   async remove(
@@ -41,17 +52,44 @@ export class ReactionsService {
     userId: string,
     emoji: string,
   ): Promise<MessageReactionsResponse> {
-    const id = await this.assertCanReact(channelId, messageId, userId);
-    await this.repository.remove(id, userId, emoji);
-    return this.summary(id, userId);
+    const { channelId: channel, messageId: id } = await this.assertCanReact(
+      channelId,
+      messageId,
+      userId,
+    );
+    const removed = await this.repository.remove(id, userId, emoji);
+    const summary = await this.summary(id, userId);
+    if (removed) await this.announce(channel, userId, emoji, false, summary);
+    return summary;
   }
 
-  /** The message id as stored (lowercase), once every check has passed. */
+  /**
+   * Sends the change with the message's counts to the channel's readers. The counts were read
+   * after the commit; `mine` is per reader, so it is left out (each client keeps its own).
+   */
+  private async announce(
+    channelId: string,
+    actorId: string,
+    emoji: string,
+    added: boolean,
+    summary: MessageReactionsResponse,
+  ): Promise<void> {
+    await this.realtime.publishToChannel(channelId, REACTION_CHANGED_EVENT, {
+      channelId,
+      messageId: summary.messageId,
+      actorId: actorId.toLowerCase(),
+      emoji,
+      added,
+      reactions: summary.reactions.map(({ emoji: chip, count }) => ({ emoji: chip, count })),
+    });
+  }
+
+  /** The channel and message ids as stored (lowercase), once every check has passed. */
   private async assertCanReact(
     channelId: string,
     messageId: string,
     userId: string,
-  ): Promise<string> {
+  ): Promise<{ channelId: string; messageId: string }> {
     const user = { id: userId };
     const channel = await this.access.assertCanRead(user, channelId);
     const message = await this.repository.findMessage(messageId);
@@ -62,7 +100,7 @@ export class ReactionsService {
     if (!(await this.access.can(user, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.react_forbidden');
     }
-    return message.id;
+    return { channelId: channel.id, messageId: message.id };
   }
 
   private async summary(messageId: string, userId: string): Promise<MessageReactionsResponse> {

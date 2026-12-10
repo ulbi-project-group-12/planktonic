@@ -33,14 +33,19 @@ export class ReactionsRepository {
    * Puts the reaction, idempotently: `INSERT ... ON CONFLICT DO NOTHING` on the primary key
    * `(message_id, user_id, emoji)`. A double click, a retry or two parallel requests all end with
    * one row and no error — the database decides, not a "check, then insert" that races.
+   * `unchanged` when the reaction was already there, so only a real change is announced (UL-247).
    */
-  async add(messageId: string, userId: string, emoji: string): Promise<'added' | 'missing'> {
+  async add(
+    messageId: string,
+    userId: string,
+    emoji: string,
+  ): Promise<'added' | 'unchanged' | 'missing'> {
     try {
-      await this.prisma.reaction.createMany({
+      const { count } = await this.prisma.reaction.createMany({
         data: [{ messageId, userId, emoji }],
         skipDuplicates: true,
       });
-      return 'added';
+      return count === 1 ? 'added' : 'unchanged';
     } catch (error) {
       // The message row went away between the service's check and the insert (P2003: the
       // foreign key): the same answer as a message that was never there.
@@ -51,9 +56,15 @@ export class ReactionsRepository {
     }
   }
 
-  /** Takes the reaction back; removing one that is not there is a no-op, not an error. */
-  async remove(messageId: string, userId: string, emoji: string): Promise<void> {
-    await this.prisma.reaction.deleteMany({ where: { messageId, userId, emoji } });
+  /**
+   * Takes the reaction back; removing one that is not there is a no-op, not an error. Returns
+   * whether a row was removed, so only a real change is announced (UL-247).
+   */
+  async remove(messageId: string, userId: string, emoji: string): Promise<boolean> {
+    const { count } = await this.prisma.reaction.deleteMany({
+      where: { messageId, userId, emoji },
+    });
+    return count > 0;
   }
 
   /**

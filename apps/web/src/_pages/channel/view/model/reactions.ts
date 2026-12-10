@@ -1,12 +1,24 @@
+import { useEffect } from 'react';
 import {
   type InfiniteData,
   type QueryClient,
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { GetMessagesResponse, MessageReaction } from '@app/contracts';
+import {
+  type GetMessagesResponse,
+  type MessageReaction,
+  REACTION_CHANGED_EVENT,
+  ReactionChangedEvent,
+} from '@app/contracts';
 import { toggleReaction } from '@/features/react';
-import { getApiErrorCode, reactionsAdd, reactionsRemove } from '@/shared/api';
+import {
+  type AppSocket,
+  getApiErrorCode,
+  getSocket,
+  reactionsAdd,
+  reactionsRemove,
+} from '@/shared/api';
 import { messagesQueryKey } from './messages';
 
 type ChannelMessagesData = InfiniteData<GetMessagesResponse>;
@@ -114,4 +126,97 @@ export function useToggleReaction(
       callbacks.onError?.(error);
     },
   });
+}
+
+/** The emojis of this reader's toggles of one message that have not been answered yet. */
+function pendingEmojis(
+  queryClient: QueryClient,
+  channelId: string,
+  messageId: string,
+): Set<string> {
+  const mutations = queryClient.getMutationCache().findAll({
+    mutationKey: reactionsMutationKey(channelId),
+    status: 'pending',
+  });
+  const emojis = new Set<string>();
+  for (const mutation of mutations) {
+    const variables = mutation.state.variables as ToggleReactionVariables | undefined;
+    if (variables?.messageId === messageId) emojis.add(variables.emoji);
+  }
+  return emojis;
+}
+
+/**
+ * Applies a `reaction:changed` (UL-247) to the cached message, wherever it is loaded.
+ *
+ * - The event carries the message's full counts after the change, so it replaces the chips rather
+ *   than adding to them: the reader's own put coming back after the optimistic chip does not count
+ *   twice, and a lost event is mended by the next one.
+ * - `mine` is per reader and not in the event: each chip keeps its own, except the changed emoji
+ *   when the actor is this reader (a put from another tab of theirs).
+ * - A chip this reader is toggling right now keeps its optimistic state: the toggle's own answer
+ *   writes the truth for it (`useToggleReaction`).
+ * - A malformed payload, another channel's event or a message outside the loaded pages is ignored.
+ */
+export function applyReactionChangedEvent(
+  queryClient: QueryClient,
+  channelId: string,
+  payload: unknown,
+  currentUserId: string | undefined,
+): void {
+  const parsed = ReactionChangedEvent.safeParse(payload);
+  if (!parsed.success) return;
+  const event = parsed.data;
+  if (event.channelId.toLowerCase() !== channelId.toLowerCase()) return;
+  const own = currentUserId?.toLowerCase() === event.actorId;
+  updateMessageReactions(queryClient, channelId, event.messageId, (chips) => {
+    const pending = pendingEmojis(queryClient, channelId, event.messageId);
+    const local = new Map(chips.map((chip) => [chip.emoji, chip]));
+    const next: MessageReaction[] = [];
+    for (const { emoji, count } of event.reactions) {
+      if (pending.has(emoji)) {
+        const chip = local.get(emoji);
+        if (chip) next.push(chip);
+        continue;
+      }
+      const mine = own && emoji === event.emoji ? event.added : (local.get(emoji)?.mine ?? false);
+      next.push({ emoji, count, mine });
+    }
+    for (const emoji of pending) {
+      const chip = local.get(emoji);
+      if (chip !== undefined && !next.includes(chip)) next.push(chip);
+    }
+    return next;
+  });
+}
+
+/**
+ * Listens for `reaction:changed` of one channel while its feed is open. The chips of loaded
+ * messages are read again with the feed (first load, the periodic newest-page read, a focus), so
+ * nothing is registered for the reconnect catch-up here.
+ */
+export function subscribeToChannelReactions(
+  channelId: string,
+  queryClient: QueryClient,
+  socket: Pick<AppSocket, 'on' | 'off'>,
+  currentUserId: string | undefined,
+): () => void {
+  const onChanged = (payload: unknown) => {
+    applyReactionChangedEvent(queryClient, channelId, payload, currentUserId);
+  };
+  socket.on(REACTION_CHANGED_EVENT, onChanged);
+  return () => {
+    socket.off(REACTION_CHANGED_EVENT, onChanged);
+  };
+}
+
+export function useLiveChannelReactions(
+  channelId: string,
+  currentUserId: string | undefined,
+): void {
+  const queryClient = useQueryClient();
+  useEffect(
+    () => subscribeToChannelReactions(channelId, queryClient, getSocket(), currentUserId),
+    [channelId, queryClient, currentUserId],
+  );
 }
