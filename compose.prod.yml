@@ -172,7 +172,7 @@ services:
       GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
       GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
       # Passkeys (UL-530, docs/passkeys.md). The rp id defaults to APP_PUBLIC_URL's host; set
-      # planktonic.app so the web app and the native apps share keys. Extra origins add the Android
+      # example.com so the web app and the native apps share keys. Extra origins add the Android
       # app as android:apk-key-hash:<base64url sha256 of the signing certificate>.
       PASSKEY_RP_ID: ${PASSKEY_RP_ID:-}
       PASSKEY_EXTRA_ORIGINS: ${PASSKEY_EXTRA_ORIGINS:-}

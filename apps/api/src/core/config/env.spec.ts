@@ -566,11 +566,11 @@ describe('passkey settings', () => {
 
   it('lowercases the relying-party id', () => {
     expect(
-      validateEnv({ DATABASE_URL, REDIS_URL, PASSKEY_RP_ID: 'Planktonic.App' }).PASSKEY_RP_ID,
-    ).toBe('planktonic.app');
+      validateEnv({ DATABASE_URL, REDIS_URL, PASSKEY_RP_ID: 'Example.COM' }).PASSKEY_RP_ID,
+    ).toBe('example.com');
   });
 
-  it.each(['https://planktonic.app/', 'localhost:3000', 'a b.app'])(
+  it.each(['https://example.com/', 'localhost:3000', 'a b.app'])(
     'refuses %s as a relying-party id',
     (value) => {
       expect(errorOf({ DATABASE_URL, REDIS_URL, PASSKEY_RP_ID: value })).toContain('PASSKEY_RP_ID');
@@ -578,19 +578,19 @@ describe('passkey settings', () => {
   );
 
   it('accepts https origins and an APK signing hash', () => {
-    const value = `https://www.planktonic.app, ${APK}`;
+    const value = `https://www.example.com, ${APK}`;
     expect(validateEnv({ DATABASE_URL, REDIS_URL, PASSKEY_EXTRA_ORIGINS: value })).toMatchObject({
       PASSKEY_EXTRA_ORIGINS: value,
     });
-    expect(parsePasskeyOrigins(value)).toEqual(['https://www.planktonic.app', APK]);
+    expect(parsePasskeyOrigins(value)).toEqual(['https://www.example.com', APK]);
     expect(parsePasskeyOrigins(undefined)).toEqual([]);
   });
 
   it.each([
-    'http://planktonic.app',
-    'https://planktonic.app/login',
+    'http://example.com',
+    'https://example.com/login',
     'android:apk-key-hash:short',
-    'planktonic.app',
+    'example.com',
   ])('refuses the extra origin %s', (value) => {
     expect(errorOf({ DATABASE_URL, REDIS_URL, PASSKEY_EXTRA_ORIGINS: value })).toContain(
       'PASSKEY_EXTRA_ORIGINS',

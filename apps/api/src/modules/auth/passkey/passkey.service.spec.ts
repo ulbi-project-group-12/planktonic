@@ -20,8 +20,8 @@ import type {
 import { PasskeyChallengeStore } from './passkey.store.js';
 import { challengeOf, defaultPasskeyName, PasskeyService, userHandle } from './passkey.service.js';
 
-const WEB = 'https://planktonic.app';
-const RP_ID = 'planktonic.app';
+const WEB = 'https://example.com';
+const RP_ID = 'example.com';
 const ANDROID = `android:apk-key-hash:${'q'.repeat(43)}`;
 const SID = '0190d7a4-0000-7000-8000-00000000c0de';
 const SCOPE = 'passkey:manage:user';
@@ -102,7 +102,7 @@ function setup(env: Partial<Env> = {}) {
   const values: Partial<Env> = {
     APP_PUBLIC_URL: WEB,
     PASSKEY_EXTRA_ORIGINS: ANDROID,
-    PRODUCT_NAME: 'Planktonic',
+    PRODUCT_NAME: 'Example',
     ...env,
   };
   const config = { get: (key: keyof Env) => values[key] };
@@ -194,7 +194,7 @@ describe('PasskeyService', () => {
       { password: 'secret' },
       SCOPE,
     );
-    expect(options.rp).toEqual({ id: RP_ID, name: 'Planktonic' });
+    expect(options.rp).toEqual({ id: RP_ID, name: 'Example' });
     expect(options.user).toMatchObject({ name: user.email, displayName: user.name });
     expect(options.user.id).toBe(Buffer.from(userHandle(user.id)).toString('base64url'));
     expect(options.authenticatorSelection).toMatchObject({
@@ -449,13 +449,13 @@ describe('PasskeyService', () => {
       (await setup({ APP_PUBLIC_URL: 'http://localhost:3000' }).service.relyingParty()).id,
     ).toBe('localhost');
     const configured = await setup({
-      APP_PUBLIC_URL: 'https://app.planktonic.app',
-      PASSKEY_RP_ID: 'planktonic.app',
+      APP_PUBLIC_URL: 'https://com.example.app',
+      PASSKEY_RP_ID: 'example.com',
     }).service.relyingParty();
     expect(configured).toMatchObject({
-      id: 'planktonic.app',
+      id: 'example.com',
       // The rp id's own origin is where the iOS app's ceremonies come from.
-      origins: ['https://app.planktonic.app', 'https://planktonic.app', ANDROID],
+      origins: ['https://com.example.app', 'https://example.com', ANDROID],
     });
   });
 });

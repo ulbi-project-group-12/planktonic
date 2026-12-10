@@ -39,10 +39,10 @@ Every failure answers `auth.passkey_invalid` (401 for sign-in, 403 for registrat
 
 ## Settings
 
-| Variable                | Default                  | Meaning                                                      |
-| ----------------------- | ------------------------ | ------------------------------------------------------------ |
-| `PASSKEY_RP_ID`         | host of `APP_PUBLIC_URL` | The domain the keys belong to. Production: `planktonic.app`. |
-| `PASSKEY_EXTRA_ORIGINS` | none                     | Other origins that may finish a ceremony, comma-separated.   |
+| Variable                | Default                  | Meaning                                                                         |
+| ----------------------- | ------------------------ | ------------------------------------------------------------------------------- |
+| `PASSKEY_RP_ID`         | host of `APP_PUBLIC_URL` | The domain the keys belong to. Production: the apex domain, e.g. `example.com`. |
+| `PASSKEY_EXTRA_ORIGINS` | none                     | Other origins that may finish a ceremony, comma-separated.                      |
 
 The web origin (`APP_PUBLIC_URL`) is always accepted.
 
@@ -52,11 +52,11 @@ The web origin (`APP_PUBLIC_URL`) is always accepted.
 
 ## Domain association (for the lead)
 
-The native apps can use passkeys of `planktonic.app` only when the domain names them:
+The native apps can use passkeys of `example.com` only when the domain names them:
 
 - **iOS**:
-  - `https://planktonic.app/.well-known/apple-app-site-association` lists the app under `webcredentials.apps` (`<TEAM_ID>.<bundle id>`);
-  - the app has the `webcredentials:planktonic.app` associated domain.
-- **Android**: `https://planktonic.app/.well-known/assetlinks.json` grants `delegate_permission/common.get_login_creds` to the package with the SHA-256 fingerprint of its signing certificate. Use the Play App Signing key for store builds.
+  - `https://example.com/.well-known/apple-app-site-association` lists the app under `webcredentials.apps` (`<TEAM_ID>.<bundle id>`);
+  - the app has the `webcredentials:example.com` associated domain.
+- **Android**: `https://example.com/.well-known/assetlinks.json` grants `delegate_permission/common.get_login_creds` to the package with the SHA-256 fingerprint of its signing certificate. Use the Play App Signing key for store builds.
 
 Both files must be served as JSON without redirects. They belong to the web app or the reverse proxy, a separate ticket.
