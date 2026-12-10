@@ -113,6 +113,11 @@ services:
       # Prototype and demo routes (UL-471): staging's .env sets true; empty (production) means
       # they answer 404. Read per request, so one image serves both stacks.
       ENABLE_PROTOTYPES: ${ENABLE_PROTOTYPES:-}
+      # Universal Links / App Links (UL-494): the .well-known association files on every host this
+      # service answers (APP_HOST and LANDING_HOST). Empty: that file answers 404. Read per request.
+      APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+      ANDROID_CERT_SHA256: ${ANDROID_CERT_SHA256:-}
+      MOBILE_LINKS_DEV_APPS: ${MOBILE_LINKS_DEV_APPS:-}
     cap_drop:
       - ALL
     networks:

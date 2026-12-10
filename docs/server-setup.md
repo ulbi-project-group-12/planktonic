@@ -186,15 +186,18 @@ two-factor master key) is base64 instead, exactly 32 bytes:
 it must never change once users have enrolled: every authenticator would stop working. Each
 stack gets its own. The rest:
 
-| Variable               | staging                                                      | prod                            |
-| ---------------------- | ------------------------------------------------------------ | ------------------------------- |
-| `COMPOSE_PROJECT_NAME` | `app-staging`                                                | `app-prod`                      |
-| `IMAGE_PREFIX`         | `ghcr.io/<owner>/<repo>`                                     | the same                        |
-| `APP_HOST`             | `staging.<domain>`                                           | `app.<domain>`                  |
-| `LANDING_HOST`         | `<domain>` while it is listed in `STAGING_HOSTS`, else empty | empty, or `<domain>` once moved |
-| `STICKY_COOKIE_SECURE` | `true`                                                       | `true`                          |
-| `DOCKER_GID`           | `stat -c %g /var/run/docker.sock`                            | the same                        |
-| `ENABLE_PROTOTYPES`    | `true` (prototype and demo pages, UL-471)                    | empty: they answer 404          |
+| Variable                | staging                                                      | prod                            |
+| ----------------------- | ------------------------------------------------------------ | ------------------------------- |
+| `COMPOSE_PROJECT_NAME`  | `app-staging`                                                | `app-prod`                      |
+| `IMAGE_PREFIX`          | `ghcr.io/<owner>/<repo>`                                     | the same                        |
+| `APP_HOST`              | `staging.<domain>`                                           | `app.<domain>`                  |
+| `LANDING_HOST`          | `<domain>` while it is listed in `STAGING_HOSTS`, else empty | empty, or `<domain>` once moved |
+| `STICKY_COOKIE_SECURE`  | `true`                                                       | `true`                          |
+| `DOCKER_GID`            | `stat -c %g /var/run/docker.sock`                            | the same                        |
+| `ENABLE_PROTOTYPES`     | `true` (prototype and demo pages, UL-471)                    | empty: they answer 404          |
+| `APPLE_TEAM_ID`         | the Apple Team ID (UL-494, app links)                        | the same                        |
+| `ANDROID_CERT_SHA256`   | upload + debug key fingerprints, comma-separated             | upload + Play App Signing keys  |
+| `MOBILE_LINKS_DEV_APPS` | `true` (also lists the `.dev` debug builds)                  | empty                           |
 
 `APP_VERSION` is written by the deploy. A host must be in exactly one stack: moving the landing
 to production means editing `LANDING_HOST` in both stacks and both lists in the edge `.env`.
