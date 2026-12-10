@@ -209,6 +209,7 @@ describe('pnpm openapi:export', () => {
         { name: 'channelId', in: 'path', required: true, schema: { format: 'uuid' } },
         { name: 'afterSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'beforeSeq', in: 'query', required: false, schema: { type: 'string' } },
+        { name: 'aroundSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'limit', in: 'query', required: false, schema: { type: 'string' } },
       ],
       responses: {
