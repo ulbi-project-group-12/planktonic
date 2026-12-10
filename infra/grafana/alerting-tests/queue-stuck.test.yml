@@ -67,11 +67,25 @@ tests:
           - labels: 'grafana_rule:queue_stuck{queue="notifications"}'
             value: 0
 
+  # One job hangs (active stays 1) and the backlog neither grows nor shrinks: stuck.
+  - interval: 1m
+    input_series:
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="waiting"}'
+        values: '5x20'
+      - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="active"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: grafana_rule:queue_stuck
+        eval_time: 20m
+        exp_samples:
+          - labels: 'grafana_rule:queue_stuck{queue="notifications"}'
+            value: 5
+
   # The backlog grows, but it was empty once in the last 10 minutes: bursts, not stuck.
   - interval: 1m
     input_series:
       - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="waiting"}'
-        values: '3+1x15 0 1 2 3 4'
+        values: '5x10 0 1 2 3 4 5 6 7 8 9'
       - series: 'bullmq_queue_jobs{job="worker", instance="worker-1", queue="notifications", state="active"}'
         values: '1x20'
     promql_expr_test:

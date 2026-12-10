@@ -114,10 +114,14 @@ groups:
       #   rather than `sum`: two worker replicas would report the same jobs twice.
       # - Stuck, either way, per queue:
       #   1. jobs wait and none is active: nobody takes them (processor not running for that
-      #      queue, worker lost its Redis connection, worker paused);
-      #   2. the backlog has not been empty once in 10 minutes and keeps growing: the worker takes
-      #      jobs, slower than they come (a job that hangs, a slow dependency).
+      #      queue, worker lost its Redis connection);
+      #   2. the backlog has not been empty once in 10 minutes and does not shrink: a job that
+      #      hangs while others wait, or jobs taken slower than they come. This branch fires
+      #      after about 20 minutes: 10 minutes of window, then the 10 minutes of `for`.
       #   Delayed jobs (retries with backoff, scheduled ones) are not waiting and do not count.
+      #   Nor do `paused` and `prioritized` jobs: UL-258 does not export those states.
+      # - Paused until the worker runs on the server with its metrics (UL-257, UL-258): without
+      #   them the query is empty and the rule would fire as No Data. Set `isPaused: false` then.
       # - The value is the number of waiting jobs of a stuck queue; `or ... * 0` keeps every
       #   other queue at 0, so the query is empty only when there is no queue metric at all.
       # - No queue metric means the worker is down, not scraped, or cannot read Redis on any
@@ -154,7 +158,7 @@ groups:
                     and on (queue)
                     (max by (queue) (min_over_time(bullmq_queue_jobs{job="worker", state="waiting"}[10m])) > 0)
                     and on (queue)
-                    (max by (queue) (deriv(bullmq_queue_jobs{job="worker", state="waiting"}[10m])) > 0)
+                    (max by (queue) (deriv(bullmq_queue_jobs{job="worker", state="waiting"}[10m])) >= 0)
                   )
                 )
                 or on (queue)
@@ -187,14 +191,14 @@ groups:
           summary: A queue is not processed
           description: >-
             {{ if .Labels.queue }}Queue {{ .Labels.queue }}: {{ printf "%.0f" .Values.A.Value }} jobs
-            waiting, none active or the backlog growing, for 10 minutes.{{ else }}No queue
+            waiting, none active or the backlog not shrinking.{{ else }}No queue
             metrics from the worker for 10 minutes: the worker is down, not scraped, or cannot
             reach Redis.{{ end }} Check the worker logs and Redis.
           runbook_url: docs/prod-compose.md#queue-not-processed
           # The panel "Waiting jobs per queue" of "App by instance".
           __dashboardUid__: app-by-instance
           __panelId__: '13'
-        isPaused: false
+        isPaused: true
 
       # One api instance holds no WebSocket connection while the others hold some (UL-430): it
       # answers HTTP but its Socket.IO does not take connections (adapter or upgrade broken), so
@@ -202,9 +206,11 @@ groups:
       #
       # - `ws_connections` is a gauge per api replica. A dead replica fails its scrape and its
       #   series goes stale: `up == 1` keeps it out, that is a job for a target-down alert.
-      # - `+ on () group_left sum(...) > 0`: the value is the connections on all instances; the
-      #   empty one adds 0, so it is what the others hold. With nobody connected anywhere (a
-      #   quiet night, a single replica) the query is empty: No Data, OK.
+      # - `+ on () group_left sum(...) >= 10`: the value is the connections on all instances;
+      #   the empty one adds 0, so it is what the others hold. Traefik's sticky cookie keeps all
+      #   tabs of one browser on one replica, so with a few people online one replica holding
+      #   them all is normal (with k browsers on 2 replicas, a chance of 1 in 2^(k-1)). At 10
+      #   connections and more it is unlikely. Below 10 the query is empty: No Data, OK.
       # - Only instances up for more than 15 minutes. Traefik's sticky cookie keeps clients on
       #   the replica they first reached: a replica that restarted alone gets only new sessions,
       #   and with a small team that can take a while.
@@ -234,7 +240,7 @@ groups:
                   and on (instance) (max by (instance) (time() - process_start_time_seconds{job="api"}) > 900)
                 )
                 + on () group_left
-                (sum(ws_connections{job="api"}) > 0)
+                (sum(ws_connections{job="api"}) >= 10)
           - refId: C
             relativeTimeRange:
               from: 0
