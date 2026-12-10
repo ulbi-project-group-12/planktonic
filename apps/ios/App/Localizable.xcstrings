@@ -191,6 +191,26 @@
         }
       }
     },
+    "Confirm your email to get messages live.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердите почту, чтобы получать сообщения вживую."
+          }
+        }
+      }
+    },
+    "Connecting…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключение…"
+          }
+        }
+      }
+    },
     "Create": {
       "localizations": {
         "ru": {
@@ -588,6 +608,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Профиль"
+          }
+        }
+      }
+    },
+    "Reconnecting…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переподключение…"
           }
         }
       }
@@ -1102,6 +1132,16 @@
         }
       }
     },
+    "Updating…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновление…"
+          }
+        }
+      }
+    },
     "Use a recovery code": {
       "localizations": {
         "ru": {
@@ -1138,6 +1178,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Версия"
+          }
+        }
+      }
+    },
+    "Waiting for network…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ожидание сети…"
           }
         }
       }

@@ -15,6 +15,7 @@ struct MainShell: View {
     let directory: ChannelDirectory
     let user: CurrentUser?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(RealtimeStore.self) private var realtime
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var navigation = AppNavigation()
@@ -55,10 +56,26 @@ struct MainShell: View {
                 directory.reset()
             }
         }
-        // Back in the foreground: the lists may have changed meanwhile (realtime is UL-506).
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active, let slug = workspaces.currentSlug else { return }
-            Task { await directory.load(workspace: slug) }
+        // Live updates (UL-506) while signed in and in the foreground. In the background iOS
+        // freezes the socket anyway, so it is closed; back in the foreground it opens again and
+        // the catch-up after its CONNECT fetches what was missed.
+        .task { await realtime.start() }
+        .onChange(of: scenePhase) { old, phase in
+            switch phase {
+            case .background:
+                Task { await realtime.stop() }
+            case .active where old != .active:
+                Task { await realtime.reconnect() }
+            default:
+                break
+            }
+        }
+        // Wi-Fi to cellular, or back online: the old socket may be dead without knowing it.
+        .task {
+            for await _ in NetworkChanges.stream() {
+                guard scenePhase == .active else { continue }
+                await realtime.reconnect()
+            }
         }
         .onChange(of: workspaces.currentSlug, initial: true) { old, new in
             navigation.canCompose = new != nil
@@ -442,6 +459,10 @@ private struct MainShellPreview: View {
             workspaces: WorkspaceStore(client: client, defaults: UserDefaults(suiteName: "preview")!),
             directory: ChannelDirectory(client: client),
             user: CurrentUser(id: "1", email: "ada@example.com", name: "Ada", emailVerified: true))
+        .environment(
+            RealtimeStore(
+                apiBaseURL: AppConfiguration.preview.apiBaseURL, directory: ChannelDirectory(client: client),
+                token: { nil }, refreshToken: {}))
     }
 }
 

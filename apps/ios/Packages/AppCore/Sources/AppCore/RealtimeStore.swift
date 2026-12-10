@@ -1,0 +1,161 @@
+import Foundation
+import Observation
+
+/// The connection states a screen shows (CONNECTION_STATES in packages/contracts/src/realtime.ts).
+public enum ConnectionState: Equatable, Sendable {
+    case connecting
+    case connected
+    /// Connected, still catching up on what was missed.
+    case syncing
+    case reconnecting
+    case offline
+}
+
+/// A message of a realtime event: `MessageResponse` (packages/contracts/src/message.ts).
+struct RealtimeMessage: Decodable, Sendable {
+    let id: String
+    let seq: String
+    let channelId: String
+    let authorId: String
+    let clientMsgId: String
+    let body: String
+    let createdAt: String
+    let editedAt: String?
+    let deletedAt: String?
+    let deletedByModerator: Bool
+
+    var feedMessage: FeedMessage? {
+        let dates = ServerDateTranscoder()
+        guard let seq = Int64(seq), let created = try? dates.decode(createdAt) else { return nil }
+        return FeedMessage(
+            id: id, clientMsgId: clientMsgId.lowercased(), seq: seq, authorId: authorId, body: body,
+            createdAt: created, editedAt: editedAt.flatMap { try? dates.decode($0) },
+            deletedAt: deletedAt.flatMap { try? dates.decode($0) }, deletedByModerator: deletedByModerator)
+    }
+}
+
+private struct MessageEvent: Decodable { let message: RealtimeMessage }
+private struct ChannelsRemovedEvent: Decodable { let channelIds: [String] }
+private struct ChannelEvent: Decodable {
+    let workspaceSlug: String
+    let channelId: String
+}
+
+/// Live updates for the signed-in user (UL-506): one socket while the app is in the foreground,
+/// events applied to the open feeds and lists, a catch-up over REST after every connect.
+@MainActor
+@Observable
+public final class RealtimeStore {
+    public private(set) var state: ConnectionState = .offline
+    /// The server refused the socket for an unconfirmed email: no live updates until confirmed.
+    public private(set) var refused = false
+
+    private let directory: ChannelDirectory
+    @ObservationIgnored private var socket: RealtimeSocket?
+    @ObservationIgnored private let makeSocket: (RealtimeSocket.Hooks) -> RealtimeSocket?
+    @ObservationIgnored private var catchUps = 0
+
+    /// [token] is the access token of the moment; [refreshToken] renews it (an authenticated
+    /// request that meets a 401 refreshes through the client's middleware).
+    public init(
+        apiBaseURL: URL, directory: ChannelDirectory, connector: any WebSocketConnector = URLSessionWebSocketConnector(),
+        timing: RealtimeSocket.Timing = .live,
+        token: @escaping @Sendable () async -> String?, refreshToken: @escaping @Sendable () async -> Void
+    ) {
+        self.directory = directory
+        let url = RealtimeSocket.url(apiBaseURL: apiBaseURL)
+        makeSocket = { partial in
+            guard let url else { return nil }
+            let hooks = RealtimeSocket.Hooks(
+                token: token, refreshToken: refreshToken, status: partial.status, connected: partial.connected,
+                event: partial.event)
+            return RealtimeSocket(url: url, connector: connector, hooks: hooks, timing: timing)
+        }
+    }
+
+    /// Signed in and in the foreground.
+    public func start() async {
+        if socket == nil {
+            socket = makeSocket(
+                RealtimeSocket.Hooks(
+                    token: { nil }, refreshToken: {},
+                    status: { [weak self] status in await self?.apply(status) },
+                    connected: { [weak self] in await self?.connected() },
+                    event: { [weak self] event in await self?.handle(event) }))
+        }
+        await socket?.start()
+    }
+
+    /// Signed out, or in the background: the socket closes (iOS would freeze it anyway).
+    public func stop() async {
+        await socket?.stop()
+    }
+
+    /// The network changed, or the app came back: a socket that looks open may be dead.
+    public func reconnect() async {
+        if socket == nil {
+            await start()
+        } else {
+            await socket?.reconnect()
+        }
+    }
+
+    /// Signed out: the next sign-in starts from a fresh socket.
+    public func reset() async {
+        await socket?.stop()
+        socket = nil
+        refused = false
+        state = .offline
+    }
+
+    func apply(_ status: RealtimeSocket.Status) {
+        switch status {
+        case .connecting: state = .connecting
+        case .connected: state = catchUps > 0 ? .syncing : .connected
+        case .reconnecting: state = .reconnecting
+        case .offline, .stopped: state = .offline
+        case .refused:
+            state = .offline
+            refused = true
+        }
+    }
+
+    /// Every connect: events sent while the socket was down are lost, so the lists and the open
+    /// feeds are fetched again.
+    func connected() async {
+        refused = false
+        catchUps += 1
+        state = .syncing
+        defer {
+            catchUps -= 1
+            if catchUps == 0, state == .syncing { state = .connected }
+        }
+        if let slug = directory.workspaceSlug { await directory.load(workspace: slug) }
+        for feed in directory.openFeeds { await feed.catchUp() }
+    }
+
+    func handle(_ event: SocketEvent) async {
+        switch event.name {
+        case "message:new":
+            guard let message = try? event.argument(MessageEvent.self).message, let feed = message.feedMessage else { return }
+            await directory.openFeed(message.channelId)?.receive(feed)
+        case "message:updated", "message:deleted":
+            guard let message = try? event.argument(MessageEvent.self).message, let feed = message.feedMessage else { return }
+            directory.openFeed(message.channelId)?.replace(feed)
+        case "channel:removed":
+            guard let removed = try? event.argument(ChannelsRemovedEvent.self) else { return }
+            directory.forget(channels: removed.channelIds)
+            await reloadLists()
+        case "direct-messages:changed", "channel:updated", "channel:changed":
+            guard let changed = try? event.argument(ChannelEvent.self), changed.workspaceSlug == directory.workspaceSlug
+            else { return }
+            await reloadLists()
+        default:
+            break
+        }
+    }
+
+    private func reloadLists() async {
+        if let slug = directory.workspaceSlug { await directory.load(workspace: slug) }
+    }
+}

@@ -136,6 +136,48 @@ public final class MessageFeed {
         return end
     }
 
+    /// A message that arrived live (UL-506, `message:new`). One that does not join what is shown
+    /// (messages were missed) triggers a catch-up instead of leaving a hole.
+    public func receive(_ message: FeedMessage) async {
+        // Not loaded yet: the first page will bring it.
+        guard loadedOnce, let seq = message.seq else { return }
+        if let end = contiguousEnd, seq > end + 1 {
+            await catchUp()
+            return
+        }
+        merge([message])
+    }
+
+    /// An edit or a deletion that arrived live (`message:updated`, `message:deleted`): the shown
+    /// copy is replaced in place; a message not loaded is left to its page.
+    public func replace(_ message: FeedMessage) {
+        guard messages.contains(where: { $0.id == message.id }) else { return }
+        merge([message])
+    }
+
+    /// After a reconnect: what was posted while the socket was down, by `afterSeq` from the last
+    /// message shown. Too far behind (`hasMore`), the newest page replaces the feed.
+    public func catchUp() async {
+        guard loadedOnce, let end = contiguousEnd else {
+            await loadLatest()
+            return
+        }
+        let started = historyGeneration
+        do {
+            let page = try await client.messagesList(
+                path: .init(channelId: channelID), query: .init(afterSeq: String(end))
+            ).ok.body.json
+            guard started == historyGeneration else { return }
+            if page.hasMore {
+                await loadLatest()
+            } else {
+                merge(page.messages.compactMap(Self.message))
+            }
+        } catch {
+            // The next reconnect or the next open tries again.
+        }
+    }
+
     /// The page before the first message shown (scrolling up).
     public func loadOlder() async {
         guard hasOlder, !loadingOlder, let first = messages.first?.seq else { return }
