@@ -7,8 +7,9 @@
 
 export type MessagesList200MessagesItemReactionsItem = {
   /**
+   * Exactly one emoji (RGI), skin tone included
+   * @minLength 1
    * @maxLength 32
-   * @pattern ^\p{RGI_Emoji}$
    */
   emoji: string;
   /**

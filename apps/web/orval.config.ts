@@ -26,6 +26,9 @@ export default defineConfig({
             // the anchors ("^2$"). Orval copies this function into the generated mocks.
             seq: () =>
               faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }),
+            // A reaction is one emoji (UL-246); the contract checks it in code, so the schema has
+            // no pattern faker could follow.
+            emoji: () => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']),
           },
         },
       },

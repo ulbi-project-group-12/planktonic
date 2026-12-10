@@ -36,7 +36,7 @@ beforeEach(async () => {
   repository.findMessage
     .mockReset()
     .mockResolvedValue({ id: MESSAGE, channelId: CHANNEL, deletedAt: null });
-  repository.add.mockReset().mockResolvedValue();
+  repository.add.mockReset().mockResolvedValue('added');
   repository.remove.mockReset().mockResolvedValue();
   repository.summarize
     .mockReset()
@@ -103,6 +103,15 @@ describe('ReactionsService', () => {
     await expect(failure).rejects.toBeInstanceOf(NotFoundException);
     await expect(failure).rejects.toMatchObject({ response: { code: 'message.not_found' } });
     expect(repository.add).not.toHaveBeenCalled();
+  });
+
+  it('is 404 when the message disappears between the check and the insert', async () => {
+    repository.add.mockResolvedValue('missing');
+
+    await expect(service.add(CHANNEL, MESSAGE, USER, '👍')).rejects.toMatchObject({
+      response: { code: 'message.not_found' },
+    });
+    expect(repository.summarize).not.toHaveBeenCalled();
   });
 
   it('is 403 message.react_forbidden where the caller may read but not send', async () => {

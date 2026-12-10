@@ -1,6 +1,7 @@
 import {
   type AuthSession,
   ChannelMessageParams,
+  MessageReactionParams,
   EMAIL_LINK_TTL_MINUTES,
   EmailLinkRequestSchema,
   EmailLinkVerifyRequestSchema,
@@ -1616,6 +1617,20 @@ interface MockMessage {
   deletedByModerator: boolean;
 }
 
+/**
+ * Reactions of the mock feed (UL-246), in memory only: message id → emoji → user ids, in the
+ * order each emoji was first put. Same rules as the api: idempotent put and take-back.
+ */
+const mockReactions = new Map<string, Map<string, Set<string>>>();
+
+function reactionChips(messageId: string) {
+  const byEmoji = mockReactions.get(messageId);
+  if (!byEmoji) return [];
+  return [...byEmoji]
+    .filter(([, users]) => users.size > 0)
+    .map(([emoji, users]) => ({ emoji, count: users.size, mine: users.has(currentUser.id) }));
+}
+
 function toMessageResponse(message: MockMessage) {
   return {
     ...message,
@@ -1716,7 +1731,12 @@ function createMessageHandlers(
           ? rows.slice(rows.length - limit)
           : rows.slice(0, limit);
       return HttpResponse.json({
-        messages: page.map(toMessageResponse),
+        messages: page.map((message) => {
+          const reactions = message.deletedAt === null ? reactionChips(message.id) : [];
+          return reactions.length > 0
+            ? { ...toMessageResponse(message), reactions }
+            : toMessageResponse(message);
+        }),
         hasMore: rows.length > limit,
       });
     }),
@@ -1918,6 +1938,54 @@ function createMessageHandlers(
         saveMessages();
         return HttpResponse.json(toMessageResponse(deleted));
       },
+    ),
+
+    ...(['put', 'delete'] as const).map((method) =>
+      http[method]<{ channelId: string; messageId: string; emoji: string }>(
+        '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+        ({ params }) => {
+          const parsedParams = MessageReactionParams.safeParse(params);
+          if (!parsedParams.success) {
+            return validationFailed(parsedParams.error.issues);
+          }
+          const { channelId, messageId, emoji } = parsedParams.data;
+          const channel = channels.get(channelId);
+          if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+          const message = (messagesByChannel.get(channelId) ?? []).find(
+            (item) => item.id === messageId,
+          );
+          if (message?.deletedAt !== null) {
+            return HttpResponse.json(
+              {
+                statusCode: 404,
+                code: 'message.not_found',
+                message: 'Message not found',
+                error: 'Not Found',
+              },
+              { status: 404 },
+            );
+          }
+          if (channel.archivedAt !== null) {
+            return HttpResponse.json(
+              {
+                statusCode: 403,
+                code: 'message.react_forbidden',
+                message: 'Reacting to messages in this channel is forbidden',
+                error: 'Forbidden',
+              },
+              { status: 403 },
+            );
+          }
+          const byEmoji = mockReactions.get(messageId) ?? new Map<string, Set<string>>();
+          mockReactions.set(messageId, byEmoji);
+          const users = byEmoji.get(emoji) ?? new Set<string>();
+          if (method === 'put') users.add(currentUser.id);
+          else users.delete(currentUser.id);
+          if (users.size > 0) byEmoji.set(emoji, users);
+          else byEmoji.delete(emoji);
+          return HttpResponse.json({ messageId: message.id, reactions: reactionChips(messageId) });
+        },
+      ),
     ),
   ];
 }

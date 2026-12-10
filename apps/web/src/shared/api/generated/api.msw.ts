@@ -3719,7 +3719,7 @@ export const getMessagesCreateResponseMock = (
   ]),
   reactions: faker.helpers.arrayElement([
     Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     })),
@@ -3753,7 +3753,7 @@ export const getMessagesCreateResponseMock201 = (
   ]),
   reactions: faker.helpers.arrayElement([
     Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     })),
@@ -3885,7 +3885,7 @@ export const getMessagesListResponseMock = (
       ]),
       reactions: faker.helpers.arrayElement([
         Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-          emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
           count: faker.number.int({ min: 1, max: 9007199254740991 }),
           mine: faker.datatype.boolean(),
         })),
@@ -3930,7 +3930,7 @@ export const getMessagesListResponseMock200 = (
       ]),
       reactions: faker.helpers.arrayElement([
         Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-          emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
           count: faker.number.int({ min: 1, max: 9007199254740991 }),
           mine: faker.datatype.boolean(),
         })),
@@ -4015,7 +4015,7 @@ export const getMessagesUpdateResponseMock = (
   ]),
   reactions: faker.helpers.arrayElement([
     Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     })),
@@ -4049,7 +4049,7 @@ export const getMessagesUpdateResponseMock200 = (
   ]),
   reactions: faker.helpers.arrayElement([
     Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     })),
@@ -4173,7 +4173,7 @@ export const getMessagesDeleteResponseMock = (
   ]),
   reactions: faker.helpers.arrayElement([
     Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     })),
@@ -4207,7 +4207,7 @@ export const getMessagesDeleteResponseMock200 = (
   ]),
   reactions: faker.helpers.arrayElement([
     Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     })),
@@ -4291,7 +4291,7 @@ export const getReactionsAddResponseMock = (
   messageId: faker.string.uuid(),
   reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
-      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     }),
@@ -4305,7 +4305,7 @@ export const getReactionsAddResponseMock200 = (
   messageId: faker.string.uuid(),
   reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
-      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     }),
@@ -4388,7 +4388,7 @@ export const getReactionsRemoveResponseMock = (
   messageId: faker.string.uuid(),
   reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
-      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     }),
@@ -4402,7 +4402,7 @@ export const getReactionsRemoveResponseMock200 = (
   messageId: faker.string.uuid(),
   reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
-      emoji: faker.helpers.fromRegExp('^\\p{RGI_Emoji}$'),
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     }),

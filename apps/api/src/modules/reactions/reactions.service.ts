@@ -29,7 +29,9 @@ export class ReactionsService {
     emoji: string,
   ): Promise<MessageReactionsResponse> {
     const id = await this.assertCanReact(channelId, messageId, userId);
-    await this.repository.add(id, userId, emoji);
+    if ((await this.repository.add(id, userId, emoji)) === 'missing') {
+      throw apiError(404, 'message.not_found');
+    }
     return this.summary(id, userId);
   }
 

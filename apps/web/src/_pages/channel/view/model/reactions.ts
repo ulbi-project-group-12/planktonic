@@ -79,18 +79,34 @@ export function useToggleReaction(
       on ? reactionsAdd(channelId, messageId, emoji) : reactionsRemove(channelId, messageId, emoji),
     onMutate: async ({ messageId, emoji, on }) => {
       await queryClient.cancelQueries({ queryKey: messagesQueryKey(channelId) });
-      updateMessageReactions(queryClient, channelId, messageId, (chips) =>
-        toggleReaction(chips, emoji, on),
-      );
+      // Whether this step changed the chip: a second put of the same emoji queued behind the first
+      // changes nothing, and its rollback must not take back the reaction the first one put.
+      let changed = false;
+      updateMessageReactions(queryClient, channelId, messageId, (chips) => {
+        const next = toggleReaction(chips, emoji, on);
+        changed = next.length !== chips.length || next.some((chip, i) => chip !== chips[i]);
+        return next;
+      });
+      return { changed };
     },
     onSuccess: (summary, { messageId }) => {
-      if (queryClient.isMutating({ mutationKey }) > 1) return;
+      // Only toggles of this message can be wiped by its older summary; one queued on another
+      // message must not keep this one unreconciled.
+      const pendingHere = queryClient.isMutating({
+        mutationKey,
+        predicate: (mutation) =>
+          (mutation.state.variables as ToggleReactionVariables | undefined)?.messageId ===
+          messageId,
+      });
+      if (pendingHere > 1) return;
       updateMessageReactions(queryClient, channelId, messageId, () => summary.reactions);
     },
-    onError: (error, { messageId, emoji, on }) => {
-      updateMessageReactions(queryClient, channelId, messageId, (chips) =>
-        toggleReaction(chips, emoji, !on),
-      );
+    onError: (error, { messageId, emoji, on }, context) => {
+      if (context?.changed !== false) {
+        updateMessageReactions(queryClient, channelId, messageId, (chips) =>
+          toggleReaction(chips, emoji, !on),
+        );
+      }
       // The message is gone or out of reach: the feed shows what the server has.
       if (getApiErrorCode(error)?.code === 'message.not_found') {
         void queryClient.invalidateQueries({ queryKey: messagesQueryKey(channelId) });

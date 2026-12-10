@@ -5,7 +5,25 @@ import { z } from 'zod';
  * a flag). A skin tone is part of the string, so 👍 and 👍🏽 are two different reactions, as in
  * Slack (UL-246). Not a shortcode: the client renders the string as it is.
  */
-const RGI_EMOJI = /^\p{RGI_Emoji}$/v;
+let rgiEmoji: RegExp | null | undefined;
+
+/**
+ * Built on first use, not as a literal: a `/v` literal in a shared module is a parse error on an
+ * engine without the flag (Safari < 17, Chrome < 112), which would break the whole bundle that
+ * imports the contracts. There the check falls back to "no letters, digits or spaces" and the
+ * server, which always has `v`, stays the authority. Kept out of the schema as a `pattern` too:
+ * `\p{RGI_Emoji}` is not valid in the `u` mode JSON Schema consumers compile patterns with.
+ */
+function isSingleEmoji(value: string): boolean {
+  if (rgiEmoji === undefined) {
+    try {
+      rgiEmoji = new RegExp('^\\p{RGI_Emoji}$', 'v');
+    } catch {
+      rgiEmoji = null;
+    }
+  }
+  return rgiEmoji === null ? !/[\p{L}\p{N}\s]/u.test(value) : rgiEmoji.test(value);
+}
 
 /** Longest emoji string accepted, in UTF-16 units: the longest ZWJ family sequences fit with room. */
 export const REACTION_EMOJI_MAX_LENGTH = 32;
@@ -13,8 +31,10 @@ export const REACTION_EMOJI_MAX_LENGTH = 32;
 /** A reaction emoji on the wire (`:emoji` path param, summary item). */
 export const ReactionEmoji = z
   .string()
+  .min(1)
   .max(REACTION_EMOJI_MAX_LENGTH)
-  .regex(RGI_EMOJI, 'emoji must be a single emoji');
+  .refine(isSingleEmoji, 'emoji must be a single emoji')
+  .meta({ description: 'Exactly one emoji (RGI), skin tone included', example: '👍' });
 
 export type ReactionEmoji = z.infer<typeof ReactionEmoji>;
 

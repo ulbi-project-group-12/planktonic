@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { MessageReaction } from '@app/contracts';
+import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 
 /** The message a reaction targets: enough to tell "no such message here" from a tombstone. */
@@ -33,11 +34,21 @@ export class ReactionsRepository {
    * `(message_id, user_id, emoji)`. A double click, a retry or two parallel requests all end with
    * one row and no error — the database decides, not a "check, then insert" that races.
    */
-  async add(messageId: string, userId: string, emoji: string): Promise<void> {
-    await this.prisma.reaction.createMany({
-      data: [{ messageId, userId, emoji }],
-      skipDuplicates: true,
-    });
+  async add(messageId: string, userId: string, emoji: string): Promise<'added' | 'missing'> {
+    try {
+      await this.prisma.reaction.createMany({
+        data: [{ messageId, userId, emoji }],
+        skipDuplicates: true,
+      });
+      return 'added';
+    } catch (error) {
+      // The message row went away between the service's check and the insert (P2003: the
+      // foreign key): the same answer as a message that was never there.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+        return 'missing';
+      }
+      throw error;
+    }
   }
 
   /** Takes the reaction back; removing one that is not there is a no-op, not an error. */
