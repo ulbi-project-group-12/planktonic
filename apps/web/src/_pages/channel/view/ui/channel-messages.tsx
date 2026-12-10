@@ -73,6 +73,11 @@ interface ChannelMessagesProps {
   canManageChannel?: boolean;
   /** A `DM` or `GROUP`: no channel admins, so a workspace OWNER/ADMIN taking part moderates it. */
   isConversation?: boolean;
+  /**
+   * A message to open the channel on (`?aroundSeq=`, a search hit, UL-366): the feed opens in a
+   * window around it, centred and briefly highlighted, instead of at the first unread or newest.
+   */
+  jumpToSeq?: string | null;
 }
 
 /** How close to the end (px) still counts as "reading the newest messages". */
@@ -146,6 +151,7 @@ export function ChannelMessages({
   isArchived = false,
   canManageChannel = false,
   isConversation = false,
+  jumpToSeq = null,
 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
@@ -163,6 +169,7 @@ export function ChannelMessages({
     channelId,
     { projectKey: channelProjectKey, isConversation },
     CHANNEL_MESSAGES_LIMIT,
+    jumpToSeq,
   );
   const unreadWindow = useUnreadWindow(channelId, unreadTarget.aroundSeq);
   const inUnreadWindow = unreadTarget.aroundSeq !== null;
@@ -775,6 +782,7 @@ export function ChannelMessages({
         renderRow={renderFeedRow}
         onSeen={onWindowSeen}
         onLeave={leaveWindowAt}
+        highlightSeq={unreadTarget.aroundSeq === jumpToSeq ? jumpToSeq : null}
       />,
     );
   }

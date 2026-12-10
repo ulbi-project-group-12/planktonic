@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MessageResponse } from '@app/contracts';
-import { firstUnreadIndex, windowFirstItemIndex } from './unread-window-feed';
+import {
+  firstUnreadIndex,
+  HIGHLIGHT_MS,
+  useJumpHighlight,
+  windowFirstItemIndex,
+} from './unread-window-feed';
 
 const at = (seq: number) => ({ seq: String(seq) }) as MessageResponse;
 
@@ -26,5 +32,40 @@ describe('windowFirstItemIndex', () => {
 
   it('stays positive for a window opened deep in a long channel', () => {
     expect(windowFirstItemIndex([at(1)], '9000000')).toBeGreaterThan(0);
+  });
+});
+
+describe('useJumpHighlight (UL-366)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('highlights the jumped-to seq for a while, then lets it go', () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useJumpHighlight('42'));
+    expect(result.current).toBe('42');
+    act(() => {
+      vi.advanceTimersByTime(HIGHLIGHT_MS - 1);
+    });
+    expect(result.current).toBe('42');
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(result.current).toBeNull();
+  });
+
+  it('starts over for another jump, and highlights nothing without one', () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook<string | null, { seq: string | null }>(
+      ({ seq }) => useJumpHighlight(seq),
+      { initialProps: { seq: '42' } },
+    );
+    act(() => {
+      vi.advanceTimersByTime(HIGHLIGHT_MS);
+    });
+    rerender({ seq: '43' });
+    expect(result.current).toBe('43');
+    rerender({ seq: null });
+    expect(result.current).toBeNull();
   });
 });

@@ -25,8 +25,8 @@ interface SearchResultRowProps {
 /**
  * One found message: author, channel, time and the text with the matched words highlighted
  * (UL-365). Each fragment the server sent is rendered as a React text node, a matched one inside
- * `<mark>`, never as HTML, so `<script>` in a message stays text. The jump to the message (UL-366)
- * builds on this row.
+ * `<mark>`, never as HTML, so `<script>` in a message stays text. The text links to the message in
+ * its channel (UL-366).
  */
 export function SearchResultRow({ workspaceSlug, hit }: SearchResultRowProps) {
   const t = useTranslations('search.result');
@@ -51,7 +51,12 @@ export function SearchResultRow({ workspaceSlug, hit }: SearchResultRowProps) {
           </time>
           {hit.editedAt === null ? null : <span className="text-fg-secondary">{t('edited')}</span>}
         </div>
-        <p className="whitespace-pre-line break-words text-body-s text-fg-primary">
+        {/* The text opens the channel on this message (UL-366); "back" returns to these results,
+            whose query and filters live in the URL. */}
+        <NextLink
+          href={routes.channel(workspaceSlug, hit.channel.id, { aroundSeq: hit.seq })}
+          className="rounded-sm whitespace-pre-line break-words text-body-s text-fg-primary hover:bg-sunken focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:outline-none"
+        >
           {hit.fragments.length === 0
             ? hit.text
             : withOffsets(hit.fragments).map(({ text, match, offset }) =>
@@ -66,7 +71,7 @@ export function SearchResultRow({ workspaceSlug, hit }: SearchResultRowProps) {
                   <Fragment key={offset}>{text}</Fragment>
                 ),
               )}
-        </p>
+        </NextLink>
       </div>
     </li>
   );

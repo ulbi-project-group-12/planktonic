@@ -260,10 +260,12 @@ describe('useUnreadWindowTarget', () => {
   function TargetProbe({
     channelId,
     projectKey = null,
+    jumpTo = null,
     observe,
   }: {
     channelId: string;
     projectKey?: string | null;
+    jumpTo?: string | null;
     observe: (target: ReturnType<typeof useUnreadWindowTarget>) => void;
   }) {
     observe(
@@ -272,6 +274,7 @@ describe('useUnreadWindowTarget', () => {
         channelId,
         { projectKey, isConversation: projectKey === null },
         50,
+        jumpTo,
       ),
     );
     return null;
@@ -362,5 +365,44 @@ describe('useUnreadWindowTarget', () => {
       target?.leave();
     });
     expect(target?.aroundSeq).toBeNull();
+  });
+
+  describe('a jump to a message (UL-366)', () => {
+    it('opens on it at once, over the unread position and without waiting for the lists', () => {
+      const queryClient = createQueryClient({ retry: false });
+      queryClient.setQueryData(getChannelListDirectMessagesQueryKey(SLUG), [
+        {
+          channelId: CHANNEL,
+          peer: { userId: AUTHOR, name: 'Boris', active: true },
+          lastReadSeq: '100',
+          unreadCount: 120,
+        },
+      ]);
+      let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+      renderWithApi(
+        <TargetProbe channelId={CHANNEL} jumpTo="7" observe={(next) => (target = next)} />,
+        { queryClient },
+      );
+      expect(target).toMatchObject({ pending: false, aroundSeq: '7' });
+    });
+
+    it('opens a new window for another jump in the same channel, and leave keeps the live feed', () => {
+      let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+      const { rerender } = renderWithApi(
+        <TargetProbe channelId={CHANNEL} jumpTo="7" observe={(next) => (target = next)} />,
+      );
+      expect(target?.aroundSeq).toBe('7');
+
+      rerender(<TargetProbe channelId={CHANNEL} jumpTo="42" observe={(next) => (target = next)} />);
+      expect(target?.aroundSeq).toBe('42');
+
+      act(() => {
+        target?.leave();
+      });
+      expect(target?.aroundSeq).toBeNull();
+      // The same jump stays left: the feed does not snap back to it on the next render.
+      rerender(<TargetProbe channelId={CHANNEL} jumpTo="42" observe={(next) => (target = next)} />);
+      expect(target?.aroundSeq).toBeNull();
+    });
   });
 });

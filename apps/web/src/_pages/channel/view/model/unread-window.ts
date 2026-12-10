@@ -133,12 +133,16 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
  * channel read meanwhile: opening it marks it read right away (UL-229), and the unread position
  * would be gone before it was known. A list that failed decides "no window". `leave` returns to
  * the live feed for the rest of the visit.
+ *
+ * `jumpTo` (a search hit, UL-366) wins over the unread position: the window opens there at once,
+ * with no wait for the sidebar lists. A new `jumpTo` in the same channel opens a new window.
  */
 export function useUnreadWindowTarget(
   workspaceSlug: string,
   channelId: string,
   scope: { projectKey: string | null; isConversation: boolean },
   livePageSize: number,
+  jumpTo: string | null = null,
 ): { aroundSeq: string | null; pending: boolean; leave: () => void } {
   const queryClient = useQueryClient();
   // The same queries the sidebar runs: shared from the cache, and their answers re-render this.
@@ -155,19 +159,29 @@ export function useUnreadWindowTarget(
     ? settled(directMessages) && settled(groups)
     : scope.projectKey === null || settled(channels);
 
-  const [target, setTarget] = useState<{
+  const opened = (): {
     channelId: string;
+    jumpTo: string | null;
     aroundSeq: string | null;
     pending: boolean;
-  }>({ channelId, aroundSeq: null, pending: true });
+  } =>
+    jumpTo === null
+      ? { channelId, jumpTo, aroundSeq: null, pending: true }
+      : { channelId, jumpTo, aroundSeq: jumpTo, pending: false };
+  const [target, setTarget] = useState(opened);
   let current = target;
-  if (current.channelId !== channelId) {
-    current = { channelId, aroundSeq: null, pending: true };
+  if (current.channelId !== channelId || current.jumpTo !== jumpTo) {
+    current = opened();
   }
   if (current.pending) {
     const unread = findChannelUnread(queryClient, workspaceSlug, channelId);
     if (unread !== undefined || listsSettled) {
-      current = { channelId, aroundSeq: firstUnreadTarget(unread, livePageSize), pending: false };
+      current = {
+        channelId,
+        jumpTo,
+        aroundSeq: firstUnreadTarget(unread, livePageSize),
+        pending: false,
+      };
     }
   }
   if (current !== target) setTarget(current);
@@ -175,7 +189,7 @@ export function useUnreadWindowTarget(
     aroundSeq: current.aroundSeq,
     pending: current.pending,
     leave: () => {
-      setTarget({ channelId, aroundSeq: null, pending: false });
+      setTarget({ channelId, jumpTo, aroundSeq: null, pending: false });
     },
   };
 }

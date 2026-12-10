@@ -1,9 +1,10 @@
-import { ChannelId } from '@app/contracts';
+import { ChannelId, MessageSeq } from '@app/contracts';
 import { notFound } from 'next/navigation';
 import { ChannelView } from './channel-view';
 
 interface ChannelPageProps {
   params: Promise<{ workspaceSlug: string; channelId: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
 /**
@@ -11,12 +12,18 @@ interface ChannelPageProps {
  * address and gets a static 404 before any fetch. Access itself is checked by the api —
  * `ChannelView` turns its 404 into the "not found or no access" state.
  */
-export async function ChannelPage({ params }: ChannelPageProps) {
+export async function ChannelPage({ params, searchParams }: ChannelPageProps) {
   const { workspaceSlug, channelId } = await params;
 
   if (!ChannelId.safeParse(channelId).success) {
     notFound();
   }
 
-  return <ChannelView workspaceSlug={workspaceSlug} channelId={channelId} />;
+  // `?aroundSeq=` opens the channel on one message (a search hit, UL-366). Anything but a seq is
+  // ignored: the channel then opens as usual.
+  const aroundSeq = (await searchParams)?.aroundSeq;
+  const jumpToSeq =
+    typeof aroundSeq === 'string' && MessageSeq.safeParse(aroundSeq).success ? aroundSeq : null;
+
+  return <ChannelView workspaceSlug={workspaceSlug} channelId={channelId} jumpToSeq={jumpToSeq} />;
 }

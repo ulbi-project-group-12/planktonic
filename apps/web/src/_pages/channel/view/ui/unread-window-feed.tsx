@@ -1,8 +1,9 @@
 import { useTranslations } from 'next-intl';
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { Virtuoso } from 'react-virtuoso';
 import type { MessageResponse } from '@app/contracts';
+import { cn } from '@/shared/lib';
 import { Button, Spinner, Typography } from '@/shared/ui';
 import { buildFeedRows, type FeedRow } from '../model/messages';
 import type { UnreadWindowQuery } from '../model/unread-window';
@@ -45,6 +46,32 @@ interface UnreadWindowFeedProps {
    * reached its end (newer messages that arrived meanwhile then wait below it).
    */
   onLeave: (newestSeq?: string) => void;
+  /**
+   * A message the reader jumped to (a search hit, UL-366): the window opens centred on it and the
+   * row is highlighted for `HIGHLIGHT_MS`. `null` for the first-unread window, opened at the top.
+   */
+  highlightSeq?: string | null;
+}
+
+/** How long a jumped-to message stays highlighted. */
+export const HIGHLIGHT_MS = 2000;
+
+/**
+ * Whether the row of `seq` is still highlighted: from the moment `seq` is set until `HIGHLIGHT_MS`
+ * later. A new `seq` (another jump) starts over.
+ */
+export function useJumpHighlight(seq: string | null): string | null {
+  const [expired, setExpired] = useState<string | null>(null);
+  useEffect(() => {
+    if (seq === null) return undefined;
+    const timer = setTimeout(() => {
+      setExpired(seq);
+    }, HIGHLIGHT_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [seq]);
+  return seq === expired ? null : seq;
 }
 
 /**
@@ -60,10 +87,12 @@ export function UnreadWindowFeed({
   renderRow,
   onSeen,
   onLeave,
+  highlightSeq = null,
 }: UnreadWindowFeedProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
   const messages = feed.data?.messages ?? EMPTY;
+  const highlighted = useJumpHighlight(highlightSeq);
   // Confirmed rows only: own sends go to the live feed, which a send switches back to.
   const rows = useMemo(() => buildFeedRows(messages, [], currentUserId), [messages, currentUserId]);
   const firstIndex = windowFirstItemIndex(messages, aroundSeq);
@@ -116,7 +145,10 @@ export function UnreadWindowFeed({
         className="min-h-0 flex-1 scroll-py-2 focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
         data={rows}
         firstItemIndex={firstIndex}
-        initialTopMostItemIndex={{ index: firstUnreadIndex(messages, aroundSeq), align: 'start' }}
+        initialTopMostItemIndex={{
+          index: firstUnreadIndex(messages, aroundSeq),
+          align: highlightSeq === null ? 'start' : 'center',
+        }}
         computeItemKey={(_, row) => row.key}
         increaseViewportBy={{ top: 200, bottom: 200 }}
         // One fetch at a time per infinite query: a request in the other direction would be a no-op.
@@ -135,7 +167,20 @@ export function UnreadWindowFeed({
           // The newest message is on screen: the live feed shows the same end, and keeps it live.
           if (atBottom && !hasNextPage && !feed.isFetching) onLeave(messages.at(-1)?.seq);
         }}
-        itemContent={(_, row) => <div className="py-0.5">{renderRow(row)}</div>}
+        itemContent={(_, row) => (
+          // The highlight only colours the row: no border or padding change, so nothing shifts.
+          <div
+            className={cn(
+              'rounded-md py-0.5 transition-colors duration-700',
+              row.status === 'confirmed' && row.message.seq === highlighted && 'bg-warning-subtle',
+            )}
+            data-highlighted={
+              row.status === 'confirmed' && row.message.seq === highlighted ? true : undefined
+            }
+          >
+            {renderRow(row)}
+          </div>
+        )}
       />
       {isFetchingPreviousPage ? (
         <div className="absolute top-2 left-1/2 -translate-x-1/2">
