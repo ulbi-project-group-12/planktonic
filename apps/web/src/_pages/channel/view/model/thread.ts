@@ -111,12 +111,12 @@ export function useThread(channelId: string, rootId: string) {
     queryKey: threadQueryKey(channelId, rootId),
     initialPageParam: 0,
     queryFn: async ({ pageParam, signal }) =>
-      (await threadsList(
+      await threadsList(
         channelId,
         rootId,
         { afterThreadSeq: String(pageParam), limit: String(THREAD_REPLIES_LIMIT) },
         { signal },
-      )),
+      ),
     getNextPageParam: (page, _pages, pageParam) =>
       page.hasMore ? (page.replies.at(-1)?.threadSeq ?? pageParam) : undefined,
     select: selectThread,
@@ -179,7 +179,7 @@ export function useSendReply() {
     networkMode: 'always',
     mutationFn: async ({ channelId, rootId, clientMsgId, body }: SendReplyVariables) => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) throw new OfflineError();
-      return (await threadsCreate(channelId, rootId, { clientMsgId, body }));
+      return await threadsCreate(channelId, rootId, { clientMsgId, body });
     },
     onMutate: ({ rootId, clientMsgId, body }) => {
       addPendingChannelSend(threadDraftKey(rootId), {
@@ -221,10 +221,10 @@ export function useEditReply() {
       body: string;
       version: number;
     }) =>
-      (await threadsUpdate(variables.channelId, variables.rootId, variables.replyId, {
+      await threadsUpdate(variables.channelId, variables.rootId, variables.replyId, {
         body: variables.body,
         version: variables.version,
-      })),
+      }),
     onSuccess: (reply, { channelId }) => {
       applyReply(queryClient, channelId, reply);
     },
@@ -236,11 +236,7 @@ export function useDeleteReply() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (variables: { channelId: string; rootId: string; replyId: string }) =>
-      (await threadsDelete(
-        variables.channelId,
-        variables.rootId,
-        variables.replyId,
-      )),
+      await threadsDelete(variables.channelId, variables.rootId, variables.replyId),
     onSuccess: (reply, { channelId }) => {
       applyReply(queryClient, channelId, reply);
     },
