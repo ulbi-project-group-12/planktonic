@@ -38,6 +38,22 @@ import type {
   AdminMode200,
   AdminMode401,
   AdminMode403,
+  AdminRestoreSetting200,
+  AdminRestoreSetting400,
+  AdminRestoreSetting401,
+  AdminRestoreSetting403,
+  AdminRestoreSetting409,
+  AdminRestoreSettingBody,
+  AdminSettings200,
+  AdminSettings401,
+  AdminSettings403,
+  AdminUpdateSetting200,
+  AdminUpdateSetting400,
+  AdminUpdateSetting401,
+  AdminUpdateSetting403,
+  AdminUpdateSetting404,
+  AdminUpdateSetting409,
+  AdminUpdateSettingBody,
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
   AuthCompleteGithubLink409,
@@ -3629,6 +3645,364 @@ export function useAdminAudit<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getAdminSettingsUrl = () => {
+  return `/api/admin/settings`;
+};
+
+/**
+ * @summary List every system setting
+ */
+export const adminSettings = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminSettings200> => {
+  return apiFetch<AdminSettings200>(getAdminSettingsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminSettingsQueryKey = () => {
+  return [`/api/admin/settings`] as const;
+};
+
+export const getAdminSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminSettings>>,
+  TError = ErrorType<AdminSettings401 | AdminSettings403>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSettings>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminSettingsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminSettings>>> = ({ signal }) =>
+    adminSettings({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminSettings>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof adminSettings>>>;
+export type AdminSettingsQueryError = ErrorType<AdminSettings401 | AdminSettings403>;
+
+/** @summary List every system setting */
+export function useAdminSettings<
+  TData = Awaited<ReturnType<typeof adminSettings>>,
+  TError = ErrorType<AdminSettings401 | AdminSettings403>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSettings>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminSettings>>,
+          TError,
+          Awaited<ReturnType<typeof adminSettings>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List every system setting */
+export function useAdminSettings<
+  TData = Awaited<ReturnType<typeof adminSettings>>,
+  TError = ErrorType<AdminSettings401 | AdminSettings403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSettings>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminSettings>>,
+          TError,
+          Awaited<ReturnType<typeof adminSettings>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List every system setting */
+export function useAdminSettings<
+  TData = Awaited<ReturnType<typeof adminSettings>>,
+  TError = ErrorType<AdminSettings401 | AdminSettings403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSettings>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List every system setting */
+export function useAdminSettings<
+  TData = Awaited<ReturnType<typeof adminSettings>>,
+  TError = ErrorType<AdminSettings401 | AdminSettings403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSettings>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminSettingsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminUpdateSettingUrl = (key: string) => {
+  return `/api/admin/settings/${encodeURIComponent(String(key))}`;
+};
+
+/**
+ * @summary Change a system setting
+ */
+export const adminUpdateSetting = async (
+  key: string,
+  adminUpdateSettingBody: AdminUpdateSettingBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminUpdateSetting200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminUpdateSetting200>(getAdminUpdateSettingUrl(key), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminUpdateSettingBody),
+  });
+};
+
+export const getAdminUpdateSettingMutationKey = () => ['adminUpdateSetting'] as const;
+
+export const getAdminUpdateSettingMutationOptions = <
+  TError = ErrorType<
+    | AdminUpdateSetting400
+    | AdminUpdateSetting401
+    | AdminUpdateSetting403
+    | AdminUpdateSetting404
+    | AdminUpdateSetting409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminUpdateSetting>>,
+    TError,
+    AdminUpdateSettingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminUpdateSetting>>,
+  TError,
+  AdminUpdateSettingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminUpdateSettingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminUpdateSetting>>,
+    AdminUpdateSettingMutationVariables
+  > = (props) => {
+    const { key, data } = props ?? {};
+
+    return adminUpdateSetting(key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminUpdateSettingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminUpdateSetting>>
+>;
+export type AdminUpdateSettingMutationBody = AdminUpdateSettingBody;
+export type AdminUpdateSettingMutationError = ErrorType<
+  | AdminUpdateSetting400
+  | AdminUpdateSetting401
+  | AdminUpdateSetting403
+  | AdminUpdateSetting404
+  | AdminUpdateSetting409
+>;
+export type AdminUpdateSettingMutationVariables = { key: string; data: AdminUpdateSettingBody };
+
+/** @summary Change a system setting */
+export const useAdminUpdateSetting = <
+  TError = ErrorType<
+    | AdminUpdateSetting400
+    | AdminUpdateSetting401
+    | AdminUpdateSetting403
+    | AdminUpdateSetting404
+    | AdminUpdateSetting409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminUpdateSetting>>,
+      TError,
+      AdminUpdateSettingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminUpdateSetting>>,
+  TError,
+  AdminUpdateSettingMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminUpdateSettingMutationOptions(options), queryClient);
+};
+
+export const getAdminRestoreSettingUrl = () => {
+  return `/api/admin/settings/restore`;
+};
+
+/**
+ * @summary Restore a setting to the value before an audit record
+ */
+export const adminRestoreSetting = async (
+  adminRestoreSettingBody: AdminRestoreSettingBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminRestoreSetting200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminRestoreSetting200>(getAdminRestoreSettingUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminRestoreSettingBody),
+  });
+};
+
+export const getAdminRestoreSettingMutationKey = () => ['adminRestoreSetting'] as const;
+
+export const getAdminRestoreSettingMutationOptions = <
+  TError = ErrorType<
+    | AdminRestoreSetting400
+    | AdminRestoreSetting401
+    | AdminRestoreSetting403
+    | AdminRestoreSetting409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminRestoreSetting>>,
+    TError,
+    AdminRestoreSettingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminRestoreSetting>>,
+  TError,
+  AdminRestoreSettingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminRestoreSettingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminRestoreSetting>>,
+    AdminRestoreSettingMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminRestoreSetting(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminRestoreSettingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminRestoreSetting>>
+>;
+export type AdminRestoreSettingMutationBody = AdminRestoreSettingBody;
+export type AdminRestoreSettingMutationError = ErrorType<
+  AdminRestoreSetting400 | AdminRestoreSetting401 | AdminRestoreSetting403 | AdminRestoreSetting409
+>;
+export type AdminRestoreSettingMutationVariables = { data: AdminRestoreSettingBody };
+
+/** @summary Restore a setting to the value before an audit record */
+export const useAdminRestoreSetting = <
+  TError = ErrorType<
+    | AdminRestoreSetting400
+    | AdminRestoreSetting401
+    | AdminRestoreSetting403
+    | AdminRestoreSetting409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminRestoreSetting>>,
+      TError,
+      AdminRestoreSettingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminRestoreSetting>>,
+  TError,
+  AdminRestoreSettingMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminRestoreSettingMutationOptions(options), queryClient);
+};
 
 export const getChannelListDirectMessagesUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/direct-messages`;

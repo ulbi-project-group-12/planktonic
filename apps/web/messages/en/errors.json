@@ -35,7 +35,8 @@
       "internal": "The server answered with an error. Try again a little later."
     },
     "service": {
-      "unavailable": "The service is temporarily unavailable. Try again a little later."
+      "unavailable": "The service is temporarily unavailable. Try again a little later.",
+      "maintenance": "Maintenance is in progress: changes are paused for now. Reading still works."
     },
     "validation": {
       "failed": "Check the highlighted fields.",
@@ -168,6 +169,14 @@
       "write_forbidden": "You cannot create or edit tasks in this project.",
       "version_conflict": "The task was changed elsewhere. Review it and try again.",
       "source_message_forbidden": "You cannot create a task from this message."
+    },
+    "settings": {
+      "unknown_key": "There is no such setting.",
+      "env_only": "This setting is set only on the server, in its environment.",
+      "locked_by_env": "This setting is set in the server environment and cannot be changed here.",
+      "reason_required": "Give a reason for this change.",
+      "invalid_value": "Check the value of this setting.",
+      "not_restorable": "This journal record cannot be restored."
     }
   }
 }

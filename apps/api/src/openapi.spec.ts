@@ -49,6 +49,7 @@ describe('pnpm openapi:export', () => {
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
       'get /api/admin/audit Admin_audit',
       'get /api/admin/mode Admin_mode',
+      'get /api/admin/settings Admin_settings',
       'get /api/auth/github Auth_startGithub',
       'get /api/auth/github/callback Auth_githubCallback',
       'get /api/auth/linked-accounts Auth_listLinkedAccounts',
@@ -82,6 +83,7 @@ describe('pnpm openapi:export', () => {
       'patch /api/workspaces/{slug}/projects/{key} Project_update',
       'patch /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_update',
       'post /api/admin/mode Admin_enterMode',
+      'post /api/admin/settings/restore Admin_restoreSetting',
       'post /api/auth/email-link Auth_requestEmailLink',
       'post /api/auth/email-link/verify Auth_verifyEmailLink',
       'post /api/auth/github/complete Auth_githubComplete',
@@ -111,6 +113,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects Project_create',
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
+      'put /api/admin/settings/{key} Admin_updateSetting',
     ]);
   });
 

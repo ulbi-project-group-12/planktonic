@@ -14,8 +14,9 @@ import {
 import { verify } from 'argon2';
 import { decodeTwoFactorKey, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
-import { productName } from '../../../core/mail/product-name.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import { settingsProductName } from '../../../core/settings/settings.product-name.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
 import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import type { AuthenticatedUser } from '../auth.request.js';
@@ -91,6 +92,7 @@ export class TwoFactorService {
     private readonly attempts: LoginAttemptsConnection,
     private readonly limiter: RateLimiter,
     private readonly config: ConfigService<Env, true>,
+    private readonly settings: SettingsService,
     // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
     @Optional() private readonly sockets?: SessionSockets,
   ) {}
@@ -135,7 +137,7 @@ export class TwoFactorService {
       encryptTotpSecret(secret, encryptionKey),
     );
     if (!saved) throw apiError(409, 'auth.two_factor_already_enabled');
-    const issuer = await productName(this.config.get('PRODUCT_NAME', { infer: true }));
+    const issuer = await settingsProductName(this.settings);
     const label = encodeURIComponent(`${issuer}:${row.email}`);
     const otpauthUrl =
       `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}` +

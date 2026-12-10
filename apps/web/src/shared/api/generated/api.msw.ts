@@ -27,6 +27,22 @@ import type {
   AdminMode200,
   AdminMode401,
   AdminMode403,
+  AdminRestoreSetting200,
+  AdminRestoreSetting400,
+  AdminRestoreSetting401,
+  AdminRestoreSetting403,
+  AdminRestoreSetting409,
+  AdminRestoreSettingBody,
+  AdminSettings200,
+  AdminSettings401,
+  AdminSettings403,
+  AdminUpdateSetting200,
+  AdminUpdateSetting400,
+  AdminUpdateSetting401,
+  AdminUpdateSetting403,
+  AdminUpdateSetting404,
+  AdminUpdateSetting409,
+  AdminUpdateSettingBody,
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
   AuthCompleteGithubLink409,
@@ -2201,6 +2217,479 @@ export const getAdminAuditResponseMock401 = (
 export const getAdminAuditResponseMock403 = (
   overrideResponse: Partial<Extract<AdminAudit403, object>> = {},
 ): AdminAudit403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminSettingsResponseMock = (
+  overrideResponse: Partial<Extract<AdminSettings200, object>> = {},
+): AdminSettings200 => ({
+  settings: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      category: faker.helpers.arrayElement([
+        'A',
+        'B',
+        'C',
+        'D',
+        'E',
+        'F',
+        'G',
+        'H',
+        'I',
+        'J',
+        'K',
+        'L',
+        'M',
+        'N',
+        'O',
+      ] as const),
+      categoryName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      storage: faker.helpers.arrayElement(['ENV', 'DB', 'DB+ENV'] as const),
+      value: {},
+      defaultValue: {},
+      source: faker.helpers.arrayElement(['env', 'db', 'default'] as const),
+      lockedByEnv: faker.datatype.boolean(),
+      readOnly: faker.datatype.boolean(),
+      secret: faker.datatype.boolean(),
+      isSet: faker.datatype.boolean(),
+      env: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+      requiresReason: faker.datatype.boolean(),
+      version: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      updatedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      updatedBy: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminSettingsResponseMock200 = (
+  overrideResponse: Partial<Extract<AdminSettings200, object>> = {},
+): AdminSettings200 => ({
+  settings: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      category: faker.helpers.arrayElement([
+        'A',
+        'B',
+        'C',
+        'D',
+        'E',
+        'F',
+        'G',
+        'H',
+        'I',
+        'J',
+        'K',
+        'L',
+        'M',
+        'N',
+        'O',
+      ] as const),
+      categoryName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      storage: faker.helpers.arrayElement(['ENV', 'DB', 'DB+ENV'] as const),
+      value: {},
+      defaultValue: {},
+      source: faker.helpers.arrayElement(['env', 'db', 'default'] as const),
+      lockedByEnv: faker.datatype.boolean(),
+      readOnly: faker.datatype.boolean(),
+      secret: faker.datatype.boolean(),
+      isSet: faker.datatype.boolean(),
+      env: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+      requiresReason: faker.datatype.boolean(),
+      version: faker.helpers.arrayElement([
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+        null,
+      ]),
+      updatedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      updatedBy: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminSettingsResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminSettings401, object>> = {},
+): AdminSettings401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAdminSettingsResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminSettings403, object>> = {},
+): AdminSettings403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateSettingResponseMock = (
+  overrideResponse: Partial<Extract<AdminUpdateSetting200, object>> = {},
+): AdminUpdateSetting200 => ({
+  key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  category: faker.helpers.arrayElement([
+    'A',
+    'B',
+    'C',
+    'D',
+    'E',
+    'F',
+    'G',
+    'H',
+    'I',
+    'J',
+    'K',
+    'L',
+    'M',
+    'N',
+    'O',
+  ] as const),
+  categoryName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  storage: faker.helpers.arrayElement(['ENV', 'DB', 'DB+ENV'] as const),
+  value: {},
+  defaultValue: {},
+  source: faker.helpers.arrayElement(['env', 'db', 'default'] as const),
+  lockedByEnv: faker.datatype.boolean(),
+  readOnly: faker.datatype.boolean(),
+  secret: faker.datatype.boolean(),
+  isSet: faker.datatype.boolean(),
+  env: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  requiresReason: faker.datatype.boolean(),
+  version: faker.helpers.arrayElement([
+    faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+    null,
+  ]),
+  updatedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  updatedBy: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateSettingResponseMock200 = (
+  overrideResponse: Partial<Extract<AdminUpdateSetting200, object>> = {},
+): AdminUpdateSetting200 => ({
+  key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  category: faker.helpers.arrayElement([
+    'A',
+    'B',
+    'C',
+    'D',
+    'E',
+    'F',
+    'G',
+    'H',
+    'I',
+    'J',
+    'K',
+    'L',
+    'M',
+    'N',
+    'O',
+  ] as const),
+  categoryName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  storage: faker.helpers.arrayElement(['ENV', 'DB', 'DB+ENV'] as const),
+  value: {},
+  defaultValue: {},
+  source: faker.helpers.arrayElement(['env', 'db', 'default'] as const),
+  lockedByEnv: faker.datatype.boolean(),
+  readOnly: faker.datatype.boolean(),
+  secret: faker.datatype.boolean(),
+  isSet: faker.datatype.boolean(),
+  env: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  requiresReason: faker.datatype.boolean(),
+  version: faker.helpers.arrayElement([
+    faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+    null,
+  ]),
+  updatedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  updatedBy: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateSettingResponseMock400 = (
+  overrideResponse: Partial<Extract<AdminUpdateSetting400, object>> = {},
+): AdminUpdateSetting400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateSettingResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminUpdateSetting401, object>> = {},
+): AdminUpdateSetting401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateSettingResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminUpdateSetting403, object>> = {},
+): AdminUpdateSetting403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateSettingResponseMock404 = (
+  overrideResponse: Partial<Extract<AdminUpdateSetting404, object>> = {},
+): AdminUpdateSetting404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminUpdateSettingResponseMock409 = (
+  overrideResponse: Partial<Extract<AdminUpdateSetting409, object>> = {},
+): AdminUpdateSetting409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminRestoreSettingResponseMock = (
+  overrideResponse: Partial<Extract<AdminRestoreSetting200, object>> = {},
+): AdminRestoreSetting200 => ({
+  key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  category: faker.helpers.arrayElement([
+    'A',
+    'B',
+    'C',
+    'D',
+    'E',
+    'F',
+    'G',
+    'H',
+    'I',
+    'J',
+    'K',
+    'L',
+    'M',
+    'N',
+    'O',
+  ] as const),
+  categoryName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  storage: faker.helpers.arrayElement(['ENV', 'DB', 'DB+ENV'] as const),
+  value: {},
+  defaultValue: {},
+  source: faker.helpers.arrayElement(['env', 'db', 'default'] as const),
+  lockedByEnv: faker.datatype.boolean(),
+  readOnly: faker.datatype.boolean(),
+  secret: faker.datatype.boolean(),
+  isSet: faker.datatype.boolean(),
+  env: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  requiresReason: faker.datatype.boolean(),
+  version: faker.helpers.arrayElement([
+    faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+    null,
+  ]),
+  updatedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  updatedBy: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  ...overrideResponse,
+});
+
+export const getAdminRestoreSettingResponseMock200 = (
+  overrideResponse: Partial<Extract<AdminRestoreSetting200, object>> = {},
+): AdminRestoreSetting200 => ({
+  key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  category: faker.helpers.arrayElement([
+    'A',
+    'B',
+    'C',
+    'D',
+    'E',
+    'F',
+    'G',
+    'H',
+    'I',
+    'J',
+    'K',
+    'L',
+    'M',
+    'N',
+    'O',
+  ] as const),
+  categoryName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  storage: faker.helpers.arrayElement(['ENV', 'DB', 'DB+ENV'] as const),
+  value: {},
+  defaultValue: {},
+  source: faker.helpers.arrayElement(['env', 'db', 'default'] as const),
+  lockedByEnv: faker.datatype.boolean(),
+  readOnly: faker.datatype.boolean(),
+  secret: faker.datatype.boolean(),
+  isSet: faker.datatype.boolean(),
+  env: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  requiresReason: faker.datatype.boolean(),
+  version: faker.helpers.arrayElement([
+    faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+    null,
+  ]),
+  updatedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  updatedBy: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  ...overrideResponse,
+});
+
+export const getAdminRestoreSettingResponseMock400 = (
+  overrideResponse: Partial<Extract<AdminRestoreSetting400, object>> = {},
+): AdminRestoreSetting400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminRestoreSettingResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminRestoreSetting401, object>> = {},
+): AdminRestoreSetting401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAdminRestoreSettingResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminRestoreSetting403, object>> = {},
+): AdminRestoreSetting403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminRestoreSettingResponseMock409 = (
+  overrideResponse: Partial<Extract<AdminRestoreSetting409, object>> = {},
+): AdminRestoreSetting409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -9773,6 +10262,406 @@ export const getAdminAuditMockHandler403 = (
   );
 };
 
+export const getAdminSettingsMockHandler = (
+  overrideResponse?:
+    | AdminSettings200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AdminSettings200> | AdminSettings200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/admin/settings',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminSettingsMockHandler200 = (
+  overrideResponse?:
+    | AdminSettings200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AdminSettings200> | AdminSettings200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/admin/settings',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSettingsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminSettingsMockHandler401 = (
+  overrideResponse?:
+    | AdminSettings401
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AdminSettings401> | AdminSettings401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/admin/settings',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSettingsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminSettingsMockHandler403 = (
+  overrideResponse?:
+    | AdminSettings403
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AdminSettings403> | AdminSettings403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/admin/settings',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminSettingsResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateSettingMockHandler = (
+  overrideResponse?:
+    | AdminUpdateSetting200
+    | ((
+        info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0],
+      ) => Promise<AdminUpdateSetting200> | AdminUpdateSetting200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ key: string }, AdminUpdateSettingBody>(
+    '*/api/admin/settings/:key',
+    async (info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateSettingResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateSettingMockHandler200 = (
+  overrideResponse?:
+    | AdminUpdateSetting200
+    | ((
+        info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0],
+      ) => Promise<AdminUpdateSetting200> | AdminUpdateSetting200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ key: string }, AdminUpdateSettingBody>(
+    '*/api/admin/settings/:key',
+    async (info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateSettingResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateSettingMockHandler400 = (
+  overrideResponse?:
+    | AdminUpdateSetting400
+    | ((
+        info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0],
+      ) => Promise<AdminUpdateSetting400> | AdminUpdateSetting400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ key: string }, AdminUpdateSettingBody>(
+    '*/api/admin/settings/:key',
+    async (info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateSettingResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateSettingMockHandler401 = (
+  overrideResponse?:
+    | AdminUpdateSetting401
+    | ((
+        info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0],
+      ) => Promise<AdminUpdateSetting401> | AdminUpdateSetting401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ key: string }, AdminUpdateSettingBody>(
+    '*/api/admin/settings/:key',
+    async (info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateSettingResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateSettingMockHandler403 = (
+  overrideResponse?:
+    | AdminUpdateSetting403
+    | ((
+        info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0],
+      ) => Promise<AdminUpdateSetting403> | AdminUpdateSetting403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ key: string }, AdminUpdateSettingBody>(
+    '*/api/admin/settings/:key',
+    async (info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateSettingResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateSettingMockHandler404 = (
+  overrideResponse?:
+    | AdminUpdateSetting404
+    | ((
+        info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0],
+      ) => Promise<AdminUpdateSetting404> | AdminUpdateSetting404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ key: string }, AdminUpdateSettingBody>(
+    '*/api/admin/settings/:key',
+    async (info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateSettingResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminUpdateSettingMockHandler409 = (
+  overrideResponse?:
+    | AdminUpdateSetting409
+    | ((
+        info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0],
+      ) => Promise<AdminUpdateSetting409> | AdminUpdateSetting409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ key: string }, AdminUpdateSettingBody>(
+    '*/api/admin/settings/:key',
+    async (info: Parameters<HttpResponseResolver<{ key: string }, AdminUpdateSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminUpdateSettingResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRestoreSettingMockHandler = (
+  overrideResponse?:
+    | AdminRestoreSetting200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0],
+      ) => Promise<AdminRestoreSetting200> | AdminRestoreSetting200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRestoreSettingBody>(
+    '*/api/admin/settings/restore',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRestoreSettingResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRestoreSettingMockHandler200 = (
+  overrideResponse?:
+    | AdminRestoreSetting200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0],
+      ) => Promise<AdminRestoreSetting200> | AdminRestoreSetting200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRestoreSettingBody>(
+    '*/api/admin/settings/restore',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRestoreSettingResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRestoreSettingMockHandler400 = (
+  overrideResponse?:
+    | AdminRestoreSetting400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0],
+      ) => Promise<AdminRestoreSetting400> | AdminRestoreSetting400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRestoreSettingBody>(
+    '*/api/admin/settings/restore',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRestoreSettingResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRestoreSettingMockHandler401 = (
+  overrideResponse?:
+    | AdminRestoreSetting401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0],
+      ) => Promise<AdminRestoreSetting401> | AdminRestoreSetting401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRestoreSettingBody>(
+    '*/api/admin/settings/restore',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRestoreSettingResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRestoreSettingMockHandler403 = (
+  overrideResponse?:
+    | AdminRestoreSetting403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0],
+      ) => Promise<AdminRestoreSetting403> | AdminRestoreSetting403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRestoreSettingBody>(
+    '*/api/admin/settings/restore',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRestoreSettingResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminRestoreSettingMockHandler409 = (
+  overrideResponse?:
+    | AdminRestoreSetting409
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0],
+      ) => Promise<AdminRestoreSetting409> | AdminRestoreSetting409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminRestoreSettingBody>(
+    '*/api/admin/settings/restore',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminRestoreSettingBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminRestoreSettingResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
 export const getChannelListDirectMessagesMockHandler = (
   overrideResponse?:
     | ChannelListDirectMessages200Item[]
@@ -15866,6 +16755,9 @@ export const getApiMock = () => [
   getAdminEnterModeMockHandler(),
   getAdminExitModeMockHandler(),
   getAdminAuditMockHandler(),
+  getAdminSettingsMockHandler(),
+  getAdminUpdateSettingMockHandler(),
+  getAdminRestoreSettingMockHandler(),
   getChannelListDirectMessagesMockHandler(),
   getChannelOpenDirectMessageMockHandler(),
   getChannelListGroupConversationsMockHandler(),

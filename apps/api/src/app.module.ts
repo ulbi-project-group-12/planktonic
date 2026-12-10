@@ -6,6 +6,8 @@ import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
 import { MetricsModule } from './core/metrics/metrics.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
+import { MaintenanceModule } from './core/settings/maintenance.module.js';
+import { SettingsModule } from './core/settings/settings.module.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
@@ -31,6 +33,8 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     MetricsModule,
     PrismaModule,
     AuditModule,
+    SettingsModule,
+    MaintenanceModule,
     // The api only enqueues: no processor is a provider here (UL-254, worker.module.ts).
     QueueModule.forRoot('producer'),
     // Before AuthModule: its global guard (the minimum app version, UL-493) must run before the

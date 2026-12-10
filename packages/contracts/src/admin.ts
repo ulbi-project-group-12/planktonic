@@ -102,3 +102,70 @@ export const AuditLogPageResponseSchema = z.object({
 });
 
 export type AuditLogPageResponse = z.infer<typeof AuditLogPageResponseSchema>;
+
+/** Where a setting's current value comes from (ADR-0007 §5: env → database → default). */
+export const SettingSource = z.enum(['env', 'db', 'default']);
+
+export type SettingSource = z.infer<typeof SettingSource>;
+
+/** One system setting as `GET /api/admin/settings` shows it (UL-545). */
+export const SystemSettingSchema = z.object({
+  key: z.string().meta({ example: 'access.registration_mode' }),
+  category: z
+    .enum(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O'])
+    .meta({ description: 'Category of the platform admin rights table (A Registration … O).' }),
+  categoryName: z.string(),
+  description: z.string(),
+  storage: z.enum(['ENV', 'DB', 'DB+ENV']),
+  value: z.unknown().meta({
+    description: 'Current value. A secret is never sent: null, with `isSet` telling if it exists.',
+  }),
+  defaultValue: z.unknown().meta({ description: 'The default from code; null for ENV keys.' }),
+  source: SettingSource,
+  lockedByEnv: z.boolean().meta({
+    description: 'An env variable sets the value: the admin cannot change it (PUT answers 409).',
+  }),
+  readOnly: z.boolean().meta({ description: 'ENV keys and keys locked by env.' }),
+  secret: z.boolean(),
+  isSet: z.boolean().meta({ description: 'For ENV keys: the variable has a value.' }),
+  env: z.string().nullable().meta({ description: 'The env variable that sets or locks it.' }),
+  requiresReason: z.boolean(),
+  version: z.number().int().nullable().meta({ description: 'Database override version.' }),
+  updatedAt: z.iso.datetime().nullable(),
+  updatedBy: z.uuid().nullable(),
+});
+
+export type SystemSetting = z.infer<typeof SystemSettingSchema>;
+
+export const SystemSettingsResponseSchema = z.object({ settings: z.array(SystemSettingSchema) });
+
+export type SystemSettingsResponse = z.infer<typeof SystemSettingsResponseSchema>;
+
+export const SystemSettingKeyParamsSchema = z.object({
+  key: z
+    .string()
+    .max(128)
+    .regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/),
+});
+
+export type SystemSettingKeyParams = z.infer<typeof SystemSettingKeyParamsSchema>;
+
+const settingReason = z.string().trim().min(3).max(2000).optional().meta({
+  description: 'Why: required for keys with `requiresReason`; kept in the audit journal.',
+});
+
+/** `PUT /api/admin/settings/:key`: the new value, checked by the key's schema in the registry. */
+export const UpdateSystemSettingRequestSchema = z.object({
+  value: z.unknown().refine((value) => value !== undefined, { message: 'value is required' }),
+  reason: settingReason,
+});
+
+export type UpdateSystemSettingRequest = z.infer<typeof UpdateSystemSettingRequestSchema>;
+
+/** `POST /api/admin/settings/restore`: write back the `before` value of an audit record. */
+export const RestoreSystemSettingRequestSchema = z.object({
+  auditId: z.uuid(),
+  reason: settingReason,
+});
+
+export type RestoreSystemSettingRequest = z.infer<typeof RestoreSystemSettingRequestSchema>;

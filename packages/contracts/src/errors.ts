@@ -21,6 +21,7 @@ export const ERROR_MESSAGES = {
   'access.forbidden': 'Forbidden',
   'server.internal': 'Internal server error',
   'service.unavailable': 'Service unavailable',
+  'service.maintenance': 'The service is in maintenance; changes are paused',
 
   // A request that failed its contract: the top-level code of every validation 400.
   'validation.failed': 'Validation failed',
@@ -99,6 +100,12 @@ export const ERROR_MESSAGES = {
     'A platform admin account cannot create or join workspaces',
   'platform.admin_mode_required':
     'Confirm with your authentication code to open the platform admin',
+  'settings.unknown_key': 'Unknown setting',
+  'settings.env_only': 'This setting is set only in the environment',
+  'settings.locked_by_env': 'This setting is set in the environment and cannot be changed here',
+  'settings.reason_required': 'Give a reason for this change',
+  'settings.invalid_value': 'Invalid setting value',
+  'settings.not_restorable': 'This journal record cannot be restored',
   'platform.two_factor_locked':
     'Two-factor authentication cannot be turned off while the account is a platform admin',
 

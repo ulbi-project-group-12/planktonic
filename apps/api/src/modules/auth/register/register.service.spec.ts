@@ -7,6 +7,8 @@ import { EmailVerificationService } from '../email-verification/email-verificati
 import { PasswordBreachService } from './password-breach.service.js';
 import { RegisterRepository } from './register.repository.js';
 import { RegisterService } from './register.service.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
+import { settingsStub } from '../../../core/settings/settings.testing.js';
 
 const request: RegisterRequest = {
   name: 'Ada',
@@ -35,6 +37,7 @@ async function setup(verification: Partial<VerificationMock> = {}) {
   };
   const moduleRef = await Test.createTestingModule({
     providers: [
+      { provide: SettingsService, useValue: settingsStub() },
       RegisterService,
       { provide: RegisterRepository, useValue: { create } },
       { provide: PasswordBreachService, useValue: { isBlocked } },
