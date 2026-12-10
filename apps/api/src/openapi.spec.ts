@@ -46,6 +46,7 @@ describe('pnpm openapi:export', () => {
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
+      'delete /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId} TaskLinkedMessages_unlink',
       'get /api/auth/github Auth_startGithub',
       'get /api/auth/github/callback Auth_githubCallback',
       'get /api/auth/linked-accounts Auth_listLinkedAccounts',
@@ -71,6 +72,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
+      'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages TaskLinkedMessages_list',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
       'patch /api/users/me Users_updateMe',
       'patch /api/workspaces/{slug}/channels/{channelId} Channel_update',
@@ -107,6 +109,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects Project_create',
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
+      'put /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId} TaskLinkedMessages_link',
     ]);
   });
 

@@ -113,6 +113,8 @@ export const ERROR_MESSAGES = {
   'task.write_forbidden': 'Task write forbidden',
   'task.version_conflict': 'The task has been changed by someone else',
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
+  'task.link_message_forbidden': 'Linking this message to the task is forbidden',
+  'task.linked_message_not_found': 'Linked message not found',
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 

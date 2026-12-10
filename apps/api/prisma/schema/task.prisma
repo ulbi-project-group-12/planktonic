@@ -44,6 +44,7 @@ model Task {
   column        BoardColumn @relation(fields: [columnId], references: [id], onDelete: Restrict)
   sourceMessage Message?    @relation("TaskSourceMessage", fields: [sourceMessageId], references: [id], onDelete: Restrict)
   events        TaskEvent[]
+  messageLinks  TaskMessageLink[]
 
   @@unique([projectId, number])
   @@index([columnId])
@@ -75,4 +76,24 @@ model TaskEvent {
 
   @@index([taskId, id])
   @@map("task_events")
+}
+
+/// UL-287: a message linked to a task by hand («Link to task»). Unlike `Task.sourceMessageId` it
+/// is many-to-many and creates nothing in the channel. Only the ids are stored: the author and
+/// the text are read when the card asks, behind the reader's channel access. A link is a plain
+/// relation with no history (ADR-0003, hard deletion of relations), so unlinking deletes the row and both
+/// parents cascade; messages are only soft-deleted, so the message side cascades in theory only.
+model TaskMessageLink {
+  taskId     String   @map("task_id") @db.Uuid
+  messageId  String   @map("message_id") @db.Uuid
+  linkedById String   @map("linked_by_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task     Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  message  Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  linkedBy User    @relation(fields: [linkedById], references: [id], onDelete: Restrict)
+
+  @@id([taskId, messageId])
+  @@index([messageId])
+  @@map("task_message_links")
 }

@@ -161,7 +161,9 @@
       "read_forbidden": "You cannot see the tasks of this project.",
       "write_forbidden": "You cannot create or edit tasks in this project.",
       "version_conflict": "The task was changed elsewhere. Review it and try again.",
-      "source_message_forbidden": "You cannot create a task from this message."
+      "source_message_forbidden": "You cannot create a task from this message.",
+      "link_message_forbidden": "You cannot link this message to the task.",
+      "linked_message_not_found": "This message is not linked to the task."
     }
   }
 }

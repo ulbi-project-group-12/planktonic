@@ -227,6 +227,8 @@ extension Components {
             case task_writeForbidden = "task.write_forbidden"
             case task_versionConflict = "task.version_conflict"
             case task_sourceMessageForbidden = "task.source_message_forbidden"
+            case task_linkMessageForbidden = "task.link_message_forbidden"
+            case task_linkedMessageNotFound = "task.linked_message_not_found"
             case ticket_keyInvalid = "ticket.key_invalid"
             case channel_notFound = "channel.not_found"
             case channel_dmSelf = "channel.dm_self"

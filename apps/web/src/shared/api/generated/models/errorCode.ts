@@ -98,6 +98,8 @@ export const ErrorCode = {
   taskwrite_forbidden: 'task.write_forbidden',
   taskversion_conflict: 'task.version_conflict',
   tasksource_message_forbidden: 'task.source_message_forbidden',
+  tasklink_message_forbidden: 'task.link_message_forbidden',
+  tasklinked_message_not_found: 'task.linked_message_not_found',
   ticketkey_invalid: 'ticket.key_invalid',
   channelnot_found: 'channel.not_found',
   channeldm_self: 'channel.dm_self',

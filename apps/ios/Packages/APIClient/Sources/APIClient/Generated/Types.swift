@@ -361,6 +361,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/patch(Task_update)`.
     func taskUpdate(_ input: Operations.TaskUpdate.Input) async throws -> Operations.TaskUpdate.Output
+    /// List the messages linked to a task that the user may read
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/get(TaskLinkedMessages_list)`.
+    func taskLinkedMessagesList(_ input: Operations.TaskLinkedMessagesList.Input) async throws -> Operations.TaskLinkedMessagesList.Output
+    /// Link a message to a task (idempotent)
+    ///
+    /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/put(TaskLinkedMessages_link)`.
+    func taskLinkedMessagesLink(_ input: Operations.TaskLinkedMessagesLink.Input) async throws -> Operations.TaskLinkedMessagesLink.Output
+    /// Unlink a message from a task
+    ///
+    /// - Remark: HTTP `DELETE /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)`.
+    func taskLinkedMessagesUnlink(_ input: Operations.TaskLinkedMessagesUnlink.Input) async throws -> Operations.TaskLinkedMessagesUnlink.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -1199,6 +1214,45 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// List the messages linked to a task that the user may read
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/get(TaskLinkedMessages_list)`.
+    public func taskLinkedMessagesList(
+        path: Operations.TaskLinkedMessagesList.Input.Path,
+        headers: Operations.TaskLinkedMessagesList.Input.Headers = .init()
+    ) async throws -> Operations.TaskLinkedMessagesList.Output {
+        try await taskLinkedMessagesList(Operations.TaskLinkedMessagesList.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Link a message to a task (idempotent)
+    ///
+    /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/put(TaskLinkedMessages_link)`.
+    public func taskLinkedMessagesLink(
+        path: Operations.TaskLinkedMessagesLink.Input.Path,
+        headers: Operations.TaskLinkedMessagesLink.Input.Headers = .init()
+    ) async throws -> Operations.TaskLinkedMessagesLink.Output {
+        try await taskLinkedMessagesLink(Operations.TaskLinkedMessagesLink.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Unlink a message from a task
+    ///
+    /// - Remark: HTTP `DELETE /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)`.
+    public func taskLinkedMessagesUnlink(
+        path: Operations.TaskLinkedMessagesUnlink.Input.Path,
+        headers: Operations.TaskLinkedMessagesUnlink.Input.Headers = .init()
+    ) async throws -> Operations.TaskLinkedMessagesUnlink.Output {
+        try await taskLinkedMessagesUnlink(Operations.TaskLinkedMessagesUnlink.Input(
+            path: path,
+            headers: headers
         ))
     }
 }

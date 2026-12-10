@@ -23,6 +23,8 @@ model Message {
 
   /// Tasks created from this message (UL-283).
   sourceTasks   Task[]      @relation("TaskSourceMessage")
+  /// Tasks this message is linked to (UL-287).
+  taskLinks     TaskMessageLink[]
 
   // Also the index for reading a channel in `seq` order.
   @@unique([channelId, seq])
