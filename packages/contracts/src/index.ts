@@ -169,6 +169,24 @@ export {
   UpdateMessageBody,
 } from './message.js';
 export {
+  encodeSearchCursor,
+  SEARCH_PAGE_DEFAULT_LIMIT,
+  SEARCH_PAGE_LIMIT,
+  SEARCH_QUERY_MAX_LENGTH,
+  SearchCursor,
+  type SearchHitChannel,
+  SearchHitChannelSchema,
+  type SearchMessageHit,
+  SearchMessageHitSchema,
+  type SearchMessagesParams,
+  SearchMessagesParamsSchema,
+  type SearchMessagesQuery,
+  type SearchMessagesQueryInput,
+  SearchMessagesQuerySchema,
+  type SearchMessagesResponse,
+  SearchMessagesResponseSchema,
+} from './search.js';
+export {
   applyCatchUp,
   catchUp,
   type CatchUpPage,

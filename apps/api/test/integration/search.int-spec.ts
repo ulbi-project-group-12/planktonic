@@ -1,0 +1,398 @@
+// Message search against a real, migrated Postgres (UL-363): the generated `search_tsv`, its
+// Russian/English stemming, the access predicate inside the SQL, and how edits, soft deletes and
+// the body_text backfill change what is found. Run with `pnpm test:integration`.
+import { randomUUID, randomUUIDv7 } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import {
+  MessageResponse,
+  type SearchMessagesResponse,
+  SearchMessagesResponseSchema,
+} from '@app/contracts';
+import { backfillBodyText } from '../../prisma/body-text-backfill.js';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import {
+  authorization,
+  createChannel,
+  deleteMessage,
+  patchMessage,
+  postMessage,
+} from './support/http.js';
+import { useStand } from './support/stand.js';
+
+const stand = useStand({ instances: ['test-api-1'], realtime: false });
+
+interface Fixture {
+  slug: string;
+  workspaceId: string;
+  projectId: string;
+  publicChannelId: string;
+}
+
+/** A workspace with one project and one PUBLIC channel; the seeded author is in all three. */
+async function fixture(): Promise<Fixture> {
+  const publicChannelId = await createChannel(stand.prisma);
+  const channel = await stand.prisma.channel.findUniqueOrThrow({
+    where: { id: publicChannelId },
+    include: { workspace: { select: { slug: true } } },
+  });
+  return {
+    slug: channel.workspace.slug,
+    workspaceId: channel.workspaceId,
+    projectId: channel.projectId!,
+    publicChannelId,
+  };
+}
+
+/** A user who is an active member of the workspace and, unless told otherwise, its project. */
+async function member(f: Fixture, { project = true } = {}): Promise<string> {
+  const id = randomUUIDv7();
+  await stand.prisma.user.create({
+    data: {
+      id,
+      name: `it-${id}`,
+      email: `it-${id}@users.invalid`,
+      passwordHash: '!',
+      emailVerifiedAt: new Date(),
+    },
+  });
+  await stand.prisma.workspaceMember.create({
+    data: { userId: id, workspaceId: f.workspaceId, role: 'MEMBER' },
+  });
+  if (project) {
+    await stand.prisma.projectMember.create({
+      data: { userId: id, projectId: f.projectId, role: 'MEMBER' },
+    });
+  }
+  return id;
+}
+
+/** A PRIVATE channel of the fixture's project with the given members (the author always). */
+async function privateChannel(f: Fixture, memberIds: string[] = []): Promise<string> {
+  const channel = await stand.prisma.channel.create({
+    data: {
+      type: 'PRIVATE',
+      name: `it-private-${randomUUID()}`,
+      createdById: DEFAULT_AUTHOR_ID,
+      workspaceId: f.workspaceId,
+      projectId: f.projectId,
+      members: {
+        create: [DEFAULT_AUTHOR_ID, ...memberIds].map((userId) => ({
+          userId,
+          role: userId === DEFAULT_AUTHOR_ID ? 'ADMIN' : 'MEMBER',
+        })),
+      },
+    },
+  });
+  return channel.id;
+}
+
+async function send(channelId: string, body: string): Promise<MessageResponse> {
+  const response = await postMessage(stand.apps[0]!, channelId, body);
+  expect(response.status).toBe(201);
+  return MessageResponse.parse(await response.json());
+}
+
+async function searchRaw(
+  slug: string,
+  query: Readonly<Record<string, string>>,
+  userId = DEFAULT_AUTHOR_ID,
+): Promise<Response> {
+  const app = stand.apps[0]!;
+  return fetch(
+    `${await app.getUrl()}/api/workspaces/${slug}/search/messages?${new URLSearchParams(query).toString()}`,
+    {
+      headers: { authorization: await authorization(app, userId) },
+    },
+  );
+}
+
+async function search(
+  slug: string,
+  q: string,
+  userId = DEFAULT_AUTHOR_ID,
+  extra: Readonly<Record<string, string>> = {},
+): Promise<SearchMessagesResponse> {
+  const response = await searchRaw(slug, { q, ...extra }, userId);
+  expect(response.status).toBe(200);
+  return SearchMessagesResponseSchema.parse(await response.json());
+}
+
+async function foundIds(slug: string, q: string, userId = DEFAULT_AUTHOR_ID): Promise<string[]> {
+  return (await search(slug, q, userId)).items.map((hit) => hit.id);
+}
+
+describe('GET /workspaces/:slug/search/messages', () => {
+  it('finds messages with author, channel, time, plain text and seq', async () => {
+    const f = await fixture();
+    const message = await send(f.publicChannelId, 'Release notes are ready');
+
+    const page = await search(f.slug, 'release');
+
+    expect(page).toEqual({
+      items: [
+        {
+          id: message.id,
+          seq: '1',
+          channel: {
+            id: f.publicChannelId,
+            name: expect.any(String) as string,
+            type: 'PUBLIC',
+            projectKey: 'IT',
+          },
+          author: { id: DEFAULT_AUTHOR_ID, name: expect.any(String) as string },
+          createdAt: message.createdAt,
+          editedAt: null,
+          text: 'Release notes are ready',
+        },
+      ],
+      nextCursor: null,
+    });
+  });
+
+  it.each([
+    ['Russian word forms', 'Обсудили задачи релиза', 'задача'],
+    ['Russian word forms, the other way', 'Новая задача', 'задачи'],
+    ['English word forms', 'We are deploying the services', 'deployed service'],
+    ['a mixed message by its Russian word', 'Починили деплой на staging', 'починить'],
+    ['a mixed message by its English word', 'Починили деплой на staging', 'staging'],
+    ['a phrase in quotes', 'merge the branch today', '"merge the branch"'],
+  ])('finds %s', async (_, body, q) => {
+    const f = await fixture();
+    const message = await send(f.publicChannelId, body);
+    expect(await foundIds(f.slug, q)).toEqual([message.id]);
+  });
+
+  it('searches the text without markup: words inside markup match, markup and link addresses do not', async () => {
+    const f = await fixture();
+    const message = await send(
+      f.publicChannelId,
+      'Это **жирного** текста, см. [инструкцию](https://secret-host.example/wiki/runbook)',
+    );
+
+    expect(await foundIds(f.slug, 'жирный')).toEqual([message.id]);
+    expect(await foundIds(f.slug, 'инструкция')).toEqual([message.id]);
+    for (const q of ['secret-host.example', 'runbook', 'wiki', 'https']) {
+      expect(await foundIds(f.slug, q), q).toEqual([]);
+    }
+    const [hit] = (await search(f.slug, 'жирный')).items;
+    expect(hit?.text).toBe('Это жирного текста, см. инструкцию');
+  });
+
+  describe('access', () => {
+    it('finds a private channel message only for its members', async () => {
+      const f = await fixture();
+      const insider = await member(f);
+      const outsider = await member(f);
+      const outsideProject = await member(f, { project: false });
+      const channelId = await privateChannel(f, [insider]);
+      const message = await send(channelId, 'секретныйпароль rotation');
+
+      expect(await foundIds(f.slug, 'секретныйпароль')).toEqual([message.id]);
+      expect(await foundIds(f.slug, 'секретныйпароль', insider)).toEqual([message.id]);
+      expect(await foundIds(f.slug, 'секретныйпароль', outsider)).toEqual([]);
+      expect(await foundIds(f.slug, 'секретныйпароль', outsideProject)).toEqual([]);
+    });
+
+    it('stops finding a channel for a member removed from it', async () => {
+      const f = await fixture();
+      const removed = await member(f);
+      const channelId = await privateChannel(f, [removed]);
+      const message = await send(channelId, 'quarterly budget');
+      expect(await foundIds(f.slug, 'budget', removed)).toEqual([message.id]);
+
+      await stand.prisma.channelMember.delete({
+        where: { channelId_userId: { channelId, userId: removed } },
+      });
+
+      expect(await foundIds(f.slug, 'budget', removed)).toEqual([]);
+    });
+
+    it('does not find a public channel for a workspace member outside its project', async () => {
+      const f = await fixture();
+      const outsideProject = await member(f, { project: false });
+      await send(f.publicChannelId, 'roadmap draft');
+      expect(await foundIds(f.slug, 'roadmap', outsideProject)).toEqual([]);
+    });
+
+    it('answers 404 to someone outside the workspace, the same as for no workspace', async () => {
+      const f = await fixture();
+      await send(f.publicChannelId, 'roadmap draft');
+      const other = await fixture();
+      const stranger = await member(other);
+
+      const foreign = await searchRaw(f.slug, { q: 'roadmap' }, stranger);
+      const missing = await searchRaw(`it-${randomUUID()}`, { q: 'roadmap' }, stranger);
+      expect(foreign.status).toBe(404);
+      expect(missing.status).toBe(404);
+      expect(await foreign.json()).toEqual(await missing.json());
+    });
+
+    it('does not mix workspaces: a member of two finds only the one searched', async () => {
+      const first = await fixture();
+      const second = await fixture();
+      const a = await send(first.publicChannelId, 'incident review');
+      const b = await send(second.publicChannelId, 'incident review');
+      expect(await foundIds(first.slug, 'incident')).toEqual([a.id]);
+      expect(await foundIds(second.slug, 'incident')).toEqual([b.id]);
+    });
+  });
+
+  it('does not find a deleted message', async () => {
+    const f = await fixture();
+    const message = await send(f.publicChannelId, 'temporary credentials leaked');
+    expect(await foundIds(f.slug, 'credentials')).toEqual([message.id]);
+
+    const response = await deleteMessage(stand.apps[0]!, f.publicChannelId, message.id);
+    expect(response.status).toBe(200);
+
+    expect(await foundIds(f.slug, 'credentials')).toEqual([]);
+  });
+
+  it('finds an edited message by its new text and not by the old one', async () => {
+    const f = await fixture();
+    const message = await send(f.publicChannelId, 'meeting on monday');
+
+    const response = await patchMessage(
+      stand.apps[0]!,
+      f.publicChannelId,
+      message.id,
+      'meeting on **friday**',
+      message.version,
+    );
+    expect(response.status).toBe(200);
+
+    expect(await foundIds(f.slug, 'monday')).toEqual([]);
+    expect(await foundIds(f.slug, 'friday')).toEqual([message.id]);
+    const [hit] = (await search(f.slug, 'friday')).items;
+    expect(hit?.text).toBe('meeting on friday');
+    expect(hit?.editedAt).not.toBeNull();
+  });
+
+  it('finds messages written before the search, and the backfill re-projects their text', async () => {
+    const f = await fixture();
+    // A row as UL-183 wrote it: body_text is the body verbatim, link address included.
+    const body = 'старое **сообщение** со [ссылкой](https://legacy-host.example/x)';
+    const old = await stand.prisma.message.create({
+      data: {
+        channelId: f.publicChannelId,
+        seq: 1n,
+        authorId: DEFAULT_AUTHOR_ID,
+        clientMsgId: randomUUIDv7(),
+        body,
+        bodyText: body,
+      },
+    });
+    await stand.prisma.channel.update({ where: { id: f.publicChannelId }, data: { lastSeq: 1n } });
+    const deleted = await stand.prisma.message.create({
+      data: {
+        channelId: f.publicChannelId,
+        seq: 2n,
+        authorId: DEFAULT_AUTHOR_ID,
+        clientMsgId: randomUUIDv7(),
+        body: '',
+        bodyText: '',
+        deletedAt: new Date(),
+      },
+    });
+
+    expect(await foundIds(f.slug, 'сообщения')).toEqual([old.id]);
+    expect(await foundIds(f.slug, 'legacy-host.example')).toEqual([old.id]);
+
+    expect(await backfillBodyText(stand.prisma, 1)).toBe(1);
+
+    expect(await foundIds(f.slug, 'сообщения')).toEqual([old.id]);
+    expect(await foundIds(f.slug, 'legacy-host.example')).toEqual([]);
+    const rows = await stand.prisma.message.findMany({
+      where: { id: { in: [old.id, deleted.id] } },
+      orderBy: { seq: 'asc' },
+      select: { bodyText: true, version: true },
+    });
+    expect(rows).toEqual([
+      { bodyText: 'старое сообщение со ссылкой', version: 1 },
+      { bodyText: '', version: 1 },
+    ]);
+    // A second run finds nothing left to change.
+    expect(await backfillBodyText(stand.prisma)).toBe(0);
+  });
+
+  it.each([
+    '"',
+    "'",
+    '\\',
+    '(',
+    ')',
+    '!',
+    '&',
+    '|',
+    ':*',
+    '<->',
+    '-',
+    'or',
+    '"unterminated',
+    "'; DROP TABLE messages; --",
+    '!!(a & | b',
+    '%_%',
+    '🙂',
+    'и the a',
+  ])('answers 200 to the query %j', async (q) => {
+    const f = await fixture();
+    await send(f.publicChannelId, 'anything at all');
+    const response = await searchRaw(f.slug, { q });
+    expect(response.status).toBe(200);
+    expect(SearchMessagesResponseSchema.parse(await response.json()).items).toEqual([]);
+  });
+
+  it('pages through the hits with the cursor, without gaps or repeats', async () => {
+    const f = await fixture();
+    const sent = [];
+    for (let i = 0; i < 5; i++)
+      sent.push(await send(f.publicChannelId, `standup note ${String(i)}`));
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const page: SearchMessagesResponse = await search(f.slug, 'standup', DEFAULT_AUTHOR_ID, {
+        limit: '2',
+        ...(cursor === null ? {} : { cursor }),
+      });
+      seen.push(...page.items.map((hit) => hit.id));
+      cursor = page.nextCursor;
+      pages++;
+    } while (cursor !== null && pages < 10);
+
+    expect(pages).toBe(3);
+    // Equal rank: newest first.
+    expect(seen).toEqual(sent.map((message) => message.id).reverse());
+  });
+
+  it('ranks a better match first', async () => {
+    const f = await fixture();
+    const weak = await send(f.publicChannelId, 'cache mentioned once among many other words here');
+    const strong = await send(f.publicChannelId, 'cache cache: the cache is stale');
+    expect(await foundIds(f.slug, 'cache')).toEqual([strong.id, weak.id]);
+  });
+
+  it.each([
+    [{}, 'q'],
+    [{ q: '' }, 'q'],
+    [{ q: 'a'.repeat(201) }, 'q'],
+    [{ q: 'a', cursor: 'nope' }, 'cursor'],
+    [{ q: 'a', limit: '51' }, 'limit'],
+  ])('rejects the query %j with a validation error on %s', async (query, path) => {
+    const f = await fixture();
+    const response = await searchRaw(f.slug, query);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { code: string; issues: { path: string }[] };
+    expect(body.code).toBe('validation.failed');
+    expect(body.issues.map((issue) => issue.path)).toContain(path);
+  });
+
+  it('requires authentication', async () => {
+    const f = await fixture();
+    const response = await fetch(
+      `${await stand.apps[0]!.getUrl()}/api/workspaces/${f.slug}/search/messages?q=x`,
+    );
+    expect(response.status).toBe(401);
+  });
+});

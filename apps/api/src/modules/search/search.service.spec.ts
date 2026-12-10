@@ -1,0 +1,110 @@
+import { NotFoundException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { SearchCursor, SearchMessagesQuerySchema } from '@app/contracts';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccessService } from '../../core/access/access.service.js';
+import { type MessageHitRow, SearchRepository } from './search.repository.js';
+import { SearchService } from './search.service.js';
+
+const USER = '00000000-0000-7000-8000-000000000001';
+const WORKSPACE = '00000000-0000-7000-8000-000000000002';
+const CHANNEL = '00000000-0000-7000-8000-000000000003';
+
+function hitRow(index: number, rank: number): MessageHitRow {
+  return {
+    id: `00000000-0000-7000-8000-00000000010${String(index)}`,
+    seq: BigInt(index),
+    channel_id: CHANNEL,
+    channel_name: 'general',
+    channel_type: 'PUBLIC',
+    project_key: 'WEB',
+    author_id: USER,
+    author_name: 'Ann',
+    body_text: `deploy ${String(index)}`,
+    created_at: new Date('2026-12-10T10:00:00.000Z'),
+    edited_at: null,
+    rank,
+  };
+}
+
+const findWorkspaceBySlug = vi.fn<SearchRepository['findWorkspaceBySlug']>();
+const searchMessages = vi.fn<SearchRepository['searchMessages']>();
+const getWorkspaceRole = vi.fn<AccessService['getWorkspaceRole']>();
+const listReadableChannelIds = vi.fn<AccessService['listReadableChannelIds']>();
+
+let service: SearchService;
+
+beforeEach(async () => {
+  findWorkspaceBySlug.mockReset().mockResolvedValue({ id: WORKSPACE });
+  searchMessages.mockReset().mockResolvedValue([]);
+  getWorkspaceRole.mockReset().mockResolvedValue('MEMBER');
+  listReadableChannelIds.mockReset().mockResolvedValue([CHANNEL]);
+  const moduleRef = await Test.createTestingModule({
+    providers: [
+      SearchService,
+      { provide: SearchRepository, useValue: { findWorkspaceBySlug, searchMessages } },
+      { provide: AccessService, useValue: { getWorkspaceRole, listReadableChannelIds } },
+    ],
+  }).compile();
+  service = moduleRef.get(SearchService);
+});
+
+const query = (input: Record<string, string>) => SearchMessagesQuerySchema.parse(input);
+
+describe('SearchService.searchMessages', () => {
+  it('searches only the channels the caller may read in the workspace', async () => {
+    await service.searchMessages('dev', USER, query({ q: 'deploy' }));
+    expect(listReadableChannelIds).toHaveBeenCalledWith({ id: USER }, WORKSPACE);
+    expect(searchMessages).toHaveBeenCalledWith({
+      readableChannelIds: [CHANNEL],
+      text: 'deploy',
+      after: null,
+      take: 21,
+    });
+  });
+
+  it.each([
+    ['an unknown workspace', null, 'MEMBER' as const],
+    ['a workspace the caller is not in', { id: WORKSPACE }, null],
+  ])('answers 404 for %s and searches nothing', async (_, workspace, role) => {
+    findWorkspaceBySlug.mockResolvedValue(workspace);
+    getWorkspaceRole.mockResolvedValue(role);
+    await expect(service.searchMessages('dev', USER, query({ q: 'x' }))).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(searchMessages).not.toHaveBeenCalled();
+  });
+
+  it('maps rows to hits and gives no cursor on the last page', async () => {
+    searchMessages.mockResolvedValue([hitRow(1, 0.5)]);
+    await expect(service.searchMessages('dev', USER, query({ q: 'deploy' }))).resolves.toEqual({
+      items: [
+        {
+          id: hitRow(1, 0.5).id,
+          seq: '1',
+          channel: { id: CHANNEL, name: 'general', type: 'PUBLIC', projectKey: 'WEB' },
+          author: { id: USER, name: 'Ann' },
+          createdAt: '2026-12-10T10:00:00.000Z',
+          editedAt: null,
+          text: 'deploy 1',
+        },
+      ],
+      nextCursor: null,
+    });
+  });
+
+  it('cuts the extra row and points the cursor at the last hit of the page', async () => {
+    searchMessages.mockResolvedValue([hitRow(1, 0.5), hitRow(2, 0.25), hitRow(3, 0.1)]);
+    const page = await service.searchMessages('dev', USER, query({ q: 'deploy', limit: '2' }));
+    expect(page.items.map((hit) => hit.seq)).toEqual(['1', '2']);
+    expect(SearchCursor.parse(page.nextCursor)).toEqual({ rank: 0.25, id: hitRow(2, 0.25).id });
+  });
+
+  it('continues after the cursor it was given', async () => {
+    const cursor = `0.25~${hitRow(2, 0.25).id}`;
+    await service.searchMessages('dev', USER, query({ q: 'deploy', cursor }));
+    expect(searchMessages).toHaveBeenCalledWith(
+      expect.objectContaining({ after: { rank: 0.25, id: hitRow(2, 0.25).id } }),
+    );
+  });
+});

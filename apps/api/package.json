@@ -25,7 +25,8 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "prisma generate && prisma db seed",
-    "db:seed:long-history": "tsx prisma/seed-long-channel.ts"
+    "db:seed:long-history": "tsx prisma/seed-long-channel.ts",
+    "db:backfill:body-text": "tsx prisma/backfill-body-text.ts"
   },
   "dependencies": {
     "@app/contracts": "workspace:*",
@@ -46,6 +47,9 @@
     "argon2": "catalog:",
     "bullmq": "catalog:",
     "ioredis": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
+    "mdast-util-gfm": "catalog:",
+    "micromark-extension-gfm": "catalog:",
     "nestjs-pino": "catalog:",
     "nodemailer": "catalog:",
     "pg": "catalog:",
@@ -64,6 +68,7 @@
     "@nestjs/cli": "catalog:",
     "@nestjs/testing": "catalog:",
     "@swc/core": "catalog:",
+    "@types/mdast": "catalog:",
     "@types/node": "catalog:",
     "eslint": "catalog:",
     "socket.io-client": "catalog:",

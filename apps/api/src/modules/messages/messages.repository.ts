@@ -8,6 +8,7 @@ import {
 } from '../../generated/prisma/client.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { messagePlainText } from './message-plain-text.js';
 
 export interface MessageRow {
   id: string;
@@ -184,8 +185,7 @@ export class MessagesRepository {
           throw new Error(`Channel ${channelId} vanished under its row lock`);
         }
         const row = await tx.message.create({
-          // Until Markdown rendering exists, the stored plain text is the message body itself.
-          data: { channelId, authorId, clientMsgId, body, bodyText: body, seq },
+          data: { channelId, authorId, clientMsgId, body, bodyText: messagePlainText(body), seq },
         });
         return { status: 'created', row };
       });
@@ -356,7 +356,8 @@ export class MessagesRepository {
         },
         data: {
           body,
-          bodyText: body,
+          // The search vector is generated from `body_text`, so it follows the edit in this UPDATE.
+          bodyText: messagePlainText(body),
           editedAt: new Date(),
           version: { increment: 1 },
         },
