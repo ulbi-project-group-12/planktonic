@@ -1,0 +1,113 @@
+package app.mobile.di
+
+import android.content.Context
+import androidx.room.Room
+import app.mobile.BuildConfig
+import app.mobile.api.apis.MobileConfigApi
+import app.mobile.api.infrastructure.Serializer
+import app.mobile.config.AppConfiguration
+import app.mobile.config.AppEnvironment
+import app.mobile.data.Clock
+import app.mobile.data.MobileConfigRepository
+import app.mobile.data.OfflineFirstMobileConfigRepository
+import app.mobile.data.local.AppDatabase
+import app.mobile.data.local.MobileConfigDao
+import app.mobile.network.ClientHeadersInterceptor
+import app.mobile.network.UpdateRequiredInterceptor
+import app.mobile.version.AppVersion
+import dagger.Binds
+import dagger.Lazy
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import javax.inject.Qualifier
+import javax.inject.Singleton
+
+/** A scope that lives as long as the process, for writes that must outlive a screen. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class ApplicationScope
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+    @Provides
+    @Singleton
+    fun configuration(): AppConfiguration =
+        AppConfiguration.resolve(
+            AppEnvironment.fromId(BuildConfig.APP_ENVIRONMENT),
+            BuildConfig.APP_DOMAIN,
+            BuildConfig.DEV_API_URL,
+        )
+
+    @Provides
+    @Singleton
+    fun appVersion(): AppVersion =
+        checkNotNull(AppVersion.parse(BuildConfig.VERSION_NAME)) {
+            "versionName must be x.y.z, got ${BuildConfig.VERSION_NAME}"
+        }
+
+    @Provides
+    fun clock(): Clock = Clock(System::currentTimeMillis)
+
+    @Provides
+    @Singleton
+    @ApplicationScope
+    fun applicationScope(): CoroutineScope = CoroutineScope(SupervisorJob())
+
+    @Provides
+    @Singleton
+    fun database(@ApplicationContext context: Context): AppDatabase =
+        Room.databaseBuilder(context, AppDatabase::class.java, "app.db").build()
+
+    @Provides
+    fun mobileConfigDao(database: AppDatabase): MobileConfigDao = database.mobileConfigDao()
+
+    @Provides
+    @Singleton
+    fun okHttpClient(
+        version: AppVersion,
+        repository: Lazy<MobileConfigRepository>,
+        @ApplicationScope scope: CoroutineScope,
+    ): OkHttpClient =
+        OkHttpClient.Builder()
+            .addInterceptor(ClientHeadersInterceptor(version))
+            .addInterceptor(
+                UpdateRequiredInterceptor { config ->
+                    // Lazy: the repository needs the api, which needs this client.
+                    scope.launch { repository.get().recordUpdateRequired(config) }
+                },
+            )
+            .build()
+
+    @Provides
+    @Singleton
+    fun retrofit(configuration: AppConfiguration, client: OkHttpClient): Retrofit =
+        Retrofit.Builder()
+            // A build without a domain never sends a request (the app stops at the configuration
+            // error), but Retrofit still needs a well-formed base URL to be built.
+            .baseUrl(((configuration as? AppConfiguration.Ready)?.apiBaseUrl ?: "http://localhost") + "/")
+            .client(client)
+            .addConverterFactory(Serializer.kotlinxSerializationJson.asConverterFactory("application/json".toMediaType()))
+            .build()
+
+    @Provides
+    @Singleton
+    fun mobileConfigApi(retrofit: Retrofit): MobileConfigApi = retrofit.create(MobileConfigApi::class.java)
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+interface RepositoryModule {
+    @Binds
+    fun mobileConfigRepository(repository: OfflineFirstMobileConfigRepository): MobileConfigRepository
+}

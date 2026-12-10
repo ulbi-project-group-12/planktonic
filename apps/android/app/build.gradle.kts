@@ -2,6 +2,9 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
 }
 
 // The product name and slug come from packages/config/product.ts (name-guard, D-35), so this file
@@ -36,6 +39,29 @@ val productDisplayName = productConst("PRODUCT_DISPLAY_NAME")
 val productIdSegment = productConst("PRODUCT_SLUG").replace('-', '_')
     .let { if (it.first().isLetter()) it else "a$it" }
 
+// The three environments (UL-510) are the three build types, as on iOS (Debug, Staging, Release):
+//
+// - debug   → dev: the api from `pnpm dev` on this machine. The emulator reaches the host at 10.0.2.2,
+//             so the default is http://10.0.2.2:3001 (API_PORT); `-PdevApiUrl=…` or DEV_API_URL
+//             overrides it, for a phone on the same network for instance.
+// - staging → https://staging.<domain>, installed next to the store app (`.staging` id).
+// - release → prod, https://app.<domain>.
+//
+// The domain is never in the repository (docs/server-setup.md): pass `-PappDomain=example.com`, set
+// APP_DOMAIN, or put `appDomain=…` in ~/.gradle/gradle.properties. Without it a staging or release
+// build still builds (CI has no domain) and the app shows a configuration error instead of guessing.
+val appDomain: String = providers.gradleProperty("appDomain")
+    .orElse(providers.environmentVariable("APP_DOMAIN")).getOrElse("").trim()
+require(appDomain.isEmpty() || Regex("""^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$""").matches(appDomain)) {
+    "appDomain must be a lowercase host name such as example.com, got '$appDomain'"
+}
+val devApiUrl: String = providers.gradleProperty("devApiUrl")
+    .orElse(providers.environmentVariable("DEV_API_URL")).getOrElse("http://10.0.2.2:3001").trim()
+require(Regex("""^https?://[^\s"\\]+$""").matches(devApiUrl)) { "devApiUrl must be an http(s) URL, got '$devApiUrl'" }
+
+/** A Kotlin string literal for a BuildConfig field; the values above hold no quote or backslash. */
+fun quoted(value: String) = "\"$value\""
+
 android {
     namespace = "app.mobile"
     // Compose UI 1.13 requires compileSdk 37.1.
@@ -46,13 +72,28 @@ android {
         minSdk { version = release(26) }
         targetSdk { version = release(36) }
         versionCode = 1
+        // Sent as X-App-Version and compared with the server's minimum (UL-493): keep it x.y.z.
         versionName = "0.1.0"
         resValue("string", "app_name", androidStringResource(productDisplayName))
+        buildConfigField("String", "APP_DOMAIN", quoted(appDomain))
+        buildConfigField("String", "DEV_API_URL", quoted(devApiUrl))
     }
 
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
+            buildConfigField("String", "APP_ENVIRONMENT", quoted("dev"))
+        }
+        create("staging") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".staging"
+            // No release key yet (UL-521): a staging build is signed with the debug key so it installs.
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            buildConfigField("String", "APP_ENVIRONMENT", quoted("staging"))
+        }
+        release {
+            buildConfigField("String", "APP_ENVIRONMENT", quoted("prod"))
         }
     }
 
@@ -62,20 +103,72 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
         resValues = true
     }
 
+    androidResources {
+        // Per-app language (Android 13+): the system settings list the locales the app has strings
+        // for, read from res/ (values = en, see res/resources.properties; values-ru = ru).
+        generateLocaleConfig = true
+    }
+
     lint {
-        // NewApi keeps minSdk honest; other issues stay warnings.
-        error += "NewApi"
+        // NewApi keeps minSdk honest; MissingTranslation keeps ru and en complete. Others stay warnings.
+        error += listOf("NewApi", "MissingTranslation")
         abortOnError = true
+    }
+
+    sourceSets {
+        // The shared contract fixtures (packages/contracts/fixtures), as in the :api tests.
+        getByName("test").resources.srcDir("../../../packages/contracts/fixtures")
+    }
+
+    testOptions {
+        // Plain JVM unit tests: android.* calls return defaults instead of throwing.
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+ksp {
+    // Room writes each schema version here; committed, so a later migration can be tested against it.
+    arg("room.schemaLocation", layout.projectDirectory.dir("schemas").asFile.path)
+}
+
+// `make run`: install the debug build and open it on the running emulator or device.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        val adb = sdkComponents.adb
+        val applicationId = variant.applicationId
+        tasks.register<Exec>("runDebug") {
+            group = "install"
+            description = "Installs the debug build and starts it on the connected device."
+            dependsOn("installDebug")
+            executable(adb.get().asFile.path)
+            argumentProviders += CommandLineArgumentProvider {
+                listOf("shell", "am", "start", "-W", "-n", "${applicationId.get()}/app.mobile.MainActivity")
+            }
+        }
     }
 }
 
 dependencies {
+    implementation(project(":api"))
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+
+    implementation(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

@@ -1,8 +1,9 @@
 # Android app
 
-Native Android client: Jetpack Compose, Gradle Kotlin DSL with a version catalog. This directory is
-the skeleton from UL-490 (an empty app that builds) plus the generated API client (UL-491).
-Screens and sign-in arrive with the later phase A tickets.
+Native Android client: Jetpack Compose, Hilt, Room, Gradle Kotlin DSL with a version catalog. The
+app skeleton (UL-510) holds the three environments, the light and dark themes, English and Russian,
+the launcher icon and the "update the app" gate; the generated API client is UL-491. Sign-in and the
+feature screens arrive with the later phase A tickets.
 
 ## Machine requirements
 
@@ -18,6 +19,56 @@ Screens and sign-in arrive with the later phase A tickets.
 
 No Google Play account or signing key is needed: the release build is unsigned for now.
 
+## Run
+
+```sh
+pnpm android:run      # or: make -C apps/android run
+```
+
+One command: it starts an emulator when no device is connected (the first AVD from Android Studio's
+Device Manager, or `AVD=<name>`), installs the debug build and opens it. The debug build is the
+**dev** environment: it talks to the api from `pnpm dev` on this machine, which the emulator
+reaches at `http://10.0.2.2:3001`. For a phone on the same network pass the machine's address:
+`./gradlew :app:runDebug -PdevApiUrl=http://192.168.1.10:3001`.
+
+## Environments
+
+| Build type | Environment | Server                     | Application id       |
+| ---------- | ----------- | -------------------------- | -------------------- |
+| `debug`    | dev         | `http://10.0.2.2:3001`     | `app.<slug>.dev`     |
+| `staging`  | staging     | `https://staging.<domain>` | `app.<slug>.staging` |
+| `release`  | prod        | `https://app.<domain>`     | `app.<slug>`         |
+
+The hosts match the iOS app and `docs/server-setup.md`. The domain is never in the repository: pass
+`APP_DOMAIN=example.com` to make (`make build-staging APP_DOMAIN=example.com`), `-PappDomain=…` to
+Gradle, or put `appDomain=…` in `~/.gradle/gradle.properties`. A staging or release build made
+without it still builds (CI has no domain), and the app opens on a configuration error instead of
+calling a guessed host. The staging build is signed with the debug key so it installs next to the
+store app; the release build is unsigned until the store build ticket (UL-521).
+
+Plain http is allowed only in the debug build (`src/debug/res/xml/network_security_config.xml`).
+
+## Architecture
+
+- **Offline-first** ([guide](https://developer.android.com/topic/architecture/data-layer/offline-first)):
+  Room (`data/local`) is the screens' source of truth. Repositories write the network's answers into
+  Room; UI and view models never call the network. Room exports each schema version to
+  `app/schemas` (committed): changing an entity means a new version and a migration.
+- **Screens** observe a `Flow` turned into a `StateFlow` with `stateIn(…, WhileSubscribed(5_000))`
+  and read it with `collectAsStateWithLifecycle()`.
+- **Hilt** wires it together (`di/AppModule.kt`). Every request carries `X-Client: android` and
+  `X-App-Version` (the `versionName`, kept `x.y.z`).
+- **Minimum version** (UL-493): the app stores `GET /api/config/mobile` and any 426
+  `app.update_required` answer in Room, and the root gate shows the update screen while the app is
+  older than the stored minimum. Offline, the last known minimum still applies.
+- **Theme**: light and dark after the system setting, colors from the web tokens
+  (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
+  place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the
+  system or the per-app language setting.
+- **Icon and mark**: vector drawables drawn from the brand kit (the web's `BrandMark` outline and
+  colors): an adaptive launcher icon with a themed (monochrome) layer, and `brand_mark` with a
+  light and a dark variant.
+
 ## Build
 
 From the repository root:
@@ -27,7 +78,8 @@ pnpm android:build
 ```
 
 or `make -C apps/android build`. The debug APK lands in `app/build/outputs/apk/debug/`.
-`make -C apps/android check` is what CI runs: debug and release builds plus Android lint.
+`make -C apps/android test` runs the unit tests (the API client and the app);
+`make -C apps/android check` is what CI runs: the tests, all three build types and Android lint.
 
 Without make (Windows), from this directory: `gradlew.bat :app:assembleDebug`. Android Studio can
 open this directory as a project directly.
@@ -50,7 +102,7 @@ generated `ApiClient.kt` is excluded on purpose: it logs request bodies, tokens 
 ```sh
 pnpm gen:mobile                          # export the document, regenerate the Swift and Kotlin clients
 pnpm check:mobile --platform android     # regenerate and fail if the committed client changed
-make -C apps/android test                # client tests: decode packages/contracts/fixtures
+make -C apps/android test                # unit tests: the client decodes packages/contracts/fixtures
 ```
 
 The generator runs in Docker (an image pinned by digest in `scripts/gen-mobile.mjs`), so regenerating

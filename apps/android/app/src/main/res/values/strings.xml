@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English, the default. Every string has its Russian twin in values-ru (lint MissingTranslation
+     is an error). app_name comes from the build: never write the product name here. -->
+<resources>
+    <string name="environment_dev">Dev</string>
+    <string name="environment_staging">Staging</string>
+    <string name="environment_prod">Production</string>
+
+    <string name="home_placeholder">Sign-in, workspaces and channels arrive in the next versions.</string>
+    <string name="home_server">Server %1$s · version %2$s</string>
+
+    <string name="update_title">Update the app</string>
+    <string name="update_body">This version is no longer supported. Install version %1$s or newer to keep working.</string>
+    <string name="update_action">Update</string>
+    <string name="update_no_store">Ask your administrator where to get the new version.</string>
+
+    <string name="config_error_title">This build has no server</string>
+    <string name="config_error_body">The %1$s build was made without a domain. Build it again with -PappDomain=example.com.</string>
+</resources>

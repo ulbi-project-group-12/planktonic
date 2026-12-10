@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="environment_dev">Разработка</string>
+    <string name="environment_staging">Стейджинг</string>
+    <string name="environment_prod">Продакшен</string>
+
+    <string name="home_placeholder">Вход, рабочие пространства и каналы появятся в следующих версиях.</string>
+    <string name="home_server">Сервер %1$s · версия %2$s</string>
+
+    <string name="update_title">Обновите приложение</string>
+    <string name="update_body">Эта версия больше не поддерживается. Установите версию %1$s или новее, чтобы продолжить работу.</string>
+    <string name="update_action">Обновить</string>
+    <string name="update_no_store">Спросите у администратора, где взять новую версию.</string>
+
+    <string name="config_error_title">У этой сборки нет сервера</string>
+    <string name="config_error_body">Сборка «%1$s» собрана без домена. Соберите её заново с -PappDomain=example.com.</string>
+</resources>
