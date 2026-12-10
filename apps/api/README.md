@@ -391,14 +391,38 @@ A handler of an event is a provider marked `@HandlesGithubEvent('pull_request', 
 change to the processor. A handler of an event or action §8 does not list stops the worker at
 startup. A retry runs every handler of the delivery again, so handlers must be idempotent.
 
-Locally, forward your App's smee channel to the api:
+### Webhooks locally
 
-```bash
-npx smee-client --url https://smee.io/<channel> --target http://127.0.0.1:3001/api/github/webhooks
-```
+Three ways to get deliveries into a local api (`pnpm dev`, port `API_PORT`):
 
-GitHub's **Recent Deliveries** tab on the App's **Advanced** page shows each delivery and can
-redeliver it.
+1. **Fixtures** (no GitHub at all): `pnpm --filter @app/api webhook:send <fixture>` signs a stored
+   delivery with your `GITHUB_APP_WEBHOOK_SECRET` and posts it
+   ([`test/fixtures/github-webhooks`](test/fixtures/github-webhooks/README.md); `--list` names
+   them, `--new-delivery` makes a resend a new delivery instead of a redelivery).
+2. **smee.io** (live deliveries of your test App): open a channel on https://smee.io, put its URL
+   in the App's **Webhook URL**, and forward it:
+
+   ```bash
+   npx smee-client --url https://smee.io/<channel> --target http://127.0.0.1:3001/api/github/webhooks
+   ```
+
+   smee passes the body and the `X-Hub-Signature-256` header through, so the signature check
+   runs as in production. A channel URL is public: anyone who has it sees your deliveries, so use
+   it with a test repository only.
+
+3. **`gh webhook forward`** (a repository's own webhook, not the App's): needs admin rights on
+   the repository and the `gh-webhook` extension (`gh extension install cli/gh-webhook`):
+
+   ```bash
+   gh webhook forward --repo=<you>/<sandbox> --events=pull_request,pull_request_review,check_suite \
+     --url=http://127.0.0.1:3001/api/github/webhooks --secret="$GITHUB_APP_WEBHOOK_SECRET"
+   ```
+
+   These are repository webhook deliveries: they carry no `installation`, so they check the
+   route, not the installation lookups of later handlers. (Not tried in this repository yet.)
+
+GitHub's **Recent Deliveries** on the App's **Advanced** page shows every delivery and can
+redeliver it (same `X-GitHub-Delivery`: a duplicate for the api unless it failed).
 
 ## Background jobs (BullMQ)
 
