@@ -23,10 +23,6 @@
 
 package app.mobile.api.models
 
-import app.mobile.api.models.AuthGoogleSignIn401ResponseAnyOf
-import app.mobile.api.models.AuthRequestEmailLink503Response
-import app.mobile.api.models.AuthVerifyEmailLink401Response
-import app.mobile.api.models.ErrorCode
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -41,15 +37,14 @@ import kotlinx.serialization.encoding.Encoder
  * @param error
  * @param message
  * @param statusCode
- * @param twoFactorTicket
  * @param params Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`.
  */
 @Serializable
 
-data class AuthGoogleSignIn401Response (
+data class AuthAppleSignIn401ResponseAnyOf (
 
-    @Contextual @SerialName(value = "code")
-    val code: ErrorCode,
+    @SerialName(value = "code")
+    val code: AuthAppleSignIn401ResponseAnyOf.Code,
 
     @SerialName(value = "error")
     val error: kotlin.String,
@@ -60,15 +55,19 @@ data class AuthGoogleSignIn401Response (
     @SerialName(value = "statusCode")
     val statusCode: kotlin.Int,
 
-    @SerialName(value = "twoFactorTicket")
-    val twoFactorTicket: kotlin.String,
-
     /* Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`. */
     @Contextual @SerialName(value = "params")
     val params: kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonPrimitive>? = null
 
 ) {
 
+    /**
+     * Values: AUTH_PERIOD_EXTERNAL_TOKEN_INVALID
+     */
+    @Serializable
+    enum class Code(val value: kotlin.String) {
+        @SerialName(value = "auth.external_token_invalid") AUTH_PERIOD_EXTERNAL_TOKEN_INVALID("auth.external_token_invalid");
+    }
 
 }
 

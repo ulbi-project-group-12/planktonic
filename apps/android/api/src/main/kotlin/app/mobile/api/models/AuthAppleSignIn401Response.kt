@@ -23,6 +23,10 @@
 
 package app.mobile.api.models
 
+import app.mobile.api.models.AuthAppleSignIn401ResponseAnyOf
+import app.mobile.api.models.AuthAppleSignIn401ResponseAnyOf1
+import app.mobile.api.models.AuthAppleSignIn401ResponseAnyOf2
+import app.mobile.api.models.ErrorCode
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -38,49 +42,33 @@ import kotlinx.serialization.encoding.Encoder
  * @param message
  * @param statusCode
  * @param twoFactorTicket
+ * @param params Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`.
  */
 @Serializable
 
-data class AuthVerifyEmailLink401Response (
+data class AuthAppleSignIn401Response (
 
-    @SerialName(value = "code")
-    val code: AuthVerifyEmailLink401Response.Code,
+    @Contextual @SerialName(value = "code")
+    val code: ErrorCode,
 
     @SerialName(value = "error")
-    val error: AuthVerifyEmailLink401Response.Error,
+    val error: kotlin.String,
 
     @SerialName(value = "message")
-    val message: AuthVerifyEmailLink401Response.Message,
+    val message: kotlin.String,
 
     @SerialName(value = "statusCode")
     val statusCode: kotlin.Int,
 
     @SerialName(value = "twoFactorTicket")
-    val twoFactorTicket: kotlin.String
+    val twoFactorTicket: kotlin.String,
+
+    /* Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`. */
+    @Contextual @SerialName(value = "params")
+    val params: kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonPrimitive>? = null
 
 ) {
 
-    /**
-     * Values: AUTH_PERIOD_TWO_FACTOR_REQUIRED
-     */
-    @Serializable
-    enum class Code(val value: kotlin.String) {
-        @SerialName(value = "auth.two_factor_required") AUTH_PERIOD_TWO_FACTOR_REQUIRED("auth.two_factor_required");
-    }
-    /**
-     * Values: UNAUTHORIZED
-     */
-    @Serializable
-    enum class Error(val value: kotlin.String) {
-        @SerialName(value = "Unauthorized") UNAUTHORIZED("Unauthorized");
-    }
-    /**
-     * Values: TWO_FACTOR_AUTHENTICATION_REQUIRED
-     */
-    @Serializable
-    enum class Message(val value: kotlin.String) {
-        @SerialName(value = "Two-factor authentication required") TWO_FACTOR_AUTHENTICATION_REQUIRED("Two-factor authentication required");
-    }
 
 }
 

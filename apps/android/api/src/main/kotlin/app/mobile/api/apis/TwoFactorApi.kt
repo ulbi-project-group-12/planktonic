@@ -7,10 +7,10 @@ import okhttp3.RequestBody
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-import app.mobile.api.models.AuthGoogleSignIn200Response
+import app.mobile.api.models.AuthAppleSignIn200Response
+import app.mobile.api.models.AuthAppleSignIn400Response
+import app.mobile.api.models.AuthAppleSignIn401ResponseAnyOf2
 import app.mobile.api.models.AuthLogin429Response
-import app.mobile.api.models.AuthRequestEmailLink400Response
-import app.mobile.api.models.AuthRequestEmailLink503Response
 import app.mobile.api.models.AuthTwoFactorDisableRequest
 import app.mobile.api.models.AuthTwoFactorLogin401Response
 import app.mobile.api.models.AuthTwoFactorLoginRequest
@@ -51,10 +51,10 @@ interface TwoFactorApi {
      *  - 429: Too many login attempts
      *
      * @param authTwoFactorLoginRequest 
-     * @return [AuthGoogleSignIn200Response]
+     * @return [AuthAppleSignIn200Response]
      */
     @POST("api/auth/login/two-factor")
-    suspend fun authTwoFactorLogin(@Body authTwoFactorLoginRequest: AuthTwoFactorLoginRequest): AuthGoogleSignIn200Response
+    suspend fun authTwoFactorLogin(@Body authTwoFactorLoginRequest: AuthTwoFactorLoginRequest): AuthAppleSignIn200Response
 
     /**
      * POST api/auth/two-factor/recovery-codes

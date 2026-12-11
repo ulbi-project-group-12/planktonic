@@ -23,8 +23,8 @@
 
 package app.mobile.api.models
 
-import app.mobile.api.models.AuthRequestEmailLink400Response
-import app.mobile.api.models.AuthRequestEmailLink400ResponseIssuesInner
+import app.mobile.api.models.AuthAppleSignIn400Response
+import app.mobile.api.models.AuthAppleSignIn400ResponseIssuesInner
 import app.mobile.api.models.AuthRevokeSession400ResponseAnyOf
 
 import kotlinx.serialization.Serializable
@@ -51,7 +51,7 @@ data class AuthRevokeSession400Response (
     val code: AuthRevokeSession400Response.Code,
 
     @SerialName(value = "issues")
-    val issues: kotlin.collections.List<AuthRequestEmailLink400ResponseIssuesInner>,
+    val issues: kotlin.collections.List<AuthAppleSignIn400ResponseIssuesInner>,
 
     @SerialName(value = "message")
     val message: kotlin.String,
