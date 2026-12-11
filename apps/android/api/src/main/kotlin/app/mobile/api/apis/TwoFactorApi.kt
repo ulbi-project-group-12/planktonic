@@ -7,16 +7,16 @@ import okhttp3.RequestBody
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-import app.mobile.api.models.AuthAppleSignIn200Response
-import app.mobile.api.models.AuthAppleSignIn400Response
-import app.mobile.api.models.AuthAppleSignIn401ResponseAnyOf2
+import app.mobile.api.models.AdminAudit400Response
+import app.mobile.api.models.AdminAudit401Response
+import app.mobile.api.models.AdminAudit403Response
+import app.mobile.api.models.AdminEnterMode429Response
+import app.mobile.api.models.AuthLogin200Response
 import app.mobile.api.models.AuthLogin429Response
 import app.mobile.api.models.AuthTwoFactorDisableRequest
-import app.mobile.api.models.AuthTwoFactorLogin401Response
 import app.mobile.api.models.AuthTwoFactorLoginRequest
 import app.mobile.api.models.AuthTwoFactorSetupConfirm200Response
 import app.mobile.api.models.AuthTwoFactorSetupConfirm409Response
-import app.mobile.api.models.AuthTwoFactorSetupConfirm429Response
 import app.mobile.api.models.AuthTwoFactorSetupConfirmRequest
 import app.mobile.api.models.AuthTwoFactorSetupStart200Response
 import app.mobile.api.models.AuthTwoFactorStatus200Response
@@ -51,10 +51,10 @@ interface TwoFactorApi {
      *  - 429: Too many login attempts
      *
      * @param authTwoFactorLoginRequest 
-     * @return [AuthAppleSignIn200Response]
+     * @return [AuthLogin200Response]
      */
     @POST("api/auth/login/two-factor")
-    suspend fun authTwoFactorLogin(@Body authTwoFactorLoginRequest: AuthTwoFactorLoginRequest): AuthAppleSignIn200Response
+    suspend fun authTwoFactorLogin(@Body authTwoFactorLoginRequest: AuthTwoFactorLoginRequest): AuthLogin200Response
 
     /**
      * POST api/auth/two-factor/recovery-codes

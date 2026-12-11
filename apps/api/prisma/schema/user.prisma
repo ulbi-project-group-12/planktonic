@@ -9,50 +9,53 @@ enum PlatformRole {
 
 // Users table
 model User {
-  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  name            String
+  id                  String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name                String
   /// Case-insensitive uniqueness is enforced by users_email_lower_key in SQL.
-  email           String
-  passwordHash    String    @map("password_hash")
-  tz              String    @default("Europe/Moscow")
-  deactivatedAt   DateTime? @map("deactivated_at") @db.Timestamptz(3)
+  email               String
+  passwordHash        String        @map("password_hash")
+  tz                  String        @default("Europe/Moscow")
+  deactivatedAt       DateTime?     @map("deactivated_at") @db.Timestamptz(3)
   /// Set once the user proved they own the address: the confirmation link of UL-158 or an
   /// email sign-in link or code (UL-458). Accounts that existed before UL-158 were set to the
   /// migration's time (20261202183000_email_verifications): nobody had been asked to confirm.
-  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  emailVerifiedAt     DateTime?     @map("email_verified_at") @db.Timestamptz(3)
   /// Interface and letter language, 'en' | 'ru' (checked by users_locale_check in SQL, UL-451).
   /// Set at registration from the request's language; null for an account created before
   /// UL-451 until its next sign-in fills it.
-  locale          String?
+  locale              String?
   /// AES-GCM ciphertext of the TOTP shared secret, never the secret itself (UL-161).
-  totpSecretEncrypted String? @map("totp_secret_encrypted")
+  totpSecretEncrypted String?       @map("totp_secret_encrypted")
   /// Null while setup is only pending; set when the first authenticator code is accepted.
-  totpEnabledAt      DateTime? @map("totp_enabled_at") @db.Timestamptz(3)
+  totpEnabledAt       DateTime?     @map("totp_enabled_at") @db.Timestamptz(3)
   /// Newest accepted TOTP time step: one authenticator code cannot be reused in its step.
-  totpLastStep       BigInt?   @map("totp_last_step")
+  totpLastStep        BigInt?       @map("totp_last_step")
   /// Null for an ordinary user. Granted and revoked only from the CLI (UL-543); read from the
   /// database on every check, so a revocation takes effect on the next request (ADR-0007 §2).
-  platformRole       PlatformRole? @map("platform_role")
+  platformRole        PlatformRole? @map("platform_role")
 
-  messages               Message[]         @relation("MessageAuthor")
-  deletedMessages        Message[]         @relation("MessageDeletedBy")
-  tasks                  Task[]
-  taskEvents             TaskEvent[]
-  workspaceMemberships   WorkspaceMember[]
-  createdInvites         Invite[]
-  projectMemberships     ProjectMember[]
-  sessions               Session[]
-  externalAccounts       ExternalAccount[]
+  messages                  Message[]                  @relation("MessageAuthor")
+  deletedMessages           Message[]                  @relation("MessageDeletedBy")
+  tasks                     Task[]
+  taskEvents                TaskEvent[]
+  workspaceMemberships      WorkspaceMember[]
+  createdInvites            Invite[]
+  projectMemberships        ProjectMember[]
+  sessions                  Session[]                  @relation("SessionUser")
+  impersonatorSessions      Session[]                  @relation("SessionImpersonator")
+  impersonationsAsAdmin     Impersonation[]            @relation("ImpersonationAdmin")
+  impersonationsAsTarget    Impersonation[]            @relation("ImpersonationTarget")
+  externalAccounts          ExternalAccount[]
   externalAccountTombstones ExternalAccountTombstone[]
-  appleRefreshTokens     AppleRefreshToken[]
-  signInLinks            SignInLink[]
-  emailVerifications     EmailVerification[]
-  createdChannels        Channel[]
-  channelMemberships     ChannelMember[]
-  receivedChannelInvites ChannelInvite[]   @relation("ChannelInviteRecipient")
-  createdChannelInvites  ChannelInvite[]   @relation("ChannelInviteCreator")
-  twoFactorBackupCodes     TwoFactorBackupCode[]
-  twoFactorLoginChallenges TwoFactorLoginChallenge[]
+  appleRefreshTokens        AppleRefreshToken[]
+  signInLinks               SignInLink[]
+  emailVerifications        EmailVerification[]
+  createdChannels           Channel[]
+  channelMemberships        ChannelMember[]
+  receivedChannelInvites    ChannelInvite[]            @relation("ChannelInviteRecipient")
+  createdChannelInvites     ChannelInvite[]            @relation("ChannelInviteCreator")
+  twoFactorBackupCodes      TwoFactorBackupCode[]
+  twoFactorLoginChallenges  TwoFactorLoginChallenge[]
 
   @@map("users")
 }

@@ -23,9 +23,9 @@
 
 package app.mobile.api.models
 
-import app.mobile.api.models.AuthAppleSignIn400Response
-import app.mobile.api.models.AuthAppleSignIn400ResponseIssuesInner
-import app.mobile.api.models.AuthAppleSignIn401ResponseAnyOf2
+import app.mobile.api.models.AdminAudit400Response
+import app.mobile.api.models.AdminAudit400ResponseIssuesInner
+import app.mobile.api.models.AdminAudit403Response
 import app.mobile.api.models.ErrorCode
 
 import kotlinx.serialization.Serializable
@@ -52,7 +52,7 @@ data class ChannelCreateGroupConversation400Response (
     val code: ErrorCode,
 
     @SerialName(value = "issues")
-    val issues: kotlin.collections.List<AuthAppleSignIn400ResponseIssuesInner>,
+    val issues: kotlin.collections.List<AdminAudit400ResponseIssuesInner>,
 
     @SerialName(value = "message")
     val message: kotlin.String,

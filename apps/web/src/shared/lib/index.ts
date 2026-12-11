@@ -12,3 +12,4 @@ export {
   useFinishSignIn,
   useTwoFactorStep,
 } from './sign-in';
+export { HERE_MENTION, USER_MENTION_PATTERN, userMentionToken } from './mention';

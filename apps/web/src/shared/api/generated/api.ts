@@ -21,63 +21,75 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
-  AuthAppleAndroidComplete200,
-  AuthAppleAndroidComplete400,
-  AuthAppleAndroidComplete401,
-  AuthAppleAndroidComplete403,
-  AuthAppleAndroidComplete429,
-  AuthAppleAndroidComplete503,
-  AuthAppleAndroidCompleteBody,
-  AuthAppleAndroidStart200,
-  AuthAppleAndroidStart400,
-  AuthAppleAndroidStart429,
-  AuthAppleAndroidStart503,
-  AuthAppleAndroidStartBody,
-  AuthAppleNonce200,
-  AuthAppleNonce429,
-  AuthAppleNonce503,
-  AuthAppleSignIn200,
-  AuthAppleSignIn400,
-  AuthAppleSignIn401,
-  AuthAppleSignIn403,
-  AuthAppleSignIn429,
-  AuthAppleSignIn503,
-  AuthAppleSignInBody,
+  AdminAudit200,
+  AdminAudit400,
+  AdminAudit401,
+  AdminAudit403,
+  AdminAuditParams,
+  AdminEnterMode200,
+  AdminEnterMode400,
+  AdminEnterMode401,
+  AdminEnterMode403,
+  AdminEnterMode429,
+  AdminEnterModeBody,
+  AdminExitMode200,
+  AdminExitMode401,
+  AdminExitMode403,
+  AdminMode200,
+  AdminMode401,
+  AdminMode403,
+  AdminRestoreSetting200,
+  AdminRestoreSetting400,
+  AdminRestoreSetting401,
+  AdminRestoreSetting403,
+  AdminRestoreSetting409,
+  AdminRestoreSettingBody,
+  AdminSettings200,
+  AdminSettings401,
+  AdminSettings403,
+  AdminStartImpersonation201,
+  AdminStartImpersonation400,
+  AdminStartImpersonation401,
+  AdminStartImpersonation403,
+  AdminStartImpersonation404,
+  AdminStartImpersonation409,
+  AdminStartImpersonationBody,
+  AdminStopImpersonation200,
+  AdminStopImpersonation401,
+  AdminStopImpersonation403,
+  AdminStopImpersonation404,
+  AdminUpdateSetting200,
+  AdminUpdateSetting400,
+  AdminUpdateSetting401,
+  AdminUpdateSetting403,
+  AdminUpdateSetting404,
+  AdminUpdateSetting409,
+  AdminUpdateSettingBody,
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
   AuthCompleteGithubLink409,
   AuthCompleteGithubLink429,
   AuthCompleteGithubLink503,
   AuthCompleteGithubLinkBody,
-  AuthCompleteGithubNative200,
-  AuthCompleteGithubNative400,
-  AuthCompleteGithubNative401,
-  AuthCompleteGithubNative403,
-  AuthCompleteGithubNative429,
-  AuthCompleteGithubNative502,
-  AuthCompleteGithubNative503,
-  AuthCompleteGithubNativeBody,
   AuthConfirmEmailVerification200,
   AuthConfirmEmailVerification400,
   AuthConfirmEmailVerification409,
   AuthConfirmEmailVerification410,
   AuthConfirmEmailVerificationBody,
+  AuthExchangeImpersonation200,
+  AuthExchangeImpersonation400,
+  AuthExchangeImpersonation403,
+  AuthExchangeImpersonation404,
+  AuthExchangeImpersonationBody,
   AuthGithubComplete200,
   AuthGithubComplete400,
   AuthGithubComplete401,
   AuthGithubComplete429,
   AuthGithubComplete503,
   AuthGithubCompleteBody,
-  AuthGoogleNonce200,
-  AuthGoogleNonce429,
-  AuthGoogleNonce503,
-  AuthGoogleSignIn200,
-  AuthGoogleSignIn400,
-  AuthGoogleSignIn401,
-  AuthGoogleSignIn403,
-  AuthGoogleSignIn429,
-  AuthGoogleSignIn503,
-  AuthGoogleSignInBody,
+  AuthImpersonation200,
+  AuthImpersonation401,
+  AuthImpersonation404,
   AuthListLinkedAccounts200Item,
   AuthListSessions200Item,
   AuthListSessions401,
@@ -121,11 +133,9 @@ import type {
   AuthStartGithubLink400,
   AuthStartGithubLink429,
   AuthStartGithubLink503,
-  AuthStartGithubNative200,
-  AuthStartGithubNative400,
-  AuthStartGithubNative429,
-  AuthStartGithubNative503,
-  AuthStartGithubNativeBody,
+  AuthStopImpersonation200,
+  AuthStopImpersonation401,
+  AuthStopImpersonation404,
   AuthTwoFactorDisable200,
   AuthTwoFactorDisable400,
   AuthTwoFactorDisable401,
@@ -330,6 +340,12 @@ import type {
   TaskList401,
   TaskList403,
   TaskList404,
+  TaskListEvents200,
+  TaskListEvents400,
+  TaskListEvents401,
+  TaskListEvents403,
+  TaskListEvents404,
+  TaskListEventsParams,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -2841,255 +2857,6 @@ export const useAuthGithubComplete = <
   return useMutation(getAuthGithubCompleteMutationOptions(options), queryClient);
 };
 
-export const getAuthStartGithubNativeUrl = () => {
-  return `/api/auth/github/native/start`;
-};
-
-/**
- * Stores the app's PKCE S256 challenge under a new state and returns the GitHub authorization address for the native redirect (UL-495). The app opens it in ASWebAuthenticationSession or a Custom Tab.
- * @summary Start sign-in with GitHub from a native app
- */
-export const authStartGithubNative = async (
-  authStartGithubNativeBody: AuthStartGithubNativeBody,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthStartGithubNative200> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiFetch<AuthStartGithubNative200>(getAuthStartGithubNativeUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(authStartGithubNativeBody),
-  });
-};
-
-export const getAuthStartGithubNativeMutationKey = () => ['authStartGithubNative'] as const;
-
-export const getAuthStartGithubNativeMutationOptions = <
-  TError = ErrorType<
-    AuthStartGithubNative400 | AuthStartGithubNative429 | AuthStartGithubNative503
-  >,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof authStartGithubNative>>,
-    TError,
-    AuthStartGithubNativeMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof authStartGithubNative>>,
-  TError,
-  AuthStartGithubNativeMutationVariables,
-  TContext
-> => {
-  const mutationKey = getAuthStartGithubNativeMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof authStartGithubNative>>,
-    AuthStartGithubNativeMutationVariables
-  > = (props) => {
-    const { data } = props ?? {};
-
-    return authStartGithubNative(data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AuthStartGithubNativeMutationResult = NonNullable<
-  Awaited<ReturnType<typeof authStartGithubNative>>
->;
-export type AuthStartGithubNativeMutationBody = AuthStartGithubNativeBody;
-export type AuthStartGithubNativeMutationError = ErrorType<
-  AuthStartGithubNative400 | AuthStartGithubNative429 | AuthStartGithubNative503
->;
-export type AuthStartGithubNativeMutationVariables = { data: AuthStartGithubNativeBody };
-
-/**
- * Stores the app's PKCE S256 challenge under a new state and returns the GitHub authorization address for the native redirect (UL-495). The app opens it in ASWebAuthenticationSession or a Custom Tab.
- * @summary Start sign-in with GitHub from a native app
- */
-export const useAuthStartGithubNative = <
-  TError = ErrorType<
-    AuthStartGithubNative400 | AuthStartGithubNative429 | AuthStartGithubNative503
-  >,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof authStartGithubNative>>,
-      TError,
-      AuthStartGithubNativeMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof authStartGithubNative>>,
-  TError,
-  AuthStartGithubNativeMutationVariables,
-  TContext
-> => {
-  return useMutation(getAuthStartGithubNativeMutationOptions(options), queryClient);
-};
-
-export const getAuthCompleteGithubNativeUrl = () => {
-  return `/api/auth/github/native/complete`;
-};
-
-/**
- * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
- * @summary Finish sign-in with GitHub in a native app
- */
-export const authCompleteGithubNative = async (
-  authCompleteGithubNativeBody: AuthCompleteGithubNativeBody,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthCompleteGithubNative200> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiFetch<AuthCompleteGithubNative200>(getAuthCompleteGithubNativeUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(authCompleteGithubNativeBody),
-  });
-};
-
-export const getAuthCompleteGithubNativeMutationKey = () => ['authCompleteGithubNative'] as const;
-
-export const getAuthCompleteGithubNativeMutationOptions = <
-  TError = ErrorType<
-    | AuthCompleteGithubNative400
-    | AuthCompleteGithubNative401
-    | AuthCompleteGithubNative403
-    | AuthCompleteGithubNative429
-    | AuthCompleteGithubNative502
-    | AuthCompleteGithubNative503
-  >,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof authCompleteGithubNative>>,
-    TError,
-    AuthCompleteGithubNativeMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof authCompleteGithubNative>>,
-  TError,
-  AuthCompleteGithubNativeMutationVariables,
-  TContext
-> => {
-  const mutationKey = getAuthCompleteGithubNativeMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof authCompleteGithubNative>>,
-    AuthCompleteGithubNativeMutationVariables
-  > = (props) => {
-    const { data } = props ?? {};
-
-    return authCompleteGithubNative(data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AuthCompleteGithubNativeMutationResult = NonNullable<
-  Awaited<ReturnType<typeof authCompleteGithubNative>>
->;
-export type AuthCompleteGithubNativeMutationBody = AuthCompleteGithubNativeBody;
-export type AuthCompleteGithubNativeMutationError = ErrorType<
-  | AuthCompleteGithubNative400
-  | AuthCompleteGithubNative401
-  | AuthCompleteGithubNative403
-  | AuthCompleteGithubNative429
-  | AuthCompleteGithubNative502
-  | AuthCompleteGithubNative503
->;
-export type AuthCompleteGithubNativeMutationVariables = { data: AuthCompleteGithubNativeBody };
-
-/**
- * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
- * @summary Finish sign-in with GitHub in a native app
- */
-export const useAuthCompleteGithubNative = <
-  TError = ErrorType<
-    | AuthCompleteGithubNative400
-    | AuthCompleteGithubNative401
-    | AuthCompleteGithubNative403
-    | AuthCompleteGithubNative429
-    | AuthCompleteGithubNative502
-    | AuthCompleteGithubNative503
-  >,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof authCompleteGithubNative>>,
-      TError,
-      AuthCompleteGithubNativeMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof authCompleteGithubNative>>,
-  TError,
-  AuthCompleteGithubNativeMutationVariables,
-  TContext
-> => {
-  return useMutation(getAuthCompleteGithubNativeMutationOptions(options), queryClient);
-};
-
 export const getAuthStartGithubLinkUrl = () => {
   return `/api/auth/github/link`;
 };
@@ -3294,649 +3061,6 @@ export const useAuthCompleteGithubLink = <
   return useMutation(getAuthCompleteGithubLinkMutationOptions(options), queryClient);
 };
 
-export const getAuthGoogleNonceUrl = () => {
-  return `/api/auth/google/nonce`;
-};
-
-/**
- * A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
- * @summary Get a nonce for sign-in with Google
- */
-export const authGoogleNonce = async (
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthGoogleNonce200> => {
-  return apiFetch<AuthGoogleNonce200>(getAuthGoogleNonceUrl(), {
-    ...options,
-    method: 'POST',
-  });
-};
-
-export const getAuthGoogleNonceMutationKey = () => ['authGoogleNonce'] as const;
-
-export const getAuthGoogleNonceMutationOptions = <
-  TError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof authGoogleNonce>>,
-    TError,
-    void,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<Awaited<ReturnType<typeof authGoogleNonce>>, TError, void, TContext> => {
-  const mutationKey = getAuthGoogleNonceMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authGoogleNonce>>, void> = () => {
-    return authGoogleNonce(requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AuthGoogleNonceMutationResult = NonNullable<
-  Awaited<ReturnType<typeof authGoogleNonce>>
->;
-
-export type AuthGoogleNonceMutationError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>;
-
-/**
- * A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
- * @summary Get a nonce for sign-in with Google
- */
-export const useAuthGoogleNonce = <
-  TError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof authGoogleNonce>>,
-      TError,
-      void,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<Awaited<ReturnType<typeof authGoogleNonce>>, TError, void, TContext> => {
-  return useMutation(getAuthGoogleNonceMutationOptions(options), queryClient);
-};
-
-export const getAuthGoogleSignInUrl = () => {
-  return `/api/auth/google`;
-};
-
-/**
- * Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
- * @summary Sign in with a Google ID token
- */
-export const authGoogleSignIn = async (
-  authGoogleSignInBody: AuthGoogleSignInBody,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthGoogleSignIn200> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiFetch<AuthGoogleSignIn200>(getAuthGoogleSignInUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(authGoogleSignInBody),
-  });
-};
-
-export const getAuthGoogleSignInMutationKey = () => ['authGoogleSignIn'] as const;
-
-export const getAuthGoogleSignInMutationOptions = <
-  TError = ErrorType<
-    | AuthGoogleSignIn400
-    | AuthGoogleSignIn401
-    | AuthGoogleSignIn403
-    | AuthGoogleSignIn429
-    | AuthGoogleSignIn503
-  >,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof authGoogleSignIn>>,
-    TError,
-    AuthGoogleSignInMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof authGoogleSignIn>>,
-  TError,
-  AuthGoogleSignInMutationVariables,
-  TContext
-> => {
-  const mutationKey = getAuthGoogleSignInMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof authGoogleSignIn>>,
-    AuthGoogleSignInMutationVariables
-  > = (props) => {
-    const { data } = props ?? {};
-
-    return authGoogleSignIn(data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AuthGoogleSignInMutationResult = NonNullable<
-  Awaited<ReturnType<typeof authGoogleSignIn>>
->;
-export type AuthGoogleSignInMutationBody = AuthGoogleSignInBody;
-export type AuthGoogleSignInMutationError = ErrorType<
-  | AuthGoogleSignIn400
-  | AuthGoogleSignIn401
-  | AuthGoogleSignIn403
-  | AuthGoogleSignIn429
-  | AuthGoogleSignIn503
->;
-export type AuthGoogleSignInMutationVariables = { data: AuthGoogleSignInBody };
-
-/**
- * Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
- * @summary Sign in with a Google ID token
- */
-export const useAuthGoogleSignIn = <
-  TError = ErrorType<
-    | AuthGoogleSignIn400
-    | AuthGoogleSignIn401
-    | AuthGoogleSignIn403
-    | AuthGoogleSignIn429
-    | AuthGoogleSignIn503
-  >,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof authGoogleSignIn>>,
-      TError,
-      AuthGoogleSignInMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof authGoogleSignIn>>,
-  TError,
-  AuthGoogleSignInMutationVariables,
-  TContext
-> => {
-  return useMutation(getAuthGoogleSignInMutationOptions(options), queryClient);
-};
-
-export const getAuthAppleNonceUrl = () => {
-  return `/api/auth/apple/nonce`;
-};
-
-/**
- * A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
- * @summary Get a nonce for Sign in with Apple
- */
-export const authAppleNonce = async (
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthAppleNonce200> => {
-  return apiFetch<AuthAppleNonce200>(getAuthAppleNonceUrl(), {
-    ...options,
-    method: 'POST',
-  });
-};
-
-export const getAuthAppleNonceMutationKey = () => ['authAppleNonce'] as const;
-
-export const getAuthAppleNonceMutationOptions = <
-  TError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext>;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext> => {
-  const mutationKey = getAuthAppleNonceMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authAppleNonce>>, void> = () => {
-    return authAppleNonce(requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AuthAppleNonceMutationResult = NonNullable<Awaited<ReturnType<typeof authAppleNonce>>>;
-
-export type AuthAppleNonceMutationError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>;
-
-/**
- * A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
- * @summary Get a nonce for Sign in with Apple
- */
-export const useAuthAppleNonce = <
-  TError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof authAppleNonce>>,
-      TError,
-      void,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext> => {
-  return useMutation(getAuthAppleNonceMutationOptions(options), queryClient);
-};
-
-export const getAuthAppleSignInUrl = () => {
-  return `/api/auth/apple`;
-};
-
-/**
- * Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
- * @summary Sign in with an Apple identity token
- */
-export const authAppleSignIn = async (
-  authAppleSignInBody: AuthAppleSignInBody,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthAppleSignIn200> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiFetch<AuthAppleSignIn200>(getAuthAppleSignInUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(authAppleSignInBody),
-  });
-};
-
-export const getAuthAppleSignInMutationKey = () => ['authAppleSignIn'] as const;
-
-export const getAuthAppleSignInMutationOptions = <
-  TError = ErrorType<
-    | AuthAppleSignIn400
-    | AuthAppleSignIn401
-    | AuthAppleSignIn403
-    | AuthAppleSignIn429
-    | AuthAppleSignIn503
-  >,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof authAppleSignIn>>,
-    TError,
-    AuthAppleSignInMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof authAppleSignIn>>,
-  TError,
-  AuthAppleSignInMutationVariables,
-  TContext
-> => {
-  const mutationKey = getAuthAppleSignInMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof authAppleSignIn>>,
-    AuthAppleSignInMutationVariables
-  > = (props) => {
-    const { data } = props ?? {};
-
-    return authAppleSignIn(data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AuthAppleSignInMutationResult = NonNullable<
-  Awaited<ReturnType<typeof authAppleSignIn>>
->;
-export type AuthAppleSignInMutationBody = AuthAppleSignInBody;
-export type AuthAppleSignInMutationError = ErrorType<
-  | AuthAppleSignIn400
-  | AuthAppleSignIn401
-  | AuthAppleSignIn403
-  | AuthAppleSignIn429
-  | AuthAppleSignIn503
->;
-export type AuthAppleSignInMutationVariables = { data: AuthAppleSignInBody };
-
-/**
- * Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
- * @summary Sign in with an Apple identity token
- */
-export const useAuthAppleSignIn = <
-  TError = ErrorType<
-    | AuthAppleSignIn400
-    | AuthAppleSignIn401
-    | AuthAppleSignIn403
-    | AuthAppleSignIn429
-    | AuthAppleSignIn503
-  >,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof authAppleSignIn>>,
-      TError,
-      AuthAppleSignInMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof authAppleSignIn>>,
-  TError,
-  AuthAppleSignInMutationVariables,
-  TContext
-> => {
-  return useMutation(getAuthAppleSignInMutationOptions(options), queryClient);
-};
-
-export const getAuthAppleAndroidStartUrl = () => {
-  return `/api/auth/apple/android/start`;
-};
-
-/**
- * Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
- * @summary Start Sign in with Apple on Android
- */
-export const authAppleAndroidStart = async (
-  authAppleAndroidStartBody: AuthAppleAndroidStartBody,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthAppleAndroidStart200> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiFetch<AuthAppleAndroidStart200>(getAuthAppleAndroidStartUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(authAppleAndroidStartBody),
-  });
-};
-
-export const getAuthAppleAndroidStartMutationKey = () => ['authAppleAndroidStart'] as const;
-
-export const getAuthAppleAndroidStartMutationOptions = <
-  TError = ErrorType<
-    AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
-  >,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof authAppleAndroidStart>>,
-    TError,
-    AuthAppleAndroidStartMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof authAppleAndroidStart>>,
-  TError,
-  AuthAppleAndroidStartMutationVariables,
-  TContext
-> => {
-  const mutationKey = getAuthAppleAndroidStartMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof authAppleAndroidStart>>,
-    AuthAppleAndroidStartMutationVariables
-  > = (props) => {
-    const { data } = props ?? {};
-
-    return authAppleAndroidStart(data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AuthAppleAndroidStartMutationResult = NonNullable<
-  Awaited<ReturnType<typeof authAppleAndroidStart>>
->;
-export type AuthAppleAndroidStartMutationBody = AuthAppleAndroidStartBody;
-export type AuthAppleAndroidStartMutationError = ErrorType<
-  AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
->;
-export type AuthAppleAndroidStartMutationVariables = { data: AuthAppleAndroidStartBody };
-
-/**
- * Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
- * @summary Start Sign in with Apple on Android
- */
-export const useAuthAppleAndroidStart = <
-  TError = ErrorType<
-    AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
-  >,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof authAppleAndroidStart>>,
-      TError,
-      AuthAppleAndroidStartMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof authAppleAndroidStart>>,
-  TError,
-  AuthAppleAndroidStartMutationVariables,
-  TContext
-> => {
-  return useMutation(getAuthAppleAndroidStartMutationOptions(options), queryClient);
-};
-
-export const getAuthAppleAndroidCompleteUrl = () => {
-  return `/api/auth/apple/android/complete`;
-};
-
-/**
- * Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
- * @summary Finish Sign in with Apple on Android
- */
-export const authAppleAndroidComplete = async (
-  authAppleAndroidCompleteBody: AuthAppleAndroidCompleteBody,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthAppleAndroidComplete200> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiFetch<AuthAppleAndroidComplete200>(getAuthAppleAndroidCompleteUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(authAppleAndroidCompleteBody),
-  });
-};
-
-export const getAuthAppleAndroidCompleteMutationKey = () => ['authAppleAndroidComplete'] as const;
-
-export const getAuthAppleAndroidCompleteMutationOptions = <
-  TError = ErrorType<
-    | AuthAppleAndroidComplete400
-    | AuthAppleAndroidComplete401
-    | AuthAppleAndroidComplete403
-    | AuthAppleAndroidComplete429
-    | AuthAppleAndroidComplete503
-  >,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof authAppleAndroidComplete>>,
-    TError,
-    AuthAppleAndroidCompleteMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof authAppleAndroidComplete>>,
-  TError,
-  AuthAppleAndroidCompleteMutationVariables,
-  TContext
-> => {
-  const mutationKey = getAuthAppleAndroidCompleteMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof authAppleAndroidComplete>>,
-    AuthAppleAndroidCompleteMutationVariables
-  > = (props) => {
-    const { data } = props ?? {};
-
-    return authAppleAndroidComplete(data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AuthAppleAndroidCompleteMutationResult = NonNullable<
-  Awaited<ReturnType<typeof authAppleAndroidComplete>>
->;
-export type AuthAppleAndroidCompleteMutationBody = AuthAppleAndroidCompleteBody;
-export type AuthAppleAndroidCompleteMutationError = ErrorType<
-  | AuthAppleAndroidComplete400
-  | AuthAppleAndroidComplete401
-  | AuthAppleAndroidComplete403
-  | AuthAppleAndroidComplete429
-  | AuthAppleAndroidComplete503
->;
-export type AuthAppleAndroidCompleteMutationVariables = { data: AuthAppleAndroidCompleteBody };
-
-/**
- * Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
- * @summary Finish Sign in with Apple on Android
- */
-export const useAuthAppleAndroidComplete = <
-  TError = ErrorType<
-    | AuthAppleAndroidComplete400
-    | AuthAppleAndroidComplete401
-    | AuthAppleAndroidComplete403
-    | AuthAppleAndroidComplete429
-    | AuthAppleAndroidComplete503
-  >,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof authAppleAndroidComplete>>,
-      TError,
-      AuthAppleAndroidCompleteMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof authAppleAndroidComplete>>,
-  TError,
-  AuthAppleAndroidCompleteMutationVariables,
-  TContext
-> => {
-  return useMutation(getAuthAppleAndroidCompleteMutationOptions(options), queryClient);
-};
-
 export const getAuthListLinkedAccountsUrl = () => {
   return `/api/auth/linked-accounts`;
 };
@@ -4133,6 +3257,1303 @@ export const useAuthUnlinkGithub = <
   queryClient?: QueryClient,
 ): UseMutationResult<Awaited<ReturnType<typeof authUnlinkGithub>>, TError, void, TContext> => {
   return useMutation(getAuthUnlinkGithubMutationOptions(options), queryClient);
+};
+
+export const getAdminModeUrl = () => {
+  return `/api/admin/mode`;
+};
+
+/**
+ * @summary Get Admin Mode of the current session
+ */
+export const adminMode = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminMode200> => {
+  return apiFetch<AdminMode200>(getAdminModeUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminModeQueryKey = () => {
+  return [`/api/admin/mode`] as const;
+};
+
+export const getAdminModeQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminMode>>,
+  TError = ErrorType<AdminMode401 | AdminMode403>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminMode>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminModeQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminMode>>> = ({ signal }) =>
+    adminMode({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminMode>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminModeQueryResult = NonNullable<Awaited<ReturnType<typeof adminMode>>>;
+export type AdminModeQueryError = ErrorType<AdminMode401 | AdminMode403>;
+
+/** @summary Get Admin Mode of the current session */
+export function useAdminMode<
+  TData = Awaited<ReturnType<typeof adminMode>>,
+  TError = ErrorType<AdminMode401 | AdminMode403>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminMode>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminMode>>,
+          TError,
+          Awaited<ReturnType<typeof adminMode>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get Admin Mode of the current session */
+export function useAdminMode<
+  TData = Awaited<ReturnType<typeof adminMode>>,
+  TError = ErrorType<AdminMode401 | AdminMode403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminMode>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminMode>>,
+          TError,
+          Awaited<ReturnType<typeof adminMode>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get Admin Mode of the current session */
+export function useAdminMode<
+  TData = Awaited<ReturnType<typeof adminMode>>,
+  TError = ErrorType<AdminMode401 | AdminMode403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminMode>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get Admin Mode of the current session */
+export function useAdminMode<
+  TData = Awaited<ReturnType<typeof adminMode>>,
+  TError = ErrorType<AdminMode401 | AdminMode403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminMode>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminModeQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminEnterModeUrl = () => {
+  return `/api/admin/mode`;
+};
+
+/**
+ * @summary Enter Admin Mode with an authentication or recovery code
+ */
+export const adminEnterMode = async (
+  adminEnterModeBody: AdminEnterModeBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminEnterMode200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminEnterMode200>(getAdminEnterModeUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminEnterModeBody),
+  });
+};
+
+export const getAdminEnterModeMutationKey = () => ['adminEnterMode'] as const;
+
+export const getAdminEnterModeMutationOptions = <
+  TError = ErrorType<AdminEnterMode400 | AdminEnterMode401 | AdminEnterMode403 | AdminEnterMode429>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminEnterMode>>,
+    TError,
+    AdminEnterModeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminEnterMode>>,
+  TError,
+  AdminEnterModeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminEnterModeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminEnterMode>>,
+    AdminEnterModeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminEnterMode(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminEnterModeMutationResult = NonNullable<Awaited<ReturnType<typeof adminEnterMode>>>;
+export type AdminEnterModeMutationBody = AdminEnterModeBody;
+export type AdminEnterModeMutationError = ErrorType<
+  AdminEnterMode400 | AdminEnterMode401 | AdminEnterMode403 | AdminEnterMode429
+>;
+export type AdminEnterModeMutationVariables = { data: AdminEnterModeBody };
+
+/** @summary Enter Admin Mode with an authentication or recovery code */
+export const useAdminEnterMode = <
+  TError = ErrorType<AdminEnterMode400 | AdminEnterMode401 | AdminEnterMode403 | AdminEnterMode429>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminEnterMode>>,
+      TError,
+      AdminEnterModeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminEnterMode>>,
+  TError,
+  AdminEnterModeMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminEnterModeMutationOptions(options), queryClient);
+};
+
+export const getAdminExitModeUrl = () => {
+  return `/api/admin/mode`;
+};
+
+/**
+ * @summary Leave Admin Mode
+ */
+export const adminExitMode = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminExitMode200> => {
+  return apiFetch<AdminExitMode200>(getAdminExitModeUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getAdminExitModeMutationKey = () => ['adminExitMode'] as const;
+
+export const getAdminExitModeMutationOptions = <
+  TError = ErrorType<AdminExitMode401 | AdminExitMode403>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof adminExitMode>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof adminExitMode>>, TError, void, TContext> => {
+  const mutationKey = getAdminExitModeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminExitMode>>, void> = () => {
+    return adminExitMode(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminExitModeMutationResult = NonNullable<Awaited<ReturnType<typeof adminExitMode>>>;
+
+export type AdminExitModeMutationError = ErrorType<AdminExitMode401 | AdminExitMode403>;
+
+/** @summary Leave Admin Mode */
+export const useAdminExitMode = <
+  TError = ErrorType<AdminExitMode401 | AdminExitMode403>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminExitMode>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof adminExitMode>>, TError, void, TContext> => {
+  return useMutation(getAdminExitModeMutationOptions(options), queryClient);
+};
+
+export const getAdminAuditUrl = (params?: AdminAuditParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/audit?${stringifiedParams}`
+    : `/api/admin/audit`;
+};
+
+/**
+ * @summary List the audit journal, newest first
+ */
+export const adminAudit = async (
+  params?: AdminAuditParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminAudit200> => {
+  return apiFetch<AdminAudit200>(getAdminAuditUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminAuditQueryKey = (params?: AdminAuditParams) => {
+  return [`/api/admin/audit`, ...(params ? [params] : [])] as const;
+};
+
+export const getAdminAuditQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminAudit>>,
+  TError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>,
+>(
+  params?: AdminAuditParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAudit>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminAuditQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminAudit>>> = ({ signal }) =>
+    adminAudit(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminAudit>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminAuditQueryResult = NonNullable<Awaited<ReturnType<typeof adminAudit>>>;
+export type AdminAuditQueryError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>;
+
+/** @summary List the audit journal, newest first */
+export function useAdminAudit<
+  TData = Awaited<ReturnType<typeof adminAudit>>,
+  TError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>,
+>(
+  params: undefined | AdminAuditParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAudit>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminAudit>>,
+          TError,
+          Awaited<ReturnType<typeof adminAudit>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the audit journal, newest first */
+export function useAdminAudit<
+  TData = Awaited<ReturnType<typeof adminAudit>>,
+  TError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>,
+>(
+  params?: AdminAuditParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAudit>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminAudit>>,
+          TError,
+          Awaited<ReturnType<typeof adminAudit>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the audit journal, newest first */
+export function useAdminAudit<
+  TData = Awaited<ReturnType<typeof adminAudit>>,
+  TError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>,
+>(
+  params?: AdminAuditParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAudit>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the audit journal, newest first */
+export function useAdminAudit<
+  TData = Awaited<ReturnType<typeof adminAudit>>,
+  TError = ErrorType<AdminAudit400 | AdminAudit401 | AdminAudit403>,
+>(
+  params?: AdminAuditParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAudit>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminAuditQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminSettingsUrl = () => {
+  return `/api/admin/settings`;
+};
+
+/**
+ * @summary List every system setting
+ */
+export const adminSettings = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminSettings200> => {
+  return apiFetch<AdminSettings200>(getAdminSettingsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminSettingsQueryKey = () => {
+  return [`/api/admin/settings`] as const;
+};
+
+export const getAdminSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminSettings>>,
+  TError = ErrorType<AdminSettings401 | AdminSettings403>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSettings>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminSettingsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminSettings>>> = ({ signal }) =>
+    adminSettings({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminSettings>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof adminSettings>>>;
+export type AdminSettingsQueryError = ErrorType<AdminSettings401 | AdminSettings403>;
+
+/** @summary List every system setting */
+export function useAdminSettings<
+  TData = Awaited<ReturnType<typeof adminSettings>>,
+  TError = ErrorType<AdminSettings401 | AdminSettings403>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSettings>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminSettings>>,
+          TError,
+          Awaited<ReturnType<typeof adminSettings>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List every system setting */
+export function useAdminSettings<
+  TData = Awaited<ReturnType<typeof adminSettings>>,
+  TError = ErrorType<AdminSettings401 | AdminSettings403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSettings>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminSettings>>,
+          TError,
+          Awaited<ReturnType<typeof adminSettings>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List every system setting */
+export function useAdminSettings<
+  TData = Awaited<ReturnType<typeof adminSettings>>,
+  TError = ErrorType<AdminSettings401 | AdminSettings403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSettings>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List every system setting */
+export function useAdminSettings<
+  TData = Awaited<ReturnType<typeof adminSettings>>,
+  TError = ErrorType<AdminSettings401 | AdminSettings403>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSettings>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminSettingsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminUpdateSettingUrl = (key: string) => {
+  return `/api/admin/settings/${encodeURIComponent(String(key))}`;
+};
+
+/**
+ * @summary Change a system setting
+ */
+export const adminUpdateSetting = async (
+  key: string,
+  adminUpdateSettingBody: AdminUpdateSettingBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminUpdateSetting200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminUpdateSetting200>(getAdminUpdateSettingUrl(key), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminUpdateSettingBody),
+  });
+};
+
+export const getAdminUpdateSettingMutationKey = () => ['adminUpdateSetting'] as const;
+
+export const getAdminUpdateSettingMutationOptions = <
+  TError = ErrorType<
+    | AdminUpdateSetting400
+    | AdminUpdateSetting401
+    | AdminUpdateSetting403
+    | AdminUpdateSetting404
+    | AdminUpdateSetting409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminUpdateSetting>>,
+    TError,
+    AdminUpdateSettingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminUpdateSetting>>,
+  TError,
+  AdminUpdateSettingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminUpdateSettingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminUpdateSetting>>,
+    AdminUpdateSettingMutationVariables
+  > = (props) => {
+    const { key, data } = props ?? {};
+
+    return adminUpdateSetting(key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminUpdateSettingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminUpdateSetting>>
+>;
+export type AdminUpdateSettingMutationBody = AdminUpdateSettingBody;
+export type AdminUpdateSettingMutationError = ErrorType<
+  | AdminUpdateSetting400
+  | AdminUpdateSetting401
+  | AdminUpdateSetting403
+  | AdminUpdateSetting404
+  | AdminUpdateSetting409
+>;
+export type AdminUpdateSettingMutationVariables = { key: string; data: AdminUpdateSettingBody };
+
+/** @summary Change a system setting */
+export const useAdminUpdateSetting = <
+  TError = ErrorType<
+    | AdminUpdateSetting400
+    | AdminUpdateSetting401
+    | AdminUpdateSetting403
+    | AdminUpdateSetting404
+    | AdminUpdateSetting409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminUpdateSetting>>,
+      TError,
+      AdminUpdateSettingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminUpdateSetting>>,
+  TError,
+  AdminUpdateSettingMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminUpdateSettingMutationOptions(options), queryClient);
+};
+
+export const getAdminRestoreSettingUrl = () => {
+  return `/api/admin/settings/restore`;
+};
+
+/**
+ * @summary Restore a setting to the value before an audit record
+ */
+export const adminRestoreSetting = async (
+  adminRestoreSettingBody: AdminRestoreSettingBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminRestoreSetting200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminRestoreSetting200>(getAdminRestoreSettingUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminRestoreSettingBody),
+  });
+};
+
+export const getAdminRestoreSettingMutationKey = () => ['adminRestoreSetting'] as const;
+
+export const getAdminRestoreSettingMutationOptions = <
+  TError = ErrorType<
+    | AdminRestoreSetting400
+    | AdminRestoreSetting401
+    | AdminRestoreSetting403
+    | AdminRestoreSetting409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminRestoreSetting>>,
+    TError,
+    AdminRestoreSettingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminRestoreSetting>>,
+  TError,
+  AdminRestoreSettingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminRestoreSettingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminRestoreSetting>>,
+    AdminRestoreSettingMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminRestoreSetting(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminRestoreSettingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminRestoreSetting>>
+>;
+export type AdminRestoreSettingMutationBody = AdminRestoreSettingBody;
+export type AdminRestoreSettingMutationError = ErrorType<
+  AdminRestoreSetting400 | AdminRestoreSetting401 | AdminRestoreSetting403 | AdminRestoreSetting409
+>;
+export type AdminRestoreSettingMutationVariables = { data: AdminRestoreSettingBody };
+
+/** @summary Restore a setting to the value before an audit record */
+export const useAdminRestoreSetting = <
+  TError = ErrorType<
+    | AdminRestoreSetting400
+    | AdminRestoreSetting401
+    | AdminRestoreSetting403
+    | AdminRestoreSetting409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminRestoreSetting>>,
+      TError,
+      AdminRestoreSettingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminRestoreSetting>>,
+  TError,
+  AdminRestoreSettingMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminRestoreSettingMutationOptions(options), queryClient);
+};
+
+export const getAdminStartImpersonationUrl = () => {
+  return `/api/admin/impersonations`;
+};
+
+/**
+ * @summary Sign in as a user for support, read-only (returns a one-time handoff ticket)
+ */
+export const adminStartImpersonation = async (
+  adminStartImpersonationBody: AdminStartImpersonationBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminStartImpersonation201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminStartImpersonation201>(getAdminStartImpersonationUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminStartImpersonationBody),
+  });
+};
+
+export const getAdminStartImpersonationMutationKey = () => ['adminStartImpersonation'] as const;
+
+export const getAdminStartImpersonationMutationOptions = <
+  TError = ErrorType<
+    | AdminStartImpersonation400
+    | AdminStartImpersonation401
+    | AdminStartImpersonation403
+    | AdminStartImpersonation404
+    | AdminStartImpersonation409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminStartImpersonation>>,
+    TError,
+    AdminStartImpersonationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminStartImpersonation>>,
+  TError,
+  AdminStartImpersonationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminStartImpersonationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminStartImpersonation>>,
+    AdminStartImpersonationMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminStartImpersonation(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminStartImpersonationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminStartImpersonation>>
+>;
+export type AdminStartImpersonationMutationBody = AdminStartImpersonationBody;
+export type AdminStartImpersonationMutationError = ErrorType<
+  | AdminStartImpersonation400
+  | AdminStartImpersonation401
+  | AdminStartImpersonation403
+  | AdminStartImpersonation404
+  | AdminStartImpersonation409
+>;
+export type AdminStartImpersonationMutationVariables = { data: AdminStartImpersonationBody };
+
+/** @summary Sign in as a user for support, read-only (returns a one-time handoff ticket) */
+export const useAdminStartImpersonation = <
+  TError = ErrorType<
+    | AdminStartImpersonation400
+    | AdminStartImpersonation401
+    | AdminStartImpersonation403
+    | AdminStartImpersonation404
+    | AdminStartImpersonation409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminStartImpersonation>>,
+      TError,
+      AdminStartImpersonationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminStartImpersonation>>,
+  TError,
+  AdminStartImpersonationMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminStartImpersonationMutationOptions(options), queryClient);
+};
+
+export const getAdminStopImpersonationUrl = (impersonationId: string) => {
+  return `/api/admin/impersonations/${encodeURIComponent(String(impersonationId))}`;
+};
+
+/**
+ * @summary End a sign-in as a user
+ */
+export const adminStopImpersonation = async (
+  impersonationId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminStopImpersonation200> => {
+  return apiFetch<AdminStopImpersonation200>(getAdminStopImpersonationUrl(impersonationId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getAdminStopImpersonationMutationKey = () => ['adminStopImpersonation'] as const;
+
+export const getAdminStopImpersonationMutationOptions = <
+  TError = ErrorType<
+    AdminStopImpersonation401 | AdminStopImpersonation403 | AdminStopImpersonation404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminStopImpersonation>>,
+    TError,
+    AdminStopImpersonationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminStopImpersonation>>,
+  TError,
+  AdminStopImpersonationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminStopImpersonationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminStopImpersonation>>,
+    AdminStopImpersonationMutationVariables
+  > = (props) => {
+    const { impersonationId } = props ?? {};
+
+    return adminStopImpersonation(impersonationId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminStopImpersonationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminStopImpersonation>>
+>;
+
+export type AdminStopImpersonationMutationError = ErrorType<
+  AdminStopImpersonation401 | AdminStopImpersonation403 | AdminStopImpersonation404
+>;
+export type AdminStopImpersonationMutationVariables = { impersonationId: string };
+
+/** @summary End a sign-in as a user */
+export const useAdminStopImpersonation = <
+  TError = ErrorType<
+    AdminStopImpersonation401 | AdminStopImpersonation403 | AdminStopImpersonation404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminStopImpersonation>>,
+      TError,
+      AdminStopImpersonationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminStopImpersonation>>,
+  TError,
+  AdminStopImpersonationMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminStopImpersonationMutationOptions(options), queryClient);
+};
+
+export const getAuthExchangeImpersonationUrl = () => {
+  return `/api/auth/impersonation/exchange`;
+};
+
+/**
+ * @summary Exchange a handoff ticket for the impersonation access token
+ */
+export const authExchangeImpersonation = async (
+  authExchangeImpersonationBody: AuthExchangeImpersonationBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthExchangeImpersonation200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthExchangeImpersonation200>(getAuthExchangeImpersonationUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authExchangeImpersonationBody),
+  });
+};
+
+export const getAuthExchangeImpersonationMutationKey = () => ['authExchangeImpersonation'] as const;
+
+export const getAuthExchangeImpersonationMutationOptions = <
+  TError = ErrorType<
+    AuthExchangeImpersonation400 | AuthExchangeImpersonation403 | AuthExchangeImpersonation404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authExchangeImpersonation>>,
+    TError,
+    AuthExchangeImpersonationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authExchangeImpersonation>>,
+  TError,
+  AuthExchangeImpersonationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthExchangeImpersonationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authExchangeImpersonation>>,
+    AuthExchangeImpersonationMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authExchangeImpersonation(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthExchangeImpersonationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authExchangeImpersonation>>
+>;
+export type AuthExchangeImpersonationMutationBody = AuthExchangeImpersonationBody;
+export type AuthExchangeImpersonationMutationError = ErrorType<
+  AuthExchangeImpersonation400 | AuthExchangeImpersonation403 | AuthExchangeImpersonation404
+>;
+export type AuthExchangeImpersonationMutationVariables = { data: AuthExchangeImpersonationBody };
+
+/** @summary Exchange a handoff ticket for the impersonation access token */
+export const useAuthExchangeImpersonation = <
+  TError = ErrorType<
+    AuthExchangeImpersonation400 | AuthExchangeImpersonation403 | AuthExchangeImpersonation404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authExchangeImpersonation>>,
+      TError,
+      AuthExchangeImpersonationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authExchangeImpersonation>>,
+  TError,
+  AuthExchangeImpersonationMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthExchangeImpersonationMutationOptions(options), queryClient);
+};
+
+export const getAuthImpersonationUrl = () => {
+  return `/api/auth/impersonation`;
+};
+
+/**
+ * @summary The current impersonation session
+ */
+export const authImpersonation = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthImpersonation200> => {
+  return apiFetch<AuthImpersonation200>(getAuthImpersonationUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthImpersonationQueryKey = () => {
+  return [`/api/auth/impersonation`] as const;
+};
+
+export const getAuthImpersonationQueryOptions = <
+  TData = Awaited<ReturnType<typeof authImpersonation>>,
+  TError = ErrorType<AuthImpersonation401 | AuthImpersonation404>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authImpersonation>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthImpersonationQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authImpersonation>>> = ({ signal }) =>
+    authImpersonation({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authImpersonation>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthImpersonationQueryResult = NonNullable<
+  Awaited<ReturnType<typeof authImpersonation>>
+>;
+export type AuthImpersonationQueryError = ErrorType<AuthImpersonation401 | AuthImpersonation404>;
+
+/** @summary The current impersonation session */
+export function useAuthImpersonation<
+  TData = Awaited<ReturnType<typeof authImpersonation>>,
+  TError = ErrorType<AuthImpersonation401 | AuthImpersonation404>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authImpersonation>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authImpersonation>>,
+          TError,
+          Awaited<ReturnType<typeof authImpersonation>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The current impersonation session */
+export function useAuthImpersonation<
+  TData = Awaited<ReturnType<typeof authImpersonation>>,
+  TError = ErrorType<AuthImpersonation401 | AuthImpersonation404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authImpersonation>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authImpersonation>>,
+          TError,
+          Awaited<ReturnType<typeof authImpersonation>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The current impersonation session */
+export function useAuthImpersonation<
+  TData = Awaited<ReturnType<typeof authImpersonation>>,
+  TError = ErrorType<AuthImpersonation401 | AuthImpersonation404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authImpersonation>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The current impersonation session */
+export function useAuthImpersonation<
+  TData = Awaited<ReturnType<typeof authImpersonation>>,
+  TError = ErrorType<AuthImpersonation401 | AuthImpersonation404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authImpersonation>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthImpersonationQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAuthStopImpersonationUrl = () => {
+  return `/api/auth/impersonation/stop`;
+};
+
+/**
+ * @summary End the current impersonation session
+ */
+export const authStopImpersonation = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthStopImpersonation200> => {
+  return apiFetch<AuthStopImpersonation200>(getAuthStopImpersonationUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthStopImpersonationMutationKey = () => ['authStopImpersonation'] as const;
+
+export const getAuthStopImpersonationMutationOptions = <
+  TError = ErrorType<AuthStopImpersonation401 | AuthStopImpersonation404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authStopImpersonation>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authStopImpersonation>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = getAuthStopImpersonationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authStopImpersonation>>,
+    void
+  > = () => {
+    return authStopImpersonation(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthStopImpersonationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authStopImpersonation>>
+>;
+
+export type AuthStopImpersonationMutationError = ErrorType<
+  AuthStopImpersonation401 | AuthStopImpersonation404
+>;
+
+/** @summary End the current impersonation session */
+export const useAuthStopImpersonation = <
+  TError = ErrorType<AuthStopImpersonation401 | AuthStopImpersonation404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authStopImpersonation>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authStopImpersonation>>, TError, void, TContext> => {
+  return useMutation(getAuthStopImpersonationMutationOptions(options), queryClient);
 };
 
 export const getChannelListDirectMessagesUrl = (slug: string) => {
@@ -7268,6 +7689,181 @@ export function useTaskGetByKey<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getTaskGetByKeyQueryOptions(slug, key, taskKey, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTaskListEventsUrl = (
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/events?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/events`;
+};
+
+/**
+ * @summary List the change history of a task, newest first
+ */
+export const taskListEvents = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskListEvents200> => {
+  return apiFetch<TaskListEvents200>(getTaskListEventsUrl(slug, key, taskKey, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskListEventsQueryKey = (
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+) => {
+  return [
+    `/api/workspaces/${slug}/projects/${key}/tasks/${taskKey}/events`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getTaskListEventsQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskListEvents>>,
+  TError = ErrorType<TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskListEventsQueryKey(slug, key, taskKey, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskListEvents>>> = ({ signal }) =>
+    taskListEvents(slug, key, taskKey, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      slug !== null &&
+      slug !== undefined &&
+      key !== null &&
+      key !== undefined &&
+      taskKey !== null &&
+      taskKey !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskListEventsQueryResult = NonNullable<Awaited<ReturnType<typeof taskListEvents>>>;
+export type TaskListEventsQueryError = ErrorType<
+  TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404
+>;
+
+/** @summary List the change history of a task, newest first */
+export function useTaskListEvents<
+  TData = Awaited<ReturnType<typeof taskListEvents>>,
+  TError = ErrorType<TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  params: undefined | TaskListEventsParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListEvents>>,
+          TError,
+          Awaited<ReturnType<typeof taskListEvents>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the change history of a task, newest first */
+export function useTaskListEvents<
+  TData = Awaited<ReturnType<typeof taskListEvents>>,
+  TError = ErrorType<TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListEvents>>,
+          TError,
+          Awaited<ReturnType<typeof taskListEvents>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the change history of a task, newest first */
+export function useTaskListEvents<
+  TData = Awaited<ReturnType<typeof taskListEvents>>,
+  TError = ErrorType<TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the change history of a task, newest first */
+export function useTaskListEvents<
+  TData = Awaited<ReturnType<typeof taskListEvents>>,
+  TError = ErrorType<TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskListEventsQueryOptions(slug, key, taskKey, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

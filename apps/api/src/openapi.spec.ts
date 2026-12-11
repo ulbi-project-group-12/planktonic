@@ -39,6 +39,8 @@ describe('pnpm openapi:export', () => {
       ),
     );
     expect(operations.sort()).toEqual([
+      'delete /api/admin/impersonations/{impersonationId} Admin_stopImpersonation',
+      'delete /api/admin/mode Admin_exitMode',
       'delete /api/auth/linked-accounts/github Auth_unlinkGithub',
       'delete /api/auth/sessions Auth_revokeOtherSessions',
       'delete /api/auth/sessions/{sessionId} Auth_revokeSession',
@@ -46,8 +48,12 @@ describe('pnpm openapi:export', () => {
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
+      'get /api/admin/audit Admin_audit',
+      'get /api/admin/mode Admin_mode',
+      'get /api/admin/settings Admin_settings',
       'get /api/auth/github Auth_startGithub',
       'get /api/auth/github/callback Auth_githubCallback',
+      'get /api/auth/impersonation Auth_impersonation',
       'get /api/auth/linked-accounts Auth_listLinkedAccounts',
       'get /api/auth/me Auth_me',
       'get /api/auth/sessions Auth_listSessions',
@@ -71,6 +77,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
+      'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events Task_listEvents',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
       'patch /api/users/me Users_updateMe',
       'patch /api/workspaces/{slug}/channels/{channelId} Channel_update',
@@ -78,6 +85,9 @@ describe('pnpm openapi:export', () => {
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',
       'patch /api/workspaces/{slug}/projects/{key} Project_update',
       'patch /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_update',
+      'post /api/admin/impersonations Admin_startImpersonation',
+      'post /api/admin/mode Admin_enterMode',
+      'post /api/admin/settings/restore Admin_restoreSetting',
       'post /api/auth/apple Auth_appleSignIn',
       'post /api/auth/apple/android/complete Auth_appleAndroidComplete',
       'post /api/auth/apple/android/start Auth_appleAndroidStart',
@@ -91,6 +101,8 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/github/native/start Auth_startGithubNative',
       'post /api/auth/google Auth_googleSignIn',
       'post /api/auth/google/nonce Auth_googleNonce',
+      'post /api/auth/impersonation/exchange Auth_exchangeImpersonation',
+      'post /api/auth/impersonation/stop Auth_stopImpersonation',
       'post /api/auth/login Auth_login',
       'post /api/auth/login/two-factor Auth_twoFactorLogin',
       'post /api/auth/logout Auth_logout',
@@ -115,6 +127,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects Project_create',
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
+      'put /api/admin/settings/{key} Admin_updateSetting',
     ]);
   });
 
