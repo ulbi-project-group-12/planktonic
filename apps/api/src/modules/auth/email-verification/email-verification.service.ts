@@ -4,7 +4,6 @@ import { ConfigService } from '@nestjs/config';
 import {
   EMAIL_VERIFICATION_RESEND_AFTER_SECONDS,
   type Locale,
-  EMAIL_VERIFICATION_TTL_HOURS,
   type EmailVerificationRateLimitResponse,
   errorMessage,
 } from '@app/contracts';
@@ -12,30 +11,24 @@ import { appPublicUrl, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { letterLocale } from '../../../core/mail/mail-locale.js';
 import { MailService } from '../../../core/mail/mail.service.js';
-import { productName } from '../../../core/mail/product-name.js';
 import { emailVerificationLetter } from '../../../core/mail/templates/email-verification.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import { settingsProductName } from '../../../core/settings/settings.product-name.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
 import type { AuthenticatedUser } from '../auth.request.js';
 import { generateLinkToken, hashLinkToken } from '../email-link/email-link.secrets.js';
 import { EmailVerificationRepository } from './email-verification.repository.js';
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
+const HOUR = 60 * 60_000;
 
-/** Tunables of UL-158, in one place (docs/mail.md lists them). */
+/**
+ * Tunables of UL-158 that are not settings. The lifetime (`access.email_verification_ttl_hours`)
+ * and the resend limits (`rate_limits.email_verification`) are system settings since UL-545;
+ * docs/mail.md lists them.
+ */
 export const EMAIL_VERIFICATION_LIMITS = {
-  ttlMs: EMAIL_VERIFICATION_TTL_HOURS * HOUR,
   resendAfterSeconds: EMAIL_VERIFICATION_RESEND_AFTER_SECONDS,
-  resendPerUser: [
-    { limit: 3, windowMs: 15 * MINUTE },
-    { limit: 10, windowMs: DAY },
-  ],
-  resendPerIp: [
-    { limit: 10, windowMs: 15 * MINUTE },
-    { limit: 50, windowMs: DAY },
-  ],
 } as const;
 
 export interface ResendContext {
@@ -88,6 +81,7 @@ export class EmailVerificationService {
     private readonly mail: MailService,
     private readonly limiter: RateLimiter,
     private readonly config: ConfigService<Env, true>,
+    private readonly settings: SettingsService,
   ) {}
 
   /** The token pair for a new letter: the random part for the link, its hash for the table. */
@@ -97,7 +91,9 @@ export class EmailVerificationService {
       id: randomUUIDv7(),
       token,
       tokenHash: hashLinkToken(token),
-      expiresAt: new Date(Date.now() + EMAIL_VERIFICATION_LIMITS.ttlMs),
+      expiresAt: new Date(
+        Date.now() + this.settings.get('access.email_verification_ttl_hours') * HOUR,
+      ),
     };
   }
 
@@ -116,8 +112,8 @@ export class EmailVerificationService {
     });
     const rendered = emailVerificationLetter(letterLocale(user.locale, acceptLanguage), {
       url: `${origin}/verify-email#${prepared.token}`,
-      ttlHours: EMAIL_VERIFICATION_TTL_HOURS,
-      productName: await productName(this.config.get('PRODUCT_NAME', { infer: true })),
+      ttlHours: this.settings.get('access.email_verification_ttl_hours'),
+      productName: await settingsProductName(this.settings),
     });
     await this.mail.send('email-verification', {
       to: user.email,
@@ -138,7 +134,11 @@ export class EmailVerificationService {
    */
   async consumeInitialLetter(ip: string): Promise<boolean> {
     const decision = await this.limiter.consume(
-      buckets('email-verification:letters:ip', ip, EMAIL_VERIFICATION_LIMITS.resendPerIp),
+      buckets(
+        'email-verification:letters:ip',
+        ip,
+        this.settings.get('rate_limits.email_verification').resendPerIp,
+      ),
     );
     return decision.allowed;
   }
@@ -194,12 +194,12 @@ export class EmailVerificationService {
       ...buckets(
         'email-verification:resend:user',
         user.id,
-        EMAIL_VERIFICATION_LIMITS.resendPerUser,
+        this.settings.get('rate_limits.email_verification').resendPerUser,
       ),
       ...buckets(
         'email-verification:letters:ip',
         context.ip,
-        EMAIL_VERIFICATION_LIMITS.resendPerIp,
+        this.settings.get('rate_limits.email_verification').resendPerIp,
       ),
     ]);
     if (!decision.allowed) throw tooMany(decision.retryAfterMs);

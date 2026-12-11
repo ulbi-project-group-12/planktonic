@@ -12,6 +12,25 @@ import {
   platformRoles,
 } from './platform-permissions.js';
 import { apiError } from '../errors/api-error.js';
+import { ActorContext } from './actor-context.js';
+
+/** The permissions an impersonation session keeps (ADR-0007 §7.3, §7.7): reading only. */
+const IMPERSONATION_READS: ReadonlySet<string> = new Set([
+  'workspace.read',
+  'workspace.member.list',
+  'project.read',
+  'project.task.read',
+  'channel.read',
+]);
+
+/**
+ * `sessionId`: the session of the request, whose Admin Mode counts. `adminMode: 'optional'` skips
+ * that check, only for the routes that open, show and close the mode itself.
+ */
+export interface PlatformAccessOptions {
+  sessionId?: string;
+  adminMode?: 'required' | 'optional';
+}
 
 const OWNER = 'OWNER' satisfies WsRole;
 const ADMIN = 'ADMIN' satisfies WsRole;
@@ -106,12 +125,20 @@ export class AccessService {
    * deactivated account and an account without a platform role are all `hidden`. The role is read
    * from the database, not from the token, so revoking it takes effect on the next request.
    */
-  async platformAccess(user: { id: string }, permission: string): Promise<PlatformAccess> {
+  async platformAccess(
+    user: { id: string },
+    permission: string,
+    { sessionId, adminMode = 'required' }: PlatformAccessOptions = {},
+  ): Promise<PlatformAccess> {
     if (!Object.hasOwn(platformRoles, permission)) return 'hidden';
     const allowed: readonly string[] = platformRoles[permission as PlatformPermission];
-    const account = await this.repository.findPlatformAccount(user.id);
+    const account = await this.repository.findPlatformAccount(user.id, sessionId);
     if (!account?.platformRole || !allowed.includes(account.platformRole)) return 'hidden';
-    return account.totpEnabledAt === null ? 'two_factor_required' : 'granted';
+    if (account.totpEnabledAt === null) return 'two_factor_required';
+    if (adminMode === 'optional') return 'granted';
+    // Admin Mode (ADR-0007 §4): only the session that re-entered its code, and only until then.
+    const until = account.adminModeUntil;
+    return until !== null && until.getTime() > Date.now() ? 'granted' : 'admin_mode_required';
   }
 
   async projectReadScope(
@@ -124,6 +151,9 @@ export class AccessService {
   }
 
   async can(user: { id: string }, permission: string, scope: AccessScope = {}): Promise<boolean> {
+    // ADR-0007 §7.7: an impersonation session inherits no right beyond reading, whatever the
+    // user's role (a WS OWNER's admin actions included), so no GET can expose one either.
+    if (ActorContext.isImpersonating() && !IMPERSONATION_READS.has(permission)) return false;
     if (permission === 'project.read' || permission === 'project.update') {
       const { workspaceId, projectId } = scope;
       if (!workspaceId || !projectId) return false;
@@ -347,6 +377,8 @@ export class AccessService {
     channelRole,
   }: ChannelAccessFacts): boolean {
     if (workspaceRole === null) return false;
+    // ADR-0007 §7.4: an impersonation session never reads PRIVATE, DM or GROUP.
+    if (channel.type !== 'PUBLIC' && ActorContext.isImpersonating()) return false;
     if (channel.type === 'PUBLIC') {
       return channel.projectId !== null && projectRole !== null;
     }
@@ -471,7 +503,12 @@ export class AccessService {
     projectId?: string,
   ): Promise<string[]> {
     if ((await this.getWorkspaceRole(user, workspaceId)) === null) return [];
-    const rows = await this.repository.listReadableChannelIds(user.id, workspaceId, projectId);
+    const rows = await this.repository.listReadableChannelIds(
+      user.id,
+      workspaceId,
+      projectId,
+      ActorContext.isImpersonating(),
+    );
     return rows.map(({ id }) => id);
   }
 
@@ -480,7 +517,10 @@ export class AccessService {
    * deactivated account. Used to tell which channels a removal took away (`channel:removed`).
    */
   async listAllReadableChannelIds(user: { id: string }): Promise<string[]> {
-    const rows = await this.repository.listAllReadableChannelIds(user.id);
+    const rows = await this.repository.listAllReadableChannelIds(
+      user.id,
+      ActorContext.isImpersonating(),
+    );
     return rows.map(({ id }) => id);
   }
 
