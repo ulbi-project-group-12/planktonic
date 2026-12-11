@@ -274,6 +274,11 @@ import type {
   TaskList401,
   TaskList403,
   TaskList404,
+  TaskListAssignees200Item,
+  TaskListAssignees400,
+  TaskListAssignees401,
+  TaskListAssignees403,
+  TaskListAssignees404,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -4223,6 +4228,10 @@ export const getTaskCreateResponseMock = (
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  assignee: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
@@ -4257,6 +4266,10 @@ export const getTaskCreateResponseMock201 = (
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  assignee: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
@@ -4368,6 +4381,10 @@ export const getTaskListResponseMock = (): TaskList200Item[] =>
     description: faker.string.alpha({ length: { min: 10, max: 20 } }),
     status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    assignee: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+      null,
+    ]),
     version: faker.number.int({ min: 1, max: 9007199254740991 }),
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
@@ -4400,6 +4417,10 @@ export const getTaskListResponseMock200 = (): TaskList200Item[] =>
     description: faker.string.alpha({ length: { min: 10, max: 20 } }),
     status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    assignee: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+      null,
+    ]),
     version: faker.number.int({ min: 1, max: 9007199254740991 }),
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
@@ -4511,6 +4532,10 @@ export const getTaskUpdateResponseMock = (
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  assignee: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
@@ -4545,6 +4570,10 @@ export const getTaskUpdateResponseMock200 = (
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  assignee: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
@@ -4673,6 +4702,10 @@ export const getTaskUpdateResponseMock409 = (
     description: faker.string.alpha({ length: { min: 10, max: 20 } }),
     status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    assignee: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+      null,
+    ]),
     version: faker.number.int({ min: 1, max: 9007199254740991 }),
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
@@ -4708,6 +4741,10 @@ export const getTaskGetByKeyResponseMock = (
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  assignee: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
@@ -4742,6 +4779,10 @@ export const getTaskGetByKeyResponseMock200 = (
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  assignee: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
@@ -4826,6 +4867,96 @@ export const getTaskGetByKeyResponseMock403 = (
 export const getTaskGetByKeyResponseMock404 = (
   overrideResponse: Partial<Extract<TaskGetByKey404, object>> = {},
 ): TaskGetByKey404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskListAssigneesResponseMock = (): TaskListAssignees200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  }));
+
+export const getTaskListAssigneesResponseMock200 = (): TaskListAssignees200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  }));
+
+export const getTaskListAssigneesResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskListAssignees400, object>> = {},
+): TaskListAssignees400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskListAssigneesResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskListAssignees401, object>> = {},
+): TaskListAssignees401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskListAssigneesResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskListAssignees403, object>> = {},
+): TaskListAssignees403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskListAssigneesResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskListAssignees404, object>> = {},
+): TaskListAssignees404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -12917,6 +13048,150 @@ export const getTaskGetByKeyMockHandler404 = (
   );
 };
 
+export const getTaskListAssigneesMockHandler = (
+  overrideResponse?:
+    | TaskListAssignees200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<TaskListAssignees200Item[]> | TaskListAssignees200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/assignees',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListAssigneesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListAssigneesMockHandler200 = (
+  overrideResponse?:
+    | TaskListAssignees200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<TaskListAssignees200Item[]> | TaskListAssignees200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/assignees',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListAssigneesResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListAssigneesMockHandler400 = (
+  overrideResponse?:
+    | TaskListAssignees400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<TaskListAssignees400> | TaskListAssignees400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/assignees',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListAssigneesResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListAssigneesMockHandler401 = (
+  overrideResponse?:
+    | TaskListAssignees401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<TaskListAssignees401> | TaskListAssignees401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/assignees',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListAssigneesResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListAssigneesMockHandler403 = (
+  overrideResponse?:
+    | TaskListAssignees403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<TaskListAssignees403> | TaskListAssignees403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/assignees',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListAssigneesResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListAssigneesMockHandler404 = (
+  overrideResponse?:
+    | TaskListAssignees404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<TaskListAssignees404> | TaskListAssignees404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/assignees',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListAssigneesResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUsersUpdateMeMockHandler = (
   overrideResponse?:
     | UsersUpdateMe200
@@ -15141,6 +15416,7 @@ export const getApiMock = () => [
   getTaskListMockHandler(),
   getTaskUpdateMockHandler(),
   getTaskGetByKeyMockHandler(),
+  getTaskListAssigneesMockHandler(),
   getUsersUpdateMeMockHandler(),
   getWorkspaceListMockHandler(),
   getWorkspaceCreateMockHandler(),

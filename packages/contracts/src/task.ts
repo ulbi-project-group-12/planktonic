@@ -63,7 +63,13 @@ export const CreateTaskRequestSchema = z.object({
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
 
 /** The fields `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` may change. */
-export const UPDATE_TASK_FIELDS = ['title', 'description', 'priority', 'dueAt'] as const;
+export const UPDATE_TASK_FIELDS = [
+  'title',
+  'description',
+  'priority',
+  'dueAt',
+  'assigneeId',
+] as const;
 
 /**
  * Body of `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` (UL-461). `version` is the
@@ -76,6 +82,11 @@ export const UpdateTaskRequestSchema = z
     version: z.number().int().min(1).max(2_147_483_647),
     title: TaskTitleSchema.optional(),
     description: TaskDescriptionSchema.optional(),
+    /**
+     * UL-278: the new assignee, `null` to unassign. The server accepts only an active member of
+     * the task's project (`task.assignee_not_member` otherwise).
+     */
+    assigneeId: z.uuid().nullable().optional(),
     priority: TaskPrioritySchema.optional(),
     /** `null` removes the deadline. */
     dueAt: TaskDueAtSchema.nullable().optional(),
@@ -120,6 +131,28 @@ export const TaskSourceMessageSchema = z.object({
 
 export type TaskSourceMessage = z.infer<typeof TaskSourceMessageSchema>;
 
+/** A person shown on the card: the assignee (UL-278) — id plus the display name. */
+export const TaskPersonSchema = z.object({ id: z.uuid(), name: z.string() });
+
+export type TaskPerson = z.infer<typeof TaskPersonSchema>;
+
+/**
+ * `before` / `after` of a `TaskEvent` of kind `ASSIGNEE` (UL-278), like Jira's `from`/`fromString`:
+ * the id and the name as it was at the time of the change, so the history still reads after the
+ * person is renamed or leaves the project. `null` means «nobody».
+ */
+export const TaskAssigneeEventValueSchema = TaskPersonSchema.nullable();
+
+export type TaskAssigneeEventValue = z.infer<typeof TaskAssigneeEventValueSchema>;
+
+/**
+ * `GET /workspaces/:slug/projects/:key/assignees` (UL-278): the people a task of the project may
+ * be assigned to — its active members, ordered by name. The PATCH applies the same rule.
+ */
+export const ListTaskAssigneesResponseSchema = z.array(TaskPersonSchema);
+
+export type ListTaskAssigneesResponse = z.infer<typeof ListTaskAssigneesResponseSchema>;
+
 export const TaskResponseSchema = z.object({
   id: z.uuidv7(),
   key: z.string().regex(TASK_KEY_PATTERN),
@@ -128,6 +161,8 @@ export const TaskResponseSchema = z.object({
   description: z.string(),
   status: TaskStatusSchema,
   author: z.object({ id: z.uuid(), name: z.string() }),
+  /** UL-278: who does the task, `null` for nobody. */
+  assignee: TaskPersonSchema.nullable(),
   version: z.number().int().positive(),
   createdAt: z.iso.datetime(),
   priority: TaskPrioritySchema,

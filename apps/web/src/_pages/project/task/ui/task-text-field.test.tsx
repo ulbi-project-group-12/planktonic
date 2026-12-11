@@ -21,6 +21,7 @@ const baseTask: TaskResponse = {
   description: 'Старое описание',
   status: 'TODO',
   author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Анна' },
+  assignee: null,
   version: 3,
   createdAt: '2026-11-30T14:05:00.000Z',
   priority: 'MEDIUM',

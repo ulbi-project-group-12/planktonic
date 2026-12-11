@@ -1,11 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import {
+  ListTaskAssigneesResponseSchema,
   ListTasksResponseSchema,
   TaskResponseSchema,
   TaskVersionConflictResponseSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
-import { describe, expect, it } from 'vitest';
+import { getQueueToken } from '@nestjs/bullmq';
+import type { ModuleRef } from '@nestjs/core';
+import { Queue } from 'bullmq';
+import { describe, expect, it, vi } from 'vitest';
+import { TaskAssignedPayloadSchema } from '../../src/core/outbox/outbox-events.js';
+import { OutboxRelayService } from '../../src/core/outbox/outbox-relay.service.js';
+import { OutboxRepository } from '../../src/core/outbox/outbox.repository.js';
+import { OutboxService } from '../../src/core/outbox/outbox.service.js';
+import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
+import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
@@ -1058,6 +1068,396 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
       expect(await response.json()).toMatchObject({ code: 'task.not_found' });
     }
     expect(await stand.prisma.taskEvent.count()).toBe(0);
+  });
+});
+
+describe('task assignee (UL-278)', () => {
+  async function addProjectMember(
+    workspaceId: string,
+    projectId: string,
+    name: string,
+    email: string,
+  ) {
+    const user = await createUser(name, email);
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId, userId: user.id, role: 'MEMBER' },
+    });
+    await stand.prisma.projectMember.create({
+      data: { projectId, userId: user.id, role: 'MEMBER' },
+    });
+    return user;
+  }
+
+  async function listAssignees(slug: string, userId = DEFAULT_AUTHOR_ID) {
+    const app = stand.apps[0]!;
+    return fetch(`${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/assignees`, {
+      headers: { authorization: await authorization(app, userId) },
+    });
+  }
+
+  it('assigns a project member, shows them in the card and the list, and records id and name', async () => {
+    const { workspace, project } = await fixture();
+    const bob = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Bob',
+      `assignee-bob-${workspace.slug}@users.invalid`,
+    );
+    await createTask(workspace.slug, 'Assign me');
+
+    const response = await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id });
+    expect(response.status).toBe(200);
+    expect(TaskResponseSchema.parse(await response.json())).toMatchObject({
+      assignee: { id: bob.id, name: 'Bob' },
+      version: 2,
+    });
+
+    const card = TaskResponseSchema.parse(await (await getTask(workspace.slug, 'WEB-1')).json());
+    expect(card.assignee).toEqual({ id: bob.id, name: 'Bob' });
+    const list = ListTasksResponseSchema.parse(await (await listTasks(workspace.slug)).json());
+    expect(list[0]?.assignee).toEqual({ id: bob.id, name: 'Bob' });
+
+    const events = await stand.prisma.taskEvent.findMany();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: 'ASSIGNEE',
+      actorType: 'USER',
+      actorId: DEFAULT_AUTHOR_ID,
+      before: null,
+      after: { id: bob.id, name: 'Bob' },
+    });
+  });
+
+  it('reassigns and unassigns, keeping the name of the time in the history', async () => {
+    const { workspace, project } = await fixture();
+    const bob = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Bob',
+      `reassign-bob-${workspace.slug}@users.invalid`,
+    );
+    const carol = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Carol',
+      `reassign-carol-${workspace.slug}@users.invalid`,
+    );
+    await createTask(workspace.slug, 'Pass it on');
+
+    expect(
+      (await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id })).status,
+    ).toBe(200);
+    // A rename after the change must not rewrite the history.
+    await stand.prisma.user.update({ where: { id: bob.id }, data: { name: 'Robert' } });
+    expect(
+      (await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: carol.id })).status,
+    ).toBe(200);
+    const cleared = await patchTask(workspace.slug, 'WEB-1', { version: 3, assigneeId: null });
+    expect(cleared.status).toBe(200);
+    expect(TaskResponseSchema.parse(await cleared.json())).toMatchObject({
+      assignee: null,
+      version: 4,
+    });
+
+    const events = await stand.prisma.taskEvent.findMany({ orderBy: { id: 'asc' } });
+    expect(events.map(({ kind, before, after }) => ({ kind, before, after }))).toEqual([
+      { kind: 'ASSIGNEE', before: null, after: { id: bob.id, name: 'Bob' } },
+      {
+        kind: 'ASSIGNEE',
+        before: { id: bob.id, name: 'Robert' },
+        after: { id: carol.id, name: 'Carol' },
+      },
+      { kind: 'ASSIGNEE', before: { id: carol.id, name: 'Carol' }, after: null },
+    ]);
+  });
+
+  it('treats the same assignee as a no-op without an event or a version bump', async () => {
+    const { workspace, project } = await fixture();
+    const bob = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Bob',
+      `same-bob-${workspace.slug}@users.invalid`,
+    );
+    await createTask(workspace.slug, 'Same person');
+    expect(
+      (await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id })).status,
+    ).toBe(200);
+
+    // The same id in upper case names the same person.
+    const again = await patchTask(workspace.slug, 'WEB-1', {
+      version: 2,
+      assigneeId: bob.id.toUpperCase(),
+    });
+    expect(again.status).toBe(200);
+    expect(TaskResponseSchema.parse(await again.json()).version).toBe(2);
+    const unassigned = await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: null });
+    expect(TaskResponseSchema.parse(await unassigned.json()).version).toBe(3);
+    const stillNobody = await patchTask(workspace.slug, 'WEB-1', { version: 3, assigneeId: null });
+    expect(TaskResponseSchema.parse(await stillNobody.json()).version).toBe(3);
+    expect(await stand.prisma.taskEvent.count()).toBe(2);
+  });
+
+  it('refuses a person outside the project, a deactivated member and an unknown id', async () => {
+    const { workspace, project } = await fixture();
+    await createTask(workspace.slug, 'Only for members');
+
+    const workspaceOnly = await createUser(
+      'Workspace only',
+      `assignee-ws-${workspace.slug}@users.invalid`,
+    );
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: workspaceOnly.id, role: 'MEMBER' },
+    });
+    const stranger = await createUser('Stranger', `assignee-out-${workspace.slug}@users.invalid`);
+    const deactivated = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Gone',
+      `assignee-gone-${workspace.slug}@users.invalid`,
+    );
+    await stand.prisma.user.update({
+      where: { id: deactivated.id },
+      data: { deactivatedAt: new Date() },
+    });
+
+    for (const assigneeId of [workspaceOnly.id, stranger.id, deactivated.id, randomUUID()]) {
+      const response = await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'task.assignee_not_member' });
+    }
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    expect(task).toMatchObject({ assigneeId: null, version: 1 });
+    expect(await stand.prisma.taskEvent.count()).toBe(0);
+  });
+
+  it('answers 409 for a stale version before checking the assignee', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Raced');
+    expect(
+      (await patchTask(workspace.slug, 'WEB-1', { version: 1, title: 'Moved on' })).status,
+    ).toBe(200);
+    const stale = await patchTask(workspace.slug, 'WEB-1', {
+      version: 1,
+      assigneeId: randomUUID(),
+    });
+    expect(stale.status).toBe(409);
+  });
+
+  it('keeps an assignment after the person leaves the project', async () => {
+    const { workspace, project } = await fixture();
+    const bob = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Bob',
+      `leaver-bob-${workspace.slug}@users.invalid`,
+    );
+    await createTask(workspace.slug, 'Left behind');
+    await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id });
+    await stand.prisma.projectMember.delete({
+      where: { projectId_userId: { projectId: project.id, userId: bob.id } },
+    });
+
+    const card = TaskResponseSchema.parse(await (await getTask(workspace.slug, 'WEB-1')).json());
+    expect(card.assignee).toEqual({ id: bob.id, name: 'Bob' });
+    // The former member is no longer offered, and cannot be assigned again.
+    const assignees = ListTaskAssigneesResponseSchema.parse(
+      await (await listAssignees(workspace.slug)).json(),
+    );
+    expect(assignees.map(({ id }) => id)).not.toContain(bob.id);
+    const cleared = await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: null });
+    expect(cleared.status).toBe(200);
+  });
+
+  it('lists active project members by name and hides the list from outsiders', async () => {
+    const { workspace, project } = await fixture();
+    const zed = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Zed',
+      `list-zed-${workspace.slug}@users.invalid`,
+    );
+    const amy = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Amy',
+      `list-amy-${workspace.slug}@users.invalid`,
+    );
+    const gone = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Gone',
+      `list-gone-${workspace.slug}@users.invalid`,
+    );
+    await stand.prisma.user.update({ where: { id: gone.id }, data: { deactivatedAt: new Date() } });
+
+    const response = await listAssignees(workspace.slug);
+    expect(response.status).toBe(200);
+    const names = ListTaskAssigneesResponseSchema.parse(await response.json()).map(
+      ({ name }) => name,
+    );
+    expect(names).toContain('Amy');
+    expect(names).toContain('Zed');
+    expect(names).not.toContain('Gone');
+    expect(names.indexOf('Amy')).toBeLessThan(names.indexOf('Zed'));
+    expect(zed.id).not.toBe(amy.id);
+
+    const outsider = await createUser('Outsider', `list-out-${workspace.slug}@users.invalid`);
+    expect((await listAssignees(workspace.slug, outsider.id)).status).toBe(404);
+  });
+
+  describe('task.assigned outbox event (UL-292)', () => {
+    const assignedRows = () =>
+      stand.prisma.outbox.findMany({ where: { type: 'task.assigned' }, orderBy: { id: 'asc' } });
+
+    it('writes the event with the task, both assignees, the actor and the project', async () => {
+      const { workspace, project } = await fixture();
+      const bob = await addProjectMember(
+        workspace.id,
+        project.id,
+        'Bob',
+        `outbox-bob-${workspace.slug}@users.invalid`,
+      );
+      const carol = await addProjectMember(
+        workspace.id,
+        project.id,
+        'Carol',
+        `outbox-carol-${workspace.slug}@users.invalid`,
+      );
+      await createTask(workspace.slug, 'Notify me');
+
+      await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id });
+      await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: carol.id });
+
+      const rows = await assignedRows();
+      expect(rows).toHaveLength(2);
+      const [first, second] = rows.map((row) => TaskAssignedPayloadSchema.parse(row.payload));
+      const author = await stand.prisma.user.findUniqueOrThrow({
+        where: { id: DEFAULT_AUTHOR_ID },
+      });
+      expect(first).toMatchObject({
+        task: { key: 'WEB-1', title: 'Notify me', version: 2 },
+        project: { id: project.id, key: 'WEB' },
+        workspaceId: workspace.id,
+        assignee: { id: bob.id, name: 'Bob' },
+        previousAssignee: null,
+        assignedBy: { id: DEFAULT_AUTHOR_ID, name: author.name },
+      });
+      expect(first?.dedupeKey).toBe(`task.assigned:${first!.task.id}:2`);
+      expect(second).toMatchObject({
+        task: { version: 3 },
+        assignee: { id: carol.id, name: 'Carol' },
+        previousAssignee: { id: bob.id, name: 'Bob' },
+      });
+      expect(second?.dedupeKey).not.toBe(first?.dedupeKey);
+    });
+
+    it('writes no second event for a repeated request, the same person again or an unassign', async () => {
+      const { workspace, project } = await fixture();
+      const bob = await addProjectMember(
+        workspace.id,
+        project.id,
+        'Bob',
+        `outbox-repeat-${workspace.slug}@users.invalid`,
+      );
+      await createTask(workspace.slug, 'Once');
+
+      const body = { version: 1, assigneeId: bob.id };
+      expect((await patchTask(workspace.slug, 'WEB-1', body)).status).toBe(200);
+      // The very same request again is stale now: 409, nothing written.
+      expect((await patchTask(workspace.slug, 'WEB-1', body)).status).toBe(409);
+      // The same person at the current version is a no-op.
+      expect(
+        (await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: bob.id })).status,
+      ).toBe(200);
+      // Clearing the assignee notifies nobody.
+      expect(
+        (await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: null })).status,
+      ).toBe(200);
+
+      expect(await assignedRows()).toHaveLength(1);
+    });
+
+    it('writes the event for self-assignment too, leaving the decision to the notification', async () => {
+      const { workspace } = await fixture();
+      await createTask(workspace.slug, 'Mine');
+      await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: DEFAULT_AUTHOR_ID });
+
+      const [row] = await assignedRows();
+      const payload = TaskAssignedPayloadSchema.parse(row?.payload);
+      expect(payload.assignee.id).toBe(payload.assignedBy.id);
+    });
+
+    it('rolls the assignment back when the event cannot be written', async () => {
+      const { workspace, project } = await fixture();
+      const bob = await addProjectMember(
+        workspace.id,
+        project.id,
+        'Bob',
+        `outbox-rollback-${workspace.slug}@users.invalid`,
+      );
+      await createTask(workspace.slug, 'All or nothing');
+      const add = vi
+        .spyOn(stand.apps[0]!.get(OutboxService), 'add')
+        .mockRejectedValueOnce(new Error('outbox write failed'));
+
+      try {
+        const response = await patchTask(workspace.slug, 'WEB-1', {
+          version: 1,
+          assigneeId: bob.id,
+        });
+        expect(response.status).toBe(500);
+      } finally {
+        add.mockRestore();
+      }
+
+      const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+      expect(task).toMatchObject({ assigneeId: null, version: 1 });
+      expect(await stand.prisma.taskEvent.count()).toBe(0);
+      expect(await stand.prisma.outbox.count()).toBe(0);
+    });
+
+    it('gives one job when the relay retries after a crash', async () => {
+      const { workspace, project } = await fixture();
+      const bob = await addProjectMember(
+        workspace.id,
+        project.id,
+        'Bob',
+        `outbox-relay-${workspace.slug}@users.invalid`,
+      );
+      await createTask(workspace.slug, 'Relayed once');
+      await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id });
+
+      const queue = new Queue(QUEUES.taskAssigned, { connection: { url: process.env.REDIS_URL! } });
+      try {
+        const repository = new OutboxRepository(stand.prisma as unknown as PrismaService);
+        const moduleRef = {
+          get: (token: string) => {
+            expect(token).toBe(getQueueToken(QUEUES.taskAssigned));
+            return queue;
+          },
+        } as unknown as ModuleRef;
+        const relay = new OutboxRelayService(repository, moduleRef);
+
+        // The first run adds the job and dies before marking the row.
+        await expect(
+          repository.relayBatch(['task.assigned'], 100, async (rows) => {
+            await queue.add('assigned', rows[0]!.payload, { jobId: rows[0]!.id });
+            throw new Error('relay crashed');
+          }),
+        ).rejects.toThrow('relay crashed');
+        expect(await relay.relay()).toBe(1);
+        expect(await relay.relay()).toBe(0);
+
+        const [row] = await assignedRows();
+        expect(await queue.getJobCountByTypes('waiting', 'active', 'completed', 'delayed')).toBe(1);
+        expect((await queue.getJob(row!.id))?.data).toMatchObject({
+          assignee: { id: bob.id },
+        });
+      } finally {
+        await queue.close();
+      }
+    });
   });
 });
 

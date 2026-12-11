@@ -4,6 +4,8 @@ import {
   type CreateTaskRequest,
   CreateTaskRequestSchema,
   HttpErrorResponse,
+  type ListTaskAssigneesResponse,
+  ListTaskAssigneesResponseSchema,
   type ListTasksResponse,
   ListTasksResponseSchema,
   type ProjectKeyParams,
@@ -118,5 +120,28 @@ export class TasksController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ListTasksResponse> {
     return this.tasksService.listTasks(slug, key, user.id);
+  }
+
+  @Get('projects/:key/assignees')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List the people a task of the project may be assigned to',
+    description: 'Active project members, ordered by name.',
+    operationId: 'Task_listAssignees',
+  })
+  @ApiZodResponse(200, 'Assignable members', ListTaskAssigneesResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Task read forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  listAssignees(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListTaskAssigneesResponse> {
+    return this.tasksService.listAssignees(slug, key, user.id);
   }
 }

@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { TaskGetByKey200Assignee } from './taskGetByKey200Assignee';
 import type { TaskGetByKey200Author } from './taskGetByKey200Author';
 import type { TaskGetByKey200Priority } from './taskGetByKey200Priority';
 import type { TaskGetByKey200SourceMessage } from './taskGetByKey200SourceMessage';
@@ -23,6 +24,8 @@ export type TaskGetByKey200 = {
   description: string;
   status: TaskGetByKey200Status;
   author: TaskGetByKey200Author;
+  /** @nullable */
+  assignee: TaskGetByKey200Assignee;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0

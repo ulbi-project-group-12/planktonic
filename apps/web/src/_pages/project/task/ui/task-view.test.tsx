@@ -1,4 +1,5 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
@@ -28,16 +29,39 @@ const taskBody = {
   description: 'Первая строка\nВторая строка',
   status: 'IN_PROGRESS',
   author: { id: AUTHOR_ID, name: 'Анна' },
+  assignee: null,
   version: 1,
   createdAt: '2026-11-30T14:05:00.000Z',
   priority: 'MEDIUM',
   dueAt: null,
 };
 
+const BORIS = { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Борис Петров' };
+const members = [{ id: AUTHOR_ID, name: 'Анна' }, BORIS];
+
 function useTaskApi(body: object = taskBody) {
   server.use(
     http.get(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () => HttpResponse.json(body)),
+    http.get(`/api/workspaces/${SLUG}/projects/${KEY}/assignees`, () => HttpResponse.json(members)),
   );
+}
+
+/** PATCH that answers with `respond(body)`; returns the bodies it received. */
+function usePatchApi(respond: (body: { version: number; assigneeId?: string | null }) => Response) {
+  const received: unknown[] = [];
+  server.use(
+    http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, async ({ request }) => {
+      const body = (await request.json()) as { version: number; assigneeId?: string | null };
+      received.push(body);
+      return respond(body);
+    }),
+  );
+  return received;
+}
+
+async function pickAssignee(name: string) {
+  await userEvent.click(await screen.findByRole('button', { name: /Исполнитель/ }));
+  await userEvent.click(screen.getByRole('option', { name }));
 }
 
 function useTaskError(status: 403 | 404) {
@@ -238,6 +262,148 @@ describe('TaskView', () => {
       await screen.findByRole('heading', { name: 'Не удалось загрузить задачу' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument();
+  });
+
+  it('shows «Не назначен» and assigns a project member through PATCH with the version (UL-278)', async () => {
+    useTaskApi();
+    const received = usePatchApi(({ assigneeId }) =>
+      HttpResponse.json({ ...taskBody, assignee: assigneeId ? BORIS : null, version: 2 }),
+    );
+
+    renderWithApi(view(), { locale: 'ru' });
+    expect(await screen.findByRole('button', { name: /Исполнитель/ })).toHaveTextContent(
+      'Не назначен',
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeEnabled();
+    });
+    await pickAssignee('Борис Петров');
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toHaveTextContent('Борис Петров');
+    });
+    expect(screen.getByText('БП')).toBeInTheDocument();
+    expect(received).toEqual([{ version: 1, assigneeId: BORIS.id }]);
+  });
+
+  it('unassigns with null', async () => {
+    useTaskApi({ ...taskBody, assignee: BORIS });
+    const received = usePatchApi(() => HttpResponse.json({ ...taskBody, version: 2 }));
+
+    renderWithApi(view(), { locale: 'ru' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeEnabled();
+    });
+    await pickAssignee('Не назначен');
+
+    await waitFor(() => {
+      expect(received).toEqual([{ version: 1, assigneeId: null }]);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toHaveTextContent('Не назначен');
+    });
+  });
+
+  it('rolls back an assignee the server refuses, without a retry that cannot help', async () => {
+    useTaskApi();
+    const received = usePatchApi(() =>
+      HttpResponse.json(
+        {
+          statusCode: 400,
+          code: 'task.assignee_not_member',
+          message: 'The assignee must be a member of the project',
+          error: 'Bad Request',
+        },
+        { status: 400 },
+      ),
+    );
+
+    renderWithApi(view(), { locale: 'ru' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeEnabled();
+    });
+    await pickAssignee('Борис Петров');
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Не удалось сохранить исполнителя');
+    expect(alert).toHaveTextContent('Исполнителем может быть только участник проекта.');
+    expect(alert).toHaveTextContent('Борис Петров');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toHaveTextContent('Не назначен');
+    });
+    expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
+    expect(received).toHaveLength(1);
+  });
+
+  it('offers a retry after a server failure and saves on it', async () => {
+    useTaskApi();
+    let fail = true;
+    const received = usePatchApi(() =>
+      fail
+        ? HttpResponse.json(
+            {
+              statusCode: 500,
+              code: 'server.internal',
+              message: 'Internal server error',
+              error: 'Internal Server Error',
+            },
+            { status: 500 },
+          )
+        : HttpResponse.json({ ...taskBody, assignee: BORIS, version: 2 }),
+    );
+
+    renderWithApi(view(), { locale: 'ru' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeEnabled();
+    });
+    await pickAssignee('Борис Петров');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось сохранить исполнителя');
+
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toHaveTextContent('Борис Петров');
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(received).toEqual([
+      { version: 1, assigneeId: BORIS.id },
+      { version: 1, assigneeId: BORIS.id },
+    ]);
+  });
+
+  it('re-sends at the newer version when a 409 changed only other fields', async () => {
+    useTaskApi();
+    const current = { ...taskBody, title: 'Переименовали', version: 3 };
+    const received = usePatchApi(({ version }) =>
+      version === 1
+        ? HttpResponse.json(
+            {
+              statusCode: 409,
+              code: 'task.version_conflict',
+              message: 'The task has been changed by someone else',
+              error: 'Conflict',
+              task: current,
+            },
+            { status: 409 },
+          )
+        : HttpResponse.json({ ...current, assignee: BORIS, version: 4 }),
+    );
+
+    renderWithApi(view(), { locale: 'ru' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeEnabled();
+    });
+    await pickAssignee('Борис Петров');
+
+    expect(await screen.findByRole('heading', { name: 'Переименовали' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toHaveTextContent('Борис Петров');
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(received).toEqual([
+      { version: 1, assigneeId: BORIS.id },
+      { version: 3, assigneeId: BORIS.id },
+    ]);
   });
 
   it('speaks English in English', async () => {

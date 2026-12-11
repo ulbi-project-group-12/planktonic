@@ -21,7 +21,7 @@ interface TaskPlanningFieldsProps {
 
 /**
  * Priority and deadline of the task card (UL-279), edited in place through the shared field
- * mutation (UL-277): optimistic, merged or reported on a 409, kept with «Повторить» on failure.
+ * mutation (UL-277): optimistic, merged or reported on a 409, kept with Retry on failure.
  * Both pickers save on a single gesture, so the base is the card's state at that moment.
  */
 export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlanningFieldsProps) {

@@ -7,6 +7,7 @@ import { TaskStatusChip } from '@/entities/task';
 import { TaskTextField } from './task-text-field';
 import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
+import { TaskAssigneeField } from './task-assignee-field';
 import { TaskPlanningFields } from './task-planning-fields';
 
 interface TaskCardProps {
@@ -69,6 +70,8 @@ export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
         </div>
         <TaskPlanningFields task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
       </div>
+
+      <TaskAssigneeField task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
 
       {task.sourceMessage ? (
         <section aria-label={t('source.title')}>
