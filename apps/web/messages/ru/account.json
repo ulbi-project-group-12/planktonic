@@ -3,7 +3,25 @@
     "title": "Скоро здесь будут настройки оформления {product}"
   },
   "notifications": {
-    "title": "Скоро здесь будут настройки уведомлений {product}"
+    "title": "Уведомления",
+    "subtitle": "Куда {product} пишет вам, кроме самого приложения",
+    "telegram": {
+      "name": "Telegram",
+      "loading": "Загружаем статус Telegram",
+      "loadFailed": "Не удалось загрузить статус Telegram",
+      "notLinked": "Не привязан: уведомления остаются в {product}",
+      "linkedAt": "Привязан {date}",
+      "unavailable": "Telegram на этом сервере не настроен",
+      "link": "Привязать Telegram",
+      "relink": "Привязать другой аккаунт",
+      "linkFailed": "Не удалось создать ссылку",
+      "openTitle": "Откройте бота и нажмите «Start»",
+      "openHint": "Ссылка срабатывает один раз и действует до {time}. Страница обновится, как только Telegram будет привязан.",
+      "open": "Открыть Telegram",
+      "linkedNow": "Telegram привязан",
+      "unlink": "Отвязать",
+      "unlinkFailed": "Не удалось отвязать Telegram"
+    }
   },
   "profile": {
     "title": "Настройки профиля",

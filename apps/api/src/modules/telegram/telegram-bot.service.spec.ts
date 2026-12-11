@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Env } from '../../core/config/env.js';
 import { describeTelegramError, TelegramBotService } from './telegram-bot.service.js';
 import { startGreeting } from './telegram-greeting.js';
+import type { TelegramLinkService } from './telegram-link.service.js';
 
 const TOKEN = `777:${'unit-fake-telegram-token'.padEnd(35, 'y')}`;
 
@@ -70,7 +71,7 @@ describe('TelegramBotService initialization', () => {
   it('does not hang or stick when getMe fails: the next update fetches it again', async () => {
     const env: Partial<Env> = { TELEGRAM_BOT_TOKEN: TOKEN, PRODUCT_NAME: 'Acme' };
     const config = { get: (key: keyof Env) => env[key] } as unknown as ConfigService<Env, true>;
-    const service = new TelegramBotService(config);
+    const service = new TelegramBotService(config, {} as TelegramLinkService);
     let getMeCalls = 0;
     const sent: string[] = [];
     const fake: Transformer = (_previous, method, payload) => {

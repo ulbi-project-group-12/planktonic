@@ -3,7 +3,25 @@
     "title": "Appearance settings for {product} are coming soon"
   },
   "notifications": {
-    "title": "Notification settings for {product} are coming soon"
+    "title": "Notifications",
+    "subtitle": "Where {product} reaches you besides the app",
+    "telegram": {
+      "name": "Telegram",
+      "loading": "Loading Telegram status",
+      "loadFailed": "Couldn’t load the Telegram status",
+      "notLinked": "Not linked: notifications stay in {product}",
+      "linkedAt": "Linked {date}",
+      "unavailable": "Telegram isn’t set up on this server",
+      "link": "Link Telegram",
+      "relink": "Link another account",
+      "linkFailed": "Couldn’t create a link",
+      "openTitle": "Open the bot and press Start",
+      "openHint": "The link works once, until {time}. This page updates as soon as Telegram is linked.",
+      "open": "Open Telegram",
+      "linkedNow": "Telegram is linked",
+      "unlink": "Unlink",
+      "unlinkFailed": "Couldn’t unlink Telegram"
+    }
   },
   "profile": {
     "title": "Profile settings",

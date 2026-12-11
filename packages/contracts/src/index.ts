@@ -239,6 +239,14 @@ export {
   MobilePlatformSchema,
 } from './mobile.js';
 export {
+  TELEGRAM_LINK_TOKEN_PATTERN,
+  TELEGRAM_LINK_TTL_SECONDS,
+  type TelegramLinkStartResponse,
+  TelegramLinkStartResponseSchema,
+  type TelegramLinkStatus,
+  TelegramLinkStatusSchema,
+} from './telegram.js';
+export {
   type LoginRequest,
   LoginRequestSchema,
   type LoginResponse,
