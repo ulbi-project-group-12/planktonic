@@ -157,6 +157,8 @@ services:
     environment: &api-environment
       DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB}
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
+      # Behind this stack's Traefik: one proxy on the Docker network names the visitor. On the
+      # server compose.prod.server.yml adds the edge and Cloudflare (UL-476).
       API_BEHIND_TRAEFIK: 'true'
       # Prometheus scrapes this listener inside the `metrics` network; the port is not published.
       # Explicitly on: the api itself defaults to off, and the observability overlay needs it.
