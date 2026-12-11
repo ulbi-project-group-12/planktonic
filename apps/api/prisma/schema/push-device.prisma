@@ -4,7 +4,7 @@
 // A device belongs to the session that registered it: when the session ends (sign-out, a revoke
 // from the "Devices" screen, refresh-token reuse, a password or email change) its device rows go
 // with it, whichever code path ended it. That is the push_devices_drop_on_session_revoke trigger
-// on sessions (raw SQL, migration 20261210180000_push_devices); a deleted session or user takes its
+// on sessions (raw SQL, migration 20261211000000_push_devices); a deleted session or user takes its
 // rows through the foreign keys.
 
 /// The push service a token belongs to: APNs for IOS, FCM for ANDROID.

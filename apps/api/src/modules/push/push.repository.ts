@@ -24,7 +24,10 @@ export interface PushMessage {
 export class PushRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** The message a job names, or null when it is gone or soft-deleted by now. */
+  /**
+   * The message a job names, or null when it is gone or soft-deleted by now. A thread reply has no
+   * channel `seq` (UL-242) and is never queued for push, so it reads as null too.
+   */
   async findMessage(id: string): Promise<PushMessage | null> {
     const row = await this.prisma.message.findFirst({
       where: { id, deletedAt: null },
@@ -39,7 +42,7 @@ export class PushRepository {
         channel: { select: { type: true, name: true, workspaceId: true, archivedAt: true } },
       },
     });
-    if (!row) return null;
+    if (row?.seq == null) return null;
     return {
       id: row.id,
       channelId: row.channelId,

@@ -27,6 +27,10 @@ const row: MessageRow = {
   version: 1,
   deletedAt: null,
   deletedById: null,
+  parentId: null,
+  threadSeq: null,
+  replyCount: 0,
+  lastReplyAt: null,
   forwardedFromId: null,
   forwardedChannelId: null,
   forwardedBody: null,
@@ -915,6 +919,54 @@ describe('MessagesService', () => {
       const message = await service.delete(CHANNEL.toUpperCase(), row.id, AUTHOR);
 
       expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:deleted', { message });
+    });
+  });
+
+  describe('threads (UL-242)', () => {
+    const REPLIER = '00000000-0000-7000-8000-000000000020';
+
+    it('a retry whose key belongs to a thread reply is 409, not the reply', async () => {
+      const reply = { ...row, seq: null, parentId: OTHER, threadSeq: 1 };
+      const service = await setup({ findByKey: vi.fn().mockResolvedValue(reply) });
+
+      await expect(service.create(CHANNEL, AUTHOR, KEY, 'hello')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    });
+
+    it('list adds the thread summary to roots with replies, one replier query per page', async () => {
+      const lastReplyAt = new Date('2026-12-10T10:05:00.000Z');
+      const root = { ...row, replyCount: 2, lastReplyAt };
+      const plain = { ...row, id: `${row.id.slice(0, -1)}8`, seq: 8n };
+      const findRecentRepliers = vi
+        .fn()
+        .mockResolvedValue([{ parent_id: root.id, author_id: REPLIER }]);
+      const service = await setup({
+        findLatest: vi.fn().mockResolvedValue([root, plain]),
+        findRecentRepliers,
+      });
+
+      const result = await service.list(CHANNEL, AUTHOR, { limit: 100 });
+
+      expect(findRecentRepliers).toHaveBeenCalledExactlyOnceWith([root.id], 3);
+      expect(result.messages[0]?.thread).toEqual({
+        replyCount: 2,
+        lastReplyAt: lastReplyAt.toISOString(),
+        recentReplierIds: [REPLIER],
+      });
+      expect(result.messages[1]).not.toHaveProperty('thread');
+    });
+
+    it('list skips the replier query when no message has replies', async () => {
+      const findRecentRepliers = vi.fn();
+      const service = await setup({
+        findLatest: vi.fn().mockResolvedValue([row]),
+        findRecentRepliers,
+      });
+
+      await service.list(CHANNEL, AUTHOR, { limit: 100 });
+
+      expect(findRecentRepliers).not.toHaveBeenCalled();
     });
   });
 });

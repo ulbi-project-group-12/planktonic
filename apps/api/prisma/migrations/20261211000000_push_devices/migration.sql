@@ -40,7 +40,7 @@ ALTER TABLE "push_devices" ADD CONSTRAINT "push_devices_session_id_fkey" FOREIGN
 -- the "Devices" screen, refresh-token reuse, a password or email change, enabling two-factor). The
 -- database drops the ended session's push devices itself, in the same transaction, so no path can
 -- forget it and a signed-out phone stops getting notifications. Registration locks the session row
--- (FOR SHARE) while it writes, so a device cannot slip in after a concurrent revoke.
+-- (FOR NO KEY UPDATE) while it writes, so a device cannot slip in after a concurrent revoke.
 CREATE FUNCTION "push_devices_drop_on_session_revoke"() RETURNS trigger
     LANGUAGE plpgsql AS $$
 BEGIN
