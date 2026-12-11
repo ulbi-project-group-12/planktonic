@@ -214,17 +214,21 @@ on another origin fails with a CORS error.
 ## Environment
 
 Every variable is described in `.env.prod.example`. Secrets have no defaults in the compose
-file: a missing one stops `up` and names the variable.
+file: a missing one stops `up` and names the variable. The two-factor keys are the exception:
+`TWO_FACTOR_ENCRYPTION_KEYS` and the legacy `TWO_FACTOR_ENCRYPTION_KEY` both default to empty, so
+that either spelling can be set alone, and a missing key stops the api at startup instead, with
+the variable named in its log.
 
 - **Local:** `.env.prod` in the repo root (git-ignored), passed with `--env-file .env.prod`.
   Without the flag compose would read the dev `.env`. The example leaves the five secrets
   empty; fill them with any generated values, e.g. `openssl rand -hex 24` each
-  (`JWT_ACCESS_SECRET` needs at least 32 characters). `TWO_FACTOR_ENCRYPTION_KEY` is the one
-  exception to the hex rule: exactly 32 bytes, base64, from `openssl rand -base64 32`.
+  (`JWT_ACCESS_SECRET` needs at least 32 characters). `TWO_FACTOR_ENCRYPTION_KEYS` is the one
+  exception to the hex rule: comma-separated `v<N>:<base64>` entries of exactly 32 bytes, each key
+  from `openssl rand -base64 32`; see [Two-factor key rotation](two-factor-key-rotation.md).
 - **Server:** the filled-in file sits next to `compose.prod.yml` as `.env` with mode 600, so the
   commands need no `--env-file`. Generate every password and key with `openssl rand -hex 32`;
   they end up inside connection URLs, so keep to letters, digits, `-` and `_`. The exception is
-  again `TWO_FACTOR_ENCRYPTION_KEY`: `openssl rand -base64 32` (a hex value is rejected).
+  again `TWO_FACTOR_ENCRYPTION_KEYS`: `openssl rand -base64 32` per entry (hex is rejected).
 - `API_LOG_LEVEL` sets the level of the api's JSON log (empty means `info`); see
   [Logs](../apps/api/README.md#logs) for the line format.
 - `SENTRY_API_DSN` turns on error reporting from the api to GlitchTip (empty means off); compose

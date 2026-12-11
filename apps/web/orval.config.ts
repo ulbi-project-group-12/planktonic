@@ -28,6 +28,9 @@ export default defineConfig({
               faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }),
             lastReadSeq: () =>
               faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }),
+            // A reaction is one emoji (UL-246); the contract checks it in code, so the schema has
+            // no pattern faker could follow.
+            emoji: () => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']),
           },
         },
       },

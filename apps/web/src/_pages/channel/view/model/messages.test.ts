@@ -13,6 +13,7 @@ import {
 } from '@app/contracts';
 import {
   appendTaskToMessage,
+  applyMessageChanges,
   applyFileReadyEvent,
   applyMessageDeletedEvent,
   applyMessageNewEvent,
@@ -2761,6 +2762,34 @@ describe('useDeleteMessage', () => {
     await waitFor(() => {
       expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
     });
+  });
+});
+
+describe('applyMessageChanges and reaction chips (UL-246)', () => {
+  const chips = [{ emoji: '👍', count: 1, mine: false }];
+
+  it('keeps the cached chips over a mutation answer, which never carries them', () => {
+    const data = feedData({ messages: [msg(1, { reactions: chips })], hasMore: false });
+
+    const next = applyMessageChanges(data, [updated()]);
+
+    expect(next.pages[0]?.messages[0]).toEqual({ ...updated(), reactions: chips });
+  });
+
+  it('drops the cached chips when a history read has none: the last reaction was taken back', () => {
+    const data = feedData({ messages: [msg(1, { reactions: chips })], hasMore: false });
+
+    const next = applyMessageChanges(data, [msg(1, { version: 2 })], true);
+
+    expect(next.pages[0]?.messages[0]?.reactions).toBeUndefined();
+  });
+
+  it('carries no chips onto a tombstone', () => {
+    const data = feedData({ messages: [msg(1, { reactions: chips })], hasMore: false });
+
+    const next = applyMessageChanges(data, [deleted()]);
+
+    expect(next.pages[0]?.messages[0]?.reactions).toBeUndefined();
   });
 });
 

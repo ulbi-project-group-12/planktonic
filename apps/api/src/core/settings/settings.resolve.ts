@@ -81,7 +81,9 @@ export function resolveSetting(
 ): ResolvedSetting {
   const definition = definitionOf(key);
   if (definition.storage === 'ENV') {
-    return { value: env[definition.env] ?? null, source: 'env', lockedByEnv: true, override: null };
+    const value =
+      env[definition.env] ?? (definition.legacyEnv ? env[definition.legacyEnv] : undefined) ?? null;
+    return { value, source: 'env', lockedByEnv: true, override: null };
   }
   const name = envNameOf(key);
   const text = envText(raw, name);

@@ -6,6 +6,7 @@
  */
 import type { MessagesUpdate200AttachmentsItem } from './messagesUpdate200AttachmentsItem';
 import type { MessagesUpdate200Forwarded } from './messagesUpdate200Forwarded';
+import type { MessagesUpdate200ReactionsItem } from './messagesUpdate200ReactionsItem';
 import type { MessagesUpdate200TasksItem } from './messagesUpdate200TasksItem';
 import type { MessagesUpdate200Thread } from './messagesUpdate200Thread';
 
@@ -43,4 +44,5 @@ export type MessagesUpdate200 = {
   thread?: MessagesUpdate200Thread;
   attachments?: MessagesUpdate200AttachmentsItem[];
   forwarded?: MessagesUpdate200Forwarded;
+  reactions?: MessagesUpdate200ReactionsItem[];
 };
