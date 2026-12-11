@@ -30,23 +30,18 @@ import kotlinx.serialization.Contextual
 
 /**
  * @param accessToken
- * @param next The in-app path kept with the sign-in challenge, returned only after every required factor.
  * @param refreshToken Native apps only (`X-Client: ios|android`): the new refresh token. The web gets it as the httpOnly cookie instead. Each refresh replaces it.
  */
 @Serializable
 
-data class AuthLogin200Response (
+data class AuthCompleteGithubNative200Response (
 
     @SerialName(value = "accessToken")
     val accessToken: kotlin.String,
 
-    /* The in-app path kept with the sign-in challenge, returned only after every required factor. */
-    @SerialName(value = "next")
-    val next: kotlin.String? = null,
-
     /* Native apps only (`X-Client: ios|android`): the new refresh token. The web gets it as the httpOnly cookie instead. Each refresh replaces it. */
     @SerialName(value = "refreshToken")
-    val refreshToken: kotlin.String? = null
+    val refreshToken: kotlin.String
 
 ) {
 
