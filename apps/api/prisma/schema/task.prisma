@@ -24,17 +24,17 @@ model BoardColumn {
 }
 
 model Task {
-  id          String @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  projectId   String @map("project_id") @db.Uuid
+  id              String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  projectId       String   @map("project_id") @db.Uuid
   /// Project-local task number handed out from projects.task_seq, never by max(number)+1.
-  number      Int
-  title       String
-  description String @default("")
-  authorId    String @map("author_id") @db.Uuid
-  columnId    String @map("column_id") @db.Uuid
-  version     Int    @default(1)
+  number          Int
+  title           String
+  description     String   @default("")
+  authorId        String   @map("author_id") @db.Uuid
+  columnId        String   @map("column_id") @db.Uuid
+  version         Int      @default(1)
   /// UL-276: the card shows it; new rows get it from the database clock.
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   /// UL-283: the message the task was created from. Messages are soft-deleted, so the link
   /// survives deletion; the card then shows a tombstone instead of the text.
   sourceMessageId String?  @map("source_message_id") @db.Uuid
