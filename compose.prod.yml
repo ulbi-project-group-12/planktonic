@@ -180,6 +180,14 @@ services:
       # Public values; neither set means unavailable.
       GOOGLE_OAUTH_WEB_CLIENT_ID: ${GOOGLE_OAUTH_WEB_CLIENT_ID:-}
       GOOGLE_OAUTH_IOS_CLIENT_ID: ${GOOGLE_OAUTH_IOS_CLIENT_ID:-}
+      # Sign in with Apple (UL-522): the audiences (iOS bundle id, Services ID for web/Android),
+      # the Services ID return URL, and the Sign in with Apple key (.p8 PEM) for the client secret.
+      APPLE_SIGNIN_BUNDLE_ID: ${APPLE_SIGNIN_BUNDLE_ID:-}
+      APPLE_SIGNIN_SERVICES_ID: ${APPLE_SIGNIN_SERVICES_ID:-}
+      APPLE_SIGNIN_WEB_REDIRECT_URI: ${APPLE_SIGNIN_WEB_REDIRECT_URI:-}
+      APPLE_SIGNIN_TEAM_ID: ${APPLE_SIGNIN_TEAM_ID:-}
+      APPLE_SIGNIN_KEY_ID: ${APPLE_SIGNIN_KEY_ID:-}
+      APPLE_SIGNIN_PRIVATE_KEY: ${APPLE_SIGNIN_PRIVATE_KEY:-}
       # Errors to GlitchTip (UL-176, apps/api/README.md "Errors"). The stack .env holds one DSN
       # per GlitchTip project; the api's is SENTRY_API_DSN (web: SENTRY_WEB_DSN, UL-177). Empty:
       # nothing is reported. Events leave over the `edge` bridge to https://errors.<domain>; `data`

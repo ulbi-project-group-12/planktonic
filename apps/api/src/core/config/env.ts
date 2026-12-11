@@ -137,6 +137,38 @@ export const envSchema = z.object({
   // Neither set disables `/api/auth/google*` (503).
   GOOGLE_OAUTH_WEB_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   GOOGLE_OAUTH_IOS_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // Sign in with Apple (UL-522). The identity token's `aud` is the iOS bundle id or the Services
+  // ID (web, Android); either set enables `/api/auth/apple*`. The Sign in with Apple key (team,
+  // key id, the .p8 PEM) signs the client secret that exchanges the authorization code and revokes
+  // the stored refresh token, so it is required with either id. The PEM may carry `\n` escapes.
+  APPLE_SIGNIN_BUNDLE_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  APPLE_SIGNIN_SERVICES_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  APPLE_SIGNIN_WEB_REDIRECT_URI: storeUrl(),
+  APPLE_SIGNIN_TEAM_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9]{10}$/, { message: 'must be the 10-character Apple team id' })
+      .optional(),
+  ),
+  APPLE_SIGNIN_KEY_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9]{10}$/, { message: 'must be the 10-character key id' })
+      .optional(),
+  ),
+  APPLE_SIGNIN_PRIVATE_KEY: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine((value) => value.includes('-----BEGIN PRIVATE KEY-----'), {
+        message: 'must be the PKCS#8 PEM of the .p8 key',
+      })
+      .optional(),
+  ),
   GITHUB_OAUTH_NATIVE_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   GITHUB_OAUTH_NATIVE_CLIENT_SECRET: z.preprocess(
     emptyAsUnset,
@@ -362,7 +394,35 @@ const githubOAuthPaired = mailConfigured
 
 // Production has enrolled authenticators to decrypt: starting without the key would lock every
 // two-factor user out at their next login, so it is a startup error instead of a 503.
-const twoFactorKeyed = githubOAuthPaired.refine(
+const appleSignInKeyed = githubOAuthPaired
+  .superRefine((env, context) => {
+    if (env.APPLE_SIGNIN_BUNDLE_ID === undefined && env.APPLE_SIGNIN_SERVICES_ID === undefined) {
+      return;
+    }
+    for (const path of [
+      'APPLE_SIGNIN_TEAM_ID',
+      'APPLE_SIGNIN_KEY_ID',
+      'APPLE_SIGNIN_PRIVATE_KEY',
+    ] as const) {
+      if (env[path] === undefined) {
+        context.addIssue({
+          code: 'custom',
+          path: [path],
+          message: 'is required for Sign in with Apple',
+        });
+      }
+    }
+  })
+  .refine(
+    (env) =>
+      env.APPLE_SIGNIN_SERVICES_ID === undefined || env.APPLE_SIGNIN_WEB_REDIRECT_URI !== undefined,
+    {
+      path: ['APPLE_SIGNIN_WEB_REDIRECT_URI'],
+      message: 'is required together with APPLE_SIGNIN_SERVICES_ID',
+    },
+  );
+
+const twoFactorKeyed = appleSignInKeyed.refine(
   (env) => env.NODE_ENV !== 'production' || env.TWO_FACTOR_ENCRYPTION_KEY !== undefined,
   {
     path: ['TWO_FACTOR_ENCRYPTION_KEY'],

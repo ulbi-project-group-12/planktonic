@@ -78,6 +78,22 @@ Not set up yet; the lead does it in a separate step. What a stack needs:
 Resend's free plan has a daily quota and answers `429` above it; the per-address and per-IP limits
 below keep one person or one client from spending it.
 
+## Apple private relay addresses (UL-522)
+
+A person who signs in with Apple and picks "Hide My Email" gets an account under an address such
+as `x7k2abc@privaterelay.appleid.com`. Apple forwards mail to it **only from registered senders**:
+everything else bounces, so sign-in links, email confirmation and notifications would never arrive.
+
+Before Sign in with Apple goes live, in the Apple Developer account go to Certificates, IDs &
+Profiles → Services → Sign in with Apple for Email Communication and register:
+
+- the sending domain of the Resend transport (the domain of `MAIL_FROM`), and
+- the `MAIL_FROM` address itself.
+
+The domain must pass SPF (and DKIM, which Resend sets up). An account that only has a relay address
+and later loses its Apple link can recover only through mail, which is one more reason the
+registration is required, not optional.
+
 ## What is logged
 
 `Mail sent kind=sign-in-link transport=resend ms=…` or `Mail failed kind=… reason=status 403

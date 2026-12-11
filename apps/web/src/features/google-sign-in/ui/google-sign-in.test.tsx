@@ -1,3 +1,4 @@
+import { type ReactNode, useState } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
@@ -7,11 +8,11 @@ import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import type { GoogleAccountsId, GsiCredentialResponse } from '../model/google-identity';
 import { resetGoogleNonceCache } from '../model/google-nonce';
+import { type TwoFactorStep, TwoFactorStepProvider } from '@/shared/lib';
 import { GoogleSignIn } from './google-sign-in';
-import { type GoogleTwoFactorStep, GoogleSignInScope } from './google-sign-in-scope';
 
 /** Stands in for the page's code form: a feature does not import another feature (FSD). */
-function TwoFactorStub({ ticket, onBack, backLabel }: GoogleTwoFactorStep) {
+function TwoFactorStub({ ticket, onBack, backLabel }: TwoFactorStep) {
   return (
     <form data-ticket={ticket}>
       <label>
@@ -24,7 +25,23 @@ function TwoFactorStub({ ticket, onBack, backLabel }: GoogleTwoFactorStep) {
     </form>
   );
 }
-const renderTwoFactor = (step: GoogleTwoFactorStep) => <TwoFactorStub {...step} />;
+const renderTwoFactor = (step: TwoFactorStep) => <TwoFactorStub {...step} />;
+
+/** The two-factor-sign-in feature's scope, reduced to what the sign-in buttons rely on. */
+function ScopeStub({ children }: { children: ReactNode }) {
+  const [ticket, setTicket] = useState<string>();
+  if (ticket) {
+    return renderTwoFactor({
+      ticket,
+      onSignedIn: () => undefined,
+      onBack: () => {
+        setTicket(undefined);
+      },
+      backLabel: 'Back to sign-in options',
+    });
+  }
+  return <TwoFactorStepProvider onTicket={setTicket}>{children}</TwoFactorStepProvider>;
+}
 
 const push = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -167,10 +184,10 @@ describe('GoogleSignIn', () => {
     const user = userEvent.setup();
     answerTwoFactorRequired();
     renderWithApi(
-      <GoogleSignInScope renderTwoFactor={renderTwoFactor}>
+      <ScopeStub>
         <button type="button">Password sign-in</button>
         <GoogleSignIn mode="signin" />
-      </GoogleSignInScope>,
+      </ScopeStub>,
       { locale: 'en' },
     );
 

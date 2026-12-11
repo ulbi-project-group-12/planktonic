@@ -23,7 +23,7 @@
 
 package app.mobile.api.models
 
-import app.mobile.api.models.ErrorCode
+import app.mobile.api.models.AuthAppleSignIn400ResponseIssuesInner
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -35,33 +35,35 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param code
- * @param error
+ * @param issues
  * @param message
  * @param statusCode
- * @param params Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`.
  */
 @Serializable
 
-data class AuthRequestEmailLink503Response (
+data class AuthAppleSignIn400Response (
 
-    @Contextual @SerialName(value = "code")
-    val code: ErrorCode,
+    @SerialName(value = "code")
+    val code: AuthAppleSignIn400Response.Code,
 
-    @SerialName(value = "error")
-    val error: kotlin.String,
+    @SerialName(value = "issues")
+    val issues: kotlin.collections.List<AuthAppleSignIn400ResponseIssuesInner>,
 
     @SerialName(value = "message")
     val message: kotlin.String,
 
     @SerialName(value = "statusCode")
-    val statusCode: kotlin.Int,
-
-    /* Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`. */
-    @Contextual @SerialName(value = "params")
-    val params: kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonPrimitive>? = null
+    val statusCode: kotlin.Int
 
 ) {
 
+    /**
+     * Values: VALIDATION_PERIOD_FAILED
+     */
+    @Serializable
+    enum class Code(val value: kotlin.String) {
+        @SerialName(value = "validation.failed") VALIDATION_PERIOD_FAILED("validation.failed");
+    }
 
 }
 

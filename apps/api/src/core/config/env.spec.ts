@@ -606,3 +606,52 @@ describe('native app settings (UL-493)', () => {
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
   });
 });
+
+describe('Sign in with Apple settings (UL-522)', () => {
+  const key = {
+    APPLE_SIGNIN_TEAM_ID: 'TEAM123456',
+    APPLE_SIGNIN_KEY_ID: 'KEY1234567',
+    APPLE_SIGNIN_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\\nMIGT\\n-----END PRIVATE KEY-----',
+  };
+
+  it('takes the iOS id alone with the key, and the Services ID with its return URL', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, APPLE_SIGNIN_BUNDLE_ID: 'app.ios', ...key })
+        .APPLE_SIGNIN_BUNDLE_ID,
+    ).toBe('app.ios');
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      APPLE_SIGNIN_SERVICES_ID: 'app.web',
+      APPLE_SIGNIN_WEB_REDIRECT_URI: 'https://app.example.com/login',
+      ...key,
+    });
+    expect(env.APPLE_SIGNIN_SERVICES_ID).toBe('app.web');
+  });
+
+  it('needs the whole key with either id', () => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, APPLE_SIGNIN_BUNDLE_ID: 'app.ios' });
+    expect(message).toContain('APPLE_SIGNIN_TEAM_ID');
+    expect(message).toContain('APPLE_SIGNIN_KEY_ID');
+    expect(message).toContain('APPLE_SIGNIN_PRIVATE_KEY');
+  });
+
+  it('rejects a Services ID without its return URL, and malformed key parts', () => {
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, APPLE_SIGNIN_SERVICES_ID: 'app.web', ...key }),
+    ).toContain('APPLE_SIGNIN_WEB_REDIRECT_URI');
+    expect(errorOf({ DATABASE_URL, REDIS_URL, ...key, APPLE_SIGNIN_TEAM_ID: 'team' })).toContain(
+      'APPLE_SIGNIN_TEAM_ID',
+    );
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, ...key, APPLE_SIGNIN_PRIVATE_KEY: 'not a pem' }),
+    ).toContain('APPLE_SIGNIN_PRIVATE_KEY');
+  });
+
+  it('never echoes the private key in an error', () => {
+    const secret = '-----BEGIN RSA KEY----- super-secret-material';
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, ...key, APPLE_SIGNIN_PRIVATE_KEY: secret }),
+    ).not.toContain('super-secret-material');
+  });
+});
