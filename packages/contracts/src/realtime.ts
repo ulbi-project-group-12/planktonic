@@ -379,11 +379,11 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [CHANNEL_CHANGED_EVENT]: ChannelChangedEvent,
   [CHANNEL_UPDATED_EVENT]: ChannelUpdatedEvent,
   [FILE_READY_EVENT]: FileReadyEvent,
-  [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
-  [TASK_CREATED_EVENT]: TaskCreatedEvent,
-  [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
   [READ_UPDATED_EVENT]: ReadUpdatedEvent,
   [MENTION_NEW_EVENT]: MentionNewEvent,
+  [TASK_CREATED_EVENT]: TaskCreatedEvent,
+  [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
+  [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };

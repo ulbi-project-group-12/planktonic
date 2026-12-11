@@ -253,11 +253,11 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         CHANNEL_CHANGED_EVENT,
         CHANNEL_UPDATED_EVENT,
         FILE_READY_EVENT,
-        'account:impersonation',
-        'task:created',
-        'task:updated',
         READ_UPDATED_EVENT,
         'mention:new',
+        'task:created',
+        'task:updated',
+        'account:impersonation',
       ].sort(),
     );
   });

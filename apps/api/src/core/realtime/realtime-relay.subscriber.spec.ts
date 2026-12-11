@@ -12,11 +12,13 @@ const payload = ChannelChangedEvent.parse({
 function setup() {
   const emitLocal = vi.fn();
   const emitLocalToChannel = vi.fn(() => Promise.resolve());
+  const emitLocalToTaskReaders = vi.fn(() => Promise.resolve());
   const subscriber = new RealtimeRelaySubscriber({
     emitLocal,
     emitLocalToChannel,
+    emitLocalToTaskReaders,
   });
-  return { emitLocal, emitLocalToChannel, subscriber };
+  return { emitLocal, emitLocalToChannel, emitLocalToTaskReaders, subscriber };
 }
 
 describe('RealtimeRelaySubscriber', () => {
@@ -52,6 +54,17 @@ describe('RealtimeRelaySubscriber', () => {
       payload,
     );
     expect(emitLocal).not.toHaveBeenCalled();
+  });
+
+  it('emits a task event through the task readers on this replica (UL-285)', async () => {
+    const { emitLocalToChannel, emitLocalToTaskReaders, subscriber } = setup();
+    const target = {
+      projectId: '01936b2e-0000-7000-8000-0000000000bb',
+      channelId: payload.channelId,
+    };
+    await subscriber.handle(encodeRelayMessage(target, CHANNEL_CHANGED_EVENT, payload));
+    expect(emitLocalToTaskReaders).toHaveBeenCalledWith(target, CHANNEL_CHANGED_EVENT, payload);
+    expect(emitLocalToChannel).not.toHaveBeenCalled();
   });
 
   it('drops an invalid message without emitting', async () => {

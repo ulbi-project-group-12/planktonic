@@ -7,6 +7,7 @@ import type { Env } from '../../core/config/env.js';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
 import type { LocalRealtimeEmitter } from '../../core/realtime/local-realtime-emitter.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import type { TaskReadersScope } from '../../core/realtime/relay-message.js';
 import { sessionRoom } from '../../core/realtime/rooms.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
 
@@ -152,28 +153,39 @@ export class RealtimeService
   }
 
   async publishToTaskReaders<E extends keyof ServerToClientEvents>(
-    scope: { projectId: string; channelId?: string },
+    scope: TaskReadersScope,
     event: E,
     ...args: Parameters<ServerToClientEvents[E]>
   ): Promise<void> {
-    let sessions: string[];
+    const sessions = await this.taskReaderSessions(scope, event);
+    if (sessions.length === 0) return;
+    this.emit(sessions.map(sessionRoom), event, { local: false }, ...args);
+  }
+
+  async emitLocalToTaskReaders(
+    scope: TaskReadersScope,
+    event: keyof ServerToClientEvents,
+    payload: unknown,
+  ): Promise<void> {
+    const sessions = await this.taskReaderSessions(scope, event);
+    if (sessions.length === 0) return;
+    this.emit(sessions.map(sessionRoom), event, { local: true }, ...relayedArgs(payload));
+  }
+
+  /** The scope's task reader sessions; none (logged) if they cannot be read. */
+  private async taskReaderSessions(scope: TaskReadersScope, event: string): Promise<string[]> {
     try {
       // After the caller's commit, like publishToChannel: a membership change committed before
       // this read counts on every replica. One query reads the task readers and, with a channel,
       // keeps only those who may read it too, so both rules see the same snapshot.
-      sessions = await this.access.listProjectTaskReaderSessionIds(
-        scope.projectId,
-        scope.channelId,
-      );
+      return await this.access.listProjectTaskReaderSessionIds(scope.projectId, scope.channelId);
     } catch (error) {
       this.logger.error(
         `Dropped ${event} for project ${scope.projectId}: could not read its task readers`,
         error instanceof Error ? error.stack : String(error),
       );
-      return;
+      return [];
     }
-    if (sessions.length === 0) return;
-    this.emit(sessions.map(sessionRoom), event, { local: false }, ...args);
   }
 
   /**
