@@ -105,8 +105,8 @@ export function MessageComposer({
   // when the channel changes.
   const [caret, setCaret] = useState<{ key: string; position: number } | null>(null);
   // The `@` whose list was closed with Escape: it stays closed until another `@` is typed.
-  const [dismissed, setDismissed] = useState<{ channelId: string; start: number } | null>(null);
-  const dismissedAt = dismissed?.channelId === channelId ? dismissed.start : null;
+  const [dismissed, setDismissed] = useState<{ key: string; start: number } | null>(null);
+  const dismissedAt = dismissed?.key === draftKey ? dismissed.start : null;
   const [activeIndex, setActiveIndex] = useState(0);
   const listId = `${textareaId}-mentions`;
 
@@ -241,7 +241,7 @@ export function MessageComposer({
       }
       if (event.key === 'Escape' && trigger) {
         event.preventDefault();
-        setDismissed({ channelId, start: trigger.start });
+        setDismissed({ key: draftKey, start: trigger.start });
         return;
       }
     }
@@ -284,7 +284,7 @@ export function MessageComposer({
       setChannelDraft(draftKey, result.value);
       setActiveFormat(result.unwrapped ? null : format);
       const kept = keepPresentPicks(result.value, mentionPicks);
-      if (kept.length !== mentionPicks.length) setChannelMentions(channelId, kept);
+      if (kept.length !== mentionPicks.length) setChannelMentions(draftKey, kept);
     }
     pendingSelectionRef.current = { start: result.selectionStart, end: result.selectionEnd };
   };
