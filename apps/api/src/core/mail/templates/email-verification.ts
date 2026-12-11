@@ -8,6 +8,8 @@ export interface EmailVerificationLetter {
   /** The full link, the token in its fragment. */
   url: string;
   ttlHours: number;
+  /** The logo lockup of the header, served from the web origin. */
+  logoUrl: string;
   /** The product's display name; the api reads it from PRODUCT_NAME (see product-name.ts). */
   productName: string;
 }
@@ -20,7 +22,7 @@ const copyFor = (product: string): Record<MailLocale, EmailVerificationCopy> => 
 /** The confirmation letter in `locale`: subject, plain text and HTML with the same content. */
 export function emailVerificationLetter(
   locale: MailLocale,
-  { url, ttlHours, productName }: EmailVerificationLetter,
+  { url, ttlHours, logoUrl, productName }: EmailVerificationLetter,
 ): { subject: string; text: string; html: string } {
   const copy = copyFor(productName)[locale];
   const subject = copy.subject;
@@ -37,6 +39,7 @@ export function emailVerificationLetter(
   const html = layout({
     lang: locale,
     title: subject,
+    logo: { url: logoUrl, alt: productName },
     paragraphs: [
       `<p style="margin:0 0 24px;font-size:15px;line-height:22px">${escapeHtml(copy.intro)}</p>`,
       `<p style="margin:0 0 24px"><a href="${safeUrl}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:#4f46e5;color:#ffffff;font-weight:700;text-decoration:none">${escapeHtml(copy.button)}</a></p>`,

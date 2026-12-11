@@ -326,6 +326,12 @@ async function main(): Promise<void> {
           where: { sourceMessage: { channelId: channel.id } },
           data: { sourceMessageId: null },
         });
+        // tasks.thread_root_id is RESTRICT too (UL-288); a reply-sourced task's root can differ
+        // from its source, so the roots are dropped by their own channel.
+        await tx.task.updateMany({
+          where: { threadRoot: { channelId: channel.id } },
+          data: { threadRootId: null },
+        });
         // Mentions go with their messages (Cascade) and forwards elsewhere keep their copy
         // (SetNull). Read pointers would point into the old feed, so every member starts unread.
         await tx.message.deleteMany({ where: { channelId: channel.id } });

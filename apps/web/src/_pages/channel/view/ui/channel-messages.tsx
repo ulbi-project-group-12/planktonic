@@ -9,7 +9,16 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, CornerUpRight, ListTodo, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  CornerUpRight,
+  ListTodo,
+  MessageSquareReply,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2,
+} from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { ChannelType, MessageResponse } from '@app/contracts';
@@ -60,6 +69,7 @@ import {
   useOutbox,
   usePendingChannelSends,
 } from '../model/composer-drafts';
+import { openThread, useLiveThreads } from '../model/thread';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
 import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-window-feed';
@@ -197,6 +207,7 @@ export function ChannelMessages({
   const currentUserId = me.data?.id;
   const messages = useChannelMessages(channelId, currentUserId);
   useLiveChannelMessages(channelId, currentUserId);
+  useLiveThreads(channelId);
   // A channel whose unread messages do not fit on the live page opens on the first of them, in a
   // window of its own (UL-233); the live feed keeps loading and listening underneath.
   const unreadTarget = useUnreadWindowTarget(
@@ -330,6 +341,17 @@ export function ChannelMessages({
   const messageActions = useMemo<MessageRowAction[]>(
     () => [
       {
+        // The thread panel (UL-243); a deleted root opens from its thread line (UL-244).
+        id: 'reply-in-thread',
+        label: t('replyInThreadAction'),
+        icon: <MessageSquareReply className="size-3.5 text-fg-muted" />,
+        // An archive takes no replies; a thread already there still opens from its thread line.
+        visible: () => !isArchived,
+        onSelect: ({ message }) => {
+          openThread(channelId, message.id);
+        },
+      },
+      {
         id: 'edit',
         label: t('editAction'),
         icon: <Pencil className="size-3.5 text-fg-muted" />,
@@ -430,6 +452,13 @@ export function ChannelMessages({
       unpinMessage,
       errorText,
     ],
+  );
+  // Stable for the memoized rows: the thread line opens the panel of its own message (UL-244).
+  const openThreadOf = useCallback(
+    (messageId: string) => {
+      openThread(channelId, messageId);
+    },
+    [channelId],
   );
   const editedBadge = useMemo(
     () => (
@@ -789,6 +818,8 @@ export function ChannelMessages({
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
+          onOpenThread={openThreadOf}
+          authorNames={memberNames}
           timeAccessories={timeAccessoriesOf(message)}
         />
       );
