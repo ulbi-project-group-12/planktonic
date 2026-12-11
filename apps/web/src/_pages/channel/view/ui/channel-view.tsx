@@ -14,7 +14,7 @@ import { ChannelMembers } from './channel-members';
 import { ChannelMessages } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { closeThread, useOpenThread } from '../model/thread';
-import { MessageComposer } from './message-composer';
+import { MessageComposer, type MentionSource } from './message-composer';
 import { ThreadPanel } from './thread-panel';
 
 interface ChannelViewProps {
@@ -111,6 +111,16 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   const canModerate = isConversation
     ? workspace.data?.role === 'OWNER' || workspace.data?.role === 'ADMIN'
     : channel.data.canManageChannel;
+  // A DM or group offers its active participants; a project channel loads its roster (UL-253).
+  const mentionSource: MentionSource = isConversation
+    ? {
+        kind: 'people',
+        people: (isDirectMessage ? (peer ? [peer] : []) : (channel.data.groupParticipants ?? []))
+          .filter((person) => person.active)
+          .map(({ userId, name }) => ({ userId, name })),
+        offerHere: isGroup,
+      }
+    : { kind: 'channel', workspaceSlug };
 
   return (
     <div className="flex h-full min-h-0">
@@ -207,6 +217,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
             channelName={channelDisplayName}
             isArchived={isArchived}
             inputRef={composerInputRef}
+            mentionSource={mentionSource}
             onSend={() => {
               setSendCount((count) => count + 1);
             }}

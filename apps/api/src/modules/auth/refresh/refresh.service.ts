@@ -8,8 +8,9 @@ import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import { SessionClient } from '../session/session-client.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { apiError } from '../../../core/errors/api-error.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
 
-const REFRESH_TTL_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * How long a native app may repeat the refresh whose response it lost (UL-492, docs/adr/0008).
@@ -33,6 +34,7 @@ export class RefreshService {
     private readonly config: ConfigService<Env>,
     private readonly sessionRepository: SessionRepository,
     private readonly authRepository: AuthRepository,
+    private readonly settings: SettingsService,
     // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
     @Optional() private readonly sockets?: SessionSockets,
   ) {}
@@ -105,7 +107,9 @@ export class RefreshService {
     }
 
     const jti = randomUUID();
-    const expiresAt = new Date(now.getTime() + REFRESH_TTL_DAYS * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(
+      now.getTime() + this.settings.get('session.refresh_ttl_days') * DAY_MS,
+    );
     const newRefreshToken = await this.jwt.signAsync(
       { sub: session.userId, sid: session.id, jti, exp: Math.floor(expiresAt.getTime() / 1000) },
       { secret: refreshSecret, algorithm: 'HS256' },

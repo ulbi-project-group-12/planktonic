@@ -33,6 +33,10 @@ class ExampleController {
   @Get('admin/settings')
   @RequireAccess({ kind: 'platform', permission: 'platform.settings.read' })
   settings() {}
+
+  @Get('admin/mode')
+  @RequireAccess({ kind: 'platform', permission: 'platform.admin_mode', adminMode: 'optional' })
+  adminMode() {}
 }
 
 describe('AccessGuard', () => {
@@ -103,7 +107,8 @@ describe('AccessGuard', () => {
   });
 
   describe('platform routes (ADR-0007 §2)', () => {
-    const request = { user, method: 'GET', originalUrl: '/admin/settings?tab=mail' };
+    const sessionId = '0193b6f0-0000-7000-8000-00000000000f';
+    const request = { user, sessionId, method: 'GET', originalUrl: '/admin/settings?tab=mail' };
 
     it('answers a caller without the platform permission like a route that does not exist', async () => {
       const refusal = await guard
@@ -114,7 +119,11 @@ describe('AccessGuard', () => {
       expect((refusal as NotFoundException).getResponse()).toEqual(
         new NotFoundException('Cannot GET /admin/settings?tab=mail').getResponse(),
       );
-      expect(access.platformAccess).toHaveBeenCalledExactlyOnceWith(user, 'platform.settings.read');
+      expect(access.platformAccess).toHaveBeenCalledExactlyOnceWith(
+        user,
+        'platform.settings.read',
+        { sessionId, adminMode: 'required' },
+      );
       expect(access.can).not.toHaveBeenCalled();
     });
 
@@ -127,6 +136,27 @@ describe('AccessGuard', () => {
       expect((refusal as HttpException).getStatus()).toBe(403);
       expect((refusal as HttpException).getResponse()).toMatchObject({
         code: 'platform.two_factor_required',
+      });
+    });
+
+    it('asks for Admin Mode when the session has not opened it or it expired (ADR-0007 §4)', async () => {
+      access.platformAccess.mockResolvedValue('admin_mode_required');
+      const refusal = await guard
+        .canActivate(context('settings', request))
+        .catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(HttpException);
+      expect((refusal as HttpException).getStatus()).toBe(403);
+      expect((refusal as HttpException).getResponse()).toMatchObject({
+        code: 'platform.admin_mode_required',
+      });
+    });
+
+    it('passes adminMode optional only for the route that manages the mode itself', async () => {
+      access.platformAccess.mockResolvedValue('granted');
+      await expect(guard.canActivate(context('adminMode', request))).resolves.toBe(true);
+      expect(access.platformAccess).toHaveBeenCalledExactlyOnceWith(user, 'platform.admin_mode', {
+        sessionId,
+        adminMode: 'optional',
       });
     });
 

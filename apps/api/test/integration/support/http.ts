@@ -207,3 +207,18 @@ export async function deleteReply(
     { method: 'DELETE', headers: { authorization: await authorization(app, userId) } },
   );
 }
+
+/**
+ * Opens Admin Mode (UL-544) for the session behind an `Authorization` header, as a correct
+ * `POST /api/admin/mode` would: for specs about platform routes, not about entering the mode.
+ */
+export async function openAdminMode(
+  prisma: PrismaClient,
+  authorizationHeader: string,
+  until = new Date(Date.now() + 60 * 60 * 1000),
+): Promise<string> {
+  const payload = authorizationHeader.split('.')[1] ?? '';
+  const { sid } = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { sid: string };
+  await prisma.session.update({ where: { id: sid }, data: { adminModeUntil: until } });
+  return sid;
+}

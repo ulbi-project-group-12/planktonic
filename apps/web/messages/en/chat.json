@@ -80,7 +80,11 @@
     "code": "Code",
     "codeTooltip": "Code · Ctrl+E",
     "keyboardHint": "Enter — send · Shift+Enter — new line",
-    "tooLong": "Shorten the message to {max} characters"
+    "tooLong": "Shorten the message to {max} characters",
+    "mentions": {
+      "list": "People to mention",
+      "here": "Everyone in this channel"
+    }
   },
   "editor": {
     "label": "Edit message",
