@@ -65,6 +65,7 @@ export type Permission =
   | 'project.member.remove'
   | 'project.member.role.change'
   | 'project.leave'
+  | 'project.standup.manage'
   | 'project.task.read'
   | 'project.task.write'
   | 'project.decision.read'
@@ -203,6 +204,7 @@ export class AccessService {
       case 'project.read':
       case 'project.member.list':
       case 'project.update':
+      case 'project.standup.manage':
       case 'project.member.add':
       case 'project.member.remove':
       case 'project.member.role.change': {
@@ -212,8 +214,11 @@ export class AccessService {
         if (!role) return false;
         if (role === OWNER || role === ADMIN) return true;
         const projectRole = await this.repository.findProjectRole(user.id, workspaceId, projectId);
-        return permission === 'project.read' || permission === 'project.member.list'
-          ? projectRole !== null
+        if (permission === 'project.read' || permission === 'project.member.list') {
+          return projectRole !== null;
+        }
+        return permission === 'project.standup.manage'
+          ? this.canManageStandup(role, projectRole)
           : this.canUpdateProject(role, projectRole);
       }
       case 'project.leave': {
@@ -360,6 +365,11 @@ export class AccessService {
 
   /** The `project.update` row of ADR-0002 §3 for roles already read under a row lock. */
   canUpdateProject(workspaceRole: WsRole, projectRole: ProjectRole | null): boolean {
+    return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole === ADMIN;
+  }
+
+  /** The `project.standup.manage` row of ADR-0002 §3 for roles already read under a row lock. */
+  canManageStandup(workspaceRole: WsRole, projectRole: ProjectRole | null): boolean {
     return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole === ADMIN;
   }
 
