@@ -153,6 +153,7 @@ variable and the rule, never the value, and the process exits 1.
 | `TWO_FACTOR_ENCRYPTION_KEY`  | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key    | required in production; unset elsewhere: 2FA answers 503 |
 | `REALTIME_DEBUG`             | `true` or `false`: diagnostic room and ping endpoint           | `false`                                                  |
 | `QUEUE_DEBUG`                | `true` or `false`: `POST /api/debug/queue/ping` (worker check) | `false`                                                  |
+| `WORKER_SHUTDOWN_TIMEOUT_MS` | worker: ms to wait for active jobs after SIGTERM (1000–600000) | `25000`                                                  |
 | `MOBILE_MIN_VERSION_IOS`     | `major.minor.patch`: lowest iOS app version served, else 426   | `0.0.0` (no minimum)                                     |
 | `MOBILE_MIN_VERSION_ANDROID` | `major.minor.patch`: lowest Android app version served         | `0.0.0` (no minimum)                                     |
 | `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the 426                    | none                                                     |
@@ -315,6 +316,15 @@ channel `rt:relay`; every api replica subscribes to it, parses the message (a pe
 (`server.local`), so each client gets it once. A channel event is resolved to the readers'
 sessions on each replica. Delivery is at most once, like every realtime event: a replica that is
 restarting misses it, and the client heals the gap.
+
+**Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
+takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,
+and exits with code 0. The wait is bounded by `WORKER_SHUTDOWN_TIMEOUT_MS` (25 s), kept below the
+container's `stop_grace_period` (30 s in compose; Docker's default is 10 s). A job still running at
+the deadline is cut off: the process exits with code 1, the job keeps its lock until it expires
+(`lockDuration`, 30 s by default), and the next worker finds it stalled and runs it again. A job
+can therefore run twice, so **every processor must be idempotent**: a second run of the same job
+must change nothing more than the first.
 
 **Outbox (UL-256).** A job that must start because of a change (a file preview, a notification)
 is never added with `queue.add()` after the commit: a crash between the two loses it. Instead the
