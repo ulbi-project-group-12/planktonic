@@ -11,6 +11,7 @@ import {
   RealtimeService,
 } from '../../src/modules/realtime/realtime.service.js';
 import { useStand } from './support/stand.js';
+import { WAIT } from './support/wait.js';
 
 const instanceIds = ['test-api-1', 'test-api-2'] as const;
 const stand = useStand({ instances: instanceIds });
@@ -49,7 +50,7 @@ describe('Redis Streams realtime delivery', () => {
               .get(RealtimeGateway)
               .server.sockets.adapter.rooms.get(DEBUG_ROOM)
               ?.has(independentClients[index]?.id ?? ''),
-          { timeout: 5_000 },
+          WAIT,
         )
         .toBe(true);
     }
@@ -68,7 +69,7 @@ describe('Redis Streams realtime delivery', () => {
     });
 
     sourceRealtime.emitDebugPing();
-    await expect.poll(() => localMessages, { timeout: 5_000 }).toEqual([{ instanceId }]);
+    await expect.poll(() => localMessages, WAIT).toEqual([{ instanceId }]);
     const acknowledgements: unknown = await target.server
       .timeout(5_000)
       .to(remote.id!)
@@ -99,9 +100,10 @@ describe('Redis Streams realtime delivery', () => {
 
     try {
       await expect
-        .poll(() => target.server.sockets.adapter.rooms.get(DEBUG_ROOM)?.has(outsider.id ?? ''), {
-          timeout: 5_000,
-        })
+        .poll(
+          () => target.server.sockets.adapter.rooms.get(DEBUG_ROOM)?.has(outsider.id ?? ''),
+          WAIT,
+        )
         .toBe(true);
       await target.server.sockets.sockets.get(outsider.id!)!.leave(DEBUG_ROOM);
       expect(target.server.sockets.adapter.rooms.get(DEBUG_ROOM)?.has(outsider.id!)).toBe(false);
@@ -112,7 +114,7 @@ describe('Redis Streams realtime delivery', () => {
       sourceRealtime.emitDebugPing();
       source.server.to(outsider.id!).emit('test:barrier', instanceId);
 
-      await expect.poll(() => deliveredToMember && barrierReceived, { timeout: 5_000 }).toBe(true);
+      await expect.poll(() => deliveredToMember && barrierReceived, WAIT).toBe(true);
       expect(unexpected).toEqual([]);
       expect(outsider.connected).toBe(true);
     } finally {
@@ -132,7 +134,7 @@ describe('Redis Streams realtime delivery', () => {
               .get(RealtimeGateway)
               .server.sockets.adapter.rooms.get(DEBUG_ROOM)
               ?.has(clients[index]?.id ?? ''),
-          { timeout: 5_000 },
+          WAIT,
         )
         .toBe(true);
     }
@@ -148,9 +150,7 @@ describe('Redis Streams realtime delivery', () => {
 
     try {
       apps[source]!.get(RealtimeService).emitDebugPing();
-      await expect
-        .poll(() => received, { timeout: 5_000 })
-        .toEqual([[{ instanceId }], [{ instanceId }]]);
+      await expect.poll(() => received, WAIT).toEqual([[{ instanceId }], [{ instanceId }]]);
     } finally {
       clients.forEach((client, index) => client.off(DEBUG_EVENT, listeners[index]));
     }
@@ -170,9 +170,7 @@ describe('Redis Streams realtime delivery', () => {
       });
       expect(response.status).toBe(202);
       expect(await response.json()).toEqual({ instanceId: instanceIds[0] });
-      await expect
-        .poll(() => received, { timeout: 5_000 })
-        .toEqual([{ instanceId: instanceIds[0] }]);
+      await expect.poll(() => received, WAIT).toEqual([{ instanceId: instanceIds[0] }]);
     } finally {
       remote.off(DEBUG_EVENT, listener);
     }
@@ -187,7 +185,7 @@ describe('Redis Streams realtime delivery', () => {
     const app = await stand.startApp(instanceId);
     try {
       // Publisher, the adapter's read and sub duplicates, and the rt:relay subscriber (UL-259).
-      await expect.poll(connectionsOf, { timeout: 5_000 }).toBe(4);
+      await expect.poll(connectionsOf, WAIT).toBe(4);
     } finally {
       await stand.closeApp(app);
     }

@@ -12,6 +12,7 @@ import {
 import { PresenceService } from '../../src/core/realtime/presence/presence.service.js';
 import { recordEvents } from './support/events.js';
 import { useStand } from './support/stand.js';
+import { WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: ['stand-1', 'stand-2'] });
 
@@ -78,13 +79,13 @@ describe('presence sweeper on the two-instance stand', () => {
     const { ada, of } = await arrange();
     const doomed = await stand.startApp('stand-3');
     await stand.connect(doomed, 'ada', { as: ada });
-    await expect.poll(() => of(ada)).toEqual([{ userId: ada, status: 'online' }]);
+    await expect.poll(() => of(ada), WAIT).toEqual([{ userId: ada, status: 'online' }]);
 
     await crash(doomed);
     await ageEntries(ada);
     const swept = await sweepEverywhere();
 
-    await expect.poll(() => of(ada)).toHaveLength(2);
+    await expect.poll(() => of(ada), WAIT).toHaveLength(2);
     expect(of(ada)[1]).toEqual({ userId: ada, status: 'offline' });
     // The sweeps of both replicas (and any scheduled one) settle ada once between them.
     await delay(500);
@@ -99,7 +100,7 @@ describe('presence sweeper on the two-instance stand', () => {
     const dead = await stand.connect(doomed, 'ada-dead', { as: ada });
     const deadSocketId = dead.id!;
     await stand.connect(stand.apps[1]!, 'ada-live', { as: ada });
-    await expect.poll(() => of(ada)).toHaveLength(1);
+    await expect.poll(() => of(ada), WAIT).toHaveLength(1);
 
     await crash(doomed);
     await ageEntries(ada, [deadSocketId]);
@@ -116,7 +117,7 @@ describe('presence sweeper on the two-instance stand', () => {
   it('leaves nothing to sweep for a user whose entries are still live', async () => {
     const { ada, of } = await arrange();
     await stand.connect(stand.apps[1]!, 'ada', { as: ada });
-    await expect.poll(() => of(ada)).toHaveLength(1);
+    await expect.poll(() => of(ada), WAIT).toHaveLength(1);
 
     expect(await sweepEverywhere()).toEqual([0, 0]);
     expect(of(ada)).toHaveLength(1);

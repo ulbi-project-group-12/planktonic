@@ -16,16 +16,15 @@ import { SessionIssuer } from '../../src/modules/auth/session/session-issuer.js'
 import { encryptTotpSecret } from '../../src/modules/auth/two-factor/two-factor.secrets.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import type { MailMessage } from '../../src/core/mail/mail.types.js';
+import { createMailbox } from './support/mail.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], realtime: false });
 
 // Every letter either replica sends, in order.
-const letters: MailMessage[] = [];
-const send = vi.spyOn(LogMailTransport.prototype, 'send').mockImplementation((message) => {
-  letters.push(message);
-  return Promise.resolve();
-});
+const mailbox = createMailbox();
+const { letters } = mailbox;
+const send = vi.spyOn(LogMailTransport.prototype, 'send').mockImplementation(mailbox.capture);
 // Every log line, to prove that no token, code or address is written.
 const logged: string[] = [];
 const logSpies = (['log', 'warn', 'error'] as const).map((level) =>
@@ -38,7 +37,7 @@ afterAll(() => {
   for (const spy of logSpies) spy.mockRestore();
 });
 beforeEach(() => {
-  letters.length = 0;
+  mailbox.reset();
   logged.length = 0;
 });
 afterEach(() => {
@@ -92,12 +91,12 @@ async function requestLetter(
   options: { instance?: number; headers?: Record<string, string> } = {},
 ): Promise<MailMessage> {
   const before = letters.length;
+  const next = mailbox.nextMail();
   const response = await post('/auth/email-link', { email }, options);
   expect(response.status).toBe(202);
-  await vi.waitFor(() => {
-    expect(letters.length).toBe(before + 1);
-  });
-  return letters.at(-1)!;
+  const letter = await next;
+  expect(letters.length).toBe(before + 1);
+  return letter;
 }
 
 function tokenOf(letter: MailMessage): string {
@@ -154,9 +153,8 @@ it('answers the same for a registered and an unknown address, and mails only the
   expect(unknownMs).toBeGreaterThanOrEqual(390);
   expect(knownMs).toBeGreaterThanOrEqual(390);
 
-  await vi.waitFor(() => {
-    expect(letters).toHaveLength(1);
-  });
+  await mailbox.waitForCount(1);
+  expect(letters).toHaveLength(1);
   const letter = letters[0]!;
   // To the address as stored, not as typed.
   expect(letter.to).toBe('ada@example.com');
@@ -336,12 +334,12 @@ const INVITE_NEXT = '/invite/0123456789abcdef-secret-invite-token';
 /** Requests a letter that remembers `next`, and waits for it. */
 async function requestLetterWithNext(next: string, instance = 0): Promise<MailMessage> {
   const before = letters.length;
+  const letter = mailbox.nextMail();
   const response = await post('/auth/email-link', { email: EMAIL, next }, { instance });
   expect(response.status).toBe(202);
-  await vi.waitFor(() => {
-    expect(letters.length).toBe(before + 1);
-  });
-  return letters.at(-1)!;
+  const received = await letter;
+  expect(letters.length).toBe(before + 1);
+  return received;
 }
 
 it('keeps an invite return address with the link and returns it after the link', async () => {

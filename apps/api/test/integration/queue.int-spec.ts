@@ -17,6 +17,7 @@ import type {
 import { WorkerModule } from '../../src/worker.module.js';
 import { openLink } from './support/network.js';
 import { useStand } from './support/stand.js';
+import { WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'] });
 const workers: TestingModule[] = [];
@@ -65,7 +66,7 @@ describe('worker queue (debug.ping)', () => {
     expect(await queue.getJobState(jobId)).toBe('waiting');
 
     await startWorker('test-worker-1');
-    await expect.poll(() => queue.getJobState(jobId), { timeout: 5_000 }).toBe('completed');
+    await expect.poll(() => queue.getJobState(jobId), WAIT).toBe('completed');
 
     const job = await queue.getJob(jobId);
     expect(job?.returnvalue).toEqual({ processedBy: 'test-worker-1' });
@@ -82,7 +83,7 @@ describe('worker queue (debug.ping)', () => {
 
     const { jobId } = await enqueuePing();
 
-    await expect.poll(() => queue.getJobState(jobId), { timeout: 5_000 }).toBe('completed');
+    await expect.poll(() => queue.getJobState(jobId), WAIT).toBe('completed');
     expect((await queue.getJob(jobId))?.returnvalue).toEqual({ processedBy: 'test-worker-2' });
   });
 });
@@ -111,7 +112,7 @@ describe('api queue shutdown after Redis is lost', () => {
     await queue.add('x', {});
     const client = await queue.getBackend().client;
     link.drop();
-    await expect.poll(() => client.status, { timeout: 5_000 }).not.toBe('ready');
+    await expect.poll(() => client.status, WAIT).not.toBe('ready');
     return { link, queue, client };
   }
 

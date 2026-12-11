@@ -30,6 +30,7 @@ import { useStand } from './support/stand.js';
 import { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { RealtimeService } from '../../src/modules/realtime/realtime.service.js';
+import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
@@ -457,7 +458,7 @@ describe('workspace direct messages (UL-181)', () => {
             })),
           });
           opening = api(DEFAULT_AUTHOR_ID, directMessages, { body: { userId: member.id } });
-          await vi.waitFor(async () => {
+          await waitFor(async () => {
             const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
               SELECT EXISTS (
                 SELECT 1 FROM pg_stat_activity
@@ -467,7 +468,7 @@ describe('workspace direct messages (UL-181)', () => {
             expect(blocked?.waiting).toBe(true);
           });
         },
-        { timeout: 10_000 },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
       );
 
       const response = await opening!;
@@ -611,7 +612,7 @@ describe('workspace direct messages (UL-181)', () => {
           sending = api(member.id, `/channels/${channelId}/messages`, {
             body: { clientMsgId: randomUUIDv7(), body: 'During removal' },
           });
-          await vi.waitFor(async () => {
+          await waitFor(async () => {
             const [row] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
               SELECT EXISTS (
                 SELECT 1 FROM pg_stat_activity
@@ -631,7 +632,7 @@ describe('workspace direct messages (UL-181)', () => {
             where: { workspaceId_userId: { workspaceId: workspace.id, userId: member.id } },
           });
         },
-        { timeout: 10_000 },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
       );
 
       expect((await sending)?.status).toBe(403);
@@ -840,7 +841,7 @@ describe('DELETE /api/workspaces/:slug/channels/:channelId/invites/:inviteId', (
           };
           accepting = api(member.id, `${path}/accept`, { method: 'POST' });
           let acceptPid: number | null = null;
-          await vi.waitFor(async () => {
+          await waitFor(async () => {
             acceptPid = await waitingOn([holder!.pid]);
             expect(acceptPid).not.toBeNull();
           });
@@ -853,13 +854,13 @@ describe('DELETE /api/workspaces/:slug/channels/:channelId/invites/:inviteId', (
             () => (revokeSettled = true),
             () => (revokeSettled = true),
           );
-          await vi.waitFor(async () => {
+          await waitFor(async () => {
             const revokePid = await waitingOn([acceptPid!]);
             expect(revokeSettled || revokePid !== null).toBe(true);
           });
           expect(revokeSettled).toBe(false);
         },
-        { timeout: 10_000 },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
       );
 
       expect((await accepting!).status).toBe(200);
@@ -1165,7 +1166,7 @@ describe('PATCH /api/workspaces/:slug/channels/:channelId/members/:userId', () =
           };
           first = patchRole(channel.id, DEFAULT_AUTHOR_ID, DEFAULT_AUTHOR_ID, ChannelRole.MEMBER);
           let firstPid: number | null = null;
-          await vi.waitFor(async () => {
+          await waitFor(async () => {
             firstPid = await waitingOn([holder!.pid]);
             expect(firstPid).not.toBeNull();
           });
@@ -1178,13 +1179,13 @@ describe('PATCH /api/workspaces/:slug/channels/:channelId/members/:userId', () =
             () => (secondSettled = true),
             () => (secondSettled = true),
           );
-          await vi.waitFor(async () => {
+          await waitFor(async () => {
             const secondPid = await waitingOn([firstPid!]);
             expect(secondSettled || secondPid !== null).toBe(true);
           });
           expect(secondSettled).toBe(false);
         },
-        { timeout: 10_000 },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
       );
 
       expect((await first!).status).toBe(204);
@@ -1493,7 +1494,7 @@ describe('POST /api/workspaces/:slug/channels/:channelId/leave', () => {
           void leaving.finally(() => {
             settled = true;
           });
-          await vi.waitFor(async () => {
+          await waitFor(async () => {
             const [row] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
               SELECT EXISTS (
                 SELECT 1 FROM pg_stat_activity
@@ -1507,7 +1508,7 @@ describe('POST /api/workspaces/:slug/channels/:channelId/leave', () => {
 
           await tx.channelMember.deleteMany({ where: { userId: member.id } });
         },
-        { timeout: 10_000 },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
       );
 
       expect((await leaving)?.status).toBe(204);
@@ -1768,12 +1769,12 @@ describe('channel admin roles and leaving together (UL-463, UL-464)', () => {
             };
             for (const [index, name] of order.entries()) {
               responses[name] = requests[name]();
-              await vi.waitFor(async () => {
+              await waitFor(async () => {
                 expect(await blocked()).toBe(index + 1);
               });
             }
           },
-          { timeout: 10_000 },
+          { timeout: LOCK_HOLD_TIMEOUT_MS },
         );
 
         // Neither deadlocks, and the channel keeps exactly one admin either way.
@@ -2056,22 +2057,19 @@ describe('removing the last admin of a private channel from the workspace (ADR-0
         await released;
         return channel;
       },
-      { timeout: 10_000 },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
     );
     await isWritten;
 
     const removal = removeFromWorkspace(member.id);
     // The removal has read its first channel list (the new row is not committed) and now waits
     // for the share lock on the membership.
-    await vi.waitFor(
-      async () => {
-        const [row] = await stand.prisma.$queryRaw<{ waiting: bigint }[]>`
+    await waitFor(async () => {
+      const [row] = await stand.prisma.$queryRaw<{ waiting: bigint }[]>`
           SELECT count(*) AS waiting FROM pg_locks WHERE NOT granted
         `;
-        expect(row?.waiting).toBeGreaterThan(0n);
-      },
-      { timeout: 5_000 },
-    );
+      expect(row?.waiting).toBeGreaterThan(0n);
+    });
     release();
     const channel = await creating;
     expect((await removal).status).toBe(204);

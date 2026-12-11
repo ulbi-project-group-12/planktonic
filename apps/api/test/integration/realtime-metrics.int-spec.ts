@@ -3,10 +3,11 @@
 // Prometheus tells them apart by the `instance` label it adds (infra/prometheus/prometheus.yml).
 // Run with `pnpm test:integration`.
 import type { INestApplication } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import { createChannel, postMessage } from './support/http.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
+import { waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
@@ -33,31 +34,22 @@ describe('realtime metrics', () => {
     const b = await stand.connect(first, 'B');
     const c = await stand.connect(second, 'C');
     // `connect` resolves on the client's CONNECT; the server counted the socket before sending it.
-    await vi.waitFor(
-      async () => {
-        expect(await openConnections(first)).toBe(before[0]! + 2);
-        expect(await openConnections(second)).toBe(before[1]! + 1);
-      },
-      { timeout: 5_000 },
-    );
+    await waitFor(async () => {
+      expect(await openConnections(first)).toBe(before[0]! + 2);
+      expect(await openConnections(second)).toBe(before[1]! + 1);
+    });
 
     stand.disconnect(a);
     stand.disconnect(c);
-    await vi.waitFor(
-      async () => {
-        expect(await openConnections(first)).toBe(before[0]! + 1);
-        expect(await openConnections(second)).toBe(before[1]!);
-      },
-      { timeout: 5_000 },
-    );
+    await waitFor(async () => {
+      expect(await openConnections(first)).toBe(before[0]! + 1);
+      expect(await openConnections(second)).toBe(before[1]!);
+    });
 
     stand.disconnect(b);
-    await vi.waitFor(
-      async () => {
-        expect(await openConnections(first)).toBe(before[0]!);
-      },
-      { timeout: 5_000 },
-    );
+    await waitFor(async () => {
+      expect(await openConnections(first)).toBe(before[0]!);
+    });
   });
 
   it('does not count a refused handshake', async () => {

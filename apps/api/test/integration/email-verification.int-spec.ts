@@ -8,16 +8,16 @@ import { LogMailTransport } from '../../src/core/mail/log.transport.js';
 import { bucketKey } from '../../src/core/rate-limit/rate-limit.store.js';
 import type { MailMessage } from '../../src/core/mail/mail.types.js';
 import { accessToken } from './support/http.js';
+import { createMailbox } from './support/mail.js';
 import { useStand } from './support/stand.js';
+import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], realtime: false });
 
 // Every letter either replica sends, in order.
-const letters: MailMessage[] = [];
-const send = vi.spyOn(LogMailTransport.prototype, 'send').mockImplementation((message) => {
-  letters.push(message);
-  return Promise.resolve();
-});
+const mailbox = createMailbox();
+const { letters } = mailbox;
+const send = vi.spyOn(LogMailTransport.prototype, 'send').mockImplementation(mailbox.capture);
 // Every log line, to prove that no token or address is written.
 const logged: string[] = [];
 const logValue = (value: unknown): string => {
@@ -42,7 +42,7 @@ afterAll(() => {
   for (const spy of logSpies) spy.mockRestore();
 });
 beforeEach(() => {
-  letters.length = 0;
+  mailbox.reset();
   logged.length = 0;
 });
 afterEach(() => {
@@ -86,6 +86,7 @@ async function get(path: string, token: string, instance = 0): Promise<Response>
 /** Registers a user and waits for the confirmation letter (it is sent after the answer). */
 async function registerUser(email = EMAIL): Promise<MailMessage> {
   const before = letters.length;
+  const letter = mailbox.nextMail();
   const response = await post('/auth/register', {
     name: 'Ada',
     email,
@@ -93,10 +94,9 @@ async function registerUser(email = EMAIL): Promise<MailMessage> {
     confirmPassword: PASSWORD,
   });
   expect(response.status).toBe(201);
-  await vi.waitFor(() => {
-    expect(letters.length).toBe(before + 1);
-  });
-  return letters.at(-1)!;
+  const received = await letter;
+  expect(letters.length).toBe(before + 1);
+  return received;
 }
 
 async function login(email = EMAIL): Promise<string> {
@@ -167,20 +167,17 @@ it('answers 409, not 410, to the loser of two concurrent uses of one token', asy
         post('/auth/verify-email', { token }, { instance: 0 }),
         post('/auth/verify-email', { token }, { instance: 1 }),
       ];
-      await vi.waitFor(
-        async () => {
-          // The second request queues behind the first on the row lock, not behind us, so count
-          // every blocked backend of this database rather than the ones we block directly.
-          const [blocked] = await stand.prisma.$queryRaw<{ waiting: number }[]>`
+      await waitFor(async () => {
+        // The second request queues behind the first on the row lock, not behind us, so count
+        // every blocked backend of this database rather than the ones we block directly.
+        const [blocked] = await stand.prisma.$queryRaw<{ waiting: number }[]>`
             SELECT count(*)::int AS waiting FROM pg_stat_activity
             WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
-          expect(blocked?.waiting).toBe(2);
-        },
-        { timeout: 5_000, interval: 25 },
-      );
+        expect(blocked?.waiting).toBe(2);
+      });
       return requests;
     },
-    { timeout: 10_000 },
+    { timeout: LOCK_HOLD_TIMEOUT_MS },
   );
 
   const statuses = (await Promise.all([first!, second!])).map((response) => response.status);
@@ -204,13 +201,12 @@ it('supersedes the previous letter on resend: only the newest token confirms', a
   const session = await login();
 
   const before = letters.length;
+  const next = mailbox.nextMail();
   const resent = await post('/auth/verify-email/resend', undefined, { token: session });
   expect(resent.status).toBe(202);
   expect(await resent.json()).toEqual({ resendAfterSeconds: 60 });
-  await vi.waitFor(() => {
-    expect(letters.length).toBe(before + 1);
-  });
-  const second = letters.at(-1)!;
+  const second = await next;
+  expect(letters.length).toBe(before + 1);
 
   const stale = await post('/auth/verify-email', { token: tokenOf(first) });
   expect(stale.status).toBe(410);
@@ -237,9 +233,8 @@ it('limits resends per account across both replicas, with the wait in body and h
     expect(response.status).toBe(202);
   }
   // The sends finish after their 202 answers; do not let a late letter leak into the next test.
-  await vi.waitFor(() => {
-    expect(letters.length).toBe(before + 3);
-  });
+  await mailbox.waitForCount(before + 3);
+  expect(letters.length).toBe(before + 3);
   const limited = await post('/auth/verify-email/resend', undefined, {
     token: session,
     instance: 1,
@@ -320,11 +315,11 @@ it('keeps the password and sessions when the registration letter is confirmed (U
 /** Requests a sign-in letter (UL-458) for EMAIL and returns its link token. */
 async function emailLinkToken(): Promise<string> {
   const before = letters.length;
+  const next = mailbox.nextMail();
   expect((await post('/auth/email-link', { email: EMAIL })).status).toBe(202);
-  await vi.waitFor(() => {
-    expect(letters.length).toBe(before + 1);
-  });
-  const token = /\/login\/link#([A-Za-z0-9_-]{43})/.exec(letters.at(-1)!.text)?.[1];
+  const letter = await next;
+  expect(letters.length).toBe(before + 1);
+  const token = /\/login\/link#([A-Za-z0-9_-]{43})/.exec(letter.text)?.[1];
   expect(token).toBeDefined();
   return token!;
 }
@@ -375,15 +370,12 @@ it('refuses a password login whose session would land after the first email-link
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
       const pending = post('/auth/login', { email: EMAIL, password: PASSWORD });
-      await vi.waitFor(
-        async () => {
-          const [blocked] = await stand.prisma.$queryRaw<{ waiting: number }[]>`
+      await waitFor(async () => {
+        const [blocked] = await stand.prisma.$queryRaw<{ waiting: number }[]>`
             SELECT count(*)::int AS waiting FROM pg_stat_activity
             WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
-          expect(blocked?.waiting).toBe(1);
-        },
-        { timeout: 5_000, interval: 25 },
-      );
+        expect(blocked?.waiting).toBe(1);
+      });
       await tx.user.update({
         where: { id: userId },
         data: { emailVerifiedAt: new Date(), passwordHash: '!' },
@@ -396,7 +388,7 @@ it('refuses a password login whose session would land after the first email-link
       // blocks.
       return { pending };
     },
-    { timeout: 10_000 },
+    { timeout: LOCK_HOLD_TIMEOUT_MS },
   );
 
   expect((await login.pending).status).toBe(401);
@@ -418,6 +410,7 @@ it('creates no token when the registration conflicts, and the first letter is in
 
   // A registration in Russian gets the Russian letter (UL-451).
   const before = letters.length;
+  const next = mailbox.nextMail();
   const response = await fetch(await url('/auth/register'), {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'accept-language': 'ru-RU,ru;q=0.9' },
@@ -429,10 +422,9 @@ it('creates no token when the registration conflicts, and the first letter is in
     }),
   });
   expect(response.status).toBe(201);
-  await vi.waitFor(() => {
-    expect(letters.length).toBe(before + 1);
-  });
-  expect(letters.at(-1)!.subject).toContain('Подтвердите');
+  const letter = await next;
+  expect(letters.length).toBe(before + 1);
+  expect(letter.subject).toContain('Подтвердите');
 });
 
 it('issues tokens even when sessions come from another replica', async () => {

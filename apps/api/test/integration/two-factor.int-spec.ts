@@ -13,6 +13,7 @@ import { SessionRepository } from '../../src/modules/auth/session/session.reposi
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
+import { createMailbox } from './support/mail.js';
 import { useStand } from './support/stand.js';
 
 const passwordBreach = vi
@@ -24,18 +25,15 @@ afterAll(() => {
 
 // Every letter the api sends, in order (UL-485 notices and the registration letters alike;
 // tests pick theirs by recipient).
-const letters: MailMessage[] = [];
+const mailbox = createMailbox();
+const { letters } = mailbox;
 const send = vi.spyOn(LogMailTransport.prototype, 'send');
-function captureLetters(message: MailMessage): Promise<void> {
-  letters.push(message);
-  return Promise.resolve();
-}
 afterAll(() => {
   send.mockRestore();
 });
 beforeEach(() => {
-  letters.length = 0;
-  send.mockImplementation(captureLetters);
+  mailbox.reset();
+  send.mockImplementation(mailbox.capture);
 });
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
@@ -524,14 +522,11 @@ describe('two-factor authentication API', () => {
 
   /** The notice letter of one kind sent to the address (it is mailed after the answer). */
   async function noticeLetter(email: string, kind: string): Promise<MailMessage> {
-    let found: MailMessage | undefined;
-    await vi.waitFor(() => {
-      found = letters.find(
-        (letter) => letter.to === email && letter.idempotencyKey?.startsWith(`two-factor-${kind}/`),
-      );
-      expect(found).toBeDefined();
-    });
-    return found!;
+    return mailbox.waitForLetter(
+      (letter) =>
+        letter.to === email && letter.idempotencyKey?.startsWith(`two-factor-${kind}/`) === true,
+      `the two-factor-${kind} notice`,
+    );
   }
 
   async function loginWithUserAgent(email: string, userAgent: string): Promise<string> {
