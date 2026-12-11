@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MentionKind } from './mention.js';
 import { MessageResponse, MessageSeq, MessageTaskSchema, ThreadSummarySchema } from './message.js';
+import { PresenceStatus } from './presence.js';
 import { ReadSeq } from './read-state.js';
 import { PinResponse } from './pin.js';
 import { ThreadReplyResponse } from './thread.js';
@@ -112,6 +113,7 @@ export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
 export const FILE_READY_EVENT = 'file:ready';
+export const PRESENCE_CHANGED_EVENT = 'presence:changed';
 export const THREAD_REPLY_NEW_EVENT = 'thread:reply:new';
 export const THREAD_REPLY_UPDATED_EVENT = 'thread:reply:updated';
 export const THREAD_REPLY_DELETED_EVENT = 'thread:reply:deleted';
@@ -251,6 +253,24 @@ export const FileReadyEvent = z.discriminatedUnion('status', [
 ]);
 
 export type FileReadyEvent = z.infer<typeof FileReadyEvent>;
+
+/**
+ * `presence:changed`: a user went online (their first socket opened) or offline (their last socket
+ * closed and the grace period passed without a new one) (UL-237, STACK §4.5). Sent to the
+ * `user:{id}` rooms of everyone who shares a workspace with that user at the moment of sending,
+ * the user included, so it follows workspace membership without rooms that would have to change
+ * while a socket lives (ADR-0006). One event per change, whatever the number of shared
+ * workspaces. Never sent for a second tab or a reconnect within the grace period.
+ *
+ * At most once: after every `connect` the client reloads the snapshot
+ * (`GET /workspaces/:slug/presence`, presence.ts) instead of trusting the events it may have missed.
+ */
+export const PresenceChangedEvent = z.object({
+  userId: z.uuid(),
+  status: PresenceStatus,
+});
+
+export type PresenceChangedEvent = z.infer<typeof PresenceChangedEvent>;
 
 /**
  * `thread:reply:new`: a reply was committed in a thread of a channel the user may read (UL-245).
@@ -416,6 +436,7 @@ export interface ServerToClientEvents {
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
   [FILE_READY_EVENT]: (event: FileReadyEvent) => void;
+  [PRESENCE_CHANGED_EVENT]: (event: PresenceChangedEvent) => void;
   [THREAD_REPLY_NEW_EVENT]: (event: ThreadReplyNewEvent) => void;
   [THREAD_REPLY_UPDATED_EVENT]: (event: ThreadReplyChangedEvent) => void;
   [THREAD_REPLY_DELETED_EVENT]: (event: ThreadReplyChangedEvent) => void;
@@ -454,6 +475,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [TASK_CREATED_EVENT]: TaskCreatedEvent,
   [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
   [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
+  [PRESENCE_CHANGED_EVENT]: PresenceChangedEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };

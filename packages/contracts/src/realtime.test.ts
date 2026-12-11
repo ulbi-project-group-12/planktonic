@@ -307,6 +307,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'task:created',
         'task:updated',
         'account:impersonation',
+        'presence:changed',
       ].sort(),
     );
   });

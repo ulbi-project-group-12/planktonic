@@ -143,7 +143,9 @@ variable and the rule, never the value, and the process exits 1.
 | `API_METRICS_HOST`              | metrics interface to bind; image: `0.0.0.0`                      | `127.0.0.1`                                              |
 | `WORKER_METRICS_PORT`           | worker's metrics port (UL-258); same switch and host as above    | `9465`                                                   |
 | `API_LOG_LEVEL`                 | pino level name or `silent` (the default in tests)               | `info`                                                   |
-| `API_BEHIND_TRAEFIK`            | `true` or `false`: trust one proxy's `X-Forwarded-For`           | `false`                                                  |
+| `API_BEHIND_TRAEFIK`            | `true`: behind Traefik; alone, trusts one Docker-network proxy   | `false`                                                  |
+| `API_TRUSTED_PROXIES`           | proxies that may name the visitor: IPs, CIDRs, `uniquelocal`…    | unset (`loopback,uniquelocal` behind Traefik)            |
+| `API_TRUSTED_PROXY_HOPS`        | integer 1–10: at most this many trusted proxies                  | `1`; the server sets `3`                                 |
 | `SENTRY_DSN`                    | http(s) DSN of the GlitchTip `api` project ([Errors](#errors))   | off                                                      |
 | `SENTRY_ENVIRONMENT`            | environment the events are filed under                           | `NODE_ENV`                                               |
 | `DATABASE_URL`                  | `postgres://` or `postgresql://` URL                             | required                                                 |
@@ -154,7 +156,7 @@ variable and the rule, never the value, and the process exits 1.
 | `GITHUB_APP_ID`                 | numeric App ID ([GitHub App](#github-app-for-development))       | all three or none; none: GitHub answers 503              |
 | `GITHUB_APP_PRIVATE_KEY`        | the App's PEM RSA key, multi-line or one line with `\n`          | all three or none                                        |
 | `GITHUB_APP_WEBHOOK_SECRET`     | at least 32 characters: `openssl rand -hex 32`                   | all three or none                                        |
-| `FILE_DOWNLOAD_URL_TTL_SECONDS` | Lifetime of a file download link, 1–300 s (the e2e stand uses 5) | `120`                                                    |     |
+| `FILE_DOWNLOAD_URL_TTL_SECONDS` | Lifetime of a file download link, 1–300 s (the e2e stand uses 5) | `120`                                                    |
 | `REALTIME_DEBUG`                | `true` or `false`: diagnostic room and ping endpoint             | `false`                                                  |
 | `QUEUE_DEBUG`                   | `true` or `false`: `POST /api/debug/queue/ping` (worker check)   | `false`                                                  |
 | `WORKER_SHUTDOWN_TIMEOUT_MS`    | worker: ms to wait for active jobs after SIGTERM (1000–600000)   | `25000`                                                  |
