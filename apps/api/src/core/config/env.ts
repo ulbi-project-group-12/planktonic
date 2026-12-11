@@ -1,7 +1,7 @@
 // Environment schema for the api (D-13): validated by zod through @nestjs/config's `validate`
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
-import { APP_VERSION_PATTERN } from '@app/contracts';
+import { APP_VERSION_PATTERN, FILE_DOWNLOAD_URL_TTL_SECONDS } from '@app/contracts';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
 import { productNameFromFile } from '../mail/product-name.js';
@@ -203,6 +203,13 @@ export const envSchema = z.object({
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
+  ),
+  // Lifetime of a file download link in seconds (UL-264, UL-273). A presigned GET cannot be
+  // revoked, so it lives only as long as a click needs. The e2e stand shortens it to check that an
+  // expired link serves nothing without waiting two minutes.
+  FILE_DOWNLOAD_URL_TTL_SECONDS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(300).default(FILE_DOWNLOAD_URL_TTL_SECONDS),
   ),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.

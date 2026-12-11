@@ -49,6 +49,7 @@ describe('validateEnv', () => {
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
+      FILE_DOWNLOAD_URL_TTL_SECONDS: 120,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
       ...S3_PARSED,
@@ -78,6 +79,7 @@ describe('validateEnv', () => {
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
+      FILE_DOWNLOAD_URL_TTL_SECONDS: 120,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
       ...S3_PARSED,
@@ -637,5 +639,21 @@ describe('validateEnv: object storage (UL-260)', () => {
     const secret = 'a-secret-that-must-not-leak';
     const message = storageError({ ...base, S3_SECRET_ACCESS_KEY: secret, S3_BUCKET: 'X' });
     expect(message).not.toContain(secret);
+  });
+});
+
+describe('FILE_DOWNLOAD_URL_TTL_SECONDS (UL-273)', () => {
+  const base = { DATABASE_URL, REDIS_URL };
+
+  it('takes a short lifetime for the e2e stand', () => {
+    expect(validateEnv({ ...base, FILE_DOWNLOAD_URL_TTL_SECONDS: '5' })).toMatchObject({
+      FILE_DOWNLOAD_URL_TTL_SECONDS: 5,
+    });
+  });
+
+  it.each(['0', '301', '1.5', 'soon'])('refuses %j', (value) => {
+    expect(() => validateEnv({ ...base, FILE_DOWNLOAD_URL_TTL_SECONDS: value })).toThrow(
+      /FILE_DOWNLOAD_URL_TTL_SECONDS/,
+    );
   });
 });
