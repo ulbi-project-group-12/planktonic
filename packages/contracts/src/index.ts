@@ -115,6 +115,19 @@ export {
   UpdateTaskRequestSchema,
 } from './task.js';
 export {
+  type ListTaskEventsQuery,
+  type ListTaskEventsQueryInput,
+  ListTaskEventsQuerySchema,
+  type ListTaskEventsResponse,
+  ListTaskEventsResponseSchema,
+  TASK_EVENTS_PAGE_LIMIT,
+  type TaskEventActorType,
+  TaskEventActorTypeSchema,
+  TaskEventIdSchema,
+  type TaskEventResponse,
+  TaskEventResponseSchema,
+} from './task-event.js';
+export {
   type CreateWorkspaceRequest,
   CreateWorkspaceRequestSchema,
   type ListWorkspacesResponse,
