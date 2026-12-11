@@ -1,0 +1,35 @@
+// Mentions table (UL-234). One row per person a message names with `<@userId>` who could read the
+// channel when it was sent; never the author. Written by the server in the message's own insert
+// transaction, so a message and its mentions commit or roll back together.
+//
+// A separate table rather than a per-recipient flag: reading is tracked by one `lastReadSeq`
+// pointer per channel, not per message, so "unread mentions" are the rows with `seq` above it
+// (UL-236), served by the (user_id, channel_id, seq) index. `channel_id` and `seq` repeat the
+// message's on purpose, so that count needs no join.
+enum MentionKind {
+  /// Named with `<@userId>`. `@here` and the like come with UL-235.
+  USER
+
+  @@map("mention_kind")
+}
+
+model Mention {
+  id        String      @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  messageId String      @map("message_id") @db.Uuid
+  channelId String      @map("channel_id") @db.Uuid
+  /// The message's `seq` in its channel.
+  seq       BigInt
+  kind      MentionKind
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  // A person is mentioned at most once per message, however many tokens name them.
+  @@unique([messageId, userId])
+  @@index([userId, channelId, seq])
+  @@index([channelId])
+  @@map("mentions")
+}
