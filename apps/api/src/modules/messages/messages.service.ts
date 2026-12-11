@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import {
   type GetMessagesQuery,
   type GetMessagesResponse,
@@ -21,6 +21,7 @@ import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
+import { PushProducer } from '../push/push.producer.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import {
   type ForwardSnapshot,
@@ -35,7 +36,8 @@ function toFields(row: MessageRow) {
     channelId: row.channelId,
     authorId: row.authorId,
     clientMsgId: row.clientMsgId,
-    body: row.body,
+    // The delete empties the stored body too; this keeps a tombstone textless whatever the row says.
+    body: row.deletedAt === null ? row.body : '',
     createdAt: row.createdAt.toISOString(),
     version: row.version,
     // A tombstone has no edited text to mark: the edit history went with the body.
@@ -103,6 +105,8 @@ export class MessagesService {
     private readonly metrics: MetricsService,
     private readonly tasks: TasksRepository,
     private readonly limits: UserRateLimits,
+    // Absent only in unit tests that build the service by hand.
+    @Optional() private readonly push?: PushProducer,
   ) {}
 
   /**
@@ -179,6 +183,9 @@ export class MessagesService {
     const message = await this.attachmentsOf(toResponse(result.row));
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
     await this.announceMentions(message, result.mentionedUserIds ?? []);
+    // Push to phones (UL-497): queued for the worker without holding the response or the latency
+    // metric; messageCreated never rejects.
+    void this.push?.messageCreated(message.id);
     // Only here: a retry or a refusal returns or throws above without observing, so they do not
     // pull the quantiles of real sends down (or up).
     endTimer();

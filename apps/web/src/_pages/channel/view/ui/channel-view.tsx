@@ -19,11 +19,14 @@ import { ChannelMessages, type JumpRequest } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { closeThread, useOpenThread } from '../model/thread';
 import { MessageComposer, type MentionSource } from './message-composer';
+import { TypingIndicator } from './typing-indicator';
 import { ThreadPanel } from './thread-panel';
 
 interface ChannelViewProps {
   workspaceSlug: string;
   channelId: string;
+  /** A message to scroll to once it is loaded (`?message=`, UL-250). */
+  targetMessageId?: string;
   /** A message to open the channel on, highlighted (`?aroundSeq=`, UL-366). */
   jumpToSeq?: string | null;
 }
@@ -38,7 +41,12 @@ const chatColumnClass =
  * channel and for one the caller may not read — the page shows a single "not found or no access"
  * state, so it does not leak which of the two it was. Other failures offer a retry.
  */
-export function ChannelView({ workspaceSlug, channelId, jumpToSeq = null }: ChannelViewProps) {
+export function ChannelView({
+  workspaceSlug,
+  channelId,
+  targetMessageId,
+  jumpToSeq = null,
+}: ChannelViewProps) {
   const t = useTranslations('channel.view');
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
@@ -250,6 +258,7 @@ export function ChannelView({ workspaceSlug, channelId, jumpToSeq = null }: Chan
           <ChannelMessages
             workspaceSlug={workspaceSlug}
             channelId={channelId}
+            targetMessageId={targetMessageId}
             channelProjectKey={channel.data.projectKey}
             jumpToSeq={jumpToSeq}
             channelType={channel.data.type}
@@ -265,6 +274,7 @@ export function ChannelView({ workspaceSlug, channelId, jumpToSeq = null }: Chan
               return document.activeElement === input;
             }}
           />
+          <TypingIndicator workspaceSlug={workspaceSlug} channelId={channelId} />
           {isDirectMessage && peer?.active !== true ? (
             <Typography color="text-secondary" role="status">
               {t('directMessageUnavailable')}

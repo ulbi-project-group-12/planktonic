@@ -46,6 +46,7 @@ model User {
   mentions                  Mention[]
   tasks                     Task[]                     @relation("TaskAuthor")
   assignedTasks             Task[]                     @relation("TaskAssignee")
+  savedMessages             SavedMessage[]
   taskEvents                TaskEvent[]
   decisions                 Decision[]
   workspaceMemberships      WorkspaceMember[]
@@ -55,6 +56,7 @@ model User {
   impersonatorSessions      Session[]                  @relation("SessionImpersonator")
   impersonationsAsAdmin     Impersonation[]            @relation("ImpersonationAdmin")
   impersonationsAsTarget    Impersonation[]            @relation("ImpersonationTarget")
+  pushDevices               PushDevice[]
   externalAccounts          ExternalAccount[]
   externalAccountTombstones ExternalAccountTombstone[]
   appleRefreshTokens        AppleRefreshToken[]

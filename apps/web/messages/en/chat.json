@@ -57,6 +57,10 @@
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
     },
+    "saveAction": "Save",
+    "unsaveAction": "Remove from saved",
+    "saved": "Saved",
+    "saveToggleFailed": "Could not update your saved messages. Try again.",
     "attachments": "Files",
     "download": "Download {name}",
     "openImage": "Open image {name}",
@@ -132,6 +136,11 @@
       "list": "People to mention",
       "here": "Everyone in this channel"
     }
+  },
+  "typing": {
+    "one": "{name} is typing…",
+    "two": "{first} and {second} are typing…",
+    "many": "{first}, {second} and {count, plural, one {# other} other {# others}} are typing…"
   },
   "editor": {
     "label": "Edit message",
@@ -215,6 +224,19 @@
     "failed": "Couldn't load API status.",
     "status": "Status",
     "instance": "Instance"
+  },
+  "saved": {
+    "title": "Saved",
+    "subtitle": "Messages you saved for yourself. Only you see this list.",
+    "loading": "Loading saved messages",
+    "empty": "Nothing saved yet. Use “Save” in a message’s menu to keep it here.",
+    "loadFailed": "Couldn’t load saved messages.",
+    "loadMore": "Show older",
+    "open": "Open in channel",
+    "remove": "Remove from saved",
+    "directMessage": "Direct message",
+    "groupConversation": "Group conversation",
+    "removeFailed": "Could not remove it from saved. Try again."
   },
   "thread": {
     "label": "Thread",

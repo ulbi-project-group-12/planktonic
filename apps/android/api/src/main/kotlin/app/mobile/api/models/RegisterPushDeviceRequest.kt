@@ -23,6 +23,7 @@
 
 package app.mobile.api.models
 
+import app.mobile.api.models.MobilePlatform
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -33,39 +34,27 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param id
- * @param name
- * @param projectKey
- * @param type
+ * @param appVersion The app version sending the token, `major.minor.patch`.
+ * @param platform
+ * @param token APNs device token (ios) or FCM registration token (android).
  */
 @Serializable
 
-data class SearchMessages200ResponseItemsInnerChannel (
+data class RegisterPushDeviceRequest (
 
-    @Contextual @SerialName(value = "id")
-    val id: java.util.UUID,
+    /* The app version sending the token, `major.minor.patch`. */
+    @SerialName(value = "appVersion")
+    val appVersion: kotlin.String,
 
-    @SerialName(value = "name")
-    val name: kotlin.String?,
+    @Contextual @SerialName(value = "platform")
+    val platform: MobilePlatform,
 
-    @SerialName(value = "projectKey")
-    val projectKey: kotlin.String?,
-
-    @SerialName(value = "type")
-    val type: SearchMessages200ResponseItemsInnerChannel.Type
+    /* APNs device token (ios) or FCM registration token (android). */
+    @SerialName(value = "token")
+    val token: kotlin.String
 
 ) {
 
-    /**
-     * Values: PUBLIC,PRIVATE,DM,GROUP
-     */
-    @Serializable
-    enum class Type(val value: kotlin.String) {
-        @SerialName(value = "PUBLIC") PUBLIC("PUBLIC"),
-        @SerialName(value = "PRIVATE") PRIVATE("PRIVATE"),
-        @SerialName(value = "DM") DM("DM"),
-        @SerialName(value = "GROUP") GROUP("GROUP");
-    }
 
 }
 

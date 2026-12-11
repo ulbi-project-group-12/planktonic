@@ -8,6 +8,8 @@ export const QUEUES = {
   debugPing: 'debug.ping',
   /** Opens a standup day (UL-371): one Job Scheduler per configuration, `standup:<configId>`. */
   standupRemind: 'standup.remind',
+  /** Push notification for a new message (UL-497): api enqueues, the worker sends to APNs/FCM. */
+  pushMessage: 'push.message',
   /** Every 2 s moves unrelayed outbox rows to their queues (UL-256, src/core/outbox). */
   outboxRelay: 'outbox.relay',
   /** Image previews and dimensions after `complete` (UL-266, modules/files). */
