@@ -20,6 +20,7 @@ const baseTask: TaskResponse = {
   title: 'Старое название',
   description: 'Старое описание',
   status: 'TODO',
+  column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1', name: 'To do', category: 'TODO' },
   author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Анна' },
   assignee: null,
   version: 3,

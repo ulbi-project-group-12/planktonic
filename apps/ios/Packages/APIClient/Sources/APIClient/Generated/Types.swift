@@ -348,6 +348,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/channels`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/channels/post(Channel_create)`.
     func channelCreate(_ input: Operations.ChannelCreate.Input) async throws -> Operations.ChannelCreate.Output
+    /// List the board columns a task of the project can be in
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/columns`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/columns/get(BoardColumn_list)`.
+    func boardColumnList(_ input: Operations.BoardColumnList.Input) async throws -> Operations.BoardColumnList.Output
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -1165,6 +1170,19 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// List the board columns a task of the project can be in
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/columns`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/columns/get(BoardColumn_list)`.
+    public func boardColumnList(
+        path: Operations.BoardColumnList.Input.Path,
+        headers: Operations.BoardColumnList.Input.Headers = .init()
+    ) async throws -> Operations.BoardColumnList.Output {
+        try await boardColumnList(Operations.BoardColumnList.Input(
+            path: path,
+            headers: headers
         ))
     }
     /// List the tasks of a project

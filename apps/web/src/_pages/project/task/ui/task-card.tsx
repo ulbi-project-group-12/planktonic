@@ -3,10 +3,10 @@
 import Link from 'next/link';
 import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
-import { TaskStatusChip } from '@/entities/task';
-import { TaskTextField } from './task-text-field';
 import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
+import { TaskStatusField } from './task-status-field';
+import { TaskTextField } from './task-text-field';
 import { TaskAssigneeField } from './task-assignee-field';
 import { TaskPlanningFields } from './task-planning-fields';
 
@@ -46,14 +46,7 @@ export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
       </header>
 
       <div className="flex flex-wrap gap-x-8 gap-y-3">
-        <div className="flex flex-col items-center gap-1 text-center">
-          <Typography size="caption" color="text-secondary">
-            {t('view.status')}
-          </Typography>
-          <div>
-            <TaskStatusChip status={task.status} />
-          </div>
-        </div>
+        <TaskStatusField task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
         <div className="flex flex-col items-center gap-1 text-center">
           <Typography size="caption" color="text-secondary">
             {t('view.author')}

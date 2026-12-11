@@ -18,6 +18,7 @@ const taskBody = {
   title: 'Plan the release',
   description: '',
   status: 'TODO',
+  column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1', name: 'To do', category: 'TODO' },
   author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Ann' },
   assignee: null,
   version: 4,
@@ -33,6 +34,10 @@ function useTaskApi(
 ) {
   server.use(
     http.get(URL, () => HttpResponse.json(body)),
+    // The card's status field (UL-280) lists the project columns next to these pickers.
+    http.get(`/api/workspaces/${SLUG}/projects/${KEY}/columns`, () =>
+      HttpResponse.json([body.column]),
+    ),
     http.patch(URL, async ({ request }) =>
       onPatch((await request.json()) as Record<string, unknown>),
     ),

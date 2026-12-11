@@ -147,4 +147,29 @@ export class AccessRepository {
       WHERE c.id = ${channelId}::uuid AND ${this.readableBy(Prisma.raw('wm.user_id'))}
     `;
   }
+
+  /**
+   * The live sessions of the users who may read the tasks of a project (UL-285): active workspace
+   * members who are members of the project, the `project.task.read` rule (`canReadTaskFacts`).
+   * With `channelId`, only those who may also read that channel, by the same `readableBy` rule,
+   * in the same query: one snapshot, so a membership change cannot fall between two reads.
+   * Same session filter as `listReaderSessionIds`.
+   */
+  async listProjectTaskReaderSessionIds(projectId: string, channelId?: string) {
+    const inChannel = channelId
+      ? Prisma.sql`AND EXISTS (
+          SELECT 1 FROM channels c
+          WHERE c.id = ${channelId}::uuid AND c.workspace_id = p.workspace_id
+            AND ${this.readableBy(Prisma.raw('pm.user_id'))}
+        )`
+      : Prisma.empty;
+    return this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT s.id FROM projects p
+      JOIN project_members pm ON pm.project_id = p.id
+      JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = pm.user_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
+      WHERE p.id = ${projectId}::uuid ${inChannel}
+    `;
+  }
 }

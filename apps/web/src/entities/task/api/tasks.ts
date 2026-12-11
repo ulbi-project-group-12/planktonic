@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   getTaskGetByKeyQueryKey,
   getTaskListQueryKey,
+  useBoardColumnList,
   useTaskCreate,
   useTaskGetByKey,
   useTaskList,
@@ -47,4 +48,9 @@ export function useCreateTask(slug: string, key: string) {
       onSuccess: () => queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, key) }),
     },
   });
+}
+
+/** The board columns of a project (UL-280): the statuses a task of it can take. */
+export function useBoardColumns(slug: string, key: string) {
+  return useBoardColumnList(slug, key);
 }

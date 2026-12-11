@@ -1,9 +1,12 @@
 import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { z } from 'zod';
 import {
   type CreateTaskRequest,
   CreateTaskRequestSchema,
   HttpErrorResponse,
+  type ListBoardColumnsResponse,
+  ListBoardColumnsResponseSchema,
   type ListTaskAssigneesResponse,
   ListTaskAssigneesResponseSchema,
   type ListTasksResponse,
@@ -61,8 +64,8 @@ export class TasksController {
   @ApiZodResponse(200, 'The updated or unchanged task', TaskResponseSchema)
   @ApiZodResponse(
     400,
-    'Invalid task fields, workspace slug, project key or task key',
-    ValidationErrorResponse,
+    'Invalid task fields, workspace slug, project key or task key, or a column of another project',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
   )
   @ApiZodResponse(
     401,
@@ -101,6 +104,28 @@ export class TasksController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<TaskResponse> {
     return this.tasksService.getTask(slug, key, taskKey, user.id);
+  }
+
+  @Get('projects/:key/columns')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List the board columns a task of the project can be in',
+    operationId: 'BoardColumn_list',
+  })
+  @ApiZodResponse(200, 'Board columns', ListBoardColumnsResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Column list forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  listColumns(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListBoardColumnsResponse> {
+    return this.tasksService.listColumns(slug, key, user.id);
   }
 
   @Get('projects/:key/tasks')

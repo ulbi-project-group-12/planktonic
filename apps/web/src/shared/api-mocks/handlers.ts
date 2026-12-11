@@ -1,4 +1,5 @@
 import {
+  type BoardColumn,
   type AuthSession,
   ChannelMessageParams,
   EMAIL_LINK_TTL_MINUTES,
@@ -20,6 +21,7 @@ import {
   ChangeWorkspaceMemberRoleRequestSchema,
   TaskKeyParamsSchema,
   type TaskResponse,
+  type TaskStatus,
   UpdateChannelMemberRoleRequestSchema,
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
@@ -581,6 +583,48 @@ function createProjectHandlers(
 type MockTask = Omit<TaskResponse, 'priority' | 'dueAt'> &
   Partial<Pick<TaskResponse, 'priority' | 'dueAt'>> & { workspaceSlug: string; projectKey: string };
 
+/** The base board of every mock project (UL-280), in board order, like the api's base columns. */
+const MOCK_BASE_COLUMNS: readonly { category: TaskStatus; name: string }[] = [
+  { category: 'TODO', name: 'To do' },
+  { category: 'IN_PROGRESS', name: 'In progress' },
+  { category: 'REVIEW', name: 'Review' },
+  { category: 'DONE', name: 'Done' },
+];
+
+/**
+ * A stable uuid-shaped id of a mock column: derived from the project and the category, so a
+ * task persisted in localStorage keeps pointing at the same column after a page reload.
+ */
+function mockColumnId(projectStoreId: string, category: TaskStatus): string {
+  let hash = 0x811c9dc5;
+  const hex: string[] = [];
+  for (let round = 0; hex.join('').length < 32; round += 1) {
+    for (const char of `${projectStoreId}#${category}#${String(round)}`) {
+      hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193) >>> 0;
+    }
+    hex.push(hash.toString(16).padStart(8, '0'));
+  }
+  const digits = hex.join('').slice(0, 32).split('');
+  digits[12] = '7';
+  digits[16] = '8';
+  const id = digits.join('');
+  return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
+}
+
+/** The base column of a category: every mock project has exactly one per category. */
+function mockColumn(projectStoreId: string, category: TaskStatus): BoardColumn {
+  const name = MOCK_BASE_COLUMNS.find((column) => column.category === category)?.name ?? category;
+  return { id: mockColumnId(projectStoreId, category), name, category };
+}
+
+function mockColumns(projectStoreId: string): BoardColumn[] {
+  return MOCK_BASE_COLUMNS.map(({ category, name }) => ({
+    id: mockColumnId(projectStoreId, category),
+    name,
+    category,
+  }));
+}
+
 /**
  * Stateful project tasks (UL-461): POST allocates the project-local number (`WEB-1`, `WEB-2`,
  * ...) and PATCH updates title/description under the task's optimistic version, answering the
@@ -634,13 +678,18 @@ function createTaskHandlers(
    * author's name resolves from the live profile on every read, like the api's `author` relation:
    * a rename after the POST shows up in later GETs. Other authors keep their stored name.
    */
+  // A task persisted before UL-280 has no column yet: its status category picks the base one.
+  const columnOf = (task: MockTask): BoardColumn =>
+    (task as Partial<MockTask>).column ??
+    mockColumn(storeId(task.workspaceSlug, task.projectKey), task.status);
   const toTaskResponse = (task: MockTask): TaskResponse => ({
     id: task.id,
     key: task.key,
     number: task.number,
     title: task.title,
     description: task.description,
-    status: task.status,
+    status: columnOf(task).category,
+    column: columnOf(task),
     author: task.author.id === user.id ? { id: user.id, name: user.name } : task.author,
     // UL-278: the mock project has one member — the current user — so that is the only person a
     // task can be assigned to; the name resolves live like the author's. Tasks stored before the
@@ -698,6 +747,7 @@ function createTaskHandlers(
           title: parsed.data.title,
           description: parsed.data.description,
           status: 'TODO',
+          column: mockColumn(id, 'TODO'),
           // Only the author's id matters for later reads: `toTaskResponse` resolves the name from
           // the mutable per-set user each time, exactly like the api reading the live user row.
           author: { id: user.id, name: user.name },
@@ -713,6 +763,18 @@ function createTaskHandlers(
         saveTasks();
         // Like the real create response for a task without a resolved source: no sourceMessage.
         return HttpResponse.json(toTaskResponse(task), { status: 201 });
+      },
+    ),
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/columns',
+      ({ params }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        return HttpResponse.json(mockColumns(storeId(slug, key)));
       },
     ),
     http.get<{ slug: string; key: string }>(
@@ -790,6 +852,24 @@ function createTaskHandlers(
         }
         const title = parsed.data.title ?? task.title;
         const description = parsed.data.description ?? task.description;
+        let column = columnOf(task);
+        const columnId = parsed.data.columnId?.toLowerCase();
+        if (columnId !== undefined && columnId !== column.id) {
+          // Like the api: only a column of the task's own project is a status (UL-280).
+          const target = mockColumns(id).find((item) => item.id === columnId);
+          if (!target) {
+            return HttpResponse.json(
+              {
+                statusCode: 400,
+                code: 'task.column_not_in_project',
+                message: 'The column does not belong to the project of the task',
+                error: 'Bad Request',
+              },
+              { status: 400 },
+            );
+          }
+          column = target;
+        }
         const currentAssigneeId = task.assignee?.id ?? null;
         const assigneeId =
           parsed.data.assigneeId === undefined ? currentAssigneeId : parsed.data.assigneeId;
@@ -820,6 +900,7 @@ function createTaskHandlers(
         if (
           title === task.title &&
           description === task.description &&
+          column.id === columnOf(task).id &&
           assigneeId === currentAssigneeId &&
           priority === current.priority &&
           dueAt === current.dueAt
@@ -830,6 +911,8 @@ function createTaskHandlers(
           ...task,
           title,
           description,
+          status: column.category,
+          column,
           assignee: assigneeId === null ? null : { id: user.id, name: user.name },
           priority,
           dueAt,

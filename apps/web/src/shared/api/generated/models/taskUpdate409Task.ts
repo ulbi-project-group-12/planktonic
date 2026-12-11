@@ -6,6 +6,7 @@
  */
 import type { TaskUpdate409TaskAssignee } from './taskUpdate409TaskAssignee';
 import type { TaskUpdate409TaskAuthor } from './taskUpdate409TaskAuthor';
+import type { TaskUpdate409TaskColumn } from './taskUpdate409TaskColumn';
 import type { TaskUpdate409TaskPriority } from './taskUpdate409TaskPriority';
 import type { TaskUpdate409TaskSourceMessage } from './taskUpdate409TaskSourceMessage';
 import type { TaskUpdate409TaskStatus } from './taskUpdate409TaskStatus';
@@ -23,6 +24,7 @@ export type TaskUpdate409Task = {
   title: string;
   description: string;
   status: TaskUpdate409TaskStatus;
+  column: TaskUpdate409TaskColumn;
   author: TaskUpdate409TaskAuthor;
   /** @nullable */
   assignee: TaskUpdate409TaskAssignee;

@@ -6,6 +6,7 @@
  */
 import type { TaskList200ItemAssignee } from './taskList200ItemAssignee';
 import type { TaskList200ItemAuthor } from './taskList200ItemAuthor';
+import type { TaskList200ItemColumn } from './taskList200ItemColumn';
 import type { TaskList200ItemPriority } from './taskList200ItemPriority';
 import type { TaskList200ItemSourceMessage } from './taskList200ItemSourceMessage';
 import type { TaskList200ItemStatus } from './taskList200ItemStatus';
@@ -23,6 +24,7 @@ export type TaskList200Item = {
   title: string;
   description: string;
   status: TaskList200ItemStatus;
+  column: TaskList200ItemColumn;
   author: TaskList200ItemAuthor;
   /** @nullable */
   assignee: TaskList200ItemAssignee;

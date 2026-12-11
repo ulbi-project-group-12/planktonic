@@ -6,6 +6,7 @@
  */
 import type { TaskUpdate200Assignee } from './taskUpdate200Assignee';
 import type { TaskUpdate200Author } from './taskUpdate200Author';
+import type { TaskUpdate200Column } from './taskUpdate200Column';
 import type { TaskUpdate200Priority } from './taskUpdate200Priority';
 import type { TaskUpdate200SourceMessage } from './taskUpdate200SourceMessage';
 import type { TaskUpdate200Status } from './taskUpdate200Status';
@@ -23,6 +24,7 @@ export type TaskUpdate200 = {
   title: string;
   description: string;
   status: TaskUpdate200Status;
+  column: TaskUpdate200Column;
   author: TaskUpdate200Author;
   /** @nullable */
   assignee: TaskUpdate200Assignee;

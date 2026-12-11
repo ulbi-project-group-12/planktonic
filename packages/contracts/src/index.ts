@@ -73,6 +73,10 @@ export {
   UpdateProjectRequestSchema,
 } from './project.js';
 export {
+  type BoardColumn,
+  BoardColumnSchema,
+  type ListBoardColumnsResponse,
+  ListBoardColumnsResponseSchema,
   type CreateTaskRequest,
   CreateTaskRequestSchema,
   type ListTaskAssigneesResponse,
@@ -195,6 +199,10 @@ export {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
   CHANNEL_UPDATED_EVENT,
+  TASK_CREATED_EVENT,
+  TASK_UPDATED_EVENT,
+  TaskCreatedEvent,
+  TaskUpdatedEvent,
   ChannelChangedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,

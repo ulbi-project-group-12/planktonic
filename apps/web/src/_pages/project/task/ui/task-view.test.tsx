@@ -21,6 +21,13 @@ vi.mock('next/navigation', () => ({
   notFound: () => notFoundMock(),
 }));
 
+const COLUMNS = [
+  { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1', name: 'To do', category: 'TODO' },
+  { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea2', name: 'In progress', category: 'IN_PROGRESS' },
+  { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea3', name: 'QA', category: 'REVIEW' },
+  { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea4', name: 'Done', category: 'DONE' },
+] as const;
+
 const taskBody = {
   id: TASK_ID,
   key: 'WEB-12',
@@ -28,6 +35,7 @@ const taskBody = {
   title: 'Открыть карточку задачи',
   description: 'Первая строка\nВторая строка',
   status: 'IN_PROGRESS',
+  column: COLUMNS[1],
   author: { id: AUTHOR_ID, name: 'Анна' },
   assignee: null,
   version: 1,
@@ -42,6 +50,7 @@ const members = [{ id: AUTHOR_ID, name: 'Анна' }, BORIS];
 function useTaskApi(body: object = taskBody) {
   server.use(
     http.get(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () => HttpResponse.json(body)),
+    http.get(`/api/workspaces/${SLUG}/projects/${KEY}/columns`, () => HttpResponse.json(COLUMNS)),
     http.get(`/api/workspaces/${SLUG}/projects/${KEY}/assignees`, () => HttpResponse.json(members)),
   );
 }
@@ -466,5 +475,131 @@ describe('TaskPage', () => {
     });
     expect(notFoundMock).not.toHaveBeenCalled();
     expect(element.type).toBe(TaskView);
+  });
+
+  describe('status (UL-280)', () => {
+    const statusButton = () => screen.getByRole('button', { name: 'Статус' });
+
+    it('lists the project columns and changes the status in place', async () => {
+      useTaskApi();
+      const patches: unknown[] = [];
+      server.use(
+        http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, async ({ request }) => {
+          patches.push(await request.json());
+          return HttpResponse.json({
+            ...taskBody,
+            status: 'REVIEW',
+            column: COLUMNS[2],
+            version: 2,
+          });
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+
+      await waitFor(() => {
+        expect(statusButton()).toBeEnabled();
+      });
+      expect(statusButton()).toHaveTextContent('В работе');
+      await user.click(statusButton());
+      expect(screen.getByRole('option', { name: 'Сделать' })).toBeInTheDocument();
+      await user.click(screen.getByRole('option', { name: 'QA' }));
+
+      await waitFor(() => {
+        expect(statusButton()).toHaveTextContent('QA');
+      });
+      expect(patches).toEqual([{ version: 1, columnId: COLUMNS[2].id }]);
+    });
+
+    it('rolls back a refused change and retries it', async () => {
+      useTaskApi();
+      let fail = true;
+      server.use(
+        http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () =>
+          fail
+            ? HttpResponse.json(
+                { statusCode: 500, code: 'server.internal', message: 'Internal server error' },
+                { status: 500 },
+              )
+            : HttpResponse.json({ ...taskBody, status: 'DONE', column: COLUMNS[3], version: 2 }),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+
+      await waitFor(() => {
+        expect(statusButton()).toBeEnabled();
+      });
+      await user.click(statusButton());
+      await user.click(screen.getByRole('option', { name: 'Готово' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось сохранить статус');
+      expect(statusButton()).toHaveTextContent('В работе');
+
+      fail = false;
+      await user.click(screen.getByRole('button', { name: 'Повторить' }));
+      await waitFor(() => {
+        expect(statusButton()).toHaveTextContent('Готово');
+      });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows the task the api sent back on a 409', async () => {
+      useTaskApi();
+      server.use(
+        http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () =>
+          HttpResponse.json(
+            {
+              statusCode: 409,
+              code: 'task.version_conflict',
+              message: 'The task has been changed by someone else',
+              error: 'Conflict',
+              task: { ...taskBody, status: 'TODO', column: COLUMNS[0], version: 3 },
+            },
+            { status: 409 },
+          ),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+
+      await waitFor(() => {
+        expect(statusButton()).toBeEnabled();
+      });
+      await user.click(statusButton());
+      await user.click(screen.getByRole('option', { name: 'Готово' }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Задачу успели изменить');
+      expect(alert).toHaveTextContent('«Готово»');
+      expect(statusButton()).toHaveTextContent('Сделать');
+    });
+
+    it('offers a retry when the project columns cannot be loaded', async () => {
+      useTaskApi();
+      let fail = true;
+      server.use(
+        http.get(`/api/workspaces/${SLUG}/projects/${KEY}/columns`, () =>
+          fail
+            ? HttpResponse.json(
+                { statusCode: 500, code: 'server.internal', message: 'Internal server error' },
+                { status: 500 },
+              )
+            : HttpResponse.json(COLUMNS),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+
+      expect(await screen.findByText('Не удалось загрузить статусы проекта.')).toBeInTheDocument();
+      expect(statusButton()).toBeDisabled();
+      expect(statusButton()).toHaveTextContent('В работе');
+
+      fail = false;
+      await user.click(screen.getByRole('button', { name: 'Повторить' }));
+      await waitFor(() => {
+        expect(statusButton()).toBeEnabled();
+      });
+    });
   });
 });

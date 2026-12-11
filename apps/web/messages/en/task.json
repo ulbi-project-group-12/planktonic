@@ -44,6 +44,7 @@
     "created": "Created",
     "description": "Description",
     "noDescription": "No description",
+    "statusesFailed": "Couldn’t load the statuses of this project.",
     "assignee": "Assignee",
     "priority": "Priority",
     "due": "Due"
@@ -99,6 +100,7 @@
     "fieldNames": {
       "title": "title",
       "description": "description",
+      "status": "status",
       "assigneeId": "assignee",
       "priority": "priority",
       "dueAt": "due date"

@@ -6,6 +6,7 @@
  */
 import type { TaskGetByKey200Assignee } from './taskGetByKey200Assignee';
 import type { TaskGetByKey200Author } from './taskGetByKey200Author';
+import type { TaskGetByKey200Column } from './taskGetByKey200Column';
 import type { TaskGetByKey200Priority } from './taskGetByKey200Priority';
 import type { TaskGetByKey200SourceMessage } from './taskGetByKey200SourceMessage';
 import type { TaskGetByKey200Status } from './taskGetByKey200Status';
@@ -23,6 +24,7 @@ export type TaskGetByKey200 = {
   title: string;
   description: string;
   status: TaskGetByKey200Status;
+  column: TaskGetByKey200Column;
   author: TaskGetByKey200Author;
   /** @nullable */
   assignee: TaskGetByKey200Assignee;

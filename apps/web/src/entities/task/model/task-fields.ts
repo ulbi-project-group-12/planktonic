@@ -1,4 +1,4 @@
-import type { TaskResponse, UpdateTaskRequest } from '@app/contracts';
+import type { BoardColumn, TaskResponse, UpdateTaskRequest } from '@app/contracts';
 
 /** A field of the task `PATCH` body: everything but the optimistic `version`. */
 export type TaskPatchKey = Exclude<keyof UpdateTaskRequest, 'version'>;
@@ -41,6 +41,21 @@ export const taskDescriptionField: TaskFieldConfig<'description'> = {
   apply: (task, description) => ({ ...task, description }),
 };
 
+/**
+ * The status of the card (UL-280): the body carries the column id, the response the whole column.
+ * The optimistic card needs the chosen column's name and category, so the config is built over
+ * the project's columns; a column it does not know keeps the task as it is.
+ */
+export function taskStatusField(columns: readonly BoardColumn[]): TaskFieldConfig<'columnId'> {
+  return {
+    key: 'columnId',
+    read: (task) => task.column.id,
+    apply: (task, columnId) => {
+      const column = columns.find((item) => item.id === columnId);
+      return column ? { ...task, status: column.category, column } : task;
+    },
+  };
+}
 /** UL-279: task urgency. */
 export const taskPriorityField: TaskFieldConfig<'priority'> = {
   key: 'priority',

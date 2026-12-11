@@ -1,4 +1,5 @@
 import {
+  ListBoardColumnsResponseSchema,
   ChannelInviteResponseSchema,
   ChannelMembersResponseSchema,
   ChannelResponseSchema,
@@ -1672,4 +1673,43 @@ it('provides a 5xx override for task update failure paths', async () => {
     code: 'server.internal',
     message: 'Internal server error',
   });
+});
+
+// Status mocks (UL-280): the project columns and a status change by column id, guarded like the
+// api against a column of another project.
+it('lists the project columns and moves a task between them', async () => {
+  await postWorkspace({ name: 'Status Team', slug: 'status-team' });
+  await postProject('status-team', { name: 'Web', key: 'WEB' });
+  await postProject('status-team', { name: 'Ops', key: 'OPS' });
+  const base = 'http://api.example.invalid/api/workspaces/status-team/projects';
+  await fetch(`${base}/WEB/tasks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'Status' }),
+  });
+  const columns = ListBoardColumnsResponseSchema.parse(
+    await (await fetch(`${base}/WEB/columns`)).json(),
+  );
+  expect(columns.map(({ category }) => category)).toEqual([
+    'TODO',
+    'IN_PROGRESS',
+    'REVIEW',
+    'DONE',
+  ]);
+  const foreign = ListBoardColumnsResponseSchema.parse(
+    await (await fetch(`${base}/OPS/columns`)).json(),
+  );
+
+  const patch = (columnId: string) =>
+    fetch(`${base}/WEB/tasks/WEB-1`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ version: 1, columnId }),
+    });
+  const refused = await patch(foreign[3]!.id);
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({ code: 'task.column_not_in_project' });
+
+  const moved = TaskResponseSchema.parse(await (await patch(columns[3]!.id)).json());
+  expect(moved).toMatchObject({ status: 'DONE', column: columns[3], version: 2 });
 });

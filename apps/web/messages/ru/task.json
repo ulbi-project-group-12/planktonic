@@ -44,6 +44,7 @@
     "created": "Создана",
     "description": "Описание",
     "noDescription": "Описания нет",
+    "statusesFailed": "Не удалось загрузить статусы проекта.",
     "assignee": "Исполнитель",
     "priority": "Приоритет",
     "due": "Срок"
@@ -99,6 +100,7 @@
     "fieldNames": {
       "title": "название",
       "description": "описание",
+      "status": "статус",
       "assigneeId": "исполнителя",
       "priority": "приоритет",
       "dueAt": "срок"

@@ -11,6 +11,11 @@ import {
   type WsRole,
 } from '../../generated/prisma/client.js';
 import { TASK_PATCH_FIELDS, type TaskPatchData, type TaskPatchValue } from './task-patch-fields.js';
+import {
+  findProjectColumnForMove,
+  recordTaskStatusChange,
+  type TaskStatusColumn,
+} from './task-status.repository.js';
 
 /** A `before` / `after` value of a task event column: JSON, or the JSON `null` literal. */
 type TaskEventValue = Prisma.InputJsonValue | typeof Prisma.JsonNull;
@@ -36,15 +41,15 @@ export interface TaskRow {
   dueAt: Date | null;
   project: { key: string };
   author: { id: string; name: string };
+  column: TaskStatusColumn;
   assignee: { id: string; name: string } | null;
-  column: { category: ColumnCategory };
 }
 
 const taskInclude = {
   project: { select: { key: true } },
   author: { select: { id: true, name: true } },
+  column: { select: { id: true, name: true, category: true } },
   assignee: { select: { id: true, name: true } },
-  column: { select: { category: true } },
 } as const;
 
 export type UpdateTaskRepositoryResult =
@@ -53,6 +58,7 @@ export type UpdateTaskRepositoryResult =
   | { status: 'conflict'; task: TaskRow }
   | { status: 'project_not_found' }
   | { status: 'task_not_found' }
+  | { status: 'column_not_in_project' }
   | { status: 'forbidden' }
   | { status: 'assignee_not_member' };
 
@@ -82,6 +88,18 @@ export class TasksRepository {
     return this.prisma.project.findUnique({
       where: { workspaceId_key: { workspaceId, key } },
       select: { id: true, key: true },
+    });
+  }
+
+  /**
+   * The board columns of a project (UL-280), in board order: by category until column positions
+   * arrive (UL-293), then by id — uuidv7 grows with creation time, so the order is stable.
+   */
+  listColumns(projectId: string): Promise<TaskStatusColumn[]> {
+    return this.prisma.boardColumn.findMany({
+      where: { projectId },
+      select: { id: true, name: true, category: true },
+      orderBy: [{ category: 'asc' }, { id: 'asc' }],
     });
   }
 
@@ -352,6 +370,16 @@ export class TasksRepository {
         const before = field.current(task);
         if (!Object.is(before, after)) changes.push({ field, before, after });
       }
+      // The status (UL-280) is a column of the task's own project: a foreign or missing column
+      // is refused before anything is written, the same way for both. Postgres renders uuids in
+      // lower case while the contract accepts any case: compare in lower case, or the current
+      // column spelled in capitals would bump the version for an event with equal sides.
+      let statusChange: { from: TaskStatusColumn; to: TaskStatusColumn } | null = null;
+      if (input.columnId !== undefined && input.columnId.toLowerCase() !== task.column.id) {
+        const to = await findProjectColumnForMove(tx, projectId, input.columnId);
+        if (to === null) return { status: 'column_not_in_project' };
+        statusChange = { from: task.column, to };
+      }
       // UL-278: the assignee is a reference, so its event carries the id and the name shown at
       // the time of the change (Jira's from/fromString), and a new one must be an active project
       // member right now — checked under a share lock, so a concurrent removal waits for us.
@@ -376,7 +404,9 @@ export class TasksRepository {
           next,
         };
       }
-      if (changes.length === 0 && assignee === null) return { status: 'unchanged', task };
+      if (changes.length === 0 && statusChange === null && assignee === null) {
+        return { status: 'unchanged', task };
+      }
 
       const patch = changes.reduce<TaskPatchData>(
         (update, { field, after }) => ({ ...update, ...field.write(after) }),
@@ -386,6 +416,7 @@ export class TasksRepository {
         where: { id: task.id, projectId, number, version: input.version },
         data: {
           ...patch,
+          ...(statusChange === null ? {} : { columnId: statusChange.to.id }),
           ...(assignee === null ? {} : { assigneeId: assignee.id }),
           version: { increment: 1 },
         },
@@ -399,6 +430,13 @@ export class TasksRepository {
         return { status: 'conflict', task: current };
       }
 
+      if (statusChange !== null) {
+        await recordTaskStatusChange(tx, {
+          taskId: task.id,
+          actor: { type: 'USER', id: userId },
+          ...statusChange,
+        });
+      }
       const events: { kind: string; before: TaskEventValue; after: TaskEventValue }[] = changes.map(
         ({ field, before, after }) => ({
           kind: field.eventKind,

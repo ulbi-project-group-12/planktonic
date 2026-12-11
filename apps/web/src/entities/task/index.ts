@@ -1,4 +1,12 @@
-export { taskKeys, useCreateTask, useCreateTaskInProject, useTask, useTasks } from './api/tasks';
+export {
+  taskKeys,
+  useBoardColumns,
+  useCreateTask,
+  useCreateTaskInProject,
+  useTask,
+  useTasks,
+} from './api/tasks';
+export { columnLabel } from './model/column-label';
 export {
   conflictTask,
   useTaskFieldMutation,
@@ -9,6 +17,7 @@ export {
 } from './api/use-task-field-mutation';
 export {
   taskDescriptionField,
+  taskStatusField,
   taskDueAtField,
   taskPriorityField,
   taskTitleField,
