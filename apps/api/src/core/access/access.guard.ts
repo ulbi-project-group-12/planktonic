@@ -13,6 +13,7 @@ import { apiError } from '../errors/api-error.js';
 
 interface AccessRequest {
   user?: { id: string };
+  sessionId?: string;
   params?: Record<string, string | undefined>;
   method?: string;
   originalUrl?: string;
@@ -41,9 +42,13 @@ export class AccessGuard implements CanActivate {
     if (rule.kind === 'authenticated') return true;
     if (rule.kind === 'permission') return this.access.can(user, rule.permission);
     if (rule.kind === 'platform') {
-      const verdict = await this.access.platformAccess(user, rule.permission);
+      const verdict = await this.access.platformAccess(user, rule.permission, {
+        sessionId: request.sessionId,
+        adminMode: rule.adminMode ?? 'required',
+      });
       if (verdict === 'hidden') throw routeNotFound(request);
       if (verdict === 'two_factor_required') throw apiError(403, 'platform.two_factor_required');
+      if (verdict === 'admin_mode_required') throw apiError(403, 'platform.admin_mode_required');
       return true;
     }
 
