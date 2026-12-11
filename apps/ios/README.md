@@ -120,6 +120,7 @@ Live updates (UL-506) come over Socket.IO. The client is our own, in AppCore, ra
 **Catch-up**
 
 - Socket.IO delivers at most once and keeps nothing for an absent client. So after every CONNECT, `RealtimeStore` reloads the lists and asks each open feed for what came after its last message (`afterSeq`).
+- Then the newest page is fetched again, so edits and deletions made meanwhile show too. The merge keeps the higher `version`, so it never undoes a live edit.
 - When the feed is too far behind, the newest page replaces it.
 - A live message that does not join the feed triggers the same catch-up.
 
