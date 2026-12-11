@@ -7,10 +7,12 @@ import app.mobile.chats.ConversationRepository
 import app.mobile.chats.Member
 import app.mobile.chats.OpenResult
 import app.mobile.data.local.ConversationKind
+import app.mobile.push.PendingPushOpen
 import app.mobile.realtime.ConnectionState
 import app.mobile.realtime.Realtime
 import app.mobile.workspace.WorkspaceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -23,13 +25,14 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** The people list of "New message": loading, ready, or failed to load. */
 sealed interface NewMessageState {
@@ -48,9 +51,10 @@ sealed interface NewMessageState {
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ChatsViewModel @Inject constructor(
-    workspaces: WorkspaceRepository,
+    private val workspaces: WorkspaceRepository,
     private val conversations: ConversationRepository,
     realtime: Realtime,
+    private val pushOpen: PendingPushOpen,
 ) : ViewModel() {
     /** The live connection (UL-518): the list says when it may be behind. */
     val connection: StateFlow<ConnectionState> = realtime.state
@@ -91,6 +95,32 @@ class ChatsViewModel @Inject constructor(
             combine(slug.filterNotNull(), refreshRequests.onStart { emit(Unit) }) { current, _ -> current }
                 .collectLatest(::load)
         }
+        // A tapped notification (UL-520): its workspace, then its conversation.
+        viewModelScope.launch { pushOpen.target.filterNotNull().collectLatest { openFromPush() } }
+    }
+
+    private suspend fun openFromPush() {
+        val target = pushOpen.take() ?: return
+        val slugOfTarget = workspaces.slugOf(target.workspaceId) ?: run {
+            // A workspace joined since the list was stored.
+            try {
+                workspaces.refresh()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            }
+            workspaces.slugOf(target.workspaceId)
+        } ?: return
+        if (slug.value != slugOfTarget) {
+            workspaces.switchTo(slugOfTarget)
+            // Opened once the screen shows that workspace, so the switch does not drop it; a switch
+            // that does not take (the workspace just went) opens nothing.
+            withTimeoutOrNull(SWITCH_TIMEOUT_MS) { slug.first { it == slugOfTarget } } ?: return
+        } else {
+            // A conversation that may be newer than the stored list.
+            refresh()
+        }
+        openedState.value = target.channelId
     }
 
     fun refresh() {
@@ -152,6 +182,8 @@ class ChatsViewModel @Inject constructor(
     }
 
     companion object {
+        private const val SWITCH_TIMEOUT_MS = 5_000L
+
         /** Channels under their project, in the server's order; then direct messages and groups. */
         fun sectionsOf(list: List<Conversation>): List<ChannelSection> {
             val (channels, direct) = list.partition { it.kind == ConversationKind.CHANNEL }
