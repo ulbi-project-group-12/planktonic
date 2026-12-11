@@ -6,6 +6,12 @@
 export const QUEUES = {
   /** Diagnostic job behind QUEUE_DEBUG (UL-254): proves api → Redis → worker end to end. */
   debugPing: 'debug.ping',
+  /** Every 2 s moves unrelayed outbox rows to their queues (UL-256, src/core/outbox). */
+  outboxRelay: 'outbox.relay',
+  /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
+  taskAssigned: 'task.assigned',
+  /** GitHub webhook deliveries (UL-318): the route enqueues, the worker processes (UL-319). */
+  githubWebhook: 'github.webhook',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

@@ -6,7 +6,8 @@
   "scripts": {
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:multi": "playwright test --config playwright.multi.config.ts"
   },
   "dependencies": {
     "@playwright/test": "catalog:",

@@ -242,6 +242,14 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/delete(Messages_delete)`.
     func messagesDelete(_ input: Operations.MessagesDelete.Input) async throws -> Operations.MessagesDelete.Output
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/forward`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/forward/post(Messages_forward)`.
+    func messagesForward(_ input: Operations.MessagesForward.Input) async throws -> Operations.MessagesForward.Output
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    func channelMarkRead(_ input: Operations.ChannelMarkRead.Input) async throws -> Operations.ChannelMarkRead.Output
     /// Minimum version and store page of each native app
     ///
     /// - Remark: HTTP `GET /api/config/mobile`.
@@ -405,6 +413,13 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /api/workspaces/{slug}/projects/{key}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/patch(Project_update)`.
     func projectUpdate(_ input: Operations.ProjectUpdate.Input) async throws -> Operations.ProjectUpdate.Output
+    /// List the people a task of the project may be assigned to
+    ///
+    /// Active project members, ordered by name.
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/assignees`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/assignees/get(Task_listAssignees)`.
+    func taskListAssignees(_ input: Operations.TaskListAssignees.Input) async throws -> Operations.TaskListAssignees.Output
     /// List the project channels the user may read
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/channels`.
@@ -415,6 +430,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/channels`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/channels/post(Channel_create)`.
     func channelCreate(_ input: Operations.ChannelCreate.Input) async throws -> Operations.ChannelCreate.Output
+    /// List the board columns a task of the project can be in
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/columns`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/columns/get(BoardColumn_list)`.
+    func boardColumnList(_ input: Operations.BoardColumnList.Input) async throws -> Operations.BoardColumnList.Output
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -933,6 +953,34 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/forward`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/forward/post(Messages_forward)`.
+    public func messagesForward(
+        path: Operations.MessagesForward.Input.Path,
+        headers: Operations.MessagesForward.Input.Headers = .init(),
+        body: Operations.MessagesForward.Input.Body
+    ) async throws -> Operations.MessagesForward.Output {
+        try await messagesForward(Operations.MessagesForward.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    public func channelMarkRead(
+        path: Operations.ChannelMarkRead.Input.Path,
+        headers: Operations.ChannelMarkRead.Input.Headers = .init(),
+        body: Operations.ChannelMarkRead.Input.Body
+    ) async throws -> Operations.ChannelMarkRead.Output {
+        try await channelMarkRead(Operations.ChannelMarkRead.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
     /// Minimum version and store page of each native app
     ///
     /// - Remark: HTTP `GET /api/config/mobile`.
@@ -1354,6 +1402,21 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// List the people a task of the project may be assigned to
+    ///
+    /// Active project members, ordered by name.
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/assignees`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/assignees/get(Task_listAssignees)`.
+    public func taskListAssignees(
+        path: Operations.TaskListAssignees.Input.Path,
+        headers: Operations.TaskListAssignees.Input.Headers = .init()
+    ) async throws -> Operations.TaskListAssignees.Output {
+        try await taskListAssignees(Operations.TaskListAssignees.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// List the project channels the user may read
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/channels`.
@@ -1380,6 +1443,19 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// List the board columns a task of the project can be in
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/columns`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/columns/get(BoardColumn_list)`.
+    public func boardColumnList(
+        path: Operations.BoardColumnList.Input.Path,
+        headers: Operations.BoardColumnList.Input.Headers = .init()
+    ) async throws -> Operations.BoardColumnList.Output {
+        try await boardColumnList(Operations.BoardColumnList.Input(
+            path: path,
+            headers: headers
         ))
     }
     /// List the tasks of a project
