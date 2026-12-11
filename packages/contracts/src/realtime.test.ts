@@ -253,6 +253,8 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         CHANNEL_CHANGED_EVENT,
         CHANNEL_UPDATED_EVENT,
         FILE_READY_EVENT,
+        'pin:added',
+        'pin:removed',
         READ_UPDATED_EVENT,
         'mention:new',
         'task:created',

@@ -39,6 +39,8 @@ model Message {
   attachments Attachment[]
   /// The people this message mentions (UL-234).
   mentions    Mention[]
+  /// Where this message is pinned (UL-248); the soft delete removes these rows.
+  pins        Pin[]
 
   // Also the index for reading a channel in `seq` order.
   @@unique([channelId, seq])

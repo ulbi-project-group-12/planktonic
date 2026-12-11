@@ -268,6 +268,7 @@ extension Components {
             case message_versionConflict = "message.version_conflict"
             case message_attachmentInvalid = "message.attachment_invalid"
             case message_forwardForbidden = "message.forward_forbidden"
+            case pin_forbidden = "pin.forbidden"
             case file_notFound = "file.not_found"
             case file_tooLarge = "file.too_large"
             case file_uploadForbidden = "file.upload_forbidden"

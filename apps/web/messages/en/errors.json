@@ -161,6 +161,9 @@
       "type_not_allowed": "Files of this type cannot be uploaded.",
       "type_mismatch": "The file content does not match its type."
     },
+    "pin": {
+      "forbidden": "You cannot pin or unpin messages in this channel."
+    },
     "platform": {
       "two_factor_required": "Turn on two-factor authentication to open the platform admin.",
       "admin_has_no_workspace_roles": "A platform admin account cannot create or join workspaces. Use your work account for that.",

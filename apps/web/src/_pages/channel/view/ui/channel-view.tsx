@@ -7,12 +7,13 @@ import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
 import { FileDropZone } from '@/features/upload-files';
+import { PinnedMessages } from '@/features/pin-message';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
-import { ChannelMessages } from './channel-messages';
+import { ChannelMessages, type JumpRequest } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { MessageComposer, type MentionSource } from './message-composer';
 
@@ -42,6 +43,9 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   // The composer's file queue: files dropped anywhere on the feed or composer join it (UL-271).
   const addFilesRef = useRef<((files: Iterable<File>) => void) | null>(null);
+  // A pin chosen in the "Pinned" panel (UL-248): the feed scrolls to that message. The counter
+  // makes choosing the same pin twice a new request.
+  const [jumpRequest, setJumpRequest] = useState<JumpRequest | null>(null);
 
   if (channel.isPending) {
     return (
@@ -99,6 +103,22 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   }
   const channelDisplayName = isConversation ? title : `# ${title}`;
   const isArchived = channel.data.archivedAt !== null;
+  const pinnedMessages = (
+    <PinnedMessages
+      key={`pins-${channelId}`}
+      workspaceSlug={workspaceSlug}
+      channelId={channelId}
+      canChange={!isArchived}
+      onJump={(messageId) => {
+        setJumpRequest((previous) => ({
+          channelId,
+          messageId,
+          nonce: (previous?.nonce ?? 0) + 1,
+        }));
+      }}
+    />
+  );
+
   // A DM or group offers its active participants; a project channel loads its roster (UL-253).
   const mentionSource: MentionSource = isConversation
     ? {
@@ -121,6 +141,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           </Typography>
           {isPrivate || channel.data.type === 'PUBLIC' ? (
             <div className="ml-auto flex flex-wrap justify-end gap-2">
+              {pinnedMessages}
               <ChannelMembers
                 key={channelId}
                 workspaceSlug={workspaceSlug}
@@ -138,8 +159,12 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
               ) : null}
             </div>
           ) : null}
+          {isDirectMessage ? (
+            <div className="ml-auto flex flex-wrap justify-end gap-2">{pinnedMessages}</div>
+          ) : null}
           {isGroup ? (
             <div className="ml-auto flex flex-wrap justify-end gap-2">
+              {pinnedMessages}
               <ChannelLeaveDialog
                 key={`leave-${channelId}`}
                 workspaceSlug={workspaceSlug}
@@ -195,6 +220,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           isArchived={isArchived}
           canManageChannel={channel.data.canManageChannel}
           isConversation={isDirectMessage || isGroup}
+          jumpRequest={jumpRequest}
           onFocusComposer={() => {
             const input = composerInputRef.current;
             if (!input || input.disabled) return false;

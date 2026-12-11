@@ -23,6 +23,7 @@ export const IMPERSONATION_SELF_ROUTES: ReadonlySet<string> = new Set([
 /** GET routes an impersonation session reads as the user does, minus closed channels. */
 export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/channels/{channelId}/messages',
+  'GET /api/channels/{channelId}/pins',
   'GET /api/config/mobile',
   // A file of a message the user may read (UL-264): the same channel read check as the feed.
   'GET /api/files/{fileId}/download',
